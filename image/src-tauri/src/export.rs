@@ -188,6 +188,14 @@ fn render(pic: &Picture, r: &Request, slot: usize, frame: usize, marks: &mut Mar
     Ok(img)
 }
 
+/// The slot on screen for the clipboard: the same pipeline as a save, at the size asked for, as a PNG. In sRGB, since
+/// the clipboard carries no colour profile (BMP's route converts), and with no details carried.
+pub fn clipboard_png(pic: &Picture, r: &Request, marks: &mut Marks) -> encode::Res<Vec<u8>> {
+    let r = Request { format: Kind::Bmp, strip: true, ..r.clone() };
+    let img = render(pic, &r, r.slot, r.frame, marks)?;
+    encode::png(&img, &Meta::default(), true)
+}
+
 fn moving_frame(pic: &Picture, r: &Request, frame: usize) -> encode::Res<Image8> {
     let mut none = Marks::new();
     render(pic, r, 0, frame, &mut none)

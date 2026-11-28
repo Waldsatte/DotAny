@@ -69,5 +69,9 @@
   "目标格式不支持保存拍摄元数据（EXIF）。": "This format does not support EXIF photo metadata.",
   "目标格式不支持内嵌色彩配置文件，色彩空间将转换为标准 sRGB。": "This format doesn't embed color profiles. Colors will be converted to standard sRGB.",
   "编解码器": "Codec",
-  "还原::裁剪": "Reset"
+  "还原::裁剪": "Reset",
+  "复制": "Copy",
+  "拷贝": "Copy",
+  "已复制": "Copied",
+  "已拷贝": "Copied"
 }

@@ -191,7 +191,7 @@ mod tests {
                 assert_eq!(f.compression(), zip::CompressionMethod::Stored);
                 let mut v = Vec::new();
                 f.read_to_end(&mut v).unwrap();
-                (f.name().to_string(), v)
+                (f.name().unwrap().to_string(), v)
             })
             .collect()
     }

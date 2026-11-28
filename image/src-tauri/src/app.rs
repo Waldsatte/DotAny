@@ -490,6 +490,23 @@ fn save_as(
     Saved::Saved { path: path.clone(), name: file_name(&target), size, whole, route: how }
 }
 
+/// The picture as it is on screen, at the size asked for, as a PNG the page puts on the clipboard. Takes the drawing
+/// layer sent with put_tile, as a save does. An error when there is no picture, not enough memory, or the pipeline fails.
+#[tauri::command(async)]
+fn copy_png(window: WebviewWindow, state: State<AppState>, request: Request) -> Result<tauri::ipc::Response, String> {
+    let win = state.win(&window);
+    let mut marks = std::mem::take(&mut *lock(&win.marks));
+    let Some(pic) = lock(&win.doc).picture.clone() else { return Err("no picture".into()) };
+    if request.w as u64 * request.h as u64 * 8 > crate::memory::available() {
+        return Err("too large".into());
+    }
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| export::clipboard_png(&pic, &request, &mut marks))) {
+        Ok(Ok(png)) => Ok(tauri::ipc::Response::new(png)),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err("the encoder stopped".into()),
+    }
+}
+
 // ---------- the family ----------
 
 /// Opens the source of an SVG in DotAny Text. Only offered when Text is really there.
@@ -562,6 +579,7 @@ pub fn run() {
             put_tile,
             clear_tiles,
             save_as,
+            copy_png,
             open_in_text
         ])
         .run_family(tauri::generate_context!())

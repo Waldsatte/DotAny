@@ -15,7 +15,6 @@ on:
       - '!**/*.jpg'
       - '!**/*.gif'
       - '!**/*.webp'
-      - '!.github/release-notes.md'
   pull_request:
     paths:
       - '**'
@@ -23,7 +22,6 @@ on:
       - '!**/*.jpg'
       - '!**/*.gif'
       - '!**/*.webp'
-      - '!.github/release-notes.md'
   workflow_dispatch:
 
 permissions:

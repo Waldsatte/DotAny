@@ -476,6 +476,25 @@ function syncCount() {
 }
 
 // ---------- the drawn caret and selection, plus the small bars ----------
+// A line break that starts its own line (an empty line made with Shift+Enter) is measured by Chromium at the far
+// end of that line, and ProseMirror places a caret in front of it by that measurement. On such a line the caret's
+// x is taken from where the line's words would start instead: the block's inner edge, or its middle when centred.
+function emptyLineX(v, $pos) {
+  const after = $pos.nodeAfter,
+    before = $pos.nodeBefore;
+  if (!after || after.type !== N.hard_break || (before && before.type !== N.hard_break)) return null;
+  const block = $pos.depth ? v.nodeDOM($pos.before()) : null;
+  if (!block || !block.getBoundingClientRect) return null;
+  const cs = getComputedStyle(block),
+    r = block.getBoundingClientRect(),
+    // the first line alone is indented
+    indent = before ? 0 : parseFloat(cs.textIndent) || 0,
+    left = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) + indent,
+    right = r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+  if (cs.textAlign === 'center') return (left + right) / 2;
+  if (cs.textAlign === 'right' || cs.textAlign === 'end') return right;
+  return left;
+}
 class Motion {
   constructor(v) {
     this.view = v;
@@ -571,7 +590,8 @@ class Motion {
     root.classList.remove('measuring');
     if (!c) return null;
     const box = stage.getBoundingClientRect();
-    return { x: c.left - box.left, y: c.top - box.top, h: c.bottom - c.top };
+    const x = emptyLineX(v, s.$head) ?? c.left;
+    return { x: x - box.left, y: c.top - box.top, h: c.bottom - c.top };
   }
   frame(now) {
     this.raf = 0;

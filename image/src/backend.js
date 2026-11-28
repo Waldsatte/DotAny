@@ -17,6 +17,8 @@ export const estimateSave = (seq, request) => invoke('estimate_save', { seq, req
 export const saveNotes = (request) => invoke('save_notes', { request });
 export const clearTiles = () => invoke('clear_tiles');
 export const saveAs = (path, overwrite, request) => invoke('save_as', { path, overwrite, request });
+/** The picture as on screen, at the size in the request, as a PNG (an ArrayBuffer). */
+export const copyPng = (request) => invoke('copy_png', { request });
 export const openInText = () => invoke('open_in_text');
 
 // a piece of the drawing layer: three numbers, then a PNG. Large raw bodies crawl through WebView2 and hold up the whole

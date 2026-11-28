@@ -350,7 +350,7 @@ jobs:
             gh release delete-asset "$tag" SHA256SUMS.txt.sig --yes 2>/dev/null || true
           else
             gh release create "$tag" dist/* --draft --verify-tag --title "DotAny ${tag#v}" \
-              --notes-file .github/release-notes.md --generate-notes
+              --generate-notes
           fi
 
       # NOT SIGNED HERE. The hub installs nothing whose SHA256SUMS.txt lacks a good SHA256SUMS.txt.sig by a key it

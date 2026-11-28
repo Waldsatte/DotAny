@@ -1,8 +1,8 @@
 [package]
 name = "dotany-books"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.88"
 publish = false
 
 [lib]
@@ -23,7 +23,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # reading EPUB and CBZ far enough to find a lock; deflate only, no encryption support compiled in
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 # CB7 comics: reading only, LZMA and LZMA2 as 7-Zip writes them. No password support, no other codecs, no writer; the
 # same library DotAny Archive uses
 sevenz-rust2 = { version = "0.24", default-features = false }

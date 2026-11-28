@@ -69,5 +69,9 @@
   "目标格式不支持保存拍摄元数据（EXIF）。": "Le format cible ne prend pas en charge les métadonnées de prise de vue (EXIF).",
   "目标格式不支持内嵌色彩配置文件，色彩空间将转换为标准 sRGB。": "Le format cible ne prend pas en charge les profils de couleur incorporés ; l’espace colorimétrique sera converti en sRGB standard.",
   "编解码器": "Codec",
-  "还原::裁剪": "Réinitialiser"
+  "还原::裁剪": "Réinitialiser",
+  "复制": "Copier",
+  "拷贝": "Copier",
+  "已复制": "Copié",
+  "已拷贝": "Copié"
 }

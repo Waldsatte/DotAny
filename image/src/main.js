@@ -5,7 +5,7 @@ import { inkfall } from '@dotany/web/inkfall-input.js';
 import { LUCIDE } from './icons.js';
 import { el, root, reduce, sound, store, tool as family, LUCIDE as FAMILY_ICONS } from '@dotany/web/shared.js';
 import { T, money } from './i18n.js';
-import { keyLabel, modKey, yRedoes } from '@dotany/web/keys.js';
+import { keyLabel, modKey, os, yRedoes } from '@dotany/web/keys.js';
 import { mac, wheelSource, quarterTurns, pinch } from '@dotany/web/gestures.js';
 import { createShell } from '@dotany/web/shell.js';
 import * as be from './backend.js';
@@ -1816,7 +1816,8 @@ const hitText = (p) => {
 let drag = null,
   spaceDown = false;
 stage.addEventListener('pointerdown', (e) => {
-  if (!file || e.target === txtInput) return;
+  // the right button opens the picture's menu; it never draws, crops or pans
+  if (!file || e.target === txtInput || e.button === 2) return;
   const p = toImg(e),
     pan = e.button === 1 || spaceDown || (!tool && e.button === 0) || tool === 'adjust';
   stage.setPointerCapture(e.pointerId);
@@ -2366,16 +2367,23 @@ async function sendMarks(i, o) {
   }
 }
 // a drawing goes out as pixels at the size asked for
-async function sendDrawing() {
-  for (let y = 0; y < outH; y += TILE)
-    for (let x = 0; x < outW; x += TILE) {
-      const w = Math.min(TILE, outW - x),
-        h = Math.min(TILE, outH - y),
+async function sendDrawing(W = outW, H = outH) {
+  for (let y = 0; y < H; y += TILE)
+    for (let x = 0; x < W; x += TILE) {
+      const w = Math.min(TILE, W - x),
+        h = Math.min(TILE, H - y),
         c = new OffscreenCanvas(w, h),
         g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(svgImg, -x, -y, outW, outH);
+      g.drawImage(svgImg, -x, -y, W, H);
       await be.putTile(0, x, y, await pngOf(c));
     }
+}
+// a save and a copy both send the drawing layer to Rust before it is used: one at a time, or their pieces would mix
+let tileQueue = Promise.resolve();
+function withTiles(job) {
+  const run = tileQueue.then(job);
+  tileQueue = run.catch(() => {});
+  return run;
 }
 // the family's card has asked where (the system's dialog, which asked before replacing anything); this writes it
 async function saveTo(path, fmt) {
@@ -2386,13 +2394,15 @@ async function saveTo(path, fmt) {
   saveVersions = f.slots.map((o) => o.at);
   let r;
   try {
-    await be.clearTiles();
-    if (f.svg) {
-      if (fmtKey !== 'svg') await sendDrawing();
-    } else if (fmtKey === f.kind && (f.kind === 'tiff' || f.kind === 'ico')) {
-      for (let i = 0; i < f.slots.length; i++) await sendMarks(i, f.slots[i]);
-    } else await sendMarks(at, f.slots[at]);
-    r = await be.saveAs(path, true, req);
+    r = await withTiles(async () => {
+      await be.clearTiles();
+      if (f.svg) {
+        if (fmtKey !== 'svg') await sendDrawing();
+      } else if (fmtKey === f.kind && (f.kind === 'tiff' || f.kind === 'ico')) {
+        for (let i = 0; i < f.slots.length; i++) await sendMarks(i, f.slots[i]);
+      } else await sendMarks(at, f.slots[at]);
+      return be.saveAs(path, true, req);
+    });
   } catch (e) {
     r = { status: 'failed', kind: 'other', detail: String(e) };
   }
@@ -2414,6 +2424,47 @@ function afterSave(r) {
   }
   syncTop();
 }
+
+// ---------- copying: the picture as on screen, at its own size, through the same pipeline as a save ----------
+// a Chinese Mac has its own word for copying to the clipboard
+const COPY = os({ windows: '复制', mac: '拷贝' }),
+  COPIED = os({ windows: '已复制', mac: '已拷贝' });
+function copyPicture() {
+  if (!file) return;
+  commitText();
+  if (tool === 'crop') setTool('');
+  const o = outSize(),
+    req = { ...saveRequest('bmp'), w: o.w, h: o.h },
+    f = file,
+    at = slotAt;
+  const png = withTiles(async () => {
+    await be.clearTiles();
+    if (f.svg) await sendDrawing(o.w, o.h);
+    else await sendMarks(at, f.slots[at]);
+    return new Blob([await be.copyPng(req)], { type: 'image/png' });
+  });
+  // the clipboard is asked at once, while the click or the key still counts as the person's (WebKit insists); the
+  // picture follows when Rust has made it
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(
+    () => shell.say(T(COPIED)),
+    () => {}
+  );
+}
+// the Mac's Edit menu (and a ⌘C it takes before the page sees the key) arrives as the copy event; outside a box being
+// typed in, that copies the picture too. A key the page has already handled never gets here: it prevented the default
+addEventListener('copy', (e) => {
+  if (!file || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  e.preventDefault();
+  copyPicture();
+});
+stage.addEventListener('contextmenu', (e) => {
+  if (!file || e.target === txtInput) return;
+  e.preventDefault();
+  shell.openPop({ contains: () => false }, [{ value: 'copy', label: COPY, hint: T('{Mod+C}') }], copyPicture, {
+    at: [e.clientX, e.clientY],
+  });
+});
+
 infoBtn.addEventListener('click', () => {
   sound();
   const on = infoBtn.getAttribute('aria-pressed') !== 'true';
@@ -2533,6 +2584,11 @@ function keys(e) {
   if (mod && k === 'y' && yRedoes) {
     e.preventDefault();
     redo();
+    return;
+  }
+  if (mod && k === 'c' && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    copyPicture();
     return;
   }
   if (e.key === ' ') {

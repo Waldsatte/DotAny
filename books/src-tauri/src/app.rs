@@ -132,7 +132,9 @@ fn zip_of(bytes: &[u8]) -> Option<zip::ZipArchive<Cursor<&[u8]>>> {
 /// Obfuscated fonts are allowed, so those books open as usual.
 fn epub(bytes: &[u8]) -> Verdict {
     let Some(mut zip) = zip_of(bytes) else { return Verdict::Damaged };
-    let has = |zip: &zip::ZipArchive<Cursor<&[u8]>>, name: &str| zip.file_names().any(|n| n.eq_ignore_ascii_case(name));
+    let has = |zip: &zip::ZipArchive<Cursor<&[u8]>>, name: &str| {
+        zip.file_names().any(|n| n.is_ok_and(|n| n.eq_ignore_ascii_case(name)))
+    };
     if has(&zip, "META-INF/rights.xml") || has(&zip, "META-INF/license.lcpl") {
         return Verdict::Locked;
     }
@@ -208,7 +210,9 @@ fn cbz(bytes: &[u8]) -> Verdict {
 /// An FB2 inside a ZIP (.fbz, .fb2.zip, or a .fb2 that is really zipped): the page reads the .fb2 in it.
 fn zipped_fb2(bytes: &[u8], kind: &'static str) -> Verdict {
     match zip_of(bytes) {
-        Some(zip) if zip.file_names().any(|n| n.to_ascii_lowercase().ends_with(".fb2")) => Verdict::Book(kind),
+        Some(zip) if zip.file_names().any(|n| n.is_ok_and(|n| n.to_ascii_lowercase().ends_with(".fb2"))) => {
+            Verdict::Book(kind)
+        }
         _ => Verdict::Damaged,
     }
 }
