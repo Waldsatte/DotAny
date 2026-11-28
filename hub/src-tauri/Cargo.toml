@@ -1,6 +1,6 @@
 [package]
 name = "dotany-hub"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 rust-version = "1.80"
 publish = false
@@ -43,13 +43,17 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+# the notification that an update is ready (src/system/windows.rs): Windows' toast, a WinRT API. Already under wry
+windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_WinRT"] }
 
 # the Mac (src/system/macos.rs, src/net.rs): the login item, choosing the default program, fetching with NSURLSession.
 # All already in Tauri's tree there
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSString", "NSURL", "NSError", "NSData", "NSDictionary", "NSObject", "NSURLSession", "NSURLRequest", "NSURLResponse", "NSOperation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSString", "NSURL", "NSError", "NSData", "NSDictionary", "NSObject", "NSURLSession", "NSURLRequest", "NSURLResponse", "NSOperation", "NSBundle"] }
+# the update notification (src/system/macos.rs): the UserNotifications framework
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotification", "UNNotificationTrigger"] }
 
 [profile.release]
 codegen-units = 1

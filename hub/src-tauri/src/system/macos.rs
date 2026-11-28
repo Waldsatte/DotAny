@@ -388,3 +388,119 @@ pub fn single(_data_dir: &Path, _inbox: &Path, _args: &[String]) -> Result<Singl
 pub fn wait_for_knock(_s: &Single) -> bool {
     false
 }
+
+// ---------- a notification when an update is ready ----------
+//
+// The UserNotifications framework: macOS asks the person once whether DotAny may notify, the first time one is sent.
+// Its center exists only for a program run from its .app (outside one, as in a test, asking for it stops the program),
+// so nothing here runs otherwise. A click on the notification reaches the center's delegate, which must be in place
+// from the start: a click on a notification can be what starts DotAny.
+
+mod notices {
+    use block2::{DynBlock, RcBlock};
+    use objc2::rc::Retained;
+    use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{AllocAnyThread, define_class, msg_send};
+    use objc2_foundation::{NSBundle, NSError, NSString};
+    use objc2_user_notifications::{
+        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions,
+        UNNotificationRequest, UNNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    };
+    use std::sync::OnceLock;
+
+    static CLICK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[name = "DotAnyUpdateNotices"]
+        struct Notices;
+
+        unsafe impl NSObjectProtocol for Notices {}
+
+        unsafe impl UNUserNotificationCenterDelegate for Notices {
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+            fn did_receive(
+                &self,
+                _center: &UNUserNotificationCenter,
+                _response: &UNNotificationResponse,
+                done: &DynBlock<dyn Fn()>,
+            ) {
+                if let Some(click) = CLICK.get() {
+                    click();
+                }
+                done.call(());
+            }
+
+            // shown even while DotAny is the front program
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+            fn will_present(
+                &self,
+                _center: &UNUserNotificationCenter,
+                _n: &UNNotification,
+                done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+            ) {
+                done.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List,));
+            }
+        }
+    );
+
+    impl Notices {
+        fn new() -> Retained<Self> {
+            let this = Self::alloc().set_ivars(());
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
+    fn bundled() -> bool {
+        let b = NSBundle::mainBundle();
+        b.bundleIdentifier().is_some() && b.bundlePath().to_string().ends_with(".app")
+    }
+
+    /// The delegate, once, for the rest of the program's life (the center keeps it only weakly).
+    pub fn listen(click: Box<dyn Fn() + Send + Sync>) {
+        if !bundled() || CLICK.set(click).is_err() {
+            return;
+        }
+        let d = Notices::new();
+        UNUserNotificationCenter::currentNotificationCenter().setDelegate(Some(ProtocolObject::from_ref(&*d)));
+        std::mem::forget(d);
+    }
+
+    /// Asks (macOS asks the person only the first time) and sends it if allowed. True once asked.
+    pub fn send(title: &str, body: &str) -> bool {
+        if !bundled() {
+            return false;
+        }
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(title));
+        content.setBody(&NSString::from_str(body));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+            &NSString::from_str("update-ready"),
+            &content,
+            None,
+        );
+        let asked = RcBlock::new(move |granted: Bool, _e: *mut NSError| {
+            if granted.as_bool() {
+                UNUserNotificationCenter::currentNotificationCenter()
+                    .addNotificationRequest_withCompletionHandler(&request, None);
+            }
+        });
+        UNUserNotificationCenter::currentNotificationCenter()
+            .requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &asked);
+        true
+    }
+}
+
+/// From the start: a click on the update notification opens DotAny on its Tools page.
+pub fn listen_for_notices(app: &tauri::AppHandle) {
+    let app = app.clone();
+    notices::listen(Box::new(move || {
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || crate::app::open_tools(&a));
+    }));
+}
+
+/// The update notification. `data_dir` is Windows' (where it keeps the picture); the Mac shows the app's own icon.
+pub fn notify(_app: &tauri::AppHandle, _data_dir: &Path, title: &str, body: &str) -> bool {
+    notices::send(title, body)
+}

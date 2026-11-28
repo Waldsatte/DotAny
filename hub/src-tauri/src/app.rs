@@ -230,6 +230,8 @@ fn act(app: &AppHandle, args: &[String]) {
         }
     }
     let quiet = args.iter().any(|a| a == "--autostart");
+    // a click on the update notification: DotAny on its Tools page
+    let place = args.iter().any(|a| a.starts_with(system::TOOLS_LINK)).then_some("tools");
     // the Mac: started at login, DotAny keeps out of the Dock until it shows a window
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(if quiet {
@@ -243,6 +245,9 @@ fn act(app: &AppHandle, args: &[String]) {
             let _ = w.unminimize();
             let _ = w.set_focus();
             dotany_base::shown(&w);
+            if let Some(p) = place {
+                let _ = w.emit("go", p);
+            }
         }
         return;
     }
@@ -254,9 +259,15 @@ fn act(app: &AppHandle, args: &[String]) {
             size: TOOL.size,
             min_size: TOOL.min_size,
             visible: !quiet,
-            extra: json!({ "view": "main", "hidden": quiet }),
+            extra: json!({ "view": "main", "hidden": quiet, "place": place }),
         },
     );
+}
+
+/// The Mac's notification delegate, on a click: DotAny on its Tools page, as the link does on Windows.
+#[cfg(target_os = "macos")]
+pub(crate) fn open_tools(app: &AppHandle) {
+    act(app, &[system::TOOLS_LINK.to_string()]);
 }
 
 /// The right-click menu starts one DotAny per chosen file: those that come within a moment of the first join its window.
@@ -762,6 +773,30 @@ fn daily_check(app: &AppHandle) {
     });
 }
 
+/// The version the update notification was last shown for: one notification per version, however often DotAny starts.
+const TOLD: &str = "dotany-hub-update-told";
+
+/// Says that an update is downloaded and checked, once per version, as a system notification in the page's words.
+/// Only while the update is `ready`; true when it was shown now.
+#[tauri::command(async)]
+fn update_notify(app: AppHandle, title: String, body: String) -> bool {
+    let s = app.state::<Updates>().status.lock().unwrap().clone();
+    if s.state != "ready" || s.version.is_empty() {
+        return false;
+    }
+    let state = app.state::<Base>();
+    if state.settings.lock().unwrap().values.get(TOLD) == Some(&s.version) {
+        return false;
+    }
+    if !system::notify(&app, &state.data_dir, &title, &body) {
+        return false;
+    }
+    let mut settings = state.settings.lock().unwrap();
+    settings.values.insert(TOLD.into(), s.version);
+    dotany_base::settings::store(&state.data_dir, &settings);
+    true
+}
+
 #[tauri::command]
 fn update_status(ups: State<Updates>) -> Status {
     ups.status.lock().unwrap().clone()
@@ -949,6 +984,8 @@ pub fn run() {
         let first = !STARTED.swap(true, Ordering::SeqCst);
         if first {
             #[cfg(target_os = "macos")]
+            system::listen_for_notices(app);
+            #[cfg(target_os = "macos")]
             first_start(app);
             recall(app);
             daily_check(app);
@@ -1005,6 +1042,7 @@ pub fn run() {
         convert_waiting,
         convert_takes,
         update_status,
+        update_notify,
         update_check,
         update_get,
         update_install,

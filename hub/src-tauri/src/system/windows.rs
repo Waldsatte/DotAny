@@ -258,6 +258,66 @@ fn open_link(uri: &str) {
     }
 }
 
+// ---------- a notification when an update is ready, and the dotany: link it opens ----------
+//
+// Windows shows a desktop program's notification only under an application id it knows. A program without a package
+// gets one from a key of its own (Software\Classes\AppUserModelId\<id>, with the name and picture shown), which needs no
+// Start menu shortcut and leaves the taskbar's grouping alone. A click on the notification opens `dotany://tools`
+// (protocol activation, which needs no COM server): that link starts DotAny, and the running one takes it (`single`).
+// Both keys are the hub's own, written when a notification is first shown; the uninstaller removes them (payload.json).
+
+/// The id DotAny's notifications are shown under: the same as the Mac's bundle id.
+const APP_ID: &str = "com.dotany.hub";
+use super::TOOLS_LINK;
+
+fn register_notifications(picture: &Path) -> bool {
+    let (root, _) = shell_root();
+    let id = format!(r"{root}\AppUserModelId\{APP_ID}");
+    let link = format!(r"{root}\dotany");
+    let mut ok = write(&id, Some("DisplayName"), "DotAny");
+    ok &= write(&id, Some("IconUri"), &picture.display().to_string());
+    ok &= write(&link, None, "URL:DotAny");
+    ok &= write(&link, Some("URL Protocol"), "");
+    ok &= write(&format!(r"{link}\DefaultIcon"), None, &format!("\"{}\",0", exe().display()));
+    ok &= write(&format!(r"{link}\shell\open\command"), None, &format!("\"{}\" \"%1\"", exe().display()));
+    ok
+}
+
+fn xml_text(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn show_toast(title: &str, body: &str) -> windows::core::Result<()> {
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+    use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
+    use windows::core::HSTRING;
+    // this thread's WinRT; already started (by WebView2 or an earlier call) is fine
+    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+    let xml = format!(
+        r#"<toast launch="{TOOLS_LINK}" activationType="protocol"><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual></toast>"#,
+        xml_text(title),
+        xml_text(body)
+    );
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(&HSTRING::from(xml))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)
+}
+
+/// Shows a notification, its picture written into `data_dir` for Windows to read. In a test the keys are throwaway ones
+/// Windows never reads, so nothing is shown: true once they are written.
+pub fn notify(_app: &tauri::AppHandle, data_dir: &Path, title: &str, body: &str) -> bool {
+    let picture = data_dir.join("notification.png");
+    if !picture.exists() && std::fs::write(&picture, include_bytes!("../../icons/icon.png")).is_err() {
+        return false;
+    }
+    if !register_notifications(&picture) {
+        return false;
+    }
+    testing() || show_toast(title, body).is_ok()
+}
+
 // ---------- the version written into a tool's exe ----------
 
 pub fn version_of(path: &Path) -> Option<String> {

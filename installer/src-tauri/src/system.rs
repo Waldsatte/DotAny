@@ -169,7 +169,10 @@ fn started(pid: u32) -> Option<u64> {
 /// Every process started under `pid`, at any depth, with its file name: a DotAny program's WebView2 processes.
 /// A process keeps the number of a parent that has ended, and Windows soon gives that number to another process: one
 /// that started before `pid` (or before the process it seems to hang under) is some other program's, never ours to end.
+/// This process and everything under it are left out: the hub starts the installer for an update, so the installer and
+/// its own WebView2 hang under the hub it ends, and ending them leaves its window blank and the update never finishing.
 fn descendants(pid: u32) -> Vec<(u32, String)> {
+    let me = std::process::id();
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -194,7 +197,7 @@ fn descendants(pid: u32) -> Vec<(u32, String)> {
     let mut parents = vec![(pid, started(pid))];
     while let Some((p, since)) = parents.pop() {
         for (child, parent, name) in &all {
-            if *parent != p || *child == pid || out.iter().any(|(c, _)| c == child) {
+            if *parent != p || *child == pid || *child == me || out.iter().any(|(c, _)| c == child) {
                 continue;
             }
             let child_since = started(*child);

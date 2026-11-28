@@ -872,6 +872,8 @@ function showUpdate(s) {
   const was = upd.state;
   upd = s;
   syncToolCount();
+  syncReady();
+  if (s.state === 'ready' && was !== 'ready') tellReady();
   if (place === 'tools' && toolsBody && toolsBody.isConnected) {
     const word = toolsWord();
     if (toolsNote.textContent !== word) {
@@ -910,6 +912,52 @@ async function installUpdate() {
   showUpdate(await hub.updateInstall());
 }
 be.on('update', (s) => showUpdate(s));
+
+// ---------- an update downloaded and checked: the system's notification once, and a notice over every page ----------
+const readyWrap = el('div', 'ready-note'),
+  readyNote = el('div', 'notice'),
+  readyIn = el('div', 'notice-in'),
+  readyI = el('span', 'notice-i'),
+  readyT = el('p', 'notice-t'),
+  readyB = el('div', 'notice-b');
+readyIn.id = 'readyNote';
+readyIn.setAttribute('role', 'status');
+readyIn.append(readyI, readyT, readyB);
+readyNote.appendChild(readyIn);
+readyWrap.appendChild(readyNote);
+mainEl.insertBefore(readyWrap, pageIn);
+// put away with Got It, it stays away while this window lasts
+let readyPutAway = false;
+function syncReady() {
+  const on = upd.state === 'ready' && !readyPutAway && !solo;
+  if (on) {
+    readyI.innerHTML = icon('info');
+    readyT.textContent = T('新版本已就绪');
+    readyB.textContent = '';
+    readyB.append(
+      btn('primary', '更新', 'readyUpdate', () => {
+        sound();
+        installUpdate();
+      }),
+      btn('soft', '知道了', 'readyLater', () => {
+        sound();
+        readyPutAway = true;
+        syncReady();
+      })
+    );
+  }
+  readyNote.classList.toggle('on', on);
+  root.classList.toggle('ready-on', on);
+}
+// Rust shows it once per version, whether or not this window is in sight
+function tellReady() {
+  if (upd.state !== 'ready' || solo) return;
+  hub.updateNotify(T('新版本已就绪'), T('{n} 个工具有新版本', { n: upd.newer.length }));
+}
+// a click on the notification, while DotAny runs: the Tools page
+be.on('go', (k) => {
+  if (!solo && PLACES.some(([p]) => p === k)) go(k);
+});
 // a tool added or taken away beside DotAny shows the next time it looks
 async function refreshTools() {
   const was = JSON.stringify(TOOLS);
@@ -2187,6 +2235,7 @@ function applyLang() {
   [rail, winBox, drop2, ask, appearance, soundPage, language, about, langMenu].forEach(translate);
   if (startSection) [startSection, menuSection].forEach(translate);
   renderAbout();
+  syncReady();
   if (shownLang && shownLang !== lang && place === 'settings' && !reduce)
     pageIn.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
   const changed = shownLang && shownLang !== lang;
@@ -2264,12 +2313,14 @@ addEventListener('resize', () => {
   if (solo) {
     root.classList.add('solo');
     place = 'convert';
-  }
+  } else if (PLACES.some(([p]) => p === boot.place)) place = boot.place;
   applyLang();
   if (!langReady()) {
     await loadLang();
     applyLang();
   }
+  // in the page's language, so after it is in
+  tellReady();
   // the files that came while this page was loading join the first, and for a moment more can still come
   if (solo) await takeMore(true);
   void navPl.offsetWidth;

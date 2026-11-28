@@ -36,8 +36,8 @@
         { "to": "libmp3lame.dll", "from": "{build}/cargo-target-audio/release/libmp3lame.dll" }
       ],
       "formats": [],
-      "_cleanup": "The hub's own right-click entry 使用 DotAny 转换 (a switch in its settings; hub/src-tauri/src/system/windows.rs), one per kind of file in KNOWN in hub/src-tauri/src/app.rs; dotany-pack writes one key per {ext}",
-      "cleanup": ["Software\\Classes\\SystemFileAssociations\\.{ext}\\shell\\DotAnyConvert"],
+      "_cleanup": "The hub's own right-click entry 使用 DotAny 转换 (a switch in its settings; hub/src-tauri/src/system/windows.rs), one per kind of file in KNOWN in hub/src-tauri/src/app.rs; dotany-pack writes one key per {ext}. Then the application id the update notification is shown under, and the dotany: link a click on it opens (the same file)",
+      "cleanup": ["Software\\Classes\\SystemFileAssociations\\.{ext}\\shell\\DotAnyConvert", "Software\\Classes\\AppUserModelId\\com.dotany.hub", "Software\\Classes\\dotany"],
       "cleanup_exts": ["png", "jpg", "jpeg", "jfif", "webp", "tif", "tiff", "bmp", "gif", "ico", "mp3", "flac", "wav", "aif", "aiff", "ogg", "oga", "xlsx", "xlsm", "xls", "xlsb", "ods", "fods", "dbf", "sqlite", "sqlite3", "csv", "tsv", "tab", "pptx", "ppsx", "potx", "pdf", "docx", "doc", "rtf", "odt", "md", "markdown", "txt", "glb", "gltf", "obj", "stl", "3mf", "fbx", "zip", "7z", "tar", "tgz", "rar", "tga", "qoi", "pbm", "pgm", "ppm", "pnm", "pam", "ff", "farbfeld", "pcx", "iff", "ilbm", "lbm", "ply", "off"]
     },
     {
