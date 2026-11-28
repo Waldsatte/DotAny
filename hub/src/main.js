@@ -637,6 +637,10 @@ function drawHome() {
   pageIn.append(
     pageHead(
       '拖拽文件至此',
+      btn('soft', '转换格式…', 'homeConvert', () => {
+        sound();
+        go('convert');
+      }),
       btn('primary', '打开本地文件', 'homeOpen', () => {
         sound();
         pickOpen();
@@ -917,12 +921,14 @@ be.on('update', (s) => showUpdate(s));
 const readyWrap = el('div', 'ready-note'),
   readyNote = el('div', 'notice'),
   readyIn = el('div', 'notice-in'),
+  readyBox = el('div', 'ready-box'),
   readyI = el('span', 'notice-i'),
   readyT = el('p', 'notice-t'),
   readyB = el('div', 'notice-b');
 readyIn.id = 'readyNote';
 readyIn.setAttribute('role', 'status');
-readyIn.append(readyI, readyT, readyB);
+readyBox.append(readyI, readyT, readyB);
+readyIn.appendChild(readyBox);
 readyNote.appendChild(readyIn);
 readyWrap.appendChild(readyNote);
 mainEl.insertBefore(readyWrap, pageIn);

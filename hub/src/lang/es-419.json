@@ -116,5 +116,6 @@
   "新版本已就绪": "Actualización lista para instalar",
   "自动下载更新": "Descarga automática de actualizaciones",
   "检测到新版本时在后台自动下载。": "Descarga automáticamente las nuevas versiones en segundo plano.",
-  "请先关闭 {names}。": "Primero hay que cerrar {names}."
+  "请先关闭 {names}。": "Primero hay que cerrar {names}.",
+  "转换格式…": "Convertir formato…"
 }
