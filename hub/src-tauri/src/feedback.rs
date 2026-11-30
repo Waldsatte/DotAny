@@ -52,7 +52,8 @@ impl Sent {
     }
 }
 
-/// Where a message goes: the real address, or a test receiver on this computer.
+/// Where a message goes: the real address, or a test receiver on this computer (`DOTANY_FEEDBACK_URL`, only in a
+/// build for tests, `dotany_base::TEST_BUILD`). A released DotAny sends to dotany.app.
 pub struct Place {
     pub url: String,
     pub local: bool,
@@ -60,8 +61,9 @@ pub struct Place {
 
 impl Place {
     pub fn from_env() -> Place {
+        let test = dotany_base::TEST_BUILD;
         match std::env::var("DOTANY_FEEDBACK_URL") {
-            Ok(u) if net::parse(&u).is_some_and(|p| crate::update::is_local(&p.host)) => Place { url: u, local: true },
+            Ok(u) if test && net::parse(&u).is_some_and(|p| crate::update::is_local(&p.host)) => Place { url: u, local: true },
             _ => Place { url: ADDRESS.to_string(), local: false },
         }
     }

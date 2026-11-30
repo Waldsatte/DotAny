@@ -101,10 +101,9 @@ settings pages and licences).
 **Finding and starting the tools.** The tools are programs beside the hub: on Windows `dotany-<key>.exe` in the folder
 `dotany.exe` is in (the installer puts them there); on the Mac, a tool's `.app` in the folder DotAny's `.app` is in.
 A tool is installed when its program is there, and its version is the one written into its exe (the version resource) or
-its `Info.plist`. `DOTANY_HUB_TOOLS_DIR` points the hub at another folder of plain programs. To open a file, the hub
-starts the tool's program with the file's path (on the Mac through the system's `open`, so a tool that is already open
-takes the file); to make a new document it starts the tool with `--new=<extension>` (on the Mac, through the tool's own
-address, `dotany-sheets://new?format=xlsx`). The tool puts the file on the shared recent list itself.
+its `Info.plist`. To open a file, the hub starts the tool's program with the file's path (on the Mac through the
+system's `open`, so a tool that is already open takes the file); to make a new document it starts the tool with
+`--new=<extension>` (on the Mac, through the tool's own address, `dotany-sheets://new?format=xlsx`). The tool puts the file on the shared recent list itself.
 
 **One DotAny at a time.** On Windows the first DotAny holds a mutex named for its data folder; a later start leaves its
 arguments (`--convert` and the files) in a small inbox folder and wakes the first, which acts on them and comes to the
@@ -188,8 +187,6 @@ reads it, and the page moves only the rows that changed when a tool adds to it.
 - **The system's proxy and certificates.** WinHTTP and `NSURLSession` use the system's proxy settings (including a PAC
   script) and certificate store, so an office whose proxy inspects TLS with its own root works, and DotAny carries no
   HTTP library of its own.
-- **Tests stay on this computer.** `DOTANY_UPDATE_URL` and `DOTANY_FEEDBACK_URL` are taken only when they name a server
-  on `127.0.0.1` or `localhost`, and `DOTANY_UPDATE_TEST_KEY` adds a key only together with the first.
 - **Closed files.** The converter never opens an original for writing, and a conversion that stops keeps the files it
   finished.
 

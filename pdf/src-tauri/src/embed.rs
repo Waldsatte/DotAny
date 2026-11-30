@@ -1,6 +1,9 @@
 //! New words in a PDF: the same fonts the window shows them in (Stack Sans for Latin, HarmonyOS Sans SC for the rest,
 //! Noto Serif SC from Windows for a serif paragraph when it's there), embedded as subsets with a ToUnicode map so the
 //! words can be found and copied again. Glyphs are numbered by the subset; the CID is the new glyph number.
+//!
+//! A paragraph that was written in one of the computer's own fonts (`fontnames.rs` says which) is written again in
+//! that font: it goes first in the chain, and a character it lacks comes from the family's fonts as before.
 
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 use std::collections::BTreeMap;
@@ -13,7 +16,9 @@ pub type Files = BTreeMap<String, Arc<Vec<u8>>>;
 
 struct One {
     data: Arc<Vec<u8>>,
-    name: &'static str,
+    name: String,
+    /// the face's number in a font collection (.ttc); 0 for a plain font file
+    index: u32,
     wght: Option<f32>,
     map: GlyphRemapper,
     /// new glyph -> the text it stands for, and its width in thousandths of the size
@@ -29,8 +34,8 @@ struct One {
 }
 
 impl One {
-    fn new(data: Arc<Vec<u8>>, name: &'static str, wght: Option<f32>) -> Option<One> {
-        let mut face = Face::parse(&data, 0).ok()?;
+    fn new(data: Arc<Vec<u8>>, name: String, index: u32, wght: Option<f32>) -> Option<One> {
+        let mut face = Face::parse(&data, index).ok()?;
         if let Some(w) = wght {
             face.set_variation(Tag::from_bytes(b"wght"), w);
         }
@@ -39,6 +44,7 @@ impl One {
         let b = face.global_bounding_box();
         Some(One {
             name,
+            index,
             wght,
             map: GlyphRemapper::new(),
             uni: BTreeMap::new(),
@@ -54,7 +60,7 @@ impl One {
         })
     }
     fn face(&self) -> Face<'_> {
-        let mut f = Face::parse(&self.data, 0).expect("parsed before");
+        let mut f = Face::parse(&self.data, self.index).expect("parsed before");
         if let Some(w) = self.wght {
             f.set_variation(Tag::from_bytes(b"wght"), w);
         }
@@ -81,6 +87,9 @@ pub struct Fonts {
     list: Vec<One>,
     /// which fonts to try, in order, for each style
     chains: [Vec<usize>; 4],
+    /// the computer's own fonts loaded so far, by file and face ("simsun.ttc#0"); None when it isn't there or mustn't
+    /// be embedded
+    system: BTreeMap<String, Option<usize>>,
 }
 
 fn key(s: Style) -> usize {
@@ -91,7 +100,7 @@ impl Fonts {
     pub fn new(files: &Files) -> Fonts {
         let mut list = Vec::new();
         let mut add = |data: Option<&Arc<Vec<u8>>>, name: &'static str, w: Option<f32>| -> Option<usize> {
-            let one = One::new(data?.clone(), name, w)?;
+            let one = One::new(data?.clone(), name.to_string(), 0, w)?;
             list.push(one);
             Some(list.len() - 1)
         };
@@ -109,12 +118,47 @@ impl Fonts {
             chain(&[serif, latin, sans]),
             chain(&[serif_b, latin_b, sans_b, sans]),
         ];
-        Fonts { list, chains }
+        Fonts { list, chains, system: BTreeMap::new() }
+    }
+
+    /// One of the computer's own fonts, by family (`fontnames::TARGETS`): its bold face when `bold` and the family has
+    /// one. Answers the font and whether it is a real bold face (otherwise the caller draws the regular one heavier).
+    pub fn system(&mut self, family: &str, bold: bool) -> Option<(usize, bool)> {
+        let t = crate::fontnames::target(family)?;
+        let (spec, real_bold) = match (bold, t.bold) {
+            (true, Some(b)) => (b, true),
+            _ => (t.regular, false),
+        };
+        if let Some(found) = self.system.get(spec) {
+            return found.map(|i| (i, real_bold));
+        }
+        let (file, index) = match spec.split_once('#') {
+            Some((f, n)) => (f, n.parse().unwrap_or(0)),
+            None => (spec, 0),
+        };
+        let name = format!("{}{}", t.family.replace(' ', ""), if real_bold { "-Bold" } else { "" });
+        let found = system_file(file)
+            .filter(|data| {
+                Face::parse(data, index).is_ok_and(|f| f.permissions() != Some(ttf_parser::Permissions::Restricted))
+            })
+            .and_then(|data| One::new(Arc::new(data), name, index, None))
+            .map(|one| {
+                self.list.push(one);
+                self.list.len() - 1
+            });
+        self.system.insert(spec.to_string(), found);
+        found.map(|i| (i, real_bold))
     }
 
     /// Text cut into runs of one font each, glyphs numbered for the subsets.
     pub fn runs(&mut self, style: Style, text: &str) -> Vec<Run> {
-        let chain = self.chains[key(style)].clone();
+        self.runs_with(&[], style, text)
+    }
+
+    /// The same, trying `first` before the family's fonts: the computer's own fonts that stand for the paragraph's.
+    pub fn runs_with(&mut self, first: &[usize], style: Style, text: &str) -> Vec<Run> {
+        let mut chain = first.to_vec();
+        chain.extend(self.chains[key(style)].iter().copied());
         let mut out: Vec<Run> = Vec::new();
         for c in text.chars() {
             if c == '\n' || c == '\r' {
@@ -127,7 +171,7 @@ impl Fonts {
                 .or_else(|| chain.last().copied());
             let Some(i) = pick else { continue };
             let one = &mut self.list[i];
-            let face = Face::parse(&one.data, 0).ok();
+            let face = Face::parse(&one.data, one.index).ok();
             let Some(mut face) = face else { continue };
             if let Some(w) = one.wght {
                 face.set_variation(Tag::from_bytes(b"wght"), w);
@@ -188,9 +232,9 @@ impl Fonts {
             let vars: Vec<(subsetter::Tag, f32)> =
                 one.wght.map(|w| vec![(subsetter::Tag::new(b"wght"), w)]).unwrap_or_default();
             let data = if vars.is_empty() {
-                subsetter::subset(&one.data, 0, &one.map)
+                subsetter::subset(&one.data, one.index, &one.map)
             } else {
-                subsetter::subset_with_variations(&one.data, 0, &vars, &one.map)
+                subsetter::subset_with_variations(&one.data, one.index, &vars, &one.map)
             }
             .map_err(|e| format!("subset: {e:?}"))?;
             let cff = data.starts_with(b"OTTO");
@@ -283,6 +327,43 @@ fn to_unicode(uni: &BTreeMap<u16, String>) -> Vec<u8> {
     }
     s.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
     s.into_bytes()
+}
+
+/// Whether one of the computer's own fonts (`fontnames::TARGETS`) is here and may be embedded, and if so whether its
+/// bold face is here too. Each file is read once per run of the program.
+pub fn available(family: &str) -> Option<bool> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashMap<&'static str, bool>>> = OnceLock::new();
+    let t = crate::fontnames::target(family)?;
+    let usable = |spec: &'static str| -> bool {
+        let seen = SEEN.get_or_init(Default::default);
+        if let Some(ok) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(spec) {
+            return *ok;
+        }
+        let (file, index) = match spec.split_once('#') {
+            Some((f, n)) => (f, n.parse().unwrap_or(0)),
+            None => (spec, 0),
+        };
+        let ok = system_file(file).is_some_and(|data| {
+            Face::parse(&data, index).is_ok_and(|f| f.permissions() != Some(ttf_parser::Permissions::Restricted))
+        });
+        seen.lock().unwrap_or_else(|e| e.into_inner()).insert(spec, ok);
+        ok
+    };
+    if !usable(t.regular) {
+        return None;
+    }
+    Some(t.bold.is_some_and(usable))
+}
+
+/// A font file of the computer's own: Windows' Fonts folder, then the one fonts installed for this user alone go to.
+fn system_file(name: &str) -> Option<Vec<u8>> {
+    let windir =
+        std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("Fonts");
+    let user = std::env::var_os("LOCALAPPDATA")
+        .map(|d| std::path::PathBuf::from(d).join("Microsoft").join("Windows").join("Fonts"));
+    std::iter::once(windir).chain(user).find_map(|dir| std::fs::read(dir.join(name)).ok())
 }
 
 /// Noto Serif SC, which Windows installs with its Chinese language features: only used when it's on this computer.

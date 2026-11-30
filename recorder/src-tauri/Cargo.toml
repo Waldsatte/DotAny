@@ -1,6 +1,6 @@
 [package]
 name = "dotany-recorder"
-version = "1.0.0"
+version = "1.0.2"
 edition = "2021"
 rust-version = "1.87"
 publish = false
@@ -47,3 +47,7 @@ strip = true
 opt-level = 3
 [profile.release.package.dotany-sound-encode]
 opt-level = 3
+
+[features]
+# the tests' ways into the program (`dotany_base::testing`), built only for them: never in a released program
+test-hooks = ["dotany-base/test-hooks"]

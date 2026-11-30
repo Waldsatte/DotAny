@@ -46,7 +46,7 @@
 //!
 //! Tests: `DOTANY_UPDATE_URL` points at a release served on this computer (http://127.0.0.1:…/, nothing else is taken;
 //! several, comma-separated, stand for several places in that order),
-//! and only together with it `DOTANY_UPDATE_TEST_KEY` adds a test key; `DOTANY_UPDATE_LAUNCHED` names a file where the
+//! and only together with it, in a build for tests (`dotany_base::TEST_BUILD`), `DOTANY_UPDATE_TEST_KEY` adds a test key; `DOTANY_UPDATE_LAUNCHED` names a file where the
 //! installer's command line is written as it starts.
 
 use crate::net::{self, Fail, Url};
@@ -210,8 +210,11 @@ impl Source {
             let bases = PLACES.iter().map(|p| p.to_string()).collect();
             return Source { bases, local: false, keys, quick: net::QUICK };
         };
-        if let Ok(k) = std::env::var("DOTANY_UPDATE_TEST_KEY") {
-            keys.push(k);
+        // a test's own key, in a build made for tests alone: a released DotAny trusts TRUSTED_KEYS and nothing else
+        if dotany_base::TEST_BUILD {
+            if let Ok(k) = std::env::var("DOTANY_UPDATE_TEST_KEY") {
+                keys.push(k);
+            }
         }
         Source { bases, local: true, keys, quick: net::QUICK }
     }

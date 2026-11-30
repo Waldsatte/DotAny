@@ -145,6 +145,18 @@ mountWindowControls(winBox, winBox, []);
 // the converter's small window has nothing to fill a screen with
 // (on the Mac the system draws the window's buttons, so there are none of the family's to take away)
 if (solo) ['#winMax', '#winRestore'].forEach((s) => winBox.querySelector(s)?.remove());
+// Windows: the main window's close button puts DotAny in the notification area, where it keeps running (its menu's
+// Quit DotAny ends it). Heard before the button's own close; Alt+F4 and the taskbar's Close still end DotAny
+if (!solo && platform !== 'mac')
+  winBox.querySelector('#winClose')?.addEventListener(
+    'click',
+    (e) => {
+      e.stopImmediatePropagation();
+      sound();
+      hub.toTray().then((kept) => kept || be.windowControl('close'));
+    },
+    true
+  );
 // the empty parts of the window move it, and a right click there is the window's own menu
 [rail, railName, navBox, railGap, mainEl, pageIn].forEach((e) => e.setAttribute('data-tauri-drag-region', ''));
 addEventListener('contextmenu', (e) => {
@@ -2239,6 +2251,14 @@ function applyLang() {
     });
   }
   [rail, winBox, drop2, ask, appearance, soundPage, language, about, langMenu].forEach(translate);
+  if (!solo && platform !== 'mac')
+    hub.trayWords({
+      open: T('打开 DotAny'),
+      check: T('检查更新'),
+      update: T('更新'),
+      quit: T('退出 DotAny'),
+      ready: T('新版本已就绪'),
+    });
   if (startSection) [startSection, menuSection].forEach(translate);
   renderAbout();
   syncReady();

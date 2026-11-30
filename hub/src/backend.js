@@ -33,6 +33,10 @@ export const updateGet = (tool) => invoke('update_get', { tool: tool || null });
 // the new version downloaded and checked by itself (state 'ready') goes in; and whether a newer
 // version is downloaded by itself (Auto-download updates)
 export const updateInstall = () => invoke('update_install');
+// Windows' notification area (src-tauri/src/tray.rs): its words in the person's language, and the main window put
+// there by its close button (false when it can't be: then the window closes as before)
+export const trayWords = (words) => invoke('hub_tray_words', { words });
+export const toTray = () => invoke('hub_to_tray');
 /** Once per version, while an update is ready: the system's notification, in these words. */
 export const updateNotify = (title, body) => invoke('update_notify', { title, body });
 export const autoDownload = (on) => (on == null ? invoke('auto_download_get') : invoke('auto_download_set', { on }));

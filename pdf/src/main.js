@@ -443,10 +443,70 @@ async function pump() {
     if (gen === pumpGen) pumping = false;
   }
 }
+// While paragraphs on a page of a PDF are edited, the page is drawn as the save would write it (previewPage): the
+// old words gone with the lines, fills and pictures around them untouched, the new words in their fonts. Asked for a
+// moment after the last change; until it comes, the window's own cover and words stand in (drawMarks)
+const previewSig = (pg) =>
+  JSON.stringify(
+    pg.marks
+      .filter((m) => m.t === 'edit')
+      .map((m) => [m === openMark ? 'open' : blockSig(m), m.ox, m.oy, m.w, m.fonts, m.stroke, m.tc, m.tw])
+  );
+function previewSoon(pg) {
+  clearTimeout(pg.pvT);
+  pg.pvT = setTimeout(() => preview(pg), 150);
+}
+async function preview(pg) {
+  if (pg.gone || !pg.src.doc || pg.src.sid < 0 || !pg.src.n || pg.marks.some((m) => m.t === 'redact')) return;
+  const sig = previewSig(pg);
+  if (sig === pg.pvSig) return;
+  pg.pvSig = sig;
+  const edits = pg.marks.filter((m) => m.t === 'edit'),
+    gen = (pg.pvGen = (pg.pvGen || 0) + 1);
+  if (!edits.length) return showPreview(pg, null, null);
+  const shows = new Map(edits.map((m) => [m, m === openMark ? 'open' : blockSig(m)])),
+    marks = edits.map((m) => (m === openMark ? { ...markOut(m), lines: [] } : markOut(m))),
+    plan = {
+      pages: [{ src: pg.src.sid, n: pg.src.n, w: pg.w, h: pg.h, vt: pg.vt, rot: 0, blank: false, marks }],
+      fields: [],
+      size: 'same',
+    };
+  try {
+    await fontsReady(plan);
+    const bytes = await own.previewPage(plan);
+    if (gen !== pg.pvGen || pg.gone) return;
+    const doc = await pdfjs.getDocument({
+      data: new Uint8Array(bytes),
+      password: password || undefined,
+      isEvalSupported: false,
+      enableXfa: false,
+      verbosity: 0,
+      cMapUrl: new URL('./cmaps/', import.meta.url).href,
+      cMapPacked: true,
+      standardFontDataUrl: new URL('./standard_fonts/', import.meta.url).href,
+      useSystemFonts: false,
+      disableFontFace: false,
+    }).promise;
+    if (gen !== pg.pvGen || pg.gone) return doc.destroy();
+    showPreview(pg, doc, shows);
+  } catch {
+    // the window's own cover and words stay
+    pg.pvSig = '';
+  }
+}
+function showPreview(pg, doc, shows) {
+  if (pg.pvDoc && pg.pvDoc !== doc) pg.pvDoc.destroy();
+  pg.pvDoc = doc;
+  pg.pvShows = shows;
+  // drawn again, from it; the page as it is drawn now stays until then
+  pg.canvasKey = '';
+  pump();
+}
 async function draw(pg) {
   const z = needZ(pg),
     key = paperKey(),
     c = el('canvas', 'pg-c');
+  pg.drawingShows = null;
   c.width = Math.max(1, Math.round(pg.w * z));
   c.height = Math.max(1, Math.round(pg.h * z));
   if (pg.src.blank) {
@@ -457,8 +517,11 @@ async function draw(pg) {
     const g = c.getContext('2d');
     g.drawImage(pg.src.img, 0, 0, c.width, c.height);
   } else {
-    const page = await pg.src.doc.getPage(pg.src.n),
+    const pv = pg.pvDoc,
+      shows = pg.pvShows,
+      page = await (pv ? pv.getPage(1) : pg.src.doc.getPage(pg.src.n)),
       vp = page.getViewport({ scale: z });
+    pg.drawingShows = pv ? shows : null;
     // annotations are drawn with the page (highlights and notes other programs made); form fields are the window's own
     await page.render({
       canvasContext: c.getContext('2d'),
@@ -469,7 +532,8 @@ async function draw(pg) {
       pageColors: key === 'dim' && !mac ? NIGHT_PAPER : null,
     }).promise;
     if (key === 'dim' && mac) nightPaper(c);
-    if (!pg.tlDone) await buildText(pg, page);
+    // the words to select and find are the file's own, not the preview's
+    if (!pg.tlDone) await buildText(pg, pv ? await pg.src.doc.getPage(pg.src.n) : page);
   }
   // another file was opened while this page was being drawn: its drawing is dropped, the page and its file are gone
   if (pg.gone) {
@@ -486,6 +550,11 @@ async function draw(pg) {
   pg.canvas = c;
   pg.canvasZ = z;
   pg.canvasKey = pg.drawnKey = key;
+  // what of the edits this drawing shows, so drawMarks lays nothing over them
+  if ((pg.shown || null) !== (pg.drawingShows || null)) {
+    pg.shown = pg.drawingShows || null;
+    drawMarks(pg);
+  }
   pg.failed = '';
   drawn.add(pg);
   standIn(pg);
@@ -1036,23 +1105,23 @@ const svgEl = (t, attrs, parent) => {
   return e;
 };
 function drawMarks(pg) {
+  if (pg.pvDoc || pg.marks.some((m) => m.t === 'edit')) previewSoon(pg);
   pg.svg.textContent = '';
   for (const m of pg.marks) {
     if (m === editing) continue;
     if (m.t === 'edit') {
-      svgEl('rect', { x: m.ox - 1, y: m.oy - 1, width: m.ow + 2, height: m.oh + 3, class: 'm-cover' }, pg.svg);
+      // the page as drawn (previewPage) may already show it: as it is now, or opened (its old words gone, nothing in
+      // their place); otherwise the old words are covered and the new ones drawn over them, until it does
+      const inPage = pg.shown && pg.shown.get(m),
+        now = m === openMark ? 'open' : blockSig(m);
+      if (inPage === now) continue;
+      if (inPage !== 'open')
+        svgEl('rect', { x: m.ox - 1, y: m.oy - 1, width: m.ow + 2, height: m.oh + 3, class: 'm-cover' }, pg.svg);
       if (m !== openMark) {
         const f = svgEl('foreignObject', { x: m.x, y: m.y, width: m.w + 2, height: m.h + m.lh }, pg.svg),
           d = el('div', 'm-edit');
         d.textContent = m.text;
-        Object.assign(d.style, {
-          fontSize: m.size + 'px',
-          lineHeight: m.lh + 'px',
-          fontFamily: blockFont(m),
-          fontWeight: m.bold ? 700 : 400,
-          color: m.color,
-          textAlign: m.justify ? 'justify' : 'left',
-        });
+        Object.assign(d.style, editStyle(m), { color: m.color });
         f.appendChild(d);
       }
       continue;
@@ -1175,6 +1244,18 @@ async function readBlocks(pg) {
     vp = page.getViewport({ scale: 1 }),
     tc = await page.getTextContent({ disableNormalization: true });
   await page.getOperatorList();
+  // a table's lines and other rules on the page: words on either side of one are never one paragraph (a table's column
+  // would otherwise read as one, its cells as its lines)
+  const rules = await own.pageRules(pg.src.sid, pg.src.n, pg.vt || [], pg.h).catch(() => []);
+  const ruleBetween = (k, l) =>
+    rules.some(
+      (r) =>
+        // below the first line's words and their underline, above the next line's words
+        r[1] > k.lastBase + k.size * 0.35
+        && r[1] < l.base - l.h * 0.7
+        && r[0] < Math.min(l.right, k.x + k.w)
+        && r[2] > Math.max(l.x, k.x)
+    );
   const items = tc.items
     .filter((i) => i.str)
     .map((i) => {
@@ -1207,6 +1288,7 @@ async function readBlocks(pg) {
         && l.x < k.x + k.w
         && l.right > k.x
         && Math.abs(l.x - k.x) < l.h * 2.5
+        && !ruleBetween(k, l)
         && !blocks.some((o) => o !== k && o.lastBase > k.lastBase && o.lastBase < l.base)
       );
     });
@@ -1326,11 +1408,68 @@ function markFor(pg, src) {
     bold: src.bold,
     color: src.color,
     justify: src.lines > 1,
+    // the first line's baseline on the page, where the words go back
+    base: src.firstBase,
   };
   pg.marks.unshift(x);
+  settle(x);
   return x;
 }
+// The paragraph placed so its first line's baseline, as the words are laid out now (their fonts' own heights), is the
+// original's: the words go back on the line they came from
+function settle(x) {
+  const l = blockLines(x)[0];
+  if (l && x.base != null) x.y += x.base - l.y;
+}
 const blockFont = (x) => (x.serif ? "'Noto Serif SC', serif" : 'var(--font-text)');
+// An edited paragraph's words: first the computer's own fonts that stand for the ones it was written in (read from the
+// page by paragraphStyle), then the family's; the spacing and the heavier stroke the original had. The save writes them
+// the same way (save.rs), so the lines break where they break here. No kerning and no ligatures: the file has neither
+const editFont = (x) =>
+  (x.fonts && x.fonts.length ? x.fonts.map((f) => `'${f}'`).join(', ') + ', ' : '') + blockFont(x);
+const editStyle = (x) => ({
+  fontSize: x.size + 'px',
+  lineHeight: x.lh + 'px',
+  fontFamily: editFont(x),
+  fontWeight: x.bold ? 700 : 400,
+  fontSynthesis: 'none',
+  letterSpacing: (x.tc || 0) + 'px',
+  wordSpacing: (x.tw || 0) + 'px',
+  webkitTextStroke: x.stroke ? `${x.stroke}px ${x.color}` : '',
+  fontKerning: 'none',
+  fontVariantLigatures: 'none',
+  textAlign: x.justify ? 'justify' : 'left',
+});
+// How the paragraph was written, read from its page: its fonts, size, colour, spacing and weight, in place of what the
+// window guessed from how it looks. True when it changed
+async function styleMark(pg, x) {
+  if (x.styled || !pg.src.doc || pg.src.sid < 0 || !pg.src.n) return false;
+  x.styled = true;
+  let s = null;
+  try {
+    [s] = await own.paragraphStyle(pg.src.sid, pg.src.n, pg.vt || [], pg.h, [
+      { x: x.ox, y: x.oy, w: x.ow, h: x.oh, text: x.text },
+    ]);
+  } catch {
+    /* the guesses stay */
+  }
+  if (!s || pg.gone) return false;
+  // the first line stays on the baseline it has now (the original's, or where it was moved to)
+  const was = (blockLines(x)[0] || {}).y;
+  Object.assign(x, {
+    fonts: s.fonts,
+    size: s.size,
+    color: s.color,
+    bold: s.bold,
+    boldFace: s.bold_face,
+    stroke: s.stroke,
+    tc: s.tc,
+    tw: s.tw,
+  });
+  const now = (blockLines(x)[0] || {}).y;
+  if (was != null && now != null) x.y += was - now;
+  return true;
+}
 // the words a block replaced can't be selected or found any more
 function syncGone(pg) {
   const cuts = pg.marks.filter((x) => x.t === 'edit');
@@ -1382,12 +1521,16 @@ function drawBlockBar() {
   const setSize = (v) => {
     v = clamp(v, 6, 48);
     x.lh = (x.lh * v) / x.size;
+    // a stroke that makes a face heavier grows with the words
+    if (x.stroke) x.stroke = (x.stroke * v) / x.size;
     x.size = v;
     size.textContent = Math.round(v) + ' pt';
     tweak();
   };
   const bold = btn('blockBold', 'bold', '加粗', (c) => {
     x.bold = !x.bold;
+    // one of the computer's fonts without a bold face (宋体) is drawn heavier with a stroke, as the save writes it
+    if (x.fonts && x.fonts.length && !x.boldFace) x.stroke = x.bold ? x.size * 0.03 : 0;
     c.setAttribute('aria-pressed', String(x.bold));
     tweak();
   });
@@ -1456,12 +1599,8 @@ function fitBlock() {
     left: x.x + 'px',
     top: x.y + 'px',
     width: x.w + 2 + 'px',
-    fontSize: x.size + 'px',
-    lineHeight: x.lh + 'px',
-    fontFamily: blockFont(x),
-    fontWeight: x.bold ? 700 : 400,
+    ...editStyle(x),
     color: x.color,
-    textAlign: x.justify ? 'justify' : 'left',
     height: 'auto',
   });
   blockBox.style.height = blockBox.scrollHeight + 'px';
@@ -1484,6 +1623,16 @@ function openBlock(pg, src) {
   drawBlockBar();
   placeBlockBar();
   blockBar.classList.add('on');
+  const x = openMark;
+  styleMark(pg, x).then((changed) => {
+    if (!changed || openMark !== x) return;
+    // the paragraph as it really was is where an unchanged one starts from
+    if (openNew) openWas = blockSig(x);
+    fitBlock();
+    drawMarks(pg);
+    drawBlockBar();
+    placeBlockBar();
+  });
   setTimeout(() => {
     blockBox.focus();
     blockBox.setSelectionRange(blockBox.value.length, blockBox.value.length);
@@ -1682,6 +1831,10 @@ list.addEventListener('pointermove', (e) => {
       drag.m = markFor(drag.pg, drag.src);
       drag.ox = drag.m.x;
       drag.oy = drag.m.y;
+      // a paragraph moved without being opened is written back in its own fonts too
+      const moved = drag.m,
+        on = drag.pg;
+      styleMark(on, moved).then((changed) => changed && drawMarks(on));
     }
     drag.m.x = drag.ox + p.x - drag.sx;
     drag.m.y = drag.oy + p.y - drag.sy;
@@ -3288,7 +3441,9 @@ async function pagePicture(pg, k, { white = true } = {}) {
       g.fillStyle = '#FFFFFF';
       g.fillRect(m.ox - 1, m.oy - 1, m.ow + 2, m.oh + 3);
       g.fillStyle = m.color;
-      g.font = `${m.bold ? 700 : 400} ${m.size}px ${m.serif ? "'Noto Serif SC', serif" : ff}`;
+      g.font = `${m.bold ? 700 : 400} ${m.size}px ${m.fonts && m.fonts.length ? editFont(m) : m.serif ? "'Noto Serif SC', serif" : ff}`;
+      g.letterSpacing = (m.tc || 0) + 'px';
+      g.wordSpacing = (m.tw || 0) + 'px';
       g.textBaseline = 'alphabetic';
       for (const l of blockLines(m)) g.fillText(l.text, l.x, l.y);
     }
@@ -3311,14 +3466,7 @@ const blobOf = (c, type, q) => new Promise((ok) => c.toBlob(ok, type, q));
 // file has the same lines in the same places
 const meter = el('div', 'm-edit m-measure');
 function blockLines(m) {
-  Object.assign(meter.style, {
-    width: m.w + 2 + 'px',
-    fontSize: m.size + 'px',
-    lineHeight: m.lh + 'px',
-    fontFamily: blockFont(m),
-    fontWeight: m.bold ? 700 : 400,
-    textAlign: m.justify ? 'justify' : 'left',
-  });
+  Object.assign(meter.style, { width: m.w + 2 + 'px', ...editStyle(m) });
   meter.textContent = m.text;
   document.body.appendChild(meter);
   const node = meter.firstChild,
@@ -3505,6 +3653,10 @@ function markOut(m) {
       serif: !!m.serif,
       color: m.color,
       lines: blockLines(m),
+      fonts: m.fonts || [],
+      stroke: m.stroke || 0,
+      tc: m.tc || 0,
+      tw: m.tw || 0,
     };
   return null;
 }

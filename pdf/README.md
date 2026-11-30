@@ -58,8 +58,9 @@ by `shared/scripts/notices.mjs`. The Mac's application and its `Info.plist` and 
 - `app.rs`: what makes PDF itself (`TOOL`), what each window holds (its open file, the PDFs and pictures added to it,
   the pictures its page drew for a save), and the commands the page calls.
 - `save.rs`: writing the PDF with [lopdf](https://crates.io/crates/lopdf) from the plan the page sends.
-  `textcut.rs`: taking a changed paragraph's old words out of a page's content. `embed.rs`: new words in the family's
-  fonts, embedded as subsets. `shrink.rs`: the smaller sizes. `docx.rs`: Word. `geom.rs`: PDF's matrices.
+  `textcut.rs`: taking a changed paragraph's old words out of a page's content. `restyle.rs`: how a paragraph was
+  written (its fonts, size, colour, spacing) and where a page's rules are. `fontnames.rs`: which of the computer's own
+  fonts stands for a paragraph's font. `embed.rs`: new words in that font or the family's, embedded as subsets. `shrink.rs`: the smaller sizes. `docx.rs`: Word. `geom.rs`: PDF's matrices.
 
 **Shared with the rest of DotAny:** `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent
 files, the watcher that notices when another program changes the file, fonts and the platform layer.
@@ -86,9 +87,12 @@ file, written whole, in which nothing that no page uses is left. A file that was
 again.
 
 **Changed paragraphs.** Paragraphs are worked out from where each word sits (same size, close together, overlapping
-sideways). A changed paragraph's old words are cut out of the page's content, everything after them on the line staying
-put, and the new words are drawn on top in the family's fonts, embedded as subsets with a ToUnicode map so they can be
-found and copied again.
+sideways), never across a rule such as a table's line, so each cell is a paragraph of its own. A changed paragraph's
+old words are cut out of the page's content, everything after them on the line staying put, and the new words are
+drawn on top with the size, colour, spacing and weight read from the page, in the computer's own font that the
+paragraph's font names (or one of the same kind), else in the family's; either way embedded as a subset with a
+ToUnicode map so they can be found and copied again. While a paragraph is edited, its page is shown as the save will
+write it.
 
 **Redactions.** A page with a redaction is drawn whole as a picture (200 dots to the inch) with the covered part black,
 and that picture replaces the page: its content, annotations and fields go, and so does the document's tagged
@@ -115,8 +119,9 @@ and words, and keeps a small picture of itself for the moment it takes to be dra
 
 - **Windows.** Each PDF opens in a program of its own, with one window. The window has no system title bar: the page
   draws the top bar and its buttons. `windows-app-manifest.xml` declares Windows 10 and 11 support, which Windows
-  requires before it shows the snap layouts over the maximise button. A serif paragraph is written in Noto Serif SC
-  when Windows has it installed; otherwise in Stack Sans and HarmonyOS Sans SC, like the rest.
+  requires before it shows the snap layouts over the maximise button. The computer's own fonts an edited paragraph is written in are
+  Windows'; a serif paragraph with none of them is written in Noto Serif SC when Windows has it installed, otherwise in
+  Stack Sans and HarmonyOS Sans SC.
 - **The Mac.** One program shows each PDF in a window of its own. Two fingers on a trackpad scroll the pages with the
   system's momentum, a pinch zooms about the fingers, and smart zoom (a two-finger double tap) fits the page's width and
   goes back to the earlier zoom. WebKit's canvas has no colour filter, so the page's night colours (when paper dimming

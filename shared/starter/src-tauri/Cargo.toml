@@ -32,3 +32,7 @@ opt-level = "s"
 # still ends it, and a lock the command held stays poisoned (shared/README.md, "A panic and the locks")
 panic = "unwind"
 strip = true
+
+[features]
+# the tests' ways into the program (`dotany_base::testing`), built only for them: never in a released program
+test-hooks = ["dotany-base/test-hooks"]

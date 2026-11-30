@@ -29,7 +29,7 @@ impl Gate {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn from_env() -> Option<Gate> {
         Gate::new(
-            std::env::var_os("DOTANY_TEST").is_some(),
+            crate::testing(),
             std::env::var("DOTANY_TEST_PORT").ok().as_deref(),
             std::env::var("DOTANY_TEST_TOKEN").ok().as_deref(),
         )

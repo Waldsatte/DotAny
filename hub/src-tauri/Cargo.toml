@@ -1,6 +1,6 @@
 [package]
 name = "dotany-hub"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 rust-version = "1.80"
 publish = false
@@ -20,7 +20,8 @@ tauri-build = { version = "2", features = [] }
 # the family's part: settings, the shared recent list, fonts, the platform layer and the window
 [dependencies]
 dotany-base = { path = "../../shared/rust" }
-tauri = { version = "2", features = [] }
+# tray-icon: DotAny in Windows' notification area (src/tray.rs)
+tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = { version = "0.15", default-features = false, features = ["common-controls-v6"] }
@@ -37,6 +38,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Networking_WinHttp",
   "Win32_Security",
+  "Win32_System_LibraryLoader",
   "Win32_Storage_FileSystem",
   "Win32_System_Registry",
   "Win32_System_Threading",
@@ -61,3 +63,7 @@ lto = true
 opt-level = "s"
 panic = "unwind"
 strip = true
+
+[features]
+# the tests' ways into the program (`dotany_base::testing`), built only for them: never in a released program
+test-hooks = ["dotany-base/test-hooks"]

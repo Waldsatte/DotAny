@@ -18,7 +18,7 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 fn testing() -> bool {
-    std::env::var_os("DOTANY_TEST").is_some()
+    dotany_base::testing()
 }
 
 /// A key from the environment, else the real one; in a test without one, a harmless key of our own.

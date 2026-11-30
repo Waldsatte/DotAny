@@ -1388,7 +1388,7 @@ fn open_from_menu(app: &AppHandle, front: Option<WebviewWindow>) {
 /// answer (nothing in it: Cancel).
 /// Unset, or the file saying SHOW, the real panel shows, as for a person.
 fn test_answer(var: &str) -> Option<Option<PathBuf>> {
-    std::env::var_os("DOTANY_TEST")?;
+    crate::testing().then_some(())?;
     let file = std::env::var_os(var)?;
     let said = std::fs::read_to_string(file).unwrap_or_default();
     let said = said.trim();

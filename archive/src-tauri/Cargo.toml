@@ -1,6 +1,6 @@
 [package]
 name = "dotany-archive"
-version = "1.0.0"
+version = "1.0.2"
 edition = "2021"
 rust-version = "1.87"
 publish = false
@@ -48,3 +48,7 @@ lto = true
 opt-level = "s"
 panic = "unwind"
 strip = true
+
+[features]
+# the tests' ways into the program (`dotany_base::testing`), built only for them: never in a released program
+test-hooks = ["dotany-base/test-hooks"]

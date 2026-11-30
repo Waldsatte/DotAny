@@ -532,7 +532,7 @@ fn save_as(window: WebviewWindow, state: State<AppState>, path: String, request:
 /// What every window's page finds besides the family's own: a test may ask for films that don't start playing as they
 /// open, so its pictures hold still.
 fn page_extra() -> serde_json::Value {
-    let test = std::env::var_os("DOTANY_TEST").is_some();
+    let test = dotany_base::testing();
     let still = test && std::env::var_os("DOTANY_VIDEO_TEST_STILL").is_some_and(|v| !v.is_empty());
     serde_json::json!({ "still": still })
 }

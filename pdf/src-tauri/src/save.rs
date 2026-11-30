@@ -108,6 +108,18 @@ pub enum Mark {
         serif: bool,
         color: String,
         lines: Vec<Line>,
+        /// the computer's own fonts that stand for the paragraph's (`paragraph_style`), tried before the family's
+        #[serde(default)]
+        fonts: Vec<String>,
+        /// the line width the words are stroked with as well as filled, to make a face without a bold one heavier the
+        /// way the original was; 0 for none
+        #[serde(default)]
+        stroke: f32,
+        /// the original's character and word spacing, in the page's units
+        #[serde(default)]
+        tc: f32,
+        #[serde(default)]
+        tw: f32,
     },
     /// burned into the page's picture by the window; nothing to do here
     #[serde(rename = "redact")]
@@ -316,6 +328,15 @@ impl Work<'_> {
     }
 }
 
+/// How words are spread: the computer's own fonts to try first, and the character and word spacing (as CSS's
+/// letter-spacing and word-spacing, which the window shows them with).
+#[derive(Default, Clone, Copy)]
+struct Spread<'a> {
+    first: &'a [usize],
+    tc: f32,
+    tw: f32,
+}
+
 /// Text in the window's coordinates (y down) at a baseline, in one or more fonts. Justified lines spread their spaces.
 fn text_ops(
     fonts: &mut Fonts,
@@ -326,10 +347,26 @@ fn text_ops(
     text: &str,
     justify_to: Option<f32>,
 ) -> (String, Vec<embed::Run>) {
-    let runs = fonts.runs(style, text);
-    let natural: f32 = runs.iter().flat_map(|r| r.adv.iter()).sum::<f32>() * size;
+    spread_ops(fonts, style, size, x, y, text, justify_to, Spread::default())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spread_ops(
+    fonts: &mut Fonts,
+    style: Style,
+    size: f32,
+    x: f32,
+    y: f32,
+    text: &str,
+    justify_to: Option<f32>,
+    spread: Spread,
+) -> (String, Vec<embed::Run>) {
+    let runs = fonts.runs_with(spread.first, style, text);
     let gaps: usize = runs.iter().flat_map(|r| r.chars.iter()).filter(|c| **c == ' ').count();
     let total_chars: usize = runs.iter().map(|r| r.chars.len()).sum();
+    let natural: f32 = runs.iter().flat_map(|r| r.adv.iter()).sum::<f32>() * size
+        + spread.tc * total_chars as f32
+        + spread.tw * gaps as f32;
     let extra = match justify_to {
         Some(w) if w > natural && total_chars > 1 => {
             if gaps > 0 {
@@ -340,11 +377,17 @@ fn text_ops(
         }
         _ => 0.0,
     };
+    // a justified line spreads its spaces, or its characters when it has none; word spacing goes on every space (Tw
+    // itself only reaches a one-byte space, and these fonts have two-byte codes)
+    let (per_space, per_char) = if gaps > 0 { (extra + spread.tw, 0.0) } else { (spread.tw, extra) };
     let mut s = format!("BT 1 0 0 -1 {} {} Tm ", fmt(x), fmt(y));
+    if spread.tc != 0.0 {
+        s.push_str(&format!("{} Tc ", fmt(spread.tc)));
+    }
     let mut seen = 0usize;
     for r in &runs {
         s.push_str(&format!("/{} {} Tf ", String::from_utf8_lossy(&Fonts::res_name(r.font)), fmt(size)));
-        if extra == 0.0 {
+        if per_space == 0.0 && per_char == 0.0 {
             s.push_str(&hex_str(&r.gids));
             s.push_str(" Tj ");
         } else {
@@ -353,12 +396,16 @@ fn text_ops(
                 s.push_str(&hex_str(&[*g]));
                 seen += 1;
                 let space = r.chars[k] == ' ';
-                if (gaps > 0 && space) || (gaps == 0 && seen < total_chars) {
-                    s.push_str(&format!(" {} ", fmt(-extra * 1000.0 / size)));
+                let add = if space { per_space } else { 0.0 } + if seen < total_chars { per_char } else { 0.0 };
+                if add != 0.0 {
+                    s.push_str(&format!(" {} ", fmt(-add * 1000.0 / size)));
                 }
             }
             s.push_str("] TJ ");
         }
+    }
+    if spread.tc != 0.0 {
+        s.push_str("0 Tc ");
     }
     s.push_str("ET\n");
     (s, runs)
@@ -586,7 +633,7 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
         };
         let cut = textcut::cut(&w.doc, &content, &fonts, &inside, rects.len());
         let found = match cut {
-            Some((bytes, found)) => {
+            Some((bytes, found, _)) => {
                 let mut s = Stream::new(dictionary! {}, bytes);
                 let _ = s.compress();
                 let id = w.add(s);
@@ -596,7 +643,9 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
             None => vec![0; rects.len()],
         };
         for (k, m) in edits.iter().enumerate() {
-            let Mark::Edit { ox, oy, ow, oh, size, bold, serif, color, lines } = m else { continue };
+            let Mark::Edit { ox, oy, ow, oh, size, bold, serif, color, lines, fonts, stroke, tc, tw } = m else {
+                continue;
+            };
             // words the content didn't give up (inside a form, say) are covered the way the window covers them
             if found[k] == 0 {
                 overlay.push_str(&format!(
@@ -609,12 +658,27 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
                 ));
             }
             let style = Style { bold: *bold, serif: *serif };
-            overlay.push_str(&color_ops(rgb(color), false));
+            // the computer's own fonts first, those without Chinese characters before those with them, as a page's CSS
+            // font list falls through them
+            let mut first: Vec<(usize, bool)> = Vec::new();
+            for f in fonts {
+                if let (Some((i, _)), Some(t)) = (w.fonts.system(f, *bold), crate::fontnames::target(f)) {
+                    first.push((i, t.cjk));
+                }
+            }
+            first.sort_by_key(|(_, cjk)| *cjk);
+            let first: Vec<usize> = first.into_iter().map(|(i, _)| i).collect();
+            let c = rgb(color);
+            overlay.push_str("q ");
+            overlay.push_str(&color_ops(c, false));
+            if *stroke > 0.0 {
+                overlay.push_str(&format!("{}2 Tr {} w ", color_ops(c, true), fmt(*stroke)));
+            }
             for l in lines {
                 if l.text.trim().is_empty() {
                     continue;
                 }
-                let (ops, runs) = text_ops(
+                let (ops, runs) = spread_ops(
                     &mut w.fonts,
                     style,
                     *size,
@@ -622,10 +686,12 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
                     l.y,
                     l.text.trim_end(),
                     if l.justify { Some(l.width) } else { None },
+                    Spread { first: &first, tc: *tc, tw: *tw },
                 );
                 overlay.push_str(&ops);
                 fonts_used.extend(runs);
             }
+            overlay.push_str("Q\n");
         }
     }
 

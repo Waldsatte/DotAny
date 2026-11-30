@@ -20,6 +20,14 @@ export const fontsHeld = () => invoke('fonts_held');
 /** The file a plan makes: its size, then written. */
 export const estimatePdf = (plan) => invoke('estimate_pdf', { plan: JSON.stringify(plan) });
 export const savePdf = (path, plan) => invoke('save_pdf', { path, plan: JSON.stringify(plan) });
+/** How the paragraphs about to be edited on page `page` of PDF `src` (0: the open file) were written: [{ fonts, size,
+ * color, bold, bold_face, stroke, tc, tw } | null], one per paragraph ({ x, y, w, h, text } in the page's coordinates
+ * at scale 1). */
+export const paragraphStyle = (src, page, vt, h, paras) => invoke('paragraph_style', { src, page, vt, h, paras });
+/** The page's horizontal rules, [x0, y, x1, thickness] in its coordinates at scale 1: no paragraph spans one. */
+export const pageRules = (src, page, vt, h) => invoke('page_rules', { src, page, vt, h });
+/** One page as a save would write it, as a PDF of its own (ArrayBuffer): the plan of a save with that one page. */
+export const previewPage = (plan) => invoke('preview_page', { plan: JSON.stringify(plan) });
 export const saveDocx = (path, book) => invoke('save_docx', { path, book: JSON.stringify(book) });
 /** A picture of a page, written whole. */
 export const saveBytes = (path, bytes) => invoke('save_bytes', bytes, { headers: { path: encodeURIComponent(path) } });

@@ -41,7 +41,7 @@ pub fn answer() -> Answer {
 pub fn allowed() -> bool {
     let now = answer();
     // a test says what the system answered, and may ask that nobody be asked: no question is left on the screen
-    let test = std::env::var_os("DOTANY_TEST").is_some();
+    let test = dotany_base::testing();
     if test {
         eprintln!("microphone: {now:?}");
     }

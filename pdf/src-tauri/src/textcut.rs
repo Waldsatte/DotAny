@@ -2,6 +2,9 @@
 //! followed through the content, each string's place on the page worked out, and a string whose middle falls inside a
 //! paragraph being replaced is swapped for a plain move of the same width. Everything after it on the line stays exactly
 //! where it was; nothing else in the content changes.
+//!
+//! On the way it notes how each paragraph's words were written (`Seen`): the fonts, and the first word's size, spacing,
+//! colour and stroke, so that new words go back in the same way.
 
 use crate::geom::Mat;
 use lopdf::content::{Content, Operation};
@@ -164,20 +167,72 @@ struct TextState {
     tfs: f32,
     rise: f32,
     font: Vec<u8>,
+    /// the fill colour, as RGB from 0 to 1, and how many numbers `sc`/`scn` give in the current colour space
+    fill: [f32; 3],
+    fill_n: usize,
+    /// the text rendering mode (2: filled and stroked, which is how a face without a bold one is made heavier) and
+    /// the line width
+    tr: i32,
+    lw: f32,
 }
 
+/// How a paragraph's words were written, in the page's user space (which the window's page coordinates share at
+/// scale 1): the first word's size, character and word spacing, fill colour, rendering mode and
+/// line width; and every font the paragraph's words used, with how many strings each wrote, the most first.
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub size: f32,
+    pub tc: f32,
+    pub tw: f32,
+    pub color: [f32; 3],
+    pub tr: i32,
+    pub lw: f32,
+    pub fonts: Vec<(Vec<u8>, usize)>,
+}
+
+fn cmyk(c: f32, m: f32, y: f32, k: f32) -> [f32; 3] {
+    [(1.0 - c) * (1.0 - k), (1.0 - m) * (1.0 - k), (1.0 - y) * (1.0 - k)]
+}
+
+fn color(n: &[f32]) -> Option<[f32; 3]> {
+    match n.len() {
+        1 => Some([n[0]; 3]),
+        3 => Some([n[0], n[1], n[2]]),
+        4 => Some(cmyk(n[0], n[1], n[2], n[3])),
+        _ => None,
+    }
+}
+
+/// What `cut` answers: the new content, how many strings were taken out of each paragraph (by index), and how each
+/// paragraph's words were written.
+pub type Cut = (Vec<u8>, Vec<usize>, Vec<Option<Seen>>);
+
 /// The page's own content and its fonts; `inside` says, for a point in user space, whether it belongs to a paragraph
-/// being replaced. Answers the new content and how many strings were taken out of each paragraph (by index).
+/// being replaced.
 pub fn cut(
     doc: &Document,
     content: &[u8],
     fonts: &Dictionary,
     inside: &dyn Fn(f32, f32) -> Option<usize>,
     blocks: usize,
-) -> Option<(Vec<u8>, Vec<usize>)> {
+) -> Option<Cut> {
     let parsed = Content::decode(content).ok()?;
     let mut cache: HashMap<Vec<u8>, Metrics> = HashMap::new();
-    let mut st = TextState { ctm: Mat::ID, tc: 0.0, tw: 0.0, th: 1.0, tl: 0.0, tfs: 0.0, rise: 0.0, font: Vec::new() };
+    let mut st = TextState {
+        ctm: Mat::ID,
+        tc: 0.0,
+        tw: 0.0,
+        th: 1.0,
+        tl: 0.0,
+        tfs: 0.0,
+        rise: 0.0,
+        font: Vec::new(),
+        fill: [0.0; 3],
+        fill_n: 1,
+        tr: 0,
+        lw: 1.0,
+    };
+    let mut seen: Vec<Option<Seen>> = vec![None; blocks];
     let mut stack: Vec<TextState> = Vec::new();
     let (mut tm, mut tlm) = (Mat::ID, Mat::ID);
     let mut found = vec![0usize; blocks];
@@ -198,6 +253,26 @@ pub fn cut(
                 tm = Mat::ID;
                 tlm = Mat::ID;
             }
+            "g" => st.fill = [f(o, 0); 3],
+            "rg" => st.fill = [f(o, 0), f(o, 1), f(o, 2)],
+            "k" => st.fill = cmyk(f(o, 0), f(o, 1), f(o, 2), f(o, 3)),
+            "cs" => {
+                st.fill_n = match o.first().and_then(|n| n.as_name().ok()) {
+                    Some(b"DeviceGray") | Some(b"G") | Some(b"CalGray") => 1,
+                    Some(b"DeviceCMYK") | Some(b"CMYK") => 4,
+                    _ => 3,
+                };
+                st.fill = [0.0; 3];
+            }
+            "sc" | "scn" => {
+                let n: Vec<f32> = o.iter().filter_map(num).collect();
+                // the numbers say which space they are in when the space is a resource this doesn't read
+                if let Some(c) = color(&n).or_else(|| color(&n[..st.fill_n.min(n.len())])) {
+                    st.fill = c;
+                }
+            }
+            "w" => st.lw = f(o, 0),
+            "Tr" => st.tr = f(o, 0) as i32,
             "Tc" => st.tc = f(o, 0),
             "Tw" => st.tw = f(o, 0),
             "Tz" => st.th = f(o, 0) / 100.0,
@@ -274,6 +349,22 @@ pub fn cut(
                     if let (Some(b), true) = (hit, st.tfs != 0.0 && st.th != 0.0) {
                         found[b] += 1;
                         any_cut = true;
+                        let at = tm.then(&st.ctm).0;
+                        let sx = (at[0] * at[0] + at[1] * at[1]).sqrt();
+                        let sy = (at[2] * at[2] + at[3] * at[3]).sqrt();
+                        let s = seen[b].get_or_insert_with(|| Seen {
+                            size: st.tfs * sy,
+                            tc: st.tc * st.th * sx,
+                            tw: st.tw * st.th * sx,
+                            color: st.fill,
+                            tr: st.tr,
+                            lw: st.lw * st.ctm.scale(),
+                            fonts: Vec::new(),
+                        });
+                        match s.fonts.iter_mut().find(|(f, _)| *f == st.font) {
+                            Some((_, n)) => *n += 1,
+                            None => s.fonts.push((st.font.clone(), 1)),
+                        }
                         kept.push(Object::Real(-w * 1000.0 / (st.tfs * st.th)));
                     } else {
                         kept.push(item.clone());
@@ -310,7 +401,10 @@ pub fn cut(
         out.push(Operation::new("TJ", vec![Object::Array(merged)]));
     }
     let bytes = Content { operations: out }.encode().ok()?;
-    Some((bytes, found))
+    for s in seen.iter_mut().flatten() {
+        s.fonts.sort_by(|a, b| b.1.cmp(&a.1));
+    }
+    Some((bytes, found, seen))
 }
 
 fn items_first(op: &Operation) -> Object {

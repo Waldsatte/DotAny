@@ -8,6 +8,8 @@
 use crate::update::Problem;
 use crate::update::{self, Status};
 use crate::{convert, feedback, system};
+#[cfg(windows)]
+use crate::tray;
 use dotany_base::RunFamily;
 use dotany_base::{Base, Tool, WindowSpec, family, file_name};
 use serde::Serialize;
@@ -166,12 +168,17 @@ pub static TOOL: Tool = Tool {
     on_close: nothing,
 };
 
-/// Where the tools are: beside DotAny, or DOTANY_HUB_TOOLS_DIR for tests.
+/// Where the tools are: beside DotAny, or DOTANY_HUB_TOOLS_DIR in a build for tests (`dotany_base::TEST_BUILD`). A
+/// released DotAny starts programs from its own folder alone.
 fn tools_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("DOTANY_HUB_TOOLS_DIR") {
-        return PathBuf::from(d);
+    if let Some(d) = test_tools_dir() {
+        return d;
     }
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default()
+}
+
+fn test_tools_dir() -> Option<PathBuf> {
+    dotany_base::TEST_BUILD.then(|| std::env::var_os("DOTANY_HUB_TOOLS_DIR")).flatten().map(PathBuf::from)
 }
 
 #[cfg(windows)]
@@ -184,7 +191,7 @@ fn exe_of(m: &Member) -> Option<PathBuf> {
 /// `sibling_tool`); a test's folder holds plain programs.
 #[cfg(not(windows))]
 fn exe_of(m: &Member) -> Option<PathBuf> {
-    if std::env::var_os("DOTANY_HUB_TOOLS_DIR").is_some() {
+    if test_tools_dir().is_some() {
         let p = tools_dir().join(m.exe);
         return p.is_file().then_some(p);
     }
@@ -262,6 +269,38 @@ fn act(app: &AppHandle, args: &[String]) {
             extra: json!({ "view": "main", "hidden": quiet, "place": place }),
         },
     );
+}
+
+/// DotAny's window brought back (the notification area's icon or its Open DotAny), on its Tools page with `tools`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn show_main(app: &AppHandle, tools: Option<()>) {
+    let args: Vec<String> = tools.map(|_| system::TOOLS_LINK.to_string()).into_iter().collect();
+    act(app, &args);
+}
+
+/// Windows: the main window's close button puts DotAny in the notification area (it keeps running; the icon's Quit
+/// DotAny ends it). False when it can't (the converter's window, the Mac, no icon yet): then the window closes as before.
+/// Closing the window any other way (Alt+F4, the taskbar, an installer ending DotAny to update it) still ends DotAny.
+#[tauri::command]
+fn hub_to_tray(window: WebviewWindow) -> bool {
+    #[cfg(windows)]
+    if window.label() == "main" && tray::is_shown(window.app_handle()) {
+        return window.hide().is_ok();
+    }
+    let _ = window;
+    false
+}
+
+/// The notification area's words, in the person's language: the page sends them as it starts and when the language
+/// changes. Nothing on the Mac.
+#[tauri::command]
+fn hub_tray_words(app: AppHandle, words: serde_json::Value) {
+    #[cfg(windows)]
+    if let Ok(w) = serde_json::from_value(words) {
+        tray::set_words(&app, w);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, words);
 }
 
 /// The Mac's notification delegate, on a click: DotAny on its Tools page, as the link does on Windows.
@@ -692,6 +731,28 @@ fn kept_manifest(app: &AppHandle) -> PathBuf {
 fn set_status(app: &AppHandle, s: Status) {
     *app.state::<Updates>().status.lock().unwrap() = s.clone();
     let _ = app.emit("update", s);
+    #[cfg(windows)]
+    tray::status(app);
+}
+
+/// The update's state as it is now (the notification area's icon follows it).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn update_now(app: &AppHandle) -> Status {
+    app.state::<Updates>().status.lock().unwrap().clone()
+}
+
+/// The notification area's second line. Update (there is a newer version): straight in, as the Tools page's Update
+/// does: the downloaded one, or downloaded now and then installed. Check for Updates: DotAny opens on its Tools page,
+/// which shows the check and what it finds.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn tray_update(app: &AppHandle) {
+    let s = update_now(app);
+    if s.state == "ready" || !s.newer.is_empty() {
+        update_get(app.clone(), None);
+    } else {
+        show_main(app, Some(()));
+        run_check(app, false);
+    }
 }
 
 /// The last check's answer, kept with DotAny's settings, read again against what is installed now: within a day of it,
@@ -745,7 +806,7 @@ fn run_check(app: &AppHandle, quiet: bool) -> Status {
 
 /// At most once a day while DotAny runs, starting a little after it does; never in a test unless a test release is set.
 fn daily_check(app: &AppHandle) {
-    if std::env::var_os("DOTANY_TEST").is_some() && std::env::var_os("DOTANY_UPDATE_URL").is_none() {
+    if dotany_base::testing() && std::env::var_os("DOTANY_UPDATE_URL").is_none() {
         return;
     }
     let first = std::env::var("DOTANY_UPDATE_FIRST_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
@@ -956,7 +1017,7 @@ fn login_item_wanted(started_before: bool, runs_from_app: bool) -> bool {
 /// again itself.
 #[cfg(target_os = "macos")]
 fn first_start(app: &AppHandle) {
-    if std::env::var_os("DOTANY_TEST").is_some() && std::env::var_os("DOTANY_TEST_FIRST_START").is_none() {
+    if dotany_base::testing() && std::env::var_os("DOTANY_TEST_FIRST_START").is_none() {
         return;
     }
     let state = app.state::<Base>();
@@ -970,7 +1031,17 @@ fn first_start(app: &AppHandle) {
     dotany_base::settings::store(&state.data_dir, &settings);
 }
 
+/// What the notification area keeps; nothing on the Mac.
+#[cfg(windows)]
+fn tray_state() -> tray::Tray {
+    tray::Tray::default()
+}
+#[cfg(not(windows))]
+fn tray_state() {}
+
 pub fn run() {
+    #[cfg(windows)]
+    tray::allow_dark_menus();
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let data_dir = dotany_base::settings::data_dir(&TOOL);
     let inbox = data_dir.join("inbox");
@@ -1018,6 +1089,7 @@ pub fn run() {
     })
     .manage(Windows::default())
     .manage(Updates::default())
+    .manage(tray_state())
     .invoke_handler(dotany_base::handler![
         hub_tools,
         hub_recents,
@@ -1046,6 +1118,8 @@ pub fn run() {
         update_check,
         update_get,
         update_install,
+        hub_to_tray,
+        hub_tray_words,
         auto_download_get,
         auto_download_set
     ])

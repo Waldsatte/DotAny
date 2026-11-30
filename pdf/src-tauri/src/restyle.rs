@@ -1,0 +1,251 @@
+//! How a paragraph about to be edited was written, read from the page itself rather than guessed from how it looks:
+//! the computer's own fonts that stand for its fonts (`fontnames.rs`), and its size, colour, spacing and weight. The
+//! window shows the new words with these, and the save writes them with the same, so an edited paragraph keeps its
+//! look.
+
+use crate::embed;
+use crate::fontnames::{self, is_cjk};
+use crate::geom::Mat;
+use crate::save::{self, Fail, Source};
+use crate::textcut;
+use lopdf::{Dictionary, Document, Object};
+use serde::{Deserialize, Serialize};
+
+/// A paragraph as the window found it: where its words are, in the window's page coordinates at scale 1, and the words.
+#[derive(Deserialize)]
+pub struct Para {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(default)]
+    pub text: String,
+}
+
+/// The answer for one paragraph. `fonts` are families of the computer's own (as CSS names them too), the one for the
+/// paragraph's Latin letters before the one for its Chinese characters, empty when none stands for its font; sizes and
+/// spacing are in the window's page units.
+#[derive(Serialize, Debug)]
+pub struct ParaStyle {
+    pub fonts: Vec<String>,
+    pub size: f32,
+    pub color: String,
+    pub bold: bool,
+    /// the main font has a bold face of its own; otherwise bold is the regular one stroked heavier
+    pub bold_face: bool,
+    pub stroke: f32,
+    pub tc: f32,
+    pub tw: f32,
+}
+
+/// The PDF read once and kept while the window asks about its pages (a Word export asks about every page): the last
+/// few, known by the bytes the window holds for them. The bytes are kept with it, so they are the same ones while kept.
+fn parsed(src: &Source) -> Result<std::sync::Arc<Document>, Fail> {
+    use std::sync::{Arc, Mutex};
+    type Kept = Vec<(Arc<Vec<u8>>, Arc<Document>)>;
+    static KEPT: Mutex<Kept> = Mutex::new(Vec::new());
+    if let Some((_, d)) =
+        KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _)| Arc::ptr_eq(b, &src.bytes))
+    {
+        return Ok(d.clone());
+    }
+    let d = Arc::new(save::load(src)?);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(b, _)| !Arc::ptr_eq(b, &src.bytes));
+    kept.insert(0, (src.bytes.clone(), d.clone()));
+    kept.truncate(3);
+    Ok(d)
+}
+
+fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
+    doc.dereference(o).map(|(_, o)| o).unwrap_or(o)
+}
+
+/// A font's name and what its descriptor says: serif, fixed pitch, bold.
+fn describe(doc: &Document, font: &Dictionary) -> (String, bool, bool, bool) {
+    let name = font.get(b"BaseFont").ok().and_then(|o| o.as_name().ok()).map(fontnames::decode).unwrap_or_default();
+    // a composite font's descriptor is its descendant's
+    let desc_of = |d: &Dictionary| -> Option<Dictionary> {
+        d.get(b"FontDescriptor").ok().map(|o| deref(doc, o)).and_then(|o| o.as_dict().ok()).cloned()
+    };
+    let desc = desc_of(font).or_else(|| {
+        font.get(b"DescendantFonts")
+            .ok()
+            .map(|o| deref(doc, o))
+            .and_then(|o| o.as_array().ok())
+            .and_then(|a| a.first())
+            .map(|o| deref(doc, o))
+            .and_then(|o| o.as_dict().ok())
+            .and_then(desc_of)
+    });
+    let flags = desc.as_ref().and_then(|d| d.get(b"Flags").ok()).and_then(|o| o.as_i64().ok()).unwrap_or(0);
+    let weight = desc
+        .as_ref()
+        .and_then(|d| d.get(b"FontWeight").ok())
+        .and_then(|o| o.as_float().ok().or_else(|| o.as_i64().ok().map(|i| i as f32)))
+        .unwrap_or(400.0);
+    let bold = fontnames::says_bold(&name) || weight >= 600.0 || flags & (1 << 18) != 0;
+    (name, flags & 2 != 0, flags & 1 != 0, bold)
+}
+
+fn hex(c: [f32; 3]) -> String {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02X}{:02X}{:02X}", b(c[0]), b(c[1]), b(c[2]))
+}
+
+/// Page `n` (from 1) of the open file; `vt` is the window's viewport transform at scale 1 and `h` the page's height,
+/// as a save's plan gives them. One answer per paragraph, None for one whose words weren't found in the page's own
+/// content (inside a form, say).
+pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Result<Vec<Option<ParaStyle>>, Fail> {
+    let doc = parsed(src)?;
+    let page = *doc.get_pages().get(&n).ok_or_else(|| Fail::Other(format!("no page {n}")))?;
+    let to_user = if vt.len() == 6 { Mat::from(vt).invert() } else { Mat([1.0, 0.0, 0.0, -1.0, 0.0, h]) };
+    let to_view = to_user.invert();
+    let content = doc.get_page_content(page);
+    let res = doc
+        .get_dictionary(page)
+        .ok()
+        .and_then(|d| d.get(b"Resources").ok())
+        .map(|o| deref(&doc, o))
+        .and_then(|o| o.as_dict().ok())
+        .cloned()
+        .unwrap_or_default();
+    let fonts = res.get(b"Font").map(|o| deref(&doc, o)).ok().and_then(|o| o.as_dict().ok()).cloned().unwrap_or_default();
+    let inside = |x: f32, y: f32| -> Option<usize> {
+        let (vx, vy) = to_view.apply(x, y);
+        paras.iter().position(|r| vx >= r.x - 1.0 && vx <= r.x + r.w + 1.0 && vy >= r.y - 1.0 && vy <= r.y + r.h + 1.0)
+    };
+    let Some((_, _, seen)) = textcut::cut(&doc, &content, &fonts, &inside, paras.len()) else {
+        return Ok(paras.iter().map(|_| None).collect());
+    };
+    Ok(seen
+        .into_iter()
+        .zip(paras)
+        .map(|(s, p)| {
+            let s = s?;
+            let cjk = p.text.chars().any(is_cjk);
+            let mut families: Vec<&'static str> = Vec::new();
+            let mut bold = false;
+            for (k, (res_name, _)) in s.fonts.iter().enumerate() {
+                let Some(font) = fonts.get(res_name).ok().map(|o| deref(&doc, o)).and_then(|o| o.as_dict().ok())
+                else {
+                    continue;
+                };
+                let (name, serif, fixed, b) = describe(&doc, font);
+                // the weight of the paragraph is its first, most used font's
+                if k == 0 {
+                    bold = b;
+                }
+                for f in fontnames::families(&name, serif, fixed, cjk) {
+                    if !families.contains(&f) && embed::available(f).is_some() {
+                        families.push(f);
+                    }
+                }
+            }
+            // the font for Latin letters first: a page's CSS falls through to the next for what a font doesn't have
+            families.sort_by_key(|f| fontnames::target(f).is_some_and(|t| t.cjk));
+            // whether the face the paragraph mostly shows (its Chinese one in a Chinese paragraph) has a bold of its own
+            let main = families.iter().find(|f| fontnames::target(f).is_some_and(|t| t.cjk) == cjk).or(families.first());
+            let real_bold = main.and_then(|f| embed::available(f)).unwrap_or(false);
+            // the original's own heavier stroke when it had one; a bold face drawn heavier when there is none
+            let stroke = if s.tr == 2 && s.lw > 0.0 {
+                s.lw
+            } else if bold && !real_bold && !families.is_empty() {
+                s.size * 0.03
+            } else {
+                0.0
+            };
+            Some(ParaStyle {
+                fonts: families.into_iter().map(String::from).collect(),
+                size: s.size,
+                color: hex(s.color),
+                bold,
+                bold_face: real_bold,
+                stroke,
+                tc: s.tc,
+                tw: s.tw,
+            })
+        })
+        .collect())
+}
+
+/// The page's horizontal rules (a table's lines, a line under a heading) in the window's page coordinates at scale 1,
+/// as [x0, y, x1, thickness]: thin filled rectangles and stroked straight lines in the page's own content. The window
+/// never makes one paragraph of words with a rule between them, so a table's column isn't read as one paragraph.
+/// Forms the content draws (XObjects) aren't looked into.
+pub fn rules(src: &Source, n: u32, vt: &[f32], h: f32) -> Result<Vec<[f32; 4]>, Fail> {
+    use lopdf::content::Content;
+    let doc = parsed(src)?;
+    let page = *doc.get_pages().get(&n).ok_or_else(|| Fail::Other(format!("no page {n}")))?;
+    let to_user = if vt.len() == 6 { Mat::from(vt).invert() } else { Mat([1.0, 0.0, 0.0, -1.0, 0.0, h]) };
+    let to_view = to_user.invert();
+    let Ok(parsed) = Content::decode(&doc.get_page_content(page)) else { return Ok(Vec::new()) };
+    let num = |o: &Object| o.as_float().ok().or_else(|| o.as_i64().ok().map(|i| i as f32)).unwrap_or(0.0);
+    let mut ctm = Mat::ID;
+    let mut stack: Vec<Mat> = Vec::new();
+    // the path being built, in view coordinates: rectangles, and straight segments
+    let mut rects: Vec<[f32; 4]> = Vec::new();
+    let mut segs: Vec<[f32; 4]> = Vec::new();
+    let (mut at, mut start) = ((0.0, 0.0), (0.0, 0.0));
+    let mut out = Vec::new();
+    for op in parsed.operations {
+        let o = &op.operands;
+        let view = |m: &Mat, x: f32, y: f32| {
+            let (ux, uy) = m.apply(x, y);
+            to_view.apply(ux, uy)
+        };
+        match op.operator.as_str() {
+            "q" => stack.push(ctm),
+            "Q" => ctm = stack.pop().unwrap_or(Mat::ID),
+            "cm" if o.len() == 6 => {
+                ctm = Mat([num(&o[0]), num(&o[1]), num(&o[2]), num(&o[3]), num(&o[4]), num(&o[5])]).then(&ctm)
+            }
+            "re" if o.len() == 4 => {
+                let (x, y, w, hh) = (num(&o[0]), num(&o[1]), num(&o[2]), num(&o[3]));
+                let (ax, ay) = view(&ctm, x, y);
+                let (bx, by) = view(&ctm, x + w, y + hh);
+                rects.push([ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)]);
+            }
+            "m" if o.len() == 2 => {
+                at = view(&ctm, num(&o[0]), num(&o[1]));
+                start = at;
+            }
+            "l" if o.len() == 2 => {
+                let to = view(&ctm, num(&o[0]), num(&o[1]));
+                segs.push([at.0, at.1, to.0, to.1]);
+                at = to;
+            }
+            "h" => {
+                segs.push([at.0, at.1, start.0, start.1]);
+                at = start;
+            }
+            "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "S" | "s" => {
+                let stroked = matches!(op.operator.as_str(), "S" | "s" | "B" | "B*" | "b" | "b*");
+                for r in &rects {
+                    // a rectangle drawn as a line: thin and long
+                    if r[3] - r[1] <= 2.5 && r[2] - r[0] >= 5.0 {
+                        out.push([r[0], (r[1] + r[3]) / 2.0, r[2], r[3] - r[1]]);
+                    }
+                }
+                if stroked {
+                    for s in &segs {
+                        if (s[1] - s[3]).abs() < 0.5 && (s[2] - s[0]).abs() >= 5.0 {
+                            out.push([s[0].min(s[2]), (s[1] + s[3]) / 2.0, s[0].max(s[2]), 0.0]);
+                        }
+                    }
+                }
+                rects.clear();
+                segs.clear();
+            }
+            "n" | "W" | "W*" => {
+                // a clipping path draws nothing
+                if op.operator == "n" {
+                    rects.clear();
+                    segs.clear();
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}

@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-model"
-version = "1.0.0"
+version = "1.0.2"
 dependencies = [
  "dotany-base",
  "serde",

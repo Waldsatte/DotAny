@@ -208,9 +208,15 @@ fn sha(data: &[u8]) -> String {
 }
 
 impl Record {
+    /// The record in `root`. It always describes that folder: a record naming some other folder (the install was
+    /// moved, or the file was edited) is taken as the record of the folder it is in, so nothing outside it is touched.
     pub fn load(root: &Path) -> Option<Record> {
         let text = fs::read(root.join(RECORD)).ok()?;
-        serde_json::from_slice(&text).ok()
+        let mut record: Record = serde_json::from_slice(&text).ok()?;
+        if !same_dir(Path::new(&record.root), root) {
+            record.root = root.display().to_string();
+        }
+        Some(record)
     }
     pub fn save(&self) -> io::Result<()> {
         let root = PathBuf::from(&self.root);
@@ -285,7 +291,7 @@ fn restore_old(
     let kept: Vec<String> = old.map(|o| o.shortcuts.clone()).unwrap_or_default();
     for s in shortcuts {
         if !kept.contains(s) {
-            let _ = fs::remove_file(s);
+            remove_shortcut(s);
         }
     }
     if let Some(old) = old {
@@ -488,7 +494,7 @@ pub fn commit(
     if let Some(old) = &old {
         for s in &old.shortcuts {
             if !shortcuts.contains(s) {
-                let _ = fs::remove_file(s);
+                remove_shortcut(s);
             }
         }
     }
@@ -555,12 +561,29 @@ pub fn commit(
     Ok(record)
 }
 
+/// `f` under `root`, when it is a plain relative path there. The record's file list is read back from disk, so an
+/// entry that is absolute or climbs out with `..` (`root.join` would follow either) names nothing of ours.
+fn inside(root: &Path, f: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let rel = Path::new(f);
+    let plain = rel.components().all(|c| matches!(c, Component::Normal(_)));
+    (plain && rel.components().next().is_some()).then(|| root.join(rel))
+}
+
+/// Removes one of our Start menu shortcuts: a `.lnk` directly in DotAny's Start menu folder, nothing else.
+fn remove_shortcut(s: &str) {
+    let p = Path::new(s);
+    let lnk = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+    if lnk && p.parent().is_some_and(|d| same_dir(d, &system::start_menu())) {
+        let _ = fs::remove_file(p);
+    }
+}
+
 /// Removes files and then the folders they leave empty, never anything else.
 fn remove_files<'a>(root: &Path, files: impl Iterator<Item = &'a str>) -> Vec<PathBuf> {
     let mut left = Vec::new();
     let mut dirs: Vec<PathBuf> = Vec::new();
-    for f in files {
-        let p = root.join(f);
+    for p in files.filter_map(|f| inside(root, f)) {
         if p.exists() && fs::remove_file(&p).is_err() {
             left.push(p.clone());
         }
@@ -668,7 +691,7 @@ pub fn uninstall(record: &Record, hive: &Hive, remove_settings: bool) -> Result<
     }
     hive.sweep(&record.created_keys, &[]);
     for s in &record.shortcuts {
-        let _ = fs::remove_file(s);
+        remove_shortcut(s);
     }
     let _ = fs::remove_dir(system::start_menu());
 
@@ -676,7 +699,7 @@ pub fn uninstall(record: &Record, hive: &Hive, remove_settings: bool) -> Result<
     // This is the whole family going: a tool left out by Custom keeps the fonts, which every DotAny program needs
     if !hive.is_test() {
         let fonts: Vec<PathBuf> =
-            record.files.iter().filter(|f| reg::is_font(&f.path)).map(|f| root.join(&f.path)).collect();
+            record.files.iter().filter(|f| reg::is_font(&f.path)).filter_map(|f| inside(&root, &f.path)).collect();
         system::fonts_changed(&fonts, false);
     }
     let mut left: Vec<String> = remove_files(&root, record.files.iter().map(|f| f.path.as_str()))
@@ -732,6 +755,46 @@ mod tests {
         assert!(same_dir(Path::new(r"\\?\C:\Apps\DotAny"), Path::new(r"c:\apps\dotany")));
         assert!(!same_dir(Path::new(r"C:\Apps\DotAny"), Path::new(r"C:\Apps\DotAny2")));
         assert!(!same_dir(Path::new(r"C:\Apps\DotAny"), Path::new(r"E:\Apps\DotAny")));
+    }
+
+    #[test]
+    fn only_plain_relative_entries_name_a_file_of_ours() {
+        let root = Path::new(r"C:\Apps\DotAny");
+        assert_eq!(inside(root, "dotany.exe"), Some(root.join("dotany.exe")));
+        assert_eq!(inside(root, r"fonts\StackSans.ttf"), Some(root.join(r"fonts\StackSans.ttf")));
+        assert_eq!(inside(root, "fonts/StackSans.ttf"), Some(root.join("fonts/StackSans.ttf")));
+        for bad in [r"C:\Windows\notepad.exe", r"\Windows\notepad.exe", r"..\other.exe", r"fonts\..\..\x", r"\\srv\share\x", "", "."] {
+            assert_eq!(inside(root, bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn uninstalling_leaves_files_outside_the_folder() {
+        let dir = std::env::temp_dir().join(format!("dotany-outside-{}", std::process::id()));
+        let root = dir.join("DotAny");
+        fs::create_dir_all(root.join("fonts")).unwrap();
+        fs::write(root.join("fonts").join("a.ttf"), b"a").unwrap();
+        let outside = dir.join("theirs.txt");
+        fs::write(&outside, b"keep").unwrap();
+        let entries = [r"fonts\a.ttf".to_string(), outside.display().to_string(), r"..\theirs.txt".to_string()];        let left = remove_files(&root, entries.iter().map(String::as_str));
+        assert!(left.is_empty());
+        assert!(!root.join("fonts").exists());
+        assert!(outside.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_record_describes_the_folder_it_is_in() {
+        let dir = std::env::temp_dir().join(format!("dotany-record-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let elsewhere = Record { root: r"C:\Windows".into(), ..Record::default() };
+        fs::write(dir.join(RECORD), serde_json::to_vec(&elsewhere).unwrap()).unwrap();
+        let r = Record::load(&dir).unwrap();
+        assert!(same_dir(Path::new(&r.root), &dir));
+        let here = Record { root: dir.display().to_string() + "\\", ..Record::default() };
+        fs::write(dir.join(RECORD), serde_json::to_vec(&here).unwrap()).unwrap();
+        assert_eq!(Record::load(&dir).unwrap().root, here.root, "the same place keeps its own spelling");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

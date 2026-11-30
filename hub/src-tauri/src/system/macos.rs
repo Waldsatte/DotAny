@@ -62,7 +62,7 @@ pub fn set_autostart(on: bool) -> bool {
 /// Whether the system opened DotAny because it is a login item: the "open application" Apple event that started it
 /// says so (`keyAELaunchedAsLogInItem`). Asked as DotAny starts. With `DOTANY_TEST` set, `DOTANY_TEST_AT_LOGIN` makes it answer yes.
 pub fn started_at_login() -> bool {
-    if std::env::var_os("DOTANY_TEST").is_some() && std::env::var_os("DOTANY_TEST_AT_LOGIN").is_some() {
+    if dotany_base::testing() && std::env::var_os("DOTANY_TEST_AT_LOGIN").is_some() {
         return true;
     }
     let four = |s: &[u8; 4]| u32::from_be_bytes(*s);

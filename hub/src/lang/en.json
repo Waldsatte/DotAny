@@ -117,5 +117,7 @@
   "自动下载更新": "Auto-download updates",
   "检测到新版本时在后台自动下载。": "Automatically download new versions in the background.",
   "请先关闭 {names}。": "Close {names} first.",
-  "转换格式…": "Convert…"
+  "转换格式…": "Convert…",
+  "打开 DotAny": "Open DotAny",
+  "退出 DotAny": "Quit DotAny"
 }

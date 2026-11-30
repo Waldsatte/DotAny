@@ -6,7 +6,9 @@
 //! 2. `fonts` beside the program: DotAny as installed.
 //! 3. On the Mac, `DotAny.app/Contents/Resources/fonts`: the shared fonts travel inside DotAny (the hub), and every
 //!    tool's `.app` sits beside it in the same folder. DotAny itself finds them in its own `Resources`.
-//! 4. `shared/fonts` of the checkout the program was built from: development, and every tool's tests.
+//! 4. `shared/fonts` of the checkout the program was built from: development, and every tool's tests. Only in a build for
+//!    tests (`TEST_BUILD`): in a released program that path is the build machine's, which on
+//!    this computer could be any folder.
 //!
 //! When none has them the page uses the system's fonts, which its font lists already name after the family's
 //! (Microsoft YaHei UI), so a missing folder looks plainer but never breaks a window.
@@ -59,7 +61,7 @@ fn find() -> Option<PathBuf> {
         return Some(hub);
     }
     let built = PathBuf::from(BUILT_FROM);
-    has(&built).then_some(built)
+    (crate::TEST_BUILD && has(&built)).then_some(built)
 }
 
 /// Where the Mac's shared fonts are for a program at `exe`: in `DotAny.app/Contents/Resources/fonts`, DotAny being this

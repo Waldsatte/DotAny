@@ -323,9 +323,9 @@ unaffected. Programs are Apple silicon only, macOS 13 or later.
 ## What is deliberate
 
 - Every program reads one copy of the fonts and none carries them. An installed program reads `fonts\` beside it (the
-  installer puts one copy there and makes HarmonyOS Sans a Windows font, so pages take it from Windows); a program built
-  from a checkout reads `shared/fonts`; `DOTANY_FONTS_DIR` points tests anywhere. With none, the page uses the system's
-  fonts. The Rust side keeps no font in memory.
+  installer puts one copy there and makes HarmonyOS Sans a Windows font, so pages take it from Windows);
+  `DOTANY_FONTS_DIR` points tests anywhere. With none, the page uses the system's fonts. The Rust side keeps no font in
+  memory.
 - Settings, recent files and the shared folder are plain JSON next to the user's data, changed under a lock, written
   atomically, and never silently overwritten when broken.
 - The page never reloads and never shows the browser's own menus or find bar (see "The window").
@@ -340,10 +340,8 @@ unaffected. Programs are Apple silicon only, macOS 13 or later.
 ## Environment variables
 
 The programs read the variables below. They exist for automated testing and for development: a person using DotAny sets
-none of them, and a program started without them behaves as it ships. Only whoever starts a program can give it
-variables, so none of them lets another user of the computer, or a web page, do what they could not do already. The
-two that open a way into a running program for a test's driver, `DOTANY_DEBUG_PORT` and `DOTANY_TEST_PORT`, ask for
-more than being set, as their lines say.
+none of them, and a program started without them behaves as it ships. Those that let a test into a program exist only
+in a build for tests (a debug build, or one built with `--features test-hooks`); a published program ignores them.
 WebView2 reads variables of its own as well (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` and others); those are Microsoft's.
 
 **A test driving the program**

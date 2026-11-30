@@ -6,6 +6,12 @@ rust-version = "1.81"
 publish = false
 description = "What every DotAny tool shares on the Rust side"
 
+[features]
+# what an automated test reaches a release build through (`TEST_BUILD`, `testing()`): the DevTools port, the Mac's
+# test driver, panels answered from a file. Debug builds have them anyway; a released program is a release built
+# without this, and has none of them
+test-hooks = []
+
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }

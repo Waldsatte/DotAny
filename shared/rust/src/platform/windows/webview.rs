@@ -25,10 +25,10 @@ use windows::core::{BOOL, HSTRING, Interface};
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
 /// The arguments every program gives its WebView2. An automated test reaches the pages through DevTools: with
-/// `DOTANY_TEST` and `DOTANY_DEBUG_PORT` both set, and only then, the port is added here in the same words for every
+/// `DOTANY_TEST` and `DOTANY_DEBUG_PORT` both set in a build for tests (`crate::testing`), and only then, the port is added here in the same words for every
 /// program, so two programs under one test still share a browser.
 pub fn browser_args() -> String {
-    args_for(std::env::var_os("DOTANY_TEST").is_some(), std::env::var("DOTANY_DEBUG_PORT").ok().as_deref())
+    args_for(crate::testing(), std::env::var("DOTANY_DEBUG_PORT").ok().as_deref())
 }
 
 /// No `--remote-allow-origins`: Chromium then refuses a DevTools WebSocket whose request carries an `Origin` header

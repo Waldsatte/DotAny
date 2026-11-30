@@ -51,6 +51,17 @@ pub fn test_hook() -> &'static str {
     if testdrive::port().is_some() { testdrive::TEST_HOOK } else { "" }
 }
 pub use locks::{lock, read_lock, write_lock};
+
+/// Whether this is a build a test may reach into: a debug build, or a release built with the `test-hooks` feature.
+/// Every released program is a release built without it.
+pub const TEST_BUILD: bool = cfg!(any(debug_assertions, feature = "test-hooks"));
+
+/// Whether this program is under an automated test: `DOTANY_TEST` is set in a `TEST_BUILD`. A released program never
+/// is, whatever its environment says, so none of a test's ways in are there: the DevTools port, the Mac's test
+/// driver, panels answered from a file, a panic on request, the page's test globals.
+pub fn testing() -> bool {
+    TEST_BUILD && std::env::var_os("DOTANY_TEST").is_some()
+}
 pub use webview::{set_reopen, shown};
 
 use files::Table;
@@ -530,7 +541,7 @@ pub(crate) fn open_window_at(
     let state = app.state::<Base>();
     let tool = state.tool;
     let settings = state.settings.lock().unwrap().clone();
-    let test = std::env::var_os("DOTANY_TEST").is_some();
+    let test = testing();
     let mut boot = serde_json::json!({ "settings": settings.values, "recents": state.recents(), "start": null, "version": app.package_info().version.to_string(), "test": test });
     // kept, to make the window again if its WebView goes (`webview`)
     let kept = spec.extra.clone();

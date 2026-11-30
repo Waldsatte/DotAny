@@ -20,6 +20,9 @@
 //                        stapling the dmg is the release workflow's (it needs the Apple ID's secrets).
 //   --hardened           with the ad-hoc signature: the hardened runtime and the entitlements as a Developer ID build
 //                        has them, to try on this Mac that every program still runs under them.
+//   --test-hooks         built with the `test-hooks` feature, for automated tests: only then does a release build
+//                        have the test driver and the other ways a test reaches into it. A release for people is built
+//                        without it.
 //
 // Cargo's target folder: CARGO_TARGET_DIR when it is set (CI: one for every program), else ~/dotany-target/<program>
 // (the Mac's one target folder per program; the release profile sits beside the debug one).
@@ -124,13 +127,14 @@ function macConfig(name, p, target) {
   return { mainBinaryName: p.bin, bundle: { active: true, targets: ['app'], macOS } };
 }
 
-function build(name, p, target) {
+function build(name, p, target, testHooks) {
   const conf = join(tmpdir(), `dotany-release-mac-${name}.json`);
   writeFileSync(conf, JSON.stringify(macConfig(name, p, target), null, 2));
   rmSync(join(target, 'release', 'bundle', 'macos'), { recursive: true, force: true });
   say(`== ${name}: tauri build --bundles app (target ${target})`);
   // after `--`, cargo's own: exactly the crates Cargo.lock names, or stop
-  execFileSync('npx', ['tauri', 'build', '--bundles', 'app', '--config', conf, '--', '--locked'], {
+  const features = testHooks ? ['--features', 'test-hooks'] : [];
+  execFileSync('npx', ['tauri', 'build', '--bundles', 'app', '--config', conf, ...features, '--', '--locked'], {
     cwd: p.dir,
     stdio: 'inherit',
     // The release profile strips (strip = true). Cargo strips the proc-macro libraries the compiler loads too, and the
@@ -206,10 +210,10 @@ export function check(app, name) {
 export const sizeOf = (path) => Number(run('du', ['-sk', path]).split(/\s/)[0]) * 1024;
 const mb = (b) => (b / 1048576).toFixed(1) + ' MB';
 
-export function makeProgram(name, { out, identity = '-', hardened = false, doBuild = true }) {
+export function makeProgram(name, { out, identity = '-', hardened = false, doBuild = true, testHooks = false }) {
   const p = programOf(name);
   const target = targetOf(name);
-  if (doBuild) build(name, p, target);
+  if (doBuild) build(name, p, target, testHooks);
   const made = join(target, 'release', 'bundle', 'macos', `${p.product}.app`);
   const folder = join(out, 'DotAny');
   const app = join(folder, `${p.product}.app`);
@@ -292,7 +296,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const names = args.filter((a) => !a.startsWith('--'));
   for (const n of names) if (!PROGRAMS.includes(n)) throw new Error(`${n} is not one of ${PROGRAMS.join(' ')}`);
   for (const n of names)
-    makeProgram(n, { out, identity, hardened: args.includes('--hardened'), doBuild: !args.includes('--no-build') });
+    makeProgram(n, {
+      out,
+      identity,
+      hardened: args.includes('--hardened'),
+      doBuild: !args.includes('--no-build'),
+      testHooks: args.includes('--test-hooks'),
+    });
   const both = args.includes('--package');
   const made = [];
   if (both || args.includes('--dmg')) made.push(makeDmg({ out, identity }));

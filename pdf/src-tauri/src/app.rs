@@ -5,7 +5,7 @@
 //! is a program of its own, with one window.
 
 use crate::save::{self, Kind, Plan, Source};
-use crate::{docx, embed};
+use crate::{docx, embed, restyle};
 use dotany_base::RunFamily;
 use dotany_base::atomic::{WriteFailure, atomic_write};
 use dotany_base::{Base, FileWindows, PerWindow, Tool, file_name, lock};
@@ -373,6 +373,65 @@ fn save_pdf(window: WebviewWindow, held: State<Held>, path: String, plan: String
     Saved::Saved { name: file_name(&target), path, size: bytes.len() as u64 }
 }
 
+/// How the paragraphs about to be edited on page `page` of a PDF the window holds (`src`) were written (`restyle.rs`): the fonts of
+/// the computer's own that stand for theirs, size, colour, spacing and weight. `vt` and `h` are the page's viewport
+/// transform at scale 1 and its height, as a save's plan gives them.
+#[tauri::command(async)]
+fn paragraph_style(
+    window: WebviewWindow,
+    held: State<Held>,
+    src: u32,
+    page: u32,
+    vt: Vec<f32>,
+    h: f32,
+    paras: Vec<restyle::Para>,
+) -> Vec<Option<restyle::ParaStyle>> {
+    let src = {
+        let win = held.win(&window);
+        let sources = lock(&win.sources);
+        pdf_source(&sources, src)
+    };
+    let Some(src) = src else { return paras.iter().map(|_| None).collect() };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| restyle::styles(&src, page, &vt, h, &paras)))
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or_else(|| paras.iter().map(|_| None).collect())
+}
+
+/// A PDF the window holds (0: the open file; others were added in the pages view), to read a page of.
+fn pdf_source(sources: &HashMap<u32, Source>, id: u32) -> Option<Source> {
+    let s = sources.get(&id).filter(|s| matches!(s.kind, Kind::Pdf))?;
+    Some(Source { bytes: s.bytes.clone(), kind: Kind::Pdf, password: s.password.clone() })
+}
+
+/// The horizontal rules of page `page` of a PDF the window holds (`restyle::rules`), so that the window doesn't make one
+/// paragraph of words with a rule between them.
+#[tauri::command(async)]
+fn page_rules(window: WebviewWindow, held: State<Held>, src: u32, page: u32, vt: Vec<f32>, h: f32) -> Vec<[f32; 4]> {
+    let src = pdf_source(&lock(&held.win(&window).sources), src);
+    let Some(src) = src else { return Vec::new() };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| restyle::rules(&src, page, &vt, h)))
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or_default()
+}
+
+/// One page as a save would write it, as a PDF of its own: the window shows it in place of the page while a paragraph
+/// on it is edited, so what is seen is what the file will hold (the old words gone, lines and fills untouched, the new
+/// words in their fonts). The plan is a save's plan with that one page.
+#[tauri::command(async)]
+fn preview_page(window: WebviewWindow, held: State<Held>, plan: String) -> Result<Response, String> {
+    let plan: Plan = serde_json::from_str(&plan).map_err(|e| e.to_string())?;
+    let win = held.win(&window);
+    let sources = lock(&win.sources);
+    let blobs = lock(&win.blobs);
+    let fonts = lock(&held.fonts);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| save::build(&plan, &sources, &blobs, &fonts)))
+        .map_err(|_| "panic".to_string())?
+        .map(Response::new)
+        .map_err(|e| format!("{e:?}"))
+}
+
 /// Word, from what the page read off each page.
 #[tauri::command(async)]
 fn save_docx(window: WebviewWindow, held: State<Held>, path: String, book: String) -> Saved {
@@ -472,6 +531,9 @@ pub fn run() {
             fonts_held,
             estimate_pdf,
             save_pdf,
+            paragraph_style,
+            page_rules,
+            preview_page,
             save_docx,
             save_bytes,
             memory,
