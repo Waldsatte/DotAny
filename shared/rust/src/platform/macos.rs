@@ -1742,6 +1742,22 @@ pub fn open_another(path: &Path) {
     }
 }
 
+/// DotAny (the hub) beside this program, started with `--update`. An `.app` is started the system's way: `--args` reaches
+/// a DotAny that starts now; one already running only comes forward, and its own window shows the update waiting.
+pub fn start_hub_update() -> bool {
+    let Some(hub) = sibling_tool("dotany") else { return false };
+    if hub.extension().is_some_and(|e| e == "app") {
+        return std::process::Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(&hub)
+            .arg("--args")
+            .arg("--update")
+            .spawn()
+            .is_ok();
+    }
+    std::process::Command::new(hub).arg("--update").spawn().is_ok()
+}
+
 /// Starts a program on a file and lets it go. A `.app` is started the system's way, so a second start reaches the
 /// one already open.
 pub fn launch(program: &Path, file: &Path) -> bool {

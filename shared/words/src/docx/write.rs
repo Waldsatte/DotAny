@@ -1,8 +1,9 @@
 //! Writing: unedited blocks as their original bytes, edited ones anew, with every property the toolbar doesn't know about
 //! carried along and put in the place the file format requires.
 
+use super::comments::{CommentIn, Mark};
 use super::xml::{self, El, Node, escape_attr, escape_text};
-use super::{Block, Cell, Docx, ListRef, Para, Row, Run, Stored, Styles, WML, package};
+use super::{Block, Cell, Docx, ListRef, Merge, Para, Row, Run, Stored, Styles, WML, package};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -259,11 +260,30 @@ pub fn para_xml(para: &Para, p_attrs: &str, anchors: &[(usize, String)], ctx: &C
 const NEW_TABLE_PROPS: &str = "<w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:tblBorders><w:tblLook w:firstRow=\"1\"/>";
 
 fn table_xml(rows: &[Row], tblpr: &str, grid: &str, ctx: &Context) -> String {
-    let columns = rows.iter().map(|r| r.cells.len()).max().unwrap_or(1).max(1);
+    let columns = grid_width(rows).max(1);
     let same_grid = !grid.is_empty() && grid.matches("<w:gridCol").count() == columns;
     let width = 9000 / columns;
     let mut out = String::from("<w:tbl><w:tblPr>");
-    out.push_str(if tblpr.is_empty() { NEW_TABLE_PROPS } else { tblpr });
+    if !tblpr.is_empty() {
+        out.push_str(tblpr);
+    } else if same_grid {
+        // a new table whose columns have their widths (one read from another format): as wide as its columns, laid out
+        // as they are rather than stretched across the page
+        let total: u64 =
+            grid.split("<w:gridCol w:w=\"").skip(1).filter_map(|g| g.split('"').next()?.parse::<u64>().ok()).sum();
+        // tblLayout comes after tblBorders and before tblLook in the schema's order
+        out.push_str(
+            &NEW_TABLE_PROPS
+                .replacen(
+                    "<w:tblW w:w=\"5000\" w:type=\"pct\"/>",
+                    &format!("<w:tblW w:w=\"{total}\" w:type=\"dxa\"/>"),
+                    1,
+                )
+                .replacen("<w:tblLook", "<w:tblLayout w:type=\"fixed\"/><w:tblLook", 1),
+        );
+    } else {
+        out.push_str(NEW_TABLE_PROPS);
+    }
     out.push_str("</w:tblPr>");
     if same_grid {
         out.push_str(grid);
@@ -274,30 +294,172 @@ fn table_xml(rows: &[Row], tblpr: &str, grid: &str, ctx: &Context) -> String {
         }
         out.push_str("</w:tblGrid>");
     }
+    // by grid column: a cell from a row above that still covers rows below
+    let mut reaching: BTreeMap<usize, Reaching> = BTreeMap::new();
     for row in rows {
         out.push_str("<w:tr>");
+        if !row.prex.is_empty() {
+            out.push_str("<w:tblPrEx>");
+            out.push_str(&row.prex);
+            out.push_str("</w:tblPrEx>");
+        }
         let head_new = row.trpr.is_empty() && row.cells.first().is_some_and(|c| c.head);
         if !row.trpr.is_empty() || head_new {
             out.push_str("<w:trPr>");
             out.push_str(if head_new { "<w:tblHeader/>" } else { &row.trpr });
             out.push_str("</w:trPr>");
         }
-        for cell in &row.cells {
-            out.push_str(&cell_xml(cell, width, ctx));
+        let mut col = row_start(&row.trpr);
+        let mut cells = row.cells.iter();
+        let mut started = Vec::new();
+        loop {
+            // where a cell above reaches down, Word wants a cell that continues it
+            if let Some(r) = reaching.get_mut(&col) {
+                out.push_str(&continuing(r.cell, r.next, width));
+                r.next += 1;
+                let span = r.cell.colspan.max(1) as usize;
+                if r.next + 1 >= r.cell.rowspan as usize {
+                    reaching.remove(&col);
+                }
+                col += span;
+                continue;
+            }
+            match cells.next() {
+                Some(cell) => {
+                    let merge = if cell.rowspan > 1 { Merge::Restart } else { Merge::None };
+                    out.push_str(&cell_xml(cell, width, merge, ctx));
+                    if cell.rowspan > 1 {
+                        started.push((col, Reaching { cell, next: 0 }));
+                    }
+                    col += cell.colspan.max(1) as usize;
+                }
+                // a row cut short still gets the continuing cells it owes
+                None => match reaching.range(col..).next() {
+                    Some((&next, _)) => col = next,
+                    None => break,
+                },
+            }
         }
+        reaching.extend(started);
         out.push_str("</w:tr>");
     }
     out.push_str("</w:tbl>");
     out
 }
 
-fn cell_xml(cell: &Cell, width: usize, ctx: &Context) -> String {
-    let mut out = String::from("<w:tc><w:tcPr>");
-    if cell.tcpr.is_empty() {
-        out.push_str(&format!("<w:tcW w:w=\"{width}\" w:type=\"dxa\"/>"));
-    } else {
-        out.push_str(&cell.tcpr);
+/// A cell that covers rows below it, while the table is written out row by row: `next` counts the rows below it from
+/// 0 and says which one comes next.
+struct Reaching<'a> {
+    cell: &'a Cell,
+    next: usize,
+}
+
+/// How many grid columns the table covers: its widest row, counting the cells from rows above that reach into it.
+pub(crate) fn grid_width(rows: &[Row]) -> usize {
+    let mut left: Vec<u32> = Vec::new();
+    let mut widest = 0;
+    let skip = |col: &mut usize, left: &[u32]| {
+        while left.get(*col).is_some_and(|l| *l > 0) {
+            *col += 1;
+        }
+    };
+    for row in rows {
+        let mut col = 0;
+        let mut placed = Vec::new();
+        for cell in &row.cells {
+            skip(&mut col, &left);
+            let span = cell.colspan.max(1) as usize;
+            placed.push((col, span, cell.rowspan.max(1)));
+            col += span;
+        }
+        skip(&mut col, &left);
+        widest = widest.max(col);
+        for l in left.iter_mut().filter(|l| **l > 0) {
+            *l -= 1;
+        }
+        for (at, span, rowspan) in placed {
+            if left.len() < at + span {
+                left.resize(at + span, 0);
+            }
+            left[at..at + span].iter_mut().for_each(|l| *l = rowspan - 1);
+        }
     }
+    widest
+}
+
+/// The grid column a row's first cell is in, as the file says (`gridBefore`).
+fn row_start(trpr: &str) -> usize {
+    if !trpr.contains("gridBefore") {
+        return 0;
+    }
+    let wrapped = format!("<x>{trpr}</x>");
+    xml::parse(&wrapped).map_or(0, |x| super::grid_before(&x))
+}
+
+const TCPR_ORDER: [&str; 18] = [
+    "cnfStyle",
+    "tcW",
+    "gridSpan",
+    "hMerge",
+    "vMerge",
+    "tcBorders",
+    "shd",
+    "noWrap",
+    "tcMar",
+    "textDirection",
+    "tcFitText",
+    "vAlign",
+    "hideMark",
+    "headers",
+    "cellIns",
+    "cellDel",
+    "cellMerge",
+    "tcPrChange",
+];
+
+/// A cell's properties with its span and its part in a merge as the table now has them. Properties that already say
+/// so are kept as they are, byte for byte.
+fn cell_props(tcpr: &str, width: usize, colspan: u32, merge: Merge) -> String {
+    let colspan = colspan.max(1);
+    let mut items = children_of(tcpr);
+    let mut changed = false;
+    if items.is_empty() {
+        items.push(("tcW".into(), format!("<w:tcW w:w=\"{}\" w:type=\"dxa\"/>", width * colspan as usize)));
+        changed = true;
+    }
+    let read = |name: &str, items: &[(String, String)]| -> Option<El> {
+        let raw = &items.iter().find(|i| i.0 == name)?.1;
+        xml::parse(&format!("<x>{raw}</x>"))
+    };
+    let span_now = read("gridSpan", &items).map_or(Some(1), |x| super::grid_span(&x));
+    if span_now != Some(colspan) {
+        items.retain(|i| i.0 != "gridSpan");
+        if colspan > 1 {
+            items.push(("gridSpan".into(), format!("<w:gridSpan w:val=\"{colspan}\"/>")));
+        }
+        changed = true;
+    }
+    let merge_now = read("vMerge", &items).map_or(Merge::None, |x| super::vertical(&x));
+    let wanted = match (merge, merge_now) {
+        // a cell that started a merge and now covers only itself still reads as one cell in Word
+        (Merge::None, Merge::Restart) => Merge::Restart,
+        _ => merge,
+    };
+    if wanted != merge_now {
+        items.retain(|i| i.0 != "vMerge");
+        match wanted {
+            Merge::Restart => items.push(("vMerge".into(), "<w:vMerge w:val=\"restart\"/>".into())),
+            Merge::Continue => items.push(("vMerge".into(), "<w:vMerge/>".into())),
+            Merge::None => {}
+        }
+        changed = true;
+    }
+    if changed { ordered(&TCPR_ORDER, items) } else { tcpr.to_string() }
+}
+
+fn cell_xml(cell: &Cell, width: usize, merge: Merge, ctx: &Context) -> String {
+    let mut out = String::from("<w:tc><w:tcPr>");
+    out.push_str(&cell_props(&cell.tcpr, width, cell.colspan, merge));
     out.push_str("</w:tcPr>");
     if cell.paras.is_empty() {
         out.push_str("<w:p/>");
@@ -316,8 +478,22 @@ fn cell_xml(cell: &Cell, width: usize, ctx: &Context) -> String {
     out
 }
 
+/// The cell that continues `cell` into its `k`th row below (counted from 0): as the file had it while the merge still
+/// covers the same rows and columns, otherwise one made from the cell's own properties.
+fn continuing(cell: &Cell, k: usize, width: usize) -> String {
+    let span_of = |raw: &str| {
+        let wrapped = format!("<x>{raw}</x>");
+        let x = xml::parse(&wrapped)?;
+        x.child("w:tc")?.child("w:tcPr").map_or(Some(1), super::grid_span)
+    };
+    if cell.below.len() + 1 == cell.rowspan as usize && cell.below.iter().all(|b| span_of(b) == Some(cell.colspan)) {
+        return cell.below[k].clone();
+    }
+    format!("<w:tc><w:tcPr>{}</w:tcPr><w:p/></w:tc>", cell_props(&cell.tcpr, width, cell.colspan, Merge::Continue))
+}
+
 /// Keeps every anchor: words the edit left alone keep theirs in place, and one inside the changed words moves to where they start.
-fn remap(old: &str, new: &str, anchors: &[(usize, String)]) -> Vec<(usize, String)> {
+pub(crate) fn remap(old: &str, new: &str, anchors: &[(usize, String)]) -> Vec<(usize, String)> {
     let (a, b): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
     let n = a.len().min(b.len());
     let mut pre = 0;
@@ -344,8 +520,24 @@ fn remap(old: &str, new: &str, anchors: &[(usize, String)]) -> Vec<(usize, Strin
         .collect()
 }
 
-fn para_text(p: &Para) -> String {
-    p.runs.iter().map(|r| r.t.as_str()).collect()
+use super::para_text;
+
+/// The paragraph's anchors with comment marks among them, each at its place; at the same place the anchors come first.
+fn with_marks(anchors: Vec<(usize, String)>, marks: &[super::comments::Placed]) -> Vec<(usize, String)> {
+    let mut out = Vec::with_capacity(anchors.len() + marks.len());
+    let mut marks = marks.iter().peekable();
+    for (at, raw) in anchors {
+        while let Some(m) = marks.peek() {
+            if m.mark.at >= at {
+                break;
+            }
+            out.push((m.mark.at, m.raw.clone()));
+            marks.next();
+        }
+        out.push((at, raw));
+    }
+    out.extend(marks.map(|m| (m.mark.at, m.raw.clone())));
+    out
 }
 
 /// Nothing edited: the same bytes, or None if that isn't so.
@@ -406,8 +598,20 @@ pub struct Prepared {
 }
 
 impl Docx {
-    /// What the file becomes with these blocks. Nothing on disk or in memory changes until the caller takes `next`.
+    /// What the file becomes with these blocks, its comments as they were. Nothing on disk or in memory changes until
+    /// the caller takes `next`.
     pub fn prepare(&self, blocks: &[Block], base_dir: Option<&Path>) -> Result<Prepared, String> {
+        self.prepare_with(blocks, None, base_dir)
+    }
+
+    /// The same, with the comments the page has: the file's that aren't among them are removed, and the ones new to the
+    /// file are added. A comment whose words are all gone is removed too, as Word does.
+    pub fn prepare_with(
+        &self,
+        blocks: &[Block],
+        comments: Option<&[CommentIn]>,
+        base_dir: Option<&Path>,
+    ) -> Result<Prepared, String> {
         // a file with no blocks shows one empty paragraph to type in; left empty, it isn't part of the file
         let blocks = match blocks {
             [Block::Para(p)]
@@ -457,14 +661,20 @@ impl Docx {
             }
         }
 
+        // the first block to carry an id the file knows is that block; a copy of it (a split paragraph) is new
+        let mut used: HashSet<u32> = HashSet::new();
+        let ids: Vec<Option<u32>> =
+            blocks.iter().map(|b| block_id(b).filter(|i| self.stored.contains_key(i) && used.insert(*i))).collect();
+        let plan = self.comments.plan(self, blocks, &ids, comments)?;
+
         let mut body = String::new();
         let mut order = Vec::new();
         let mut stored = HashMap::new();
-        let mut used: HashSet<u32> = HashSet::new();
         let mut pending_anchors: Vec<String> = Vec::new();
-        for block in blocks {
-            let id = block_id(block).filter(|i| self.stored.contains_key(i) && used.insert(*i));
+        for (bi, block) in blocks.iter().enumerate() {
+            let id = ids[bi];
             let old = id.and_then(|i| self.stored.get(&i));
+            let marks: Vec<Mark> = plan.marks_of(bi);
             let lead = old.map(|s| s.lead.clone()).unwrap_or_default();
             let extra_lead = id.and_then(|i| orphan_lead.get(&i)).cloned().unwrap_or_default();
             if let Some(i) = id {
@@ -474,7 +684,8 @@ impl Docx {
             }
             let lead = format!("{extra_lead}{lead}");
             body.push_str(&lead);
-            let same = old.is_some_and(|s| s.is_locked || s.model.as_ref() == Some(&clean(block)));
+            let same =
+                old.is_some_and(|s| s.is_locked || (s.model.as_ref() == Some(&clean(block)) && s.marks == marks));
             let (raw, entry) = if same && pending_anchors.is_empty() || (same && !matches!(block, Block::Para(_))) {
                 let s = old.unwrap();
                 (s.raw.clone(), Stored { lead: lead.clone(), ..s.clone() })
@@ -487,7 +698,7 @@ impl Docx {
                             anchors.extend(remap(&before, &para_text(p), &s.anchors));
                         }
                         let attrs = old.map(|s| s.p_attrs.as_str()).unwrap_or("");
-                        let raw = para_xml(p, attrs, &anchors, &ctx);
+                        let raw = para_xml(p, attrs, &with_marks(anchors.clone(), &plan.by_block[bi]), &ctx);
                         (
                             raw.clone(),
                             Stored {
@@ -496,6 +707,7 @@ impl Docx {
                                 model: Some(clean(block)),
                                 p_attrs: attrs.to_string(),
                                 anchors,
+                                marks,
                                 is_locked: false,
                             },
                         )
@@ -510,6 +722,7 @@ impl Docx {
                                 model: Some(clean(block)),
                                 p_attrs: String::new(),
                                 anchors: Vec::new(),
+                                marks: Vec::new(),
                                 is_locked: false,
                             },
                         )
@@ -524,6 +737,7 @@ impl Docx {
                                 model: Some(clean(block)),
                                 p_attrs: String::new(),
                                 anchors: Vec::new(),
+                                marks: Vec::new(),
                                 is_locked: false,
                             },
                         )
@@ -551,6 +765,7 @@ impl Docx {
             body.push_str("<w:p/>");
         }
         let document = format!("{}{}{}", self.head, body, self.tail);
+        self.comments.write(&plan, &mut parts, &document)?;
         let changed_doc = package::read_part(&self.bytes, &self.main).is_none_or(|b| b != document.as_bytes());
         if changed_doc {
             parts.set(&self.main, document.into_bytes());
@@ -561,6 +776,8 @@ impl Docx {
         next.bytes = bytes;
         next.order = order;
         next.stored = stored;
+        next.comments = plan.next;
+        next.comments.reread(&next.bytes);
         next.refresh();
         Ok(Prepared { next, changed, assigned })
     }
@@ -595,7 +812,7 @@ fn clean(b: &Block) -> Block {
 
 // ---------- the other parts an edit can need ----------
 
-struct Parts<'a> {
+pub(crate) struct Parts<'a> {
     docx: &'a Docx,
     changed: BTreeMap<String, Vec<u8>>,
     new_headings: Vec<u32>,
@@ -615,18 +832,18 @@ impl<'a> Parts<'a> {
         Parts { docx, changed: BTreeMap::new(), new_headings: Vec::new() }
     }
 
-    fn current(&self, name: &str) -> Option<String> {
+    pub(crate) fn current(&self, name: &str) -> Option<String> {
         match self.changed.get(name) {
             Some(b) => String::from_utf8(b.clone()).ok(),
             None => text_part(&self.docx.bytes, name),
         }
     }
 
-    fn set(&mut self, name: &str, bytes: Vec<u8>) {
+    pub(crate) fn set(&mut self, name: &str, bytes: Vec<u8>) {
         self.changed.insert(name.to_string(), bytes);
     }
 
-    fn content_type_override(&mut self, part: &str, kind: &str) -> Result<(), String> {
+    pub(crate) fn content_type_override(&mut self, part: &str, kind: &str) -> Result<(), String> {
         let types = self.current("[Content_Types].xml").ok_or("no content types")?;
         if types.contains(&format!("PartName=\"/{part}\"")) {
             return Ok(());
@@ -654,7 +871,7 @@ impl<'a> Parts<'a> {
         Ok(())
     }
 
-    fn add_relationship(&mut self, kind: &str, target: &str) -> Result<String, String> {
+    pub(crate) fn add_relationship(&mut self, kind: &str, target: &str) -> Result<String, String> {
         const RELS: &str = "word/_rels/document.xml.rels";
         let rels = self.current(RELS).unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".to_string());
         if let Some(at) = rels.find(&format!("Target=\"{target}\"")) {

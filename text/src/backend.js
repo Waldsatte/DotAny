@@ -10,8 +10,10 @@ export const openPath = (path) => invoke('open_path', { path });
 export const pickOpen = () => invoke('pick_open');
 export const newDocument = () => invoke('new_document');
 export const newWordDocument = () => invoke('new_word_document');
-export const saveWord = (blocks) => invoke('save_word', { blocks });
-export const saveWordAs = (path, blocks, overwrite) => invoke('save_word_as', { path, blocks, overwrite });
+export const commentAuthor = () => invoke('comment_author');
+export const saveWord = (blocks, comments) => invoke('save_word', { blocks, comments });
+export const saveWordAs = (path, blocks, overwrite, comments) =>
+  invoke('save_word_as', { path, blocks, comments, overwrite });
 export const exportWord = (path, blocks, overwrite, base) => invoke('export_word', { path, blocks, overwrite, base });
 export const saveConvertedAs = (path, overwrite) => invoke('save_converted_as', { path, overwrite });
 export const exportText = (path, text, overwrite) => invoke('export_text', { path, text, overwrite });

@@ -12,6 +12,8 @@ export const readLocal = (path, limit) => invoke('read_local', { path, limit });
 export const tryPassword = (i, password) => invoke('try_password', { i, password });
 export const extractTo = (nodes, location, folder, password) =>
   invoke('extract_to', { nodes, location, folder, password });
+/** Extracts `nodes` into a temporary folder and hands them to the system's drag and drop (Windows). */
+export const dragOut = (nodes, password) => invoke('drag_out', { nodes, password });
 export const cancelJob = () => invoke('cancel_job');
 export const saveArchive = (path, format, level, password, readPassword, nodes) =>
   invoke('save_archive', { path, format, level, password, readPassword, nodes });

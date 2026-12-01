@@ -763,7 +763,15 @@ mod tests {
         assert_eq!(inside(root, "dotany.exe"), Some(root.join("dotany.exe")));
         assert_eq!(inside(root, r"fonts\StackSans.ttf"), Some(root.join(r"fonts\StackSans.ttf")));
         assert_eq!(inside(root, "fonts/StackSans.ttf"), Some(root.join("fonts/StackSans.ttf")));
-        for bad in [r"C:\Windows\notepad.exe", r"\Windows\notepad.exe", r"..\other.exe", r"fonts\..\..\x", r"\\srv\share\x", "", "."] {
+        for bad in [
+            r"C:\Windows\notepad.exe",
+            r"\Windows\notepad.exe",
+            r"..\other.exe",
+            r"fonts\..\..\x",
+            r"\\srv\share\x",
+            "",
+            ".",
+        ] {
             assert_eq!(inside(root, bad), None, "{bad}");
         }
     }
@@ -776,7 +784,8 @@ mod tests {
         fs::write(root.join("fonts").join("a.ttf"), b"a").unwrap();
         let outside = dir.join("theirs.txt");
         fs::write(&outside, b"keep").unwrap();
-        let entries = [r"fonts\a.ttf".to_string(), outside.display().to_string(), r"..\theirs.txt".to_string()];        let left = remove_files(&root, entries.iter().map(String::as_str));
+        let entries = [r"fonts\a.ttf".to_string(), outside.display().to_string(), r"..\theirs.txt".to_string()];
+        let left = remove_files(&root, entries.iter().map(String::as_str));
         assert!(left.is_empty());
         assert!(!root.join("fonts").exists());
         assert!(outside.exists());

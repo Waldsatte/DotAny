@@ -232,6 +232,13 @@ pub fn set_edited(window: WebviewWindow, state: State<Base>, edited: bool) {
     platform::set_edited(&window, edited);
 }
 
+/// Update, under the top bar: DotAny (the hub, beside this program) is started with `--update`, or told it when it
+/// runs, and installs the version it has waiting, as its own Update does.
+#[tauri::command]
+pub fn open_update() -> bool {
+    platform::start_hub_update()
+}
+
 #[tauri::command]
 pub fn window_ready(window: WebviewWindow) {
     // a file the Mac handed this window before its page could hear it

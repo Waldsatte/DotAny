@@ -327,8 +327,7 @@ fn screens(mtm: MainThreadMarker) -> Vec<Screen> {
     // with DOTANY_TEST set and DOTANY_TEST_SCREENS=two, a Mac with one screen gets a made-up second screen plugged in,
     // where the first one is, so the two-window show runs (both windows in full screen on the one real screen, each in
     // a space of its own); only where the windows go is left unproved
-    let imitated =
-        dotany_base::testing() && std::env::var("DOTANY_TEST_SCREENS").is_ok_and(|v| v == "two");
+    let imitated = dotany_base::testing() && std::env::var("DOTANY_TEST_SCREENS").is_ok_and(|v| v == "two");
     if let Some(first) = found.first().copied().filter(|_| imitated) {
         found.push(Screen { builtin: false, main: false, ..first });
     }

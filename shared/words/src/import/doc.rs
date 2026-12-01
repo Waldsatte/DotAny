@@ -3,9 +3,9 @@
 //! indents, headings from built-in heading styles, lists, tables, and inline PNG or JPEG pictures. Field results are
 //! shown as the words they display. Files from Word 95 and older, and encrypted ones, are refused. Headers and footers
 //! with words, footnotes, endnotes, comments, text boxes, floating shapes, other pictures, links, symbol characters,
-//! merged and nested table cells and tracked changes count as missing.
+//! nested tables and tracked changes count as missing; merged cells are kept.
 
-use super::{Imported, Look, ParaLook, Sink};
+use super::{Imported, Look, ParaLook, Part, Shape, Sink};
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 
@@ -236,7 +236,10 @@ struct Pap {
     itap: u32,
     ilvl: u8,
     ilfo: i16,
-    merged: bool,
+    /// The row's cell edges from left to right, in twips (sprmTDefTable's rgdxaCenter).
+    edges: Vec<i16>,
+    /// Each cell's merge flags from its TC (the first bits of TCGRF): `horzMerge` in bits 0–1, `vertMerge` in bits 5–6.
+    merges: Vec<u16>,
 }
 
 impl Pap {
@@ -263,22 +266,48 @@ impl Pap {
                 0x6649 => self.itap = u32_at(v, 0).unwrap_or(0),
                 0x260A => self.ilvl = b0.min(8),
                 0x460B => self.ilfo = i16_at(v, 0).unwrap_or(0),
-                0x5624 | 0xD62B => self.merged = true,
-                0xD608 => {
-                    // the row's cells: any of them merged with another
-                    let cells = b0 as usize;
-                    let tc_at = 1 + (cells + 1) * 2;
-                    for c in 0..cells {
-                        let Some(flags) = u16_at(v, tc_at + c * 20) else { break };
-                        if flags & 0x0063 != 0 {
-                            self.merged = true;
+                // sprmTMerge: the cells from itcFirst up to itcLim become one
+                0x5624 => {
+                    let (first, lim) = (b0 as usize, *v.get(1).unwrap_or(&0) as usize);
+                    for c in first..lim.min(self.merges.len()) {
+                        self.merges[c] = (self.merges[c] & !0x0003) | if c == first { 1 } else { 2 };
+                    }
+                }
+                // sprmTVertMerge: one cell's vertMerge
+                0xD62B => {
+                    if let (Some(c), Some(m)) = (v.first(), v.get(1)) {
+                        if let Some(f) = self.merges.get_mut(*c as usize) {
+                            *f = (*f & !0x0060) | (u16::from(*m & 3) << 5);
                         }
                     }
+                }
+                0xD608 => {
+                    // the row's cells: where each one's edges are, and how each takes part in merged cells
+                    let cells = b0 as usize;
+                    self.edges = (0..=cells).map_while(|c| i16_at(v, 1 + c * 2)).collect();
+                    let tc_at = 1 + (cells + 1) * 2;
+                    self.merges = (0..cells).map(|c| u16_at(v, tc_at + c * 20).unwrap_or(0)).collect();
                 }
                 _ => {}
             }
         }
     }
+}
+
+/// A cell's part in merged cells from its TC flags. `horzMerge` is 1 for the first of cells merged across and 2 or 3 for
+/// the ones after it; `vertMerge` is 3 for the first of cells merged down and 1 for the ones below it.
+fn merge_shape(flags: u16) -> Shape {
+    let across = match flags & 3 {
+        1 => Part::First,
+        2 | 3 => Part::Next,
+        _ => Part::Alone,
+    };
+    let down = match (flags >> 5) & 3 {
+        3 => Part::First,
+        1 => Part::Next,
+        _ => Part::Alone,
+    };
+    Shape::Flags { across, down }
 }
 
 // ---------- styles and lists ----------
@@ -607,12 +636,18 @@ pub fn read(bytes: &[u8]) -> Option<Imported> {
                 pap.apply(g);
             }
             let look = r.para_look(istd, &pap);
-            if pap.merged || pap.itap > 1 {
+            if pap.itap > 1 {
                 lack!(r.sink);
             }
             let in_table = pap.in_table || pap.itap > 0;
             match c {
-                0x07 if in_table && (pap.ttp || pap.itap == 1 && pap.inner_ttp) => r.sink.end_row(),
+                0x07 if in_table && (pap.ttp || pap.itap == 1 && pap.inner_ttp) => {
+                    if pap.edges.len() > 1 {
+                        r.sink.row_edges(pap.edges.iter().map(|e| i64::from(*e)).collect());
+                        r.sink.row_shapes(pap.merges.iter().map(|f| merge_shape(*f)).collect());
+                    }
+                    r.sink.end_row()
+                }
                 0x07 if in_table => r.sink.end_cell(&look),
                 // a section mark on a line of its own is not a paragraph
                 0x0C if !r.sink.has_words() => {}
@@ -952,6 +987,33 @@ mod tests {
     #[test]
     fn not_a_word_file() {
         assert!(read(b"not a compound file").is_none());
+    }
+
+    #[test]
+    fn a_row_definition_gives_each_cell_its_part_in_merged_cells() {
+        // sprmTDefTable for two cells, 0–1000 and 1000–3000: the first starts a merge down (vertMerge 3)
+        let mut operand = vec![2u8];
+        for e in [0i16, 1000, 3000] {
+            operand.extend(e.to_le_bytes());
+        }
+        let mut tc = [0u8; 20];
+        tc[0] = 3 << 5;
+        operand.extend(tc);
+        operand.extend([0u8; 20]);
+        let mut g = vec![0x08, 0xD6];
+        g.extend(((operand.len() + 1) as u16).to_le_bytes());
+        g.extend(&operand);
+        let mut pap = Pap::default();
+        pap.apply(&g);
+        assert_eq!(pap.edges, [0, 1000, 3000]);
+        let shapes: Vec<Shape> = pap.merges.iter().map(|f| merge_shape(*f)).collect();
+        assert_eq!(shapes[0], Shape::Flags { across: Part::Alone, down: Part::First });
+        assert_eq!(shapes[1], Shape::Flags { across: Part::Alone, down: Part::Alone });
+        // then sprmTMerge joins them across, and sprmTVertMerge makes the second continue the cell above
+        pap.apply(&[0x24, 0x56, 0, 2, 0x2B, 0xD6, 2, 1, 1]);
+        let shapes: Vec<Shape> = pap.merges.iter().map(|f| merge_shape(*f)).collect();
+        assert_eq!(shapes[0], Shape::Flags { across: Part::First, down: Part::First });
+        assert_eq!(shapes[1], Shape::Flags { across: Part::Next, down: Part::Next });
     }
 
     #[test]

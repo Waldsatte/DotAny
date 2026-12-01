@@ -109,5 +109,7 @@
   "新建::菜单栏": "Neu",
   "打开…::菜单栏": "Öffnen …",
   "打开最近使用::菜单栏": "Benutzte Dokumente",
-  "清除菜单::菜单栏": "Einträge löschen"
+  "清除菜单::菜单栏": "Einträge löschen",
+  "新版本已就绪": "Update bereit zur Installation",
+  "更新": "Aktualisieren"
 }

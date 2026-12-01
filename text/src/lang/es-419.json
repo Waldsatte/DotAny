@@ -121,5 +121,17 @@
   "以 UTF-8 编码保存，方框与色块字符原样保留。": "Se guarda en UTF-8; los caracteres de recuadros y bloques se conservan tal cual.",
   "仅导出字符，色彩将被移除。": "Solo se exportan los caracteres; se quitan los colores.",
   "字符画字体": "Fuente de arte ASCII",
-  "图{n}": "Figura {n}"
+  "图{n}": "Figura {n}",
+  "批注": "Comentarios",
+  "添加批注": "Agregar comentario",
+  "回复": "Responder",
+  "回复…": "Responder…",
+  "写下批注…": "Escribe un comentario…",
+  "暂无批注": "No hay comentarios",
+  "删除批注": "Eliminar comentario",
+  "删除回复": "Eliminar respuesta",
+  "匿名": "Anónimo",
+  "这条批注在表格或无法编辑的内容里，只能查看。": "Este comentario está en una tabla o en contenido que no se puede editar, así que solo se puede ver.",
+  "批注署名": "Autor de los comentarios",
+  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Los comentarios y respuestas nuevos se firman con este nombre. Déjalo vacío para usar el nombre de tu cuenta."
 }

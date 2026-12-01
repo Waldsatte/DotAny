@@ -40,6 +40,108 @@ export function wheelSource({ gap = 300 } = {}) {
 }
 
 /**
+ * A scroll the system didn't do. Some programs that remap the mouse send its wheel as a trackpad's scroll, with
+ * gesture phases the hardware never had (Mos's "simulate trackpad" option, for one). With that on, the wheel has been
+ * seen to scroll nothing at all in an element that scrolls by itself (overflow: auto); why is not known for sure. This
+ * decides, per stream of wheel events, whether the system is scrolling: a stream starts after a pause of `gap` ms; if
+ * the scroller hasn't moved `wait` ms into it although the wheel asked it to, the system isn't going to, and from then
+ * on the stream is scrolled by hand, what it asked for while waiting included. A stream the system scrolls (any
+ * movement at all) is left to it to the end.
+ *
+ * `wheel(dx, dy, now)` for each event, `frame(movedX, movedY, now)` once a frame with how far the scroller moved since
+ * the last frame (not counting what was scrolled by hand); it answers [x, y] to scroll by hand, or null.
+ */
+export function wheelRescue({ gap = 300, wait = 100 } = {}) {
+  let last = -Infinity,
+    start = 0,
+    mode = 'unsure',
+    owedX = 0,
+    owedY = 0;
+  return {
+    wheel(dx, dy, now) {
+      if (now - last > gap) {
+        start = now;
+        mode = 'unsure';
+        owedX = owedY = 0;
+      }
+      last = now;
+      if (mode === 'system') return;
+      owedX += dx;
+      owedY += dy;
+    },
+    frame(movedX, movedY, now) {
+      if (mode === 'system') return null;
+      if (movedX || movedY) {
+        mode = 'system';
+        owedX = owedY = 0;
+        return null;
+      }
+      if (mode === 'unsure') {
+        if (now - start < wait || (!owedX && !owedY)) return null;
+        mode = 'hand';
+      }
+      if (!owedX && !owedY) return null;
+      const out = [owedX, owedY];
+      owedX = owedY = 0;
+      return out;
+    },
+  };
+}
+
+/**
+ * `wheelRescue` on an element that scrolls by itself (overflow: auto), on the Mac only. While the system scrolls it,
+ * this does nothing. Wheel events a scrolling child takes, or that a handler has already taken (preventDefault: a zoom,
+ * say), or that come with Ctrl or ⌘ held, are not counted. Returns a function that stops it.
+ */
+export function rescueScroll(scroller, { gap, wait } = {}) {
+  if (!mac) return () => {};
+  const quiet = gap ?? 300,
+    rescue = wheelRescue({ gap: quiet, wait });
+  let raf = 0,
+    x0 = 0,
+    y0 = 0,
+    lastWheel = -Infinity;
+  // a child that scrolls by itself on that axis (a list inside the pages, say) gets the wheel first
+  const childScrolls = (target, dx, dy) => {
+    for (let n = target; n && n !== scroller; n = n.parentElement) {
+      if (!(n instanceof Element)) continue;
+      const s = getComputedStyle(n);
+      if (dy && /auto|scroll/.test(s.overflowY) && n.scrollHeight > n.clientHeight) return true;
+      if (dx && /auto|scroll/.test(s.overflowX) && n.scrollWidth > n.clientWidth) return true;
+    }
+    return false;
+  };
+  // one look a frame for as long as a stream lasts: a single notch sends one event and then nothing, and still has to
+  // be scrolled once `wait` has passed
+  const look = () => {
+    if (raf || performance.now() - lastWheel > quiet) return;
+    x0 = scroller.scrollLeft;
+    y0 = scroller.scrollTop;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      const by = rescue.frame(scroller.scrollLeft - x0, scroller.scrollTop - y0, performance.now());
+      if (by) scroller.scrollBy({ left: by[0], top: by[1], behavior: 'instant' });
+      look();
+    });
+  };
+  const onWheel = (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+    const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? scroller.clientHeight : 1,
+      dx = e.deltaX * k,
+      dy = e.deltaY * k;
+    if (childScrolls(e.target, dx, dy)) return;
+    lastWheel = performance.now();
+    rescue.wheel(dx, dy, lastWheel);
+    look();
+  };
+  scroller.addEventListener('wheel', onWheel, { passive: true });
+  return () => {
+    scroller.removeEventListener('wheel', onWheel);
+    cancelAnimationFrame(raf);
+  };
+}
+
+/**
  * One page per swipe, as Books turns them: the swipe's deltas add up, and once past `distance` pixels it turns one
  * page (+1 forward: fingers moving left or up, the content following them). The rest of that swipe and all its
  * momentum turn nothing. The next swipe is told by a pause (no event for `quiet` ms) or, when it comes while the

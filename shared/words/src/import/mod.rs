@@ -2,8 +2,8 @@
 //!
 //! Each reader turns the file into the editor's blocks: paragraphs with their runs, headings, lists, tables and pictures.
 //! Those blocks become a new Word package in memory, which is what the window shows, read-only, and what Save As writes.
-//! The original file is never written. What a reader can't carry over (footnotes, comments, text boxes, links, merged
-//! cells and the like) is never guessed at: the file says so with `missing`, and the page tells the person.
+//! The original file is never written. What a reader can't carry over (footnotes, comments, text boxes, links, nested
+//! tables and the like) is never guessed at: the file says so with `missing`, and the page tells the person.
 
 /// Something can't be shown or carried over; where it was noticed is kept for tests and for finding out why.
 macro_rules! lack {
@@ -164,6 +164,284 @@ impl ParaLook {
     }
 }
 
+/// Narrower than this is not a column a person made (a tenth of a millimetre); wider than this is not a page (2 m).
+const COLUMN_TWIPS: std::ops::RangeInclusive<u32> = 6..=113_000;
+
+/// Cell edges this close together in different rows are one column edge: writers round, and a person dragging a
+/// border lands a little off (a third of a millimetre).
+const SAME_EDGE: i64 = 20;
+
+/// Whether a cell starts a merge, continues the one before it, or neither, along one direction.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Part {
+    #[default]
+    Alone,
+    First,
+    Next,
+}
+
+/// How a cell from another format takes part in merged cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Shape {
+    #[default]
+    Own,
+    /// Word's own formats (.doc, RTF) mark each cell: whether it starts a merge or continues the one before it, across
+    /// the row and down the column.
+    Flags { across: Part, down: Part },
+    /// OpenDocument gives the cell that starts a merge the columns and rows it covers...
+    Spans { cols: u32, rows: u32 },
+    /// ...and puts a covered cell in every other place it covers.
+    Covered,
+}
+
+/// Where a cell ends up in the table's grid: its first column, how many columns and rows it covers, and whether it is
+/// covered by another cell and so isn't a cell of its own.
+#[derive(Clone, Copy, Debug)]
+struct Spot {
+    col: usize,
+    cols: usize,
+    rows: usize,
+    gone: bool,
+}
+
+/// Every cell's place in the grid, and the grid's column widths when the file gives them.
+///
+/// When every row gives its cell edges, the columns are all the edges of all the rows: a cell as wide as two cells in
+/// another row covers two columns, as Word lays it out. Otherwise each cell is one column, and the widths come from the
+/// table (OpenDocument's columns) when there is one for each.
+fn place(rows: &[Row], edges: &[Option<Vec<i64>>], table: Option<&[u32]>) -> (Vec<Vec<Spot>>, Option<Vec<u32>>) {
+    let spot = |col, cols| Spot { col, cols, rows: 1, gone: false };
+    let by_edges = || -> Option<(Vec<Vec<Spot>>, Vec<u32>)> {
+        if edges.len() != rows.len() {
+            return None;
+        }
+        let mut all: Vec<i64> = Vec::new();
+        for (row, e) in rows.iter().zip(edges) {
+            let e = e.as_ref()?;
+            if e.len() != row.cells.len() + 1 || e.windows(2).any(|w| w[1] <= w[0]) {
+                return None;
+            }
+            all.extend(e);
+        }
+        all.sort_unstable();
+        let mut lines: Vec<i64> = Vec::new();
+        for e in all {
+            if lines.last().is_none_or(|l| e - l > SAME_EDGE) {
+                lines.push(e);
+            }
+        }
+        // the line an edge belongs to: the last one at or before it, which is never further away than SAME_EDGE
+        let line = |e: i64| lines.partition_point(|l| *l <= e) - 1;
+        let mut spots = Vec::new();
+        for (row, e) in rows.iter().zip(edges) {
+            let e = e.as_ref()?;
+            let mut out = Vec::with_capacity(row.cells.len());
+            for w in e.windows(2) {
+                let (a, b) = (line(w[0]), line(w[1]));
+                if b <= a {
+                    return None;
+                }
+                out.push(spot(a, b - a));
+            }
+            spots.push(out);
+        }
+        let widths: Vec<u32> = lines.windows(2).map(|w| u32::try_from(w[1] - w[0]).unwrap_or(0)).collect();
+        widths.iter().all(|w| COLUMN_TWIPS.contains(w)).then_some((spots, widths))
+    };
+    if let Some((spots, widths)) = by_edges() {
+        return (spots, Some(widths));
+    }
+    let spots: Vec<Vec<Spot>> = rows.iter().map(|r| (0..r.cells.len()).map(|i| spot(i, 1)).collect()).collect();
+    let columns = rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
+    let widths =
+        table.filter(|t| t.len() == columns && t.iter().all(|w| COLUMN_TWIPS.contains(w))).map(<[u32]>::to_vec);
+    (spots, widths)
+}
+
+/// The merges the cells' shapes ask for, where they fit together: a cell that continues one before it or above it
+/// becomes part of that cell. One that has nothing to continue stays a cell of its own, and that the layout differs is
+/// said; so are words in a cell that another covers, which Word doesn't show either.
+fn merge(sink: &mut Sink, rows: &[Row], spots: &mut [Vec<Spot>], shapes: &[Vec<Shape>]) {
+    let shape = |r: usize, i: usize| shapes.get(r).and_then(|s| s.get(i)).copied().unwrap_or_default();
+    let has_words = |cell: &Cell| cell.paras.iter().any(|p| p.runs.iter().any(|r| !r.t.trim().is_empty()));
+    // OpenDocument: each spanning cell's rectangle, as (top row, first column, columns, rows)
+    let mut boxes: Vec<(usize, usize, usize, usize)> = Vec::new();
+    // Word's formats: by first column, the cell going down from there, as (row, index)
+    let mut down: std::collections::HashMap<usize, (usize, usize)> = std::collections::HashMap::new();
+    for r in 0..spots.len() {
+        // across the row first, then down: Word merges the cells across, and the wider cell then continues the one above
+        let mut last: Option<usize> = None;
+        for i in 0..spots[r].len() {
+            match shape(r, i) {
+                Shape::Flags { across: Part::Next, .. } => match last {
+                    Some(l) if spots[r][l].col + spots[r][l].cols == spots[r][i].col => {
+                        spots[r][l].cols += spots[r][i].cols;
+                        spots[r][i].gone = true;
+                        if has_words(&rows[r].cells[i]) {
+                            lack!(sink);
+                        }
+                        continue;
+                    }
+                    _ => lack!(sink),
+                },
+                Shape::Spans { cols, .. } if cols > 1 => {
+                    // the covered cells after it in the row are taken in below
+                    let want = spots[r][i].col + cols as usize;
+                    let mut end = spots[r][i].col + spots[r][i].cols;
+                    let mut j = i + 1;
+                    while end < want && j < spots[r].len() && shape(r, j) == Shape::Covered {
+                        end = spots[r][j].col + spots[r][j].cols;
+                        j += 1;
+                    }
+                    if end != want {
+                        lack!(sink);
+                    }
+                    spots[r][i].cols = end - spots[r][i].col;
+                }
+                _ => {}
+            }
+            last = Some(i);
+        }
+        for i in 0..spots[r].len() {
+            if spots[r][i].gone {
+                continue;
+            }
+            let Spot { col, cols, .. } = spots[r][i];
+            match shape(r, i) {
+                Shape::Covered => {
+                    let owner = boxes.iter().any(|&(top, c, w, h)| {
+                        (top..top + h).contains(&r) && c <= col && col + cols <= c + w && (top, c) != (r, col)
+                    });
+                    if owner {
+                        spots[r][i].gone = true;
+                        if has_words(&rows[r].cells[i]) {
+                            lack!(sink);
+                        }
+                    } else {
+                        lack!(sink);
+                    }
+                }
+                Shape::Spans { rows: h, .. } => {
+                    let h = (h.max(1) as usize).min(spots.len() - r);
+                    if h > 1 {
+                        spots[r][i].rows = h;
+                    }
+                    boxes.push((r, col, cols, h));
+                }
+                Shape::Flags { down: Part::Next, .. } => match down.get(&col).copied() {
+                    Some((ar, ai)) if spots[ar][ai].cols == cols && ar + spots[ar][ai].rows == r => {
+                        spots[ar][ai].rows += 1;
+                        spots[r][i].gone = true;
+                        if has_words(&rows[r].cells[i]) {
+                            lack!(sink);
+                        }
+                        continue;
+                    }
+                    _ => lack!(sink),
+                },
+                _ => {}
+            }
+            // a cell of its own here ends whatever went down through these columns
+            down.retain(|c, _| *c < col || *c >= col + cols);
+            if matches!(shape(r, i), Shape::Flags { down: Part::First, .. }) {
+                down.insert(col, (r, i));
+            }
+        }
+    }
+}
+
+/// Whether no two cells cover the same place.
+fn apart(spots: &[Vec<Spot>]) -> bool {
+    let mut taken = std::collections::HashSet::new();
+    spots.iter().enumerate().all(|(r, row)| {
+        row.iter()
+            .filter(|s| !s.gone)
+            .all(|s| (r..r + s.rows).all(|rr| (s.col..s.col + s.cols).all(|c| taken.insert((rr, c)))))
+    })
+}
+
+/// The table's rows with each cell where `spots` puts it: covered cells left out, the others as wide and as tall as
+/// they are, each with its width when the grid's widths are known. A row that doesn't reach across the table is filled
+/// out with an empty cell where it falls short, and that the layout differs is said.
+fn laid_out(sink: &mut Sink, rows: Vec<Row>, spots: &[Vec<Spot>], widths: Option<&[u32]>) -> (Vec<Row>, String) {
+    let columns = spots.iter().flatten().filter(|s| !s.gone).map(|s| s.col + s.cols).max().unwrap_or(0);
+    let columns = widths.map_or(columns, |w| w.len().max(columns));
+    let width = |col: usize, cols: usize| -> String {
+        match widths {
+            Some(w) if col + cols <= w.len() => {
+                format!("<w:tcW w:w=\"{}\" w:type=\"dxa\"/>", w[col..col + cols].iter().sum::<u32>())
+            }
+            _ => String::new(),
+        }
+    };
+    // by column: how many more rows a cell above still covers
+    let mut reach = vec![0usize; columns];
+    let mut out = Vec::with_capacity(rows.len());
+    for (r, row) in rows.into_iter().enumerate() {
+        let mut taken: Vec<bool> = reach.iter().map(|n| *n > 0).collect();
+        let mut placed: Vec<(usize, Cell)> = Vec::new();
+        for (i, mut cell) in row.cells.into_iter().enumerate() {
+            let s = spots[r][i];
+            if s.gone {
+                continue;
+            }
+            for c in s.col..s.col + s.cols {
+                taken[c] = true;
+                reach[c] = reach[c].max(s.rows);
+            }
+            cell.colspan = s.cols as u32;
+            cell.rowspan = s.rows as u32;
+            cell.tcpr = width(s.col, s.cols);
+            if cell.paras.is_empty() {
+                cell.paras.push(Para::default());
+            }
+            placed.push((s.col, cell));
+        }
+        let mut c = 0;
+        while c < columns {
+            if taken[c] {
+                c += 1;
+                continue;
+            }
+            let start = c;
+            while c < columns && !taken[c] {
+                c += 1;
+            }
+            lack!(sink);
+            let cell = Cell {
+                paras: vec![Para::default()],
+                tcpr: width(start, c - start),
+                colspan: (c - start) as u32,
+                ..Cell::default()
+            };
+            placed.push((start, cell));
+        }
+        placed.sort_by_key(|p| p.0);
+        for n in reach.iter_mut() {
+            *n = n.saturating_sub(1);
+        }
+        out.push(Row { cells: placed.into_iter().map(|p| p.1).collect(), trpr: row.trpr, prex: row.prex });
+    }
+    let grid = match widths {
+        Some(w) if w.len() == columns => {
+            let mut g = String::from("<w:tblGrid>");
+            for w in w {
+                g.push_str(&format!("<w:gridCol w:w=\"{w}\"/>"));
+            }
+            g.push_str("</w:tblGrid>");
+            g
+        }
+        _ => {
+            // without a width for every column, no cell gets one either: Word shares the page between them
+            for cell in out.iter_mut().flat_map(|r| r.cells.iter_mut()) {
+                cell.tcpr.clear();
+            }
+            String::new()
+        }
+    };
+    (out, grid)
+}
+
 /// Collects paragraphs, tables and pictures in reading order.
 #[derive(Default)]
 pub(crate) struct Sink {
@@ -176,6 +454,16 @@ pub(crate) struct Sink {
     rows: Vec<Row>,
     cells: Vec<Cell>,
     cell_paras: Vec<Para>,
+    /// Each row's cell edges from left to right in twips, as its file gives them, beside `rows`.
+    row_edges: Vec<Option<Vec<i64>>>,
+    /// The edges given for the row being filled.
+    pending_edges: Option<Vec<i64>>,
+    /// How each row's cells take part in merged cells, beside `rows`.
+    row_shapes: Vec<Vec<Shape>>,
+    /// The shapes given for the row being filled.
+    pending_shapes: Vec<Shape>,
+    /// Column widths given once for the whole table being filled.
+    table_widths: Option<Vec<u32>>,
 }
 
 impl Sink {
@@ -242,7 +530,23 @@ impl Sink {
             self.runs.clear();
         }
         let paras = std::mem::take(&mut self.cell_paras);
-        self.cells.push(Cell { paras, tcpr: String::new(), head: false });
+        self.cells.push(Cell { paras, ..Cell::default() });
+    }
+
+    /// The edges of the row being filled, in twips from the same left margin as every other row's: where its first
+    /// cell starts, then where each cell ends.
+    pub fn row_edges(&mut self, edges: Vec<i64>) {
+        self.pending_edges = Some(edges);
+    }
+
+    /// How the cells of the row being filled take part in merged cells, in their order.
+    pub fn row_shapes(&mut self, shapes: Vec<Shape>) {
+        self.pending_shapes = shapes;
+    }
+
+    /// The column widths of the whole table about to be filled, in twips.
+    pub fn table_widths(&mut self, widths: Vec<u32>) {
+        self.table_widths = Some(widths);
     }
 
     pub fn end_row(&mut self) {
@@ -250,8 +554,12 @@ impl Sink {
             self.end_cell(&ParaLook::default());
         }
         let cells = std::mem::take(&mut self.cells);
+        let edges = self.pending_edges.take();
+        let shapes = std::mem::take(&mut self.pending_shapes);
         if !cells.is_empty() {
-            self.rows.push(Row { cells, trpr: String::new() });
+            self.rows.push(Row { cells, ..Row::default() });
+            self.row_edges.push(edges);
+            self.row_shapes.push(shapes);
         }
     }
 
@@ -259,28 +567,28 @@ impl Sink {
         !self.rows.is_empty() || !self.cells.is_empty() || !self.cell_paras.is_empty()
     }
 
-    /// Rows of different widths are filled out with empty cells; that the layout differs is said.
+    /// The table being filled, with its merged cells and column widths where the file gives them.
     pub fn close_table(&mut self) {
         if !self.cells.is_empty() || !self.cell_paras.is_empty() {
             self.end_row();
         }
+        let edges = std::mem::take(&mut self.row_edges);
+        let shapes = std::mem::take(&mut self.row_shapes);
+        let table_widths = self.table_widths.take();
         if self.rows.is_empty() {
             return;
         }
-        let mut rows = std::mem::take(&mut self.rows);
-        let width = rows.iter().map(|r| r.cells.len()).max().unwrap_or(1);
-        for r in &mut rows {
-            if r.cells.len() < width {
-                lack!(self);
-                r.cells.resize_with(width, || Cell { paras: vec![Para::default()], tcpr: String::new(), head: false });
-            }
-            for c in &mut r.cells {
-                if c.paras.is_empty() {
-                    c.paras.push(Para::default());
-                }
-            }
+        let rows = std::mem::take(&mut self.rows);
+        let (placed, widths) = place(&rows, &edges, table_widths.as_deref());
+        let mut spots = placed.clone();
+        merge(self, &rows, &mut spots, &shapes);
+        if !apart(&spots) {
+            // merges that cover the same place twice: none of them, as Word's own reading of such a file can't be known
+            lack!(self);
+            spots = placed;
         }
-        self.blocks.push(Block::Table { id: None, rows, tblpr: String::new(), grid: String::new() });
+        let (rows, grid) = laid_out(self, rows, &spots, widths.as_deref());
+        self.blocks.push(Block::Table { id: None, rows, tblpr: String::new(), grid });
     }
 
     /// A picture is a block of its own: words before it end their paragraph there. Inside a table it can't be shown.
@@ -391,5 +699,80 @@ mod tests {
         assert_eq!(base64(b"f"), "Zg==");
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    fn filled(sink: &mut Sink, rows: &[(&[&str], &[i64], &[Shape])]) {
+        for (words, edges, shapes) in rows {
+            for w in *words {
+                sink.text(w, &Look::default());
+                sink.end_cell(&ParaLook::default());
+            }
+            sink.row_edges(edges.to_vec());
+            sink.row_shapes(shapes.to_vec());
+            sink.end_row();
+        }
+        sink.close_table();
+    }
+
+    fn spans(sink: &Sink) -> Vec<Vec<(String, u32, u32)>> {
+        let Some(Block::Table { rows, .. }) = sink.blocks.last() else { panic!("a table") };
+        rows.iter()
+            .map(|r| {
+                r.cells
+                    .iter()
+                    .map(|c| {
+                        (
+                            c.paras.iter().flat_map(|p| p.runs.iter().map(|r| r.t.clone())).collect(),
+                            c.colspan,
+                            c.rowspan,
+                        )
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn word_merge_flags_make_one_cell_of_several() {
+        let flag = |across, down| Shape::Flags { across, down };
+        let (a, f, n) = (Part::Alone, Part::First, Part::Next);
+        let mut sink = Sink::default();
+        // a cell merged across two rows, and below it a cell as wide as two, which continues down once more
+        filled(
+            &mut sink,
+            &[
+                (&["a", "", "b"], &[0, 1000, 2000, 3000], &[flag(f, f), flag(n, f), flag(a, a)]),
+                (&["", "", "c"], &[0, 1000, 2000, 3000], &[flag(f, n), flag(n, n), flag(a, a)]),
+                (&["d", "e"], &[0, 2000, 3000], &[flag(a, f), flag(a, a)]),
+                (&["", "f"], &[0, 2000, 3000], &[flag(a, n), flag(a, a)]),
+            ],
+        );
+        assert!(!sink.missing, "{:?}", sink.why);
+        let s = |w: &str, c, r| (w.to_string(), c, r);
+        assert_eq!(
+            spans(&sink),
+            [
+                vec![s("a", 2, 2), s("b", 1, 1)],
+                vec![s("c", 1, 1)],
+                vec![s("d", 2, 2), s("e", 1, 1)],
+                vec![s("f", 1, 1)],
+            ]
+        );
+    }
+
+    #[test]
+    fn merges_that_would_cover_a_cell_twice_are_left_out() {
+        // OpenDocument's spans reaching over a cell of its own: no merge at all, and that it differs is said
+        let mut sink = Sink::default();
+        filled(
+            &mut sink,
+            &[
+                (&["a", "b"], &[], &[Shape::Spans { cols: 1, rows: 2 }, Shape::Own]),
+                (&["c", "d"], &[], &[Shape::Own, Shape::Own]),
+            ],
+        );
+        assert!(sink.missing);
+        let s = |w: &str| (w.to_string(), 1, 1);
+        assert_eq!(spans(&sink), [vec![s("a"), s("b")], vec![s("c"), s("d")]]);
     }
 }

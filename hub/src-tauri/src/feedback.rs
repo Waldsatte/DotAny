@@ -63,7 +63,9 @@ impl Place {
     pub fn from_env() -> Place {
         let test = dotany_base::TEST_BUILD;
         match std::env::var("DOTANY_FEEDBACK_URL") {
-            Ok(u) if test && net::parse(&u).is_some_and(|p| crate::update::is_local(&p.host)) => Place { url: u, local: true },
+            Ok(u) if test && net::parse(&u).is_some_and(|p| crate::update::is_local(&p.host)) => {
+                Place { url: u, local: true }
+            }
             _ => Place { url: ADDRESS.to_string(), local: false },
         }
     }

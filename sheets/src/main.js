@@ -24,13 +24,19 @@ import {
   moveRefs,
   shiftFormula,
   tidyFormula,
+  typedFormula,
   epoch,
 } from './sheet.js';
 import { readXlsx, patchXlsx, freshXlsx } from './xlsx.js';
 import { modKey, yRedoes } from '@dotany/web/keys.js';
+import { pageZoom } from '@dotany/web/page-zoom.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
 import en from './lang/en.json';
+
+// Ctrl and the wheel, Ctrl+= and Ctrl+-: the whole window larger or smaller, kept for the next one
+pageZoom();
+
 // English is always here; every other language is loaded when chosen (shared/web/i18n.js LANGS lists them)
 const WORDS = {
   en,
@@ -244,8 +250,10 @@ const sourceOf = (x) =>
       : x.f != null
         ? x.f
         : formatNumber(x.n, x.fmt === ',' ? '' : x.fmt);
-// what someone typed: a formula, a number in a numbered cell of a workbook, or the words exactly as typed
-const fromTyped = (t, old) => {
+// what someone typed: a formula, a number in a numbered cell of a workbook, or the words exactly as typed. `typed` is
+// set for what was typed into a cell or the bar, where an input method may have made a formula's marks full-width
+const fromTyped = (t, old, typed) => {
+  if (typed) t = typedFormula(t);
   const fmt = old && typeof old === 'object' ? old.fmt || '' : '';
   if (t.startsWith('=') && t.length > 1) return { f: tidyFormula(t), fmt };
   if (isBook() && fmt && looksNumber(t)) return { n: +t, fmt };
@@ -1048,7 +1056,7 @@ function finishEdit(keep, move) {
     old = cellRaw(s, r, c),
     t = editIn.value;
   if (keep && t !== sourceOf(old))
-    applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old) }]);
+    applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old, true) }]);
   if (move) select(sel.r + move[0], sel.c + move[1]);
   stage.focus({ preventScroll: true });
 }
@@ -1087,7 +1095,7 @@ barInput.addEventListener('keydown', (e) => {
       old = cellRaw(sheet(), r, c),
       t = barInput.value;
     if (!readOnly && t !== sourceOf(old))
-      applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old) }]);
+      applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old, true) }]);
     barInput.blur();
     select(sel.r + (e.key === 'Enter' ? 1 : 0), sel.c + (e.key === 'Tab' ? 1 : 0));
     stage.focus({ preventScroll: true });
@@ -2566,7 +2574,7 @@ shell.test.sheets = {
   setCell: (r, c, t) => {
     const s = sheet(),
       old = cellRaw(s, r, c);
-    applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old) }]);
+    applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old, true) }]);
   },
   sort: (c, up) => {
     sheet().sort = { c, up };

@@ -121,5 +121,17 @@
   "以 UTF-8 编码保存，方框与色块字符原样保留。": "Saved in UTF-8. Box and block characters are kept as they are.",
   "仅导出字符，色彩将被移除。": "Exports the characters only. Colors are removed.",
   "字符画字体": "Text Art Font",
-  "图{n}": "Figure {n}"
+  "图{n}": "Figure {n}",
+  "批注": "Comments",
+  "添加批注": "Add Comment",
+  "回复": "Reply",
+  "回复…": "Reply…",
+  "写下批注…": "Add a comment…",
+  "暂无批注": "No comments",
+  "删除批注": "Delete Comment",
+  "删除回复": "Delete Reply",
+  "匿名": "Anonymous",
+  "这条批注在表格或无法编辑的内容里，只能查看。": "This comment is in a table or in content that can't be edited, so it can only be viewed.",
+  "批注署名": "Comment Author",
+  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "New comments and replies are signed with this name. Leave it empty to use your account name."
 }

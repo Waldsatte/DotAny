@@ -419,6 +419,12 @@ pub fn launch(program: &Path, file: &Path) -> bool {
     std::process::Command::new(program).arg(file).spawn().is_ok()
 }
 
+/// DotAny (the hub) beside this program, started with `--update`: a DotAny already running is told it by the new start,
+/// which then ends.
+pub fn start_hub_update() -> bool {
+    sibling_tool("dotany").is_some_and(|p| std::process::Command::new(p).arg("--update").spawn().is_ok())
+}
+
 // ---------- the system's browser ----------
 
 /// Hands a web address to the system's browser (`links::open_web_link` has already checked it is http or https).

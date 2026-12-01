@@ -27,10 +27,12 @@ a notice, and so is anything else that is not a spreadsheet. A view-only file ca
 Move a frame from cell to cell and type into it; fill by dragging the corner; jump with Ctrl and an arrow; copy down or
 right (Ctrl+D, Ctrl+R); sum what is above or beside a cell (Alt+=); cycle a reference's `$` in a formula (F4); copy and
 paste to and from any other spreadsheet. Insert and delete rows and columns, fit a column to its data, drag a column's
-edge to set its width. Filter and sort a column, which changes what you see and never the file. Find and replace.
-Switch between the sheets of a workbook. Treat the first row as a header. Read a cell's contents or, for a range, its
-sum, average and count in the dock. Undo and redo. Open the file's facts in the Info panel (format, sheets, rows, columns,
-size, charts, pivot tables, macros, and for a text table its delimiter and encoding). Start a new workbook.
+edge to set its width. Filter and sort a column, which changes what you see and never the file. Find and replace. Switch
+between the sheets of a workbook. Treat the first row as a header. Read a cell's contents or, for a range, its sum,
+average and count in the dock. Undo and redo. Open the file's facts in the Info panel (format, sheets, rows, columns,
+size, charts, pivot tables, macros, and for a text table its delimiter and encoding). Start a new workbook. Make the
+whole window larger or smaller with Ctrl and the wheel or Ctrl+= and Ctrl+-, and back to 100% with Ctrl+0 (⌘ on the
+Mac); Sheets keeps the size for its next window.
 
 CSV and TSV files are read again in another encoding (UTF-8, GBK, Big5, Shift JIS) from the Info panel, which fixes a
 garbled file; saving writes the encoding you choose. A filtered and sorted view can be saved as a copy of what is shown.

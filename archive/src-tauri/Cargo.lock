@@ -792,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-archive"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "dotany-base",
  "dotany-unpack",
@@ -806,6 +806,7 @@ dependencies = [
  "tar",
  "tauri",
  "tauri-build",
+ "windows",
  "windows-sys 0.59.0",
  "zip",
 ]

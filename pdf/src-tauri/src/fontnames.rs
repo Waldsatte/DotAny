@@ -59,22 +59,28 @@ const ALIASES: &[(&[&str], &[&str])] = &[
     (&["simsun", "宋体", "song", "songti", "songtisc", "songtitc", "stsong", "华文宋体"], &["SimSun", "STSong"]),
     (&["nsimsun", "新宋体"], &["NSimSun", "SimSun"]),
     (&["simhei", "黑体", "heiti", "heitisc", "heititc", "stheiti", "华文黑体"], &["SimHei", "Microsoft YaHei"]),
-    (&["kaiti", "楷体", "kaitigb2312", "楷体gb2312", "kaitisc", "kaititc", "stkaiti", "华文楷体", "方正楷体gbk"], &["KaiTi", "STKaiti"]),
+    (
+        &["kaiti", "楷体", "kaitigb2312", "楷体gb2312", "kaitisc", "kaititc", "stkaiti", "华文楷体", "方正楷体gbk"],
+        &["KaiTi", "STKaiti"],
+    ),
     (
         &["fangsong", "仿宋", "仿宋体", "fangsonggb2312", "仿宋gb2312", "stfangsong", "华文仿宋", "方正仿宋gbk"],
         &["FangSong", "STFangsong"],
     ),
     (&["stzhongsong", "华文中宋"], &["STZhongsong", "SimSun"]),
     // 方正小标宋, the title face of government documents, isn't on Windows: the heavier 华文中宋, else 宋体
-    (&["方正小标宋简体", "方正小标宋", "小标宋", "fzxiaobiaosong", "fzxiaobiaosongb05s", "fzxbsjwgb10"], &["STZhongsong", "SimSun"]),
-    (&["microsoftyahei", "微软雅黑", "yahei", "microsoftyaheiui", "pingfangsc", "pingfangtc", "苹方"], &["Microsoft YaHei"]),
+    (
+        &["方正小标宋简体", "方正小标宋", "小标宋", "fzxiaobiaosong", "fzxiaobiaosongb05s", "fzxbsjwgb10"],
+        &["STZhongsong", "SimSun"],
+    ),
+    (
+        &["microsoftyahei", "微软雅黑", "yahei", "microsoftyaheiui", "pingfangsc", "pingfangtc", "苹方"],
+        &["Microsoft YaHei"],
+    ),
     (&["dengxian", "等线"], &["DengXian", "Microsoft YaHei"]),
     (&["方正黑体gbk", "fzhei"], &["SimHei"]),
     (&["arial", "arialmt", "helvetica", "helveticaneue", "liberationsans", "arimo"], &["Arial"]),
-    (
-        &["timesnewroman", "timesnewromanpsmt", "times", "timesroman", "liberationserif", "tinos"],
-        &["Times New Roman"],
-    ),
+    (&["timesnewroman", "timesnewromanpsmt", "times", "timesroman", "liberationserif", "tinos"], &["Times New Roman"]),
     (&["couriernew", "couriernewpsmt", "courier", "liberationmono", "cousine"], &["Courier New"]),
     (&["calibri", "carlito"], &["Calibri"]),
     (&["cambria", "caladea"], &["Cambria"]),
@@ -208,7 +214,10 @@ pub fn clean(name: &str) -> String {
 
 fn is_style(s: &str) -> bool {
     let s = s.trim_end_matches("mt").trim_end_matches("ps");
-    matches!(s, "bold" | "italic" | "bolditalic" | "oblique" | "boldoblique" | "regular" | "roman" | "light" | "medium" | "")
+    matches!(
+        s,
+        "bold" | "italic" | "bolditalic" | "oblique" | "boldoblique" | "regular" | "roman" | "light" | "medium" | ""
+    )
 }
 
 /// Whether a font's name says it is bold.
@@ -217,18 +226,59 @@ pub fn says_bold(name: &str) -> bool {
     l.contains("bold") || l.contains("black") || l.contains("heavy") || l.contains("粗")
 }
 
-/// The families that stand for a paragraph's font, the best first: by its name, then by the kind its name or its
-/// description (`serif`, `fixed`: the FontDescriptor's flags) says it is. `cjk`: the paragraph has Chinese, Japanese
-/// or Korean characters, so a kind is answered with a font that has them.
-pub fn families(name: &str, serif: bool, fixed: bool, cjk: bool) -> Vec<&'static str> {
+/// Founder (方正) faces, the ones Chinese government documents are set in, as a PDF names them: `FZ`, the face in
+/// pinyin initials, the character set (`K` for GBK, `JW` for 简体, `F` or `FT` for 繁体), then `--GBK1-0` or the like.
+/// FZFSK--GBK1-0 is 方正仿宋_GBK, FZXBSJW--GB1-0 方正小标宋简体. None of them comes with Windows: the faces that stand
+/// for them, the best first.
+const FOUNDER: &[(&str, &[&str])] = &[
+    ("fs", &["FangSong", "STFangsong"]),     // 仿宋
+    ("kt", &["KaiTi", "STKaiti"]),           // 楷体
+    ("ht", &["SimHei", "Microsoft YaHei"]),  // 黑体
+    ("dht", &["SimHei", "Microsoft YaHei"]), // 大黑
+    ("lth", &["Microsoft YaHei", "SimHei"]), // 兰亭黑
+    ("ss", &["SimSun", "STSong"]),           // 书宋
+    ("bs", &["SimSun", "STSong"]),           // 报宋
+    // the heavy title faces: the heavier 华文中宋, else 宋体
+    ("xbs", &["STZhongsong", "SimSun"]), // 小标宋
+    ("dbs", &["STZhongsong", "SimSun"]), // 大标宋
+    ("cs", &["STZhongsong", "SimSun"]),  // 粗宋
+];
+
+/// A cleaned name (`clean`) read as a Founder abbreviation: the initials must be followed by a character set or by
+/// nothing, so that FZShuSong (spelt out, found by its kind) or a word that only starts like one isn't taken for one.
+fn founder(key: &str) -> Option<&'static [&'static str]> {
+    let rest = key.strip_prefix("fz")?;
+    FOUNDER.iter().find_map(|(initials, fams)| {
+        let set = rest.strip_prefix(initials)?;
+        (set.is_empty() || ["k", "jw", "ft", "f", "gb", "b5"].iter().any(|s| set.starts_with(s))).then_some(*fams)
+    })
+}
+
+/// The families one name stands for, the best first, None when the name says nothing.
+fn by_name(name: &str) -> Option<Vec<&'static str>> {
     let key = clean(name);
+    if key.is_empty() {
+        return None;
+    }
     if let Some((_, fams)) = ALIASES.iter().find(|(names, _)| names.contains(&key.as_str())) {
-        return fams.to_vec();
+        return Some(fams.to_vec());
     }
     if let Some(t) = TARGETS.iter().find(|t| clean(t.family) == key) {
-        return vec![t.family];
+        return Some(vec![t.family]);
     }
-    let kind = kind_of(&key).or(if fixed {
+    founder(&key).map(|f| f.to_vec())
+}
+
+/// The families that stand for a paragraph's font, the best first. `names` are what the font calls itself, the most
+/// telling first: its `/BaseFont`, then its descriptor's `/FontName` and `/FontFamily` (a PDF often gives an
+/// abbreviation in the first and the full name in the last). Each name is tried for what it names, then each for the
+/// kind it says, then the kind the description (`serif`, `fixed`: the FontDescriptor's flags) says. `cjk`: the
+/// paragraph has Chinese, Japanese or Korean characters, so a kind is answered with a font that has them.
+pub fn families(names: &[&str], serif: bool, fixed: bool, cjk: bool) -> Vec<&'static str> {
+    if let Some(fams) = names.iter().find_map(|n| by_name(n)) {
+        return fams;
+    }
+    let kind = names.iter().find_map(|n| kind_of(&clean(n))).or(if fixed {
         Some(Kind::Mono)
     } else if serif {
         Some(Kind::Serif)
@@ -273,36 +323,80 @@ mod tests {
 
     #[test]
     fn government_documents_keep_their_fonts() {
-        assert_eq!(families("仿宋_GB2312", false, false, true), ["FangSong", "STFangsong"]);
-        assert_eq!(families("FangSong_GB2312", false, false, true), ["FangSong", "STFangsong"]);
-        assert_eq!(families("楷体_GB2312", false, false, true), ["KaiTi", "STKaiti"]);
-        assert_eq!(families("ABCDEF+宋体", false, false, true), ["SimSun", "STSong"]);
-        assert_eq!(families("ABCDEF+SimHei", false, false, true), ["SimHei", "Microsoft YaHei"]);
-        assert_eq!(families(&decode(&[0xBA, 0xDA, 0xCC, 0xE5]), false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(families(&["仿宋_GB2312"], false, false, true), ["FangSong", "STFangsong"]);
+        assert_eq!(families(&["FangSong_GB2312"], false, false, true), ["FangSong", "STFangsong"]);
+        assert_eq!(families(&["楷体_GB2312"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(families(&["ABCDEF+宋体"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(families(&["ABCDEF+SimHei"], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        let hei = decode(&[0xBA, 0xDA, 0xCC, 0xE5]);
+        assert_eq!(families(&[&hei], false, false, true), ["SimHei", "Microsoft YaHei"]);
         // 方正小标宋 isn't on Windows: a heavier Song face stands for it, by its Chinese name or its PostScript one
-        assert_eq!(families("FZXBSJW--GB1-0", false, false, true), ["STZhongsong", "SimSun"]);
-        assert_eq!(families("方正小标宋简体", false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(families(&["FZXBSJW--GB1-0"], false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(families(&["方正小标宋简体"], false, false, true), ["STZhongsong", "SimSun"]);
         // a 方正 face the table doesn't name goes by its kind
-        assert_eq!(families("方正书宋简体", false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(families(&["方正书宋简体"], false, false, true), ["SimSun", "STSong"]);
+    }
+
+    #[test]
+    fn founder_faces_by_their_abbreviations() {
+        // the four faces of a government document as Founder's GBK fonts name them, subset tag and all
+        assert_eq!(families(&["EERYIN+FZFSK--GBK1-0"], true, false, true), ["FangSong", "STFangsong"]);
+        assert_eq!(families(&["ABCDEF+FZKTK--GBK1-0"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(families(&["ABCDEF+FZHTK--GBK1-0"], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(families(&["ABCDEF+FZXBSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
+        // their 简体 and 繁体 versions, and the other common ones
+        assert_eq!(families(&["FZFSJW--GB1-0"], false, false, true), ["FangSong", "STFangsong"]);
+        assert_eq!(families(&["FZKTJW--GB1-0"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(families(&["FZHTJW--GB1-0"], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(families(&["FZKTFT--B5-0"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(families(&["FZSSK--GBK1-0"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(families(&["FZSSJW--GB1-0"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(families(&["FZBSJW--GB1-0"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(families(&["FZDBSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(families(&["FZCSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(families(&["FZLTHK--GBK1-0"], false, false, true), ["Microsoft YaHei", "SimHei"]);
+        // spelt out, they go by their kind
+        assert_eq!(families(&["FZShuSong-Z01"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(families(&["FZKai-Z03"], false, false, true), ["KaiTi", "STKaiti"]);
+        // initials not followed by a character set aren't taken for an abbreviation
+        assert_eq!(families(&["FZSomething"], false, false, true), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn the_descriptor_names_when_the_font_name_says_nothing() {
+        // the descriptor's /FontFamily gives the full name of an abbreviation the table doesn't know
+        assert_eq!(
+            families(&["ABCDEF+XYZ1", "ABCDEF+XYZ1", "FZFangSong-Z02"], false, false, true),
+            ["FangSong", "STFangsong"]
+        );
+        // a name that names a font wins over a later one that only gives a kind
+        assert_eq!(families(&["ABCDEF+SimSun", "SimSun", "Some Sans"], false, false, true), ["SimSun", "STSong"]);
+        // an earlier name's kind wins over the descriptor's flags
+        assert_eq!(families(&["ABCDEF+F1", "", "Hei"], true, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(families(&["ABCDEF+F1", "", ""], true, false, true), ["SimSun", "STSong"], "the flags say serif");
     }
 
     #[test]
     fn western_fonts_and_their_stand_ins() {
-        assert_eq!(families("Helvetica", false, false, false), ["Arial"]);
-        assert_eq!(families("ArialMT", false, false, false), ["Arial"]);
-        assert_eq!(families("Times-Roman", true, false, false), ["Times New Roman"]);
-        assert_eq!(families("ABCDEF+Calibri-Bold", false, false, false), ["Calibri"]);
-        assert_eq!(families("Courier", false, true, false), ["Courier New"]);
-        assert_eq!(families("Georgia", true, false, false), ["Georgia"]);
+        assert_eq!(families(&["Helvetica"], false, false, false), ["Arial"]);
+        assert_eq!(families(&["ArialMT"], false, false, false), ["Arial"]);
+        assert_eq!(families(&["Times-Roman"], true, false, false), ["Times New Roman"]);
+        assert_eq!(families(&["ABCDEF+Calibri-Bold"], false, false, false), ["Calibri"]);
+        assert_eq!(families(&["Courier"], false, true, false), ["Courier New"]);
+        assert_eq!(families(&["Georgia"], true, false, false), ["Georgia"]);
     }
 
     #[test]
     fn an_unknown_name_goes_by_its_kind() {
-        assert_eq!(families("ABCDEF+SourceHanSerifSC-Regular", false, false, true), ["SimSun", "STSong"]);
-        assert_eq!(families("NotoSansCJKsc", false, false, true), ["SimHei", "Microsoft YaHei"]);
-        assert_eq!(families("ABCDEF+Minion", true, false, false), ["Times New Roman"], "the descriptor says serif");
-        assert_eq!(families("ABCDEF+Myriad", false, false, false), Vec::<&str>::new(), "nothing says: the family's own");
-        assert_eq!(families("ABCDEF+F1", false, true, false), ["Courier New"]);
+        assert_eq!(families(&["ABCDEF+SourceHanSerifSC-Regular"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(families(&["NotoSansCJKsc"], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(families(&["ABCDEF+Minion"], true, false, false), ["Times New Roman"], "the descriptor says serif");
+        assert_eq!(
+            families(&["ABCDEF+Myriad"], false, false, false),
+            Vec::<&str>::new(),
+            "nothing says: the family's own"
+        );
+        assert_eq!(families(&["ABCDEF+F1"], false, true, false), ["Courier New"]);
     }
 
     #[test]

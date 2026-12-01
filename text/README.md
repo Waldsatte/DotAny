@@ -29,9 +29,9 @@ shown read only, and the encoding can be chosen.
 ## What you can do
 
 - Write and edit in the article view: paragraph styles (headings 1 to 3), bold and italic, lists and tables, pictures,
-  and for Word also underline, size, colour, alignment and line spacing. Find and replace across a paragraph's
-  formatting, a word count, and a page view that lays a Word file out on A4 sheets. Saving a Word file as Markdown
-  writes its pictures beside the new file.
+  and for Word also underline, size, colour, alignment and line spacing, and comments (read, add, answer and remove
+  them). Find and replace across a paragraph's formatting, a word count, and a page view that lays a Word file out on
+  A4 sheets. Saving a Word file as Markdown writes its pictures beside the new file.
 - Edit code and data in the code view: line numbers, syntax colours, folding, find and replace (a regular expression
   if you want one), go to a line, a choice of indent and of wrapping, rectangular selection, and for JSON a format
   command, an outline of the structure and a mark on a syntax error.
@@ -41,6 +41,8 @@ shown read only, and the encoding can be chosen.
   encoding when the first guess was wrong.
 - Start a new document of a chosen kind (Word, Markdown, text, a source or data file, subtitles), open several windows,
   keep recent files, print, and turn on saving as you type (off by default).
+- Make the whole window larger or smaller with Ctrl and the wheel or Ctrl+= and Ctrl+-, and back to 100% with Ctrl+0
+  (⌘ on the Mac). Text keeps the size for its next window.
 - Start Text with a file as its argument, with `--new` (the choice of kinds) or with `--new=md` (one kind: `docx`, `md`,
   `txt`, `py`, `js`, `ts`, `html`, `css`, `json`, `yaml`, `toml`, `xml`, `ini`, `srt` or `vtt`).
 
@@ -137,10 +139,11 @@ original.
 
 **Markdown.** Every top-level block remembers the exact text it came from. Saving writes that text back for every block
 that is unchanged, and new Markdown only for blocks that were edited, so the bytes of everything else stay as they
-were, whatever style the file was written in. The article view draws headings 1 to 3, one-line paragraphs, bold and
-italic, lists, simple tables and pictures alone on a line. Inline links and bare addresses are shown and edited as the
-text they are, character for character. Anything else (code blocks, quotes, reference links, HTML, front matter, hard
-line breaks and so on) sends the whole file to the code view. A picture whose path names another computer or a device
+were, whatever style the file was written in. The article view draws headings 1 to 6, paragraphs with their line
+breaks, bold and italic, inline code, lists, simple tables, dividers and pictures alone on a line. Inline links and bare
+addresses are shown and edited as the text they are, character for character. Anything else (code blocks, quotes,
+reference links, HTML, front matter, line breaks written with two trailing spaces or a backslash and so on) sends the
+whole file to the code view. A picture whose path names another computer or a device
 (`\\host\share\…`, `//host/…`, `\\?\…`, `\\.\…`) is not read, because merely looking at such a path makes Windows
 connect and sign in to that server; it shows as a missing picture. The one exception is a document opened from a
 network share: pictures on that same `\\server\share` show as they would on a local disk.
@@ -160,19 +163,18 @@ window where it is. Which reader is used follows from the file's first bytes: an
 opens too, and is just as read only. A file no reader can take is refused with a notice.
 
 What comes across, in all three: paragraphs and their words; bold, italic, underline, size and colour; alignment, line
-spacing as a multiple, spacing before and after, indents; headings 1 to 3; bulleted and numbered lists, nested;
-tables; PNG, JPEG and GIF pictures; tabs, line breaks, and the words a field shows (a date, a page reference, a table of
-contents). A picture inside a line of words stands on a line of its own between them. In a list whose levels mix bullets
-and numbers, each kind becomes its own Word list.
+spacing as a multiple, spacing before and after, indents; headings 1 to 3; bulleted and numbered lists, nested; tables,
+with their column widths and merged cells; PNG, JPEG and GIF pictures; tabs, line breaks, and the words a field shows (a
+date, a page reference, a table of contents). A picture inside a line of words stands on a line of its own between them.
+In a list whose levels mix bullets and numbers, each kind becomes its own Word list.
 
 What does not come across, and makes the notice say that some content cannot be shown and will not be in the new file:
 footnotes and endnotes, comments, text boxes and shapes, embedded objects and equations, pictures in other formats (WMF,
 EMF, BMP, TIFF), a picture in a table cell, links (the words stay, the address does not), symbols from symbol fonts,
-merged and nested table cells (a nested table's words stay in the outer cell), tracked changes (the text as it now reads
-is kept), headers and footers with words in them, and rows shorter than the others (filled out with empty cells). Left
-out without a notice, as formatting: fonts, highlighting, strikethrough, small and all capitals, superscript and
-subscript, heading levels 4 and below (plain paragraphs), exact line heights, page size, columns and sections. Hidden
-text is not shown, as in Word.
+nested tables (their words stay in the outer cell), tracked changes (the text as it now reads is kept), headers and
+footers with words in them, and rows shorter than the others (filled out with empty cells). Left out without a notice,
+as formatting: fonts, highlighting, strikethrough, small and all capitals, superscript and subscript, heading levels 4
+and below (plain paragraphs), exact line heights, page size, columns and sections. Hidden text is not shown, as in Word.
 
 - **doc**: Word 97–2003, read through the file's piece table, so fast-saved files read too. Word 6 and 95 (an older
   layout), encrypted files and files with a damaged container are refused. The rare one-property form of a piece's own

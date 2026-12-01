@@ -44,6 +44,22 @@ pub struct TCell {
     pub head: bool,
     pub tcpr: String,
     pub kids: Vec<Node>,
+    pub colspan: u32,
+    pub rowspan: u32,
+    pub below: Vec<String>,
+}
+
+impl TCell {
+    fn new(head: bool, kids: Vec<Node>) -> Self {
+        TCell { head, tcpr: String::new(), kids, colspan: 1, rowspan: 1, below: Vec::new() }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct TRow {
+    pub trpr: String,
+    pub prex: String,
+    pub cells: Vec<TCell>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +68,7 @@ pub enum Node {
     Bullet { marker: String, loose: bool, num: Option<u32>, items: Vec<Vec<Node>> },
     Ordered { start: u64, loose: bool, num: Option<u32>, items: Vec<Vec<Node>> },
     Image { src: String, alt: String, iid: Option<u32>, rel: Option<String> },
-    Table { tid: Option<u32>, tblpr: String, grid: String, rows: Vec<(String, Vec<TCell>)> },
+    Table { tid: Option<u32>, tblpr: String, grid: String, rows: Vec<TRow> },
     Locked { lid: u32, kind: String, text: String, rows: Option<Vec<Vec<String>>> },
 }
 
@@ -87,7 +103,7 @@ fn text_content(n: &Node) -> String {
         Node::Bullet { items, .. } | Node::Ordered { items, .. } => items.iter().flatten().map(text_content).collect(),
         Node::Image { .. } => String::new(),
         Node::Table { rows, .. } => {
-            rows.iter().flat_map(|r| r.1.iter()).flat_map(|c| c.kids.iter()).map(text_content).collect()
+            rows.iter().flat_map(|r| r.cells.iter()).flat_map(|c| c.kids.iter()).map(text_content).collect()
         }
         Node::Locked { text, .. } => text.clone(),
     }
@@ -220,18 +236,21 @@ pub fn blocks_to_doc(blocks: &[Block], lang: &str) -> Vec<Node> {
                 grid: grid.clone(),
                 rows: rows
                     .iter()
-                    .map(|r| {
-                        (
-                            r.trpr.clone(),
-                            r.cells
-                                .iter()
-                                .map(|c| TCell {
-                                    head: c.head,
-                                    tcpr: c.tcpr.clone(),
-                                    kids: c.paras.iter().map(textblock).collect(),
-                                })
-                                .collect(),
-                        )
+                    .map(|r| TRow {
+                        trpr: r.trpr.clone(),
+                        prex: r.prex.clone(),
+                        cells: r
+                            .cells
+                            .iter()
+                            .map(|c| TCell {
+                                head: c.head,
+                                tcpr: c.tcpr.clone(),
+                                kids: c.paras.iter().map(textblock).collect(),
+                                colspan: c.colspan,
+                                rowspan: c.rowspan,
+                                below: c.below.clone(),
+                            })
+                            .collect(),
                     })
                     .collect(),
             }),
@@ -296,6 +315,7 @@ fn para_of(t: &Textblock, list: Option<ListRef>) -> Para {
         list,
         runs: runs_of(t),
         ppr: t.ppr.clone(),
+        ..Default::default()
     }
 }
 
@@ -308,7 +328,7 @@ fn flat_cell(kids: &[Node]) -> Vec<Para> {
                 items.iter().flatten().for_each(|k| walk(k, out))
             }
             Node::Table { rows, .. } => {
-                rows.iter().flat_map(|r| r.1.iter()).flat_map(|c| c.kids.iter()).for_each(|k| walk(k, out))
+                rows.iter().flat_map(|r| r.cells.iter()).flat_map(|c| c.kids.iter()).for_each(|k| walk(k, out))
             }
             _ => {}
         }
@@ -349,11 +369,20 @@ pub fn doc_to_blocks(doc: &[Node]) -> Vec<Block> {
                     grid: grid.clone(),
                     rows: rows
                         .iter()
-                        .map(|(trpr, cells)| Row {
-                            trpr: trpr.clone(),
-                            cells: cells
+                        .map(|r| Row {
+                            trpr: r.trpr.clone(),
+                            prex: r.prex.clone(),
+                            cells: r
+                                .cells
                                 .iter()
-                                .map(|c| Cell { paras: flat_cell(&c.kids), tcpr: c.tcpr.clone(), head: c.head })
+                                .map(|c| Cell {
+                                    paras: flat_cell(&c.kids),
+                                    tcpr: c.tcpr.clone(),
+                                    head: c.head,
+                                    colspan: c.colspan,
+                                    rowspan: c.rowspan,
+                                    below: c.below.clone(),
+                                })
                                 .collect(),
                         })
                         .collect(),
@@ -414,7 +443,7 @@ pub fn doc_to_plain(doc: &[Node]) -> String {
                     .collect(),
             ),
             Node::Table { rows, .. } => {
-                for (_, cells) in rows {
+                for TRow { cells, .. } in rows {
                     lines.push(
                         cells
                             .iter()
@@ -868,6 +897,37 @@ fn line_of(kids: &[Inline]) -> String {
 
 // ---------- markdown.js: blocks to Markdown ----------
 
+/// A table's words in its grid: a merged cell's words where it starts, and nothing in the other places it covers, so
+/// every row has a place for each column (markdown.js's `tableGrid`).
+fn laid_out(rows: &[TRow]) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<Option<String>>> = vec![Vec::new(); rows.len()];
+    for (r, row) in rows.iter().enumerate() {
+        let mut col = 0;
+        for c in &row.cells {
+            while out[r].get(col).is_some_and(Option::is_some) {
+                col += 1;
+            }
+            let (w, h) = (c.colspan.max(1) as usize, (c.rowspan.max(1) as usize).min(rows.len() - r));
+            for (dr, line) in out[r..r + h].iter_mut().enumerate() {
+                if line.len() < col + w {
+                    line.resize(col + w, None);
+                }
+                for (dc, place) in line[col..col + w].iter_mut().enumerate() {
+                    *place = Some(if dr == 0 && dc == 0 { cell_text(c) } else { String::new() });
+                }
+            }
+            col += w;
+        }
+    }
+    let width = out.iter().map(Vec::len).max().unwrap_or(0);
+    out.into_iter()
+        .map(|mut line| {
+            line.resize(width, None);
+            line.into_iter().map(Option::unwrap_or_default).collect()
+        })
+        .collect()
+}
+
 fn cell_text(c: &TCell) -> String {
     c.kids
         .iter()
@@ -918,7 +978,7 @@ fn block_text(node: &Node, indent: &str) -> String {
             lines.join(if loose { "\n\n" } else { "\n" })
         }
         Node::Table { rows, .. } => {
-            let rows: Vec<Vec<String>> = rows.iter().map(|(_, cells)| cells.iter().map(cell_text).collect()).collect();
+            let rows = laid_out(rows);
             let line = |cells: &[String]| format!("| {} |", cells.join(" | "));
             let Some(head) = rows.first() else { return String::new() };
             let mut out = vec![line(head), line(&head.iter().map(|_| "---".to_string()).collect::<Vec<_>>())];
@@ -1194,10 +1254,9 @@ fn parse_block(lines: &[&str], i: usize) -> Res<(Node, usize)> {
         if split_row(lines[i + 1]).len() != width {
             return Err(Foreign);
         }
-        let cell = |head: bool, s: &str| -> Res<TCell> {
-            Ok(TCell { head, tcpr: String::new(), kids: vec![para(inline_nodes(s)?)] })
-        };
-        let mut rows = vec![(String::new(), head.iter().map(|c| cell(true, c)).collect::<Res<Vec<_>>>()?)];
+        let cell = |head: bool, s: &str| -> Res<TCell> { Ok(TCell::new(head, vec![para(inline_nodes(s)?)])) };
+        let mut rows =
+            vec![TRow { cells: head.iter().map(|c| cell(true, c)).collect::<Res<Vec<_>>>()?, ..TRow::default() }];
         let mut j = i + 2;
         while j < lines.len() && !lines[j].is_empty() {
             if !lines[j].contains('|') || lines[j].ends_with(char::is_whitespace) {
@@ -1207,7 +1266,10 @@ fn parse_block(lines: &[&str], i: usize) -> Res<(Node, usize)> {
             if cells.len() != width {
                 return Err(Foreign);
             }
-            rows.push((String::new(), cells.iter().map(|c| cell(false, c)).collect::<Res<Vec<_>>>()?));
+            rows.push(TRow {
+                cells: cells.iter().map(|c| cell(false, c)).collect::<Res<Vec<_>>>()?,
+                ..TRow::default()
+            });
             j += 1;
         }
         return Ok((Node::Table { tid: None, tblpr: String::new(), grid: String::new(), rows }, j));

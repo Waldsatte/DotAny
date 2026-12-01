@@ -190,6 +190,31 @@ export function notices(ctx) {
     const opened = await openPath(ctx.doc.path);
     if (opened) setState('已同步外部修改');
   }
+  // ---------- a newer version of this tool, downloaded and checked by DotAny, waiting for Update ----------
+  // The version comes with the window and again whenever DotAny writes or takes it away (dotany-base's family.rs,
+  // UpdateReady), so an open window says so as soon as it is ready. Update starts DotAny, which installs it; Got It puts
+  // the row away for this version in this window.
+  const updateRow = makeNotice(
+    '新版本已就绪',
+    [
+      ['更新', () => be.openUpdate(), 'updateNow'],
+      ['知道了', null, 'updateLater'],
+    ],
+    { icon: 'info', id: 'updateNote' }
+  );
+  let shownFor = null;
+  function waiting(version) {
+    if (!version) {
+      shownFor = null;
+      updateRow.hide();
+    } else if (version !== shownFor) {
+      // a version once put away stays away; a newer one is said again
+      shownFor = version;
+      updateRow.show();
+    }
+  }
+  waiting((window.__DOTANY__ && window.__DOTANY__.update) || null);
+  be.on('family-update', waiting);
   be.on('file-changed', (deleted) => {
     if (ctx.doc) showNotice(deleted ? 'deleted' : 'changed');
   });

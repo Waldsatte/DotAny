@@ -5,11 +5,11 @@
 //! One DotAny runs at a time. `dotany.exe --convert a.png b.png` (the right-click menu) opens only the converter, in a
 //! small window of its own; `--autostart` (Windows starting) gets the window ready without showing it.
 
+#[cfg(windows)]
+use crate::tray;
 use crate::update::Problem;
 use crate::update::{self, Status};
 use crate::{convert, feedback, system};
-#[cfg(windows)]
-use crate::tray;
 use dotany_base::RunFamily;
 use dotany_base::{Base, Tool, WindowSpec, family, file_name};
 use serde::Serialize;
@@ -223,8 +223,16 @@ struct Windows {
     count: AtomicUsize,
 }
 
-/// What a start asks for: `--convert` and the files after it, `--autostart`, or just DotAny.
+/// What a start asks for: `--convert` and the files after it, `--autostart`, `--update` (a tool's Update, under its top
+/// bar: DotAny on its Tools page, installing the version waiting as the notification area's Update does), or just
+/// DotAny.
 fn act(app: &AppHandle, args: &[String]) {
+    if args.iter().any(|a| a == "--update") {
+        show_main(app, Some(()));
+        let app = app.clone();
+        std::thread::spawn(move || tray_update(&app));
+        return;
+    }
     if let Some(at) = args.iter().position(|a| a == "--convert") {
         let files: Vec<String> = args[at + 1..]
             .iter()
@@ -271,8 +279,8 @@ fn act(app: &AppHandle, args: &[String]) {
     );
 }
 
-/// DotAny's window brought back (the notification area's icon or its Open DotAny), on its Tools page with `tools`.
-#[cfg_attr(not(windows), allow(dead_code))]
+/// DotAny's window brought back (the notification area's icon or its Open DotAny, a tool's Update), on its Tools page
+/// with `tools`.
 pub(crate) fn show_main(app: &AppHandle, tools: Option<()>) {
     let args: Vec<String> = tools.map(|_| system::TOOLS_LINK.to_string()).into_iter().collect();
     act(app, &args);
@@ -730,9 +738,29 @@ fn kept_manifest(app: &AppHandle) -> PathBuf {
 
 fn set_status(app: &AppHandle, s: Status) {
     *app.state::<Updates>().status.lock().unwrap() = s.clone();
+    tell_tools(app, &s);
     let _ = app.emit("update", s);
     #[cfg(windows)]
     tray::status(app);
+}
+
+/// The tools hear what waits, too, each under its top bar (`family::UpdateReady`): a version downloaded and checked is
+/// written for the tools it brings newer versions of, and taken away once the newest is installed or another one is
+/// found. Every other state leaves it as it is: a check that couldn't get through says nothing about what is already
+/// downloaded, and an update going in ends with the tools on the new version, which no longer counts as newer.
+fn tell_tools(app: &AppHandle, s: &Status) {
+    let dir = &app.state::<Base>().family_dir;
+    match s.state.as_str() {
+        "ready" => {
+            let tools = s.newer.iter().filter_map(|n| member(&n.id).map(|m| (m.folder.to_string(), n.to.clone())));
+            family::set_update_ready(
+                dir,
+                Some(&family::UpdateReady { version: s.version.clone(), tools: tools.collect() }),
+            );
+        }
+        "latest" | "newer" => family::set_update_ready(dir, None),
+        _ => {}
+    }
 }
 
 /// The update's state as it is now (the notification area's icon follows it).
@@ -744,7 +772,6 @@ pub(crate) fn update_now(app: &AppHandle) -> Status {
 /// The notification area's second line. Update (there is a newer version): straight in, as the Tools page's Update
 /// does: the downloaded one, or downloaded now and then installed. Check for Updates: DotAny opens on its Tools page,
 /// which shows the check and what it finds.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn tray_update(app: &AppHandle) {
     let s = update_now(app);
     if s.state == "ready" || !s.newer.is_empty() {

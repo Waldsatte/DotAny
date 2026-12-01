@@ -109,5 +109,7 @@
   "新建::菜单栏": "New",
   "打开…::菜单栏": "Open…",
   "打开最近使用::菜单栏": "Open Recent",
-  "清除菜单::菜单栏": "Clear Menu"
+  "清除菜单::菜单栏": "Clear Menu",
+  "新版本已就绪": "Update ready to install",
+  "更新": "Update"
 }

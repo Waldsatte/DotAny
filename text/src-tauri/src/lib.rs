@@ -1,5 +1,6 @@
 pub mod app;
 mod art;
+mod author;
 pub mod document;
 pub mod encoding;
 pub mod long;

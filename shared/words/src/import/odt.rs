@@ -1,9 +1,9 @@
 //! OpenDocument text (.odt): `content.xml` with its automatic styles, and the named styles in `styles.xml`.
 //! Paragraphs and headings, spans (bold, italic, underline, size, color), alignment, spacing and line height, lists,
 //! tables, sections and the words of an index, and PNG, JPEG or GIF pictures from the package. Notes, comments, links,
-//! text boxes, objects, merged cells, nested tables and tracked changes count as missing.
+//! text boxes, objects, nested tables and tracked changes count as missing; merged cells are kept.
 
-use super::{Imported, Look, ParaLook, Sink};
+use super::{Imported, Look, ParaLook, Shape, Sink};
 use crate::docx::{self, xml};
 use std::collections::HashMap;
 use xml::{El, Node};
@@ -43,6 +43,8 @@ struct Reader<'a> {
     next_key: u32,
     last_list: HashMap<String, u32>,
     list_styles: Vec<String>,
+    /// Column style name to its width: in twips, and relative to the table's other columns ("1234*").
+    columns: HashMap<String, (Option<i32>, Option<f64>)>,
 }
 
 pub fn read(bytes: &[u8]) -> Option<Imported> {
@@ -71,6 +73,7 @@ pub fn read(bytes: &[u8]) -> Option<Imported> {
         next_key: 1,
         last_list: HashMap::new(),
         list_styles: Vec::new(),
+        columns: HashMap::new(),
     };
     if let Some(sroot) = xml::parse(&named) {
         r.read_styles(&sroot, &named);
@@ -122,6 +125,15 @@ impl Reader<'_> {
         for group in root.els().filter(|e| matches!(e.name.as_str(), "office:styles" | "office:automatic-styles")) {
             for st in group.els() {
                 match st.name.as_str() {
+                    "style:style" if st.attr("style:family").as_deref() == Some("table-column") => {
+                        let Some(name) = st.attr("style:name") else { continue };
+                        let p = st.child("style:table-column-properties");
+                        let abs = p.and_then(|p| p.attr("style:column-width")).and_then(|v| twips(&v));
+                        let rel = p
+                            .and_then(|p| p.attr("style:rel-column-width"))
+                            .and_then(|v| v.trim().trim_end_matches('*').trim().parse::<f64>().ok());
+                        self.columns.insert(name, (abs, rel));
+                    }
                     "style:style" => {
                         let Some(name) = st.attr("style:name") else { continue };
                         let s = self.style_of(st);
@@ -470,6 +482,9 @@ impl Reader<'_> {
 
     fn table(&mut self, t: &El, depth: usize) {
         self.sink.close_table();
+        if let Some(widths) = self.column_widths(t) {
+            self.sink.table_widths(widths);
+        }
         for row in rows_of(t) {
             let repeat = row
                 .attr("table:number-rows-repeated")
@@ -477,28 +492,77 @@ impl Reader<'_> {
                 .unwrap_or(1)
                 .clamp(1, MAX_REPEAT);
             for _ in 0..repeat {
+                let mut shapes = Vec::new();
                 for cell in row.els() {
                     let span = |a: &str| cell.attr(a).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1);
-                    if cell.name == "table:covered-table-cell"
-                        || span("table:number-columns-spanned") > 1
-                        || span("table:number-rows-spanned") > 1
-                    {
-                        lack!(self.sink);
-                    }
-                    if cell.name != "table:table-cell" && cell.name != "table:covered-table-cell" {
-                        continue;
-                    }
+                    let shape = match cell.name.as_str() {
+                        "table:covered-table-cell" => Shape::Covered,
+                        "table:table-cell" => {
+                            let cols = span("table:number-columns-spanned").clamp(1, MAX_REPEAT) as u32;
+                            let rows = span("table:number-rows-spanned").clamp(1, MAX_REPEAT) as u32;
+                            if cols > 1 || rows > 1 { Shape::Spans { cols, rows } } else { Shape::Own }
+                        }
+                        _ => continue,
+                    };
                     let times = span("table:number-columns-repeated").clamp(1, MAX_REPEAT);
                     for _ in 0..times {
                         self.blocks(cell, depth + 1, None, true);
                         self.sink.end_cell(&ParaLook { after: Some(0), before: Some(0), ..Default::default() });
+                        shapes.push(shape);
                     }
                 }
+                self.sink.row_shapes(shapes);
                 self.sink.end_row();
             }
         }
         self.sink.close_table();
     }
+}
+
+impl Reader<'_> {
+    /// The table's column widths in twips: each column's own width, or, when one has none, the relative widths spread
+    /// over the width of a page's text (17 cm) the way they share the table.
+    fn column_widths(&self, t: &El) -> Option<Vec<u32>> {
+        let mut cols = Vec::new();
+        for c in columns_of(t) {
+            let times = c
+                .attr("table:number-columns-repeated")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, MAX_REPEAT);
+            let width = c.attr("table:style-name").and_then(|n| self.columns.get(&n)).copied().unwrap_or_default();
+            cols.extend(std::iter::repeat(width).take(times));
+            if cols.len() > MAX_REPEAT {
+                return None;
+            }
+        }
+        if cols.is_empty() {
+            return None;
+        }
+        if cols.iter().all(|c| c.0.is_some_and(|w| w > 0)) {
+            return Some(cols.iter().map(|c| c.0.unwrap_or(0) as u32).collect());
+        }
+        let total: f64 = cols.iter().map(|c| c.1.unwrap_or(0.0)).sum();
+        if cols.iter().any(|c| !c.1.is_some_and(|r| r > 0.0)) {
+            return None;
+        }
+        const TEXT_WIDTH: f64 = 17.0 * 1440.0 / 2.54;
+        Some(cols.iter().map(|c| (c.1.unwrap_or(0.0) / total * TEXT_WIDTH).round() as u32).collect())
+    }
+}
+
+fn columns_of(t: &El) -> Vec<&El> {
+    let mut out = Vec::new();
+    for e in t.els() {
+        match e.name.as_str() {
+            "table:table-column" => out.push(e),
+            "table:table-header-columns" | "table:table-columns" | "table:table-column-group" => {
+                out.extend(columns_of(e))
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn has_words(e: &El, src: &str, depth: usize) -> bool {

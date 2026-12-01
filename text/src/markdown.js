@@ -1,9 +1,13 @@
 // Markdown <-> the article view, under one rule: a file is never damaged.
 //
-// parseMarkdown returns null unless every part of the file is something the article view can really show (headings 1-3,
-// one-line paragraphs, bold and italic, lists, simple tables, pictures alone on a line). Inline links and bare URLs are
-// shown and edited as the text they are, character for character. Anything else (code blocks, quotes, reference links,
-// HTML, front matter, hard line breaks and so on) sends the whole file to the code view.
+// parseMarkdown returns null unless every part of the file is something the article view can really show (headings 1-6,
+// paragraphs, the lines inside a paragraph, bold and italic, inline code, lists, simple tables, dividers, pictures alone
+// on a line). Inline links and bare URLs are shown and edited as the text they are, character for character. Anything
+// else (code blocks, quotes, reference links, HTML, front matter, hard line breaks written with two spaces or a
+// backslash and so on) sends the whole file to the code view.
+//
+// A paragraph's lines stay lines: the article view shows a line break where the file has one, as most editors do, where
+// a web page would join them with a space. Saving writes them back as the same plain line breaks.
 //
 // Each top-level block remembers the exact text it came from. Saving writes that text back for every block that is
 // still the same, and new Markdown only for blocks that were edited. So unedited bytes stay what they were, whatever
@@ -23,7 +27,9 @@ const foreign = (why) => {
 // CommonMark's inline link: [text](destination "title"), without nested brackets.
 const LINK =
   /\[(?:[^[\]\\\n]|\\.)*\]\((?:<[^<>\n]*>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)(?:[ \t]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'))?\)/y;
-const BARE_URL = /https?:\/\/[^\s<>[\]]+/y;
+// A backtick ends one: CommonMark finds code spans first, and GFM's bare links only in the text around them. So does a
+// backslash, which escapes the character after it, as it does anywhere in text.
+const BARE_URL = /https?:\/\/[^\s<>[\]`\\]+/y;
 function tokenAt(s, i) {
   if (s[i] === '[') {
     LINK.lastIndex = i;
@@ -53,28 +59,103 @@ export function linkRanges(s) {
   }
   return out;
 }
-const HOLE = '\uE000';
-const withoutLinks = (s) => {
+// ---------- the spans in a line: code, then links ----------
+// A code span is a run of backticks, the text after it, and the next run of exactly as many. CommonMark reads code spans
+// before anything else, so a span opened first takes precedence over a link or a star that starts inside it; inside one,
+// nothing is formatting and nothing is escaped. A run with no partner is plain backticks.
+function codeEnd(s, i) {
+  let n = 1;
+  while (s[i + n] === '`') n++;
+  for (let j = i + n; j < s.length;) {
+    if (s[j] !== '`') {
+      j++;
+      continue;
+    }
+    let m = 1;
+    while (s[j + m] === '`') m++;
+    if (m === n) return { n, end: j + m };
+    j += m;
+  }
+  return { n, end: 0 };
+}
+// A link's own text may hold code spans, as long as each closes inside it: then a link it is, as here. A backtick that
+// would pair with one outside the link, or in its address, could make CommonMark read the line another way.
+function checkLinkTicks(t) {
+  let close = 1;
+  while (t[close] !== ']') close += t[close] === '\\' ? 2 : 1;
+  if (t.slice(close).includes('`')) foreign('backtick in a link address');
+  const text = t.slice(1, close);
+  for (let i = 0; i < text.length;) {
+    if (text[i] === '\\') i += 2;
+    else if (text[i] === '`') {
+      const { end } = codeEnd(text, i);
+      if (!end) foreign('backtick that leaves a link');
+      i = end;
+    } else i++;
+  }
+}
+/** Code spans ({a, b, code}) and links ({a, b}) in a paragraph's text, left to right. */
+function spansOf(s, { cell = false } = {}) {
+  const out = [];
+  for (let i = 0; i < s.length;) {
+    if (s[i] === '\\' && PUNCT.test(s[i + 1] || '')) {
+      i += 2;
+      continue;
+    }
+    if (s[i] === '`') {
+      const { n, end } = codeEnd(s, i);
+      if (!end) {
+        i += n;
+        continue;
+      }
+      let code = s.slice(i + n, end - n);
+      if (code.includes('\n')) foreign('code over a line break');
+      // in a table, a pipe in code is written \| like everywhere else in a cell
+      if (cell) code = code.replace(/\\\|/g, '|');
+      if (code.length > 2 && code[0] === ' ' && code.at(-1) === ' ' && /[^ ]/.test(code)) code = code.slice(1, -1);
+      if (!code) foreign('empty code');
+      out.push({ a: i, b: end, code });
+      i = end;
+      continue;
+    }
+    const link = tokenAt(s, i);
+    if (link) {
+      if (s.slice(i, i + link).includes('`')) checkLinkTicks(s.slice(i, i + link));
+      out.push({ a: i, b: i + link });
+      i += link;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+const HOLE = '',
+  CODE_HOLE = '';
+const withoutSpans = (s, spans) => {
   let out = '',
     at = 0;
-  for (const [a, b] of linkRanges(s)) {
-    out += s.slice(at, a) + HOLE;
-    at = b;
+  for (const t of spans) {
+    out += s.slice(at, t.a) + (t.code != null ? CODE_HOLE : HOLE);
+    at = t.b;
   }
   return out + s.slice(at);
 };
 const PUNCT = /[!-/:-@[-`{-~]/;
 const WORD = /[\p{L}\p{N}]/u;
+// what CommonMark counts as punctuation when it decides whether a star can open or close
+const ANY_PUNCT = /[\p{P}\p{S}]/u;
+const loose = (c) => c === undefined || /\s/.test(c) || ANY_PUNCT.test(c);
 // things that would mean something the article view can't show
-function checkInline(raw) {
-  const s = withoutLinks(raw);
-  if (s.replace(/\\./g, '').includes('!' + HOLE)) foreign('inline picture');
-  if (s.replace(/\\./g, '').includes('`')) foreign('inline code');
-  if (/!\[|\[[^\]]*\]\s*[([]|\[\^/.test(s.replace(/\\./g, ''))) foreign('reference link, image or footnote');
-  if (/<[a-zA-Z/!?]/.test(s.replace(/\\./g, ''))) foreign('html or autolink');
-  if (/&(#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/.test(s.replace(/\\./g, ''))) foreign('entity');
-  if (s.replace(/\\./g, '').includes('~~')) foreign('strikethrough');
-  if (s.endsWith('\\') && !s.endsWith('\\\\')) foreign('hard break');
+function checkInline(raw, spans) {
+  const s = withoutSpans(raw, spans);
+  // an escaped character stands in its place as nothing that means anything: [a]\*(b) is no link
+  const bare = s.replace(/\\./g, '');
+  if (bare.includes('!' + HOLE)) foreign('inline picture');
+  if (/!\[|\[[^\]]*\]\s*[([]|\[\^/.test(bare)) foreign('reference link, image or footnote');
+  if (/<[a-zA-Z/!?]/.test(bare)) foreign('html or autolink');
+  if (/&(#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/.test(bare)) foreign('entity');
+  if (bare.includes('~~')) foreign('strikethrough');
+  for (const line of s.split('\n')) if (/(^|[^\\])(\\\\)*\\$/.test(line)) foreign('hard break');
   const plain = s.replace(/\\./g, 'x');
   for (let i = plain.indexOf('_'); i >= 0; i = plain.indexOf('_', i + 1)) {
     let a = i;
@@ -91,30 +172,36 @@ function checkInline(raw) {
   }
 }
 
-function runsOf(s) {
-  // [text, strong, em] pieces, with escapes resolved
+function runsOf(s, spans) {
+  // [text, strong, em, code] pieces, with escapes resolved; each code span is a piece of its own
+  const at = new Map(spans.map((t) => [t.a, t])),
+    codeEnds = new Set(spans.filter((t) => t.code != null).map((t) => t.b));
   const out = [];
-  const push = (t, strong, em) => {
+  const push = (t, strong, em, code = false) => {
     if (t) {
       const l = out[out.length - 1];
-      if (l && l[1] === strong && l[2] === em) l[0] += t;
-      else out.push([t, strong, em]);
+      if (l && !code && !l[3] && l[1] === strong && l[2] === em) l[0] += t;
+      else out.push([t, strong, em, code]);
     }
   };
-  const walk = (s, strong, em) => {
-    let i = 0,
+  const walk = (from, to, strong, em) => {
+    let i = from,
       text = '';
-    while (i < s.length) {
+    while (i < to) {
       const c = s[i];
-      if (c === '\\' && i + 1 < s.length && PUNCT.test(s[i + 1])) {
+      if (c === '\\' && i + 1 < to && PUNCT.test(s[i + 1])) {
         text += s[i + 1];
         i += 2;
         continue;
       }
-      const link = tokenAt(s, i);
-      if (link) {
-        text += s.slice(i, i + link);
-        i += link;
+      const span = at.get(i);
+      if (span) {
+        if (span.code != null) {
+          push(text, strong, em);
+          text = '';
+          push(span.code, strong, em, true);
+        } else text += s.slice(i, span.b);
+        i = span.b;
         continue;
       }
       if (c !== '*') {
@@ -123,40 +210,42 @@ function runsOf(s) {
         continue;
       }
       let n = 1;
-      while (s[i + n] === '*') n++;
-      const nextCh = s[i + n];
-      const close = nextCh && !/\s/.test(nextCh) ? findClose(s, i + n, Math.min(n, 3)) : null;
+      while (i + n < to && s[i + n] === '*') n++;
+      const nextCh = i + n < to ? s[i + n] : undefined;
+      const close = nextCh && !/\s/.test(nextCh) ? findClose(s, i + n, to, Math.min(n, 3), at, codeEnds) : null;
       if (!close) {
         text += s.slice(i, i + n);
         i += n;
         continue;
       }
+      // next to a code span a star follows CommonMark's rule for punctuation: a**`x`** is not bold there
+      const inside = at.get(i + n);
+      if (inside && inside.code != null && !loose(s[i - 1])) foreign('star against code');
       push(text, strong, em);
       text = '';
-      const inner = s.slice(i + n, close.at);
       const k = Math.min(n, 3);
       text = s.slice(i, i + n - k);
       push(text, strong, em);
       text = '';
-      if (k === 3) walk(inner, true, true);
-      else if (k === 2) walk(inner, true, em);
-      else walk(inner, strong, true);
+      if (k === 3) walk(i + n, close.at, true, true);
+      else if (k === 2) walk(i + n, close.at, true, em);
+      else walk(i + n, close.at, strong, true);
       i = close.at + k;
     }
     push(text, strong, em);
   };
-  walk(s, false, false);
+  walk(0, s.length, false, false);
   return out;
 }
-function findClose(s, from, k) {
-  for (let i = from; i < s.length;) {
+function findClose(s, from, to, k, at, codeEnds) {
+  for (let i = from; i < to;) {
     if (s[i] === '\\') {
       i += 2;
       continue;
     }
-    const link = tokenAt(s, i);
-    if (link) {
-      i += link;
+    const span = at.get(i);
+    if (span) {
+      i = span.b;
       continue;
     }
     if (s[i] !== '*') {
@@ -164,23 +253,38 @@ function findClose(s, from, k) {
       continue;
     }
     let n = 1;
-    while (s[i + n] === '*') n++;
+    while (i + n < to && s[i + n] === '*') n++;
     const prev = s[i - 1];
     const closes = prev && !/\s/.test(prev);
     // a run of exactly this length ends it; a longer run ends it with its last stars
-    if (closes && n === k) return { at: i };
-    if (closes && n > k && n === 3) return { at: i + n - k };
+    const found = closes && n === k ? { at: i } : closes && n > k && n === 3 ? { at: i + n - k } : null;
+    if (found) {
+      if (codeEnds.has(i) && !loose(s[i + n])) foreign('star against code');
+      return found;
+    }
     i += n;
   }
   return null;
 }
-function inlineNodes(s) {
-  checkInline(s);
-  const nodes = runsOf(s).map(([t, strong, em]) =>
-    schema.text(t, [...(strong ? [M.strong.create()] : []), ...(em ? [M.em.create()] : [])])
-  );
+function inlineNodes(s, opts = {}) {
+  const spans = spansOf(s, opts);
+  checkInline(s, spans);
+  const nodes = [];
+  for (const [t, strong, em, code] of runsOf(s, spans)) {
+    const marks = [
+      ...(strong ? [M.strong.create()] : []),
+      ...(em ? [M.em.create()] : []),
+      ...(code ? [M.code.create()] : []),
+    ];
+    // a paragraph's lines: a line break between them
+    t.split('\n').forEach((part, k) => {
+      if (k) nodes.push(N.hard_break.create());
+      if (part) nodes.push(schema.text(part, marks));
+    });
+  }
   // stars have many tricky readings; only the plain, unambiguous way of writing them is trusted
-  if (s.includes('*') && inlineText(N.paragraph.create(null, nodes)) !== s) foreign('unusual stars');
+  if (s.includes('*') && inlineText(N.paragraph.create(null, nodes), { ...opts, breaks: true }) !== s)
+    foreign('unusual stars');
   return nodes;
 }
 
@@ -191,7 +295,7 @@ function escapeText(t, { cell = false } = {}) {
     const c = t[i],
       prev = t[i - 1],
       next = t[i + 1];
-    const link = c === '\\' ? 0 : tokenAt(t, i);
+    const link = c === '\\' ? 0 : linkAt(t, i);
     if (link) {
       out += t.slice(i, i + link);
       i += link - 1;
@@ -217,15 +321,45 @@ function escapeText(t, { cell = false } = {}) {
   }
   return out;
 }
+// a link the way it is read: one with a backtick that would pair outside it isn't a link, its characters are escaped
+function linkAt(t, i) {
+  const n = tokenAt(t, i);
+  if (!n || !t.slice(i, i + n).includes('`')) return n;
+  try {
+    checkLinkTicks(t.slice(i, i + n));
+    return n;
+  } catch (e) {
+    if (e instanceof Foreign) return 0;
+    throw e;
+  }
+}
+// what would start another block at the beginning of a line
 const textStart = (s) =>
   s
     .replace(/^(#{1,6})(?=\s|$)/, '\\$1')
     .replace(/^([-+])(?=\s|$)/, '\\$1')
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
     .replace(/^>/, '\\>')
-    .replace(/^(-{3,}|=+)\s*$/, '\\$1');
+    .replace(/^(-{3,}|=+)\s*$/, '\\$1')
+    // a table's delimiter row, which would make the line above it a table's header
+    .replace(/^[-|:]/, (c) => (ANY_DELIM.test(s) ? '\\' + c : c));
 
-function inlineText(node, opts) {
+// Code as a span: fenced by the shortest run of backticks that isn't in it, with a space inside each fence when the code
+// starts or ends with a backtick, or with a space at both ends (CommonMark takes one off each side).
+function codeSpan(t, { cell = false } = {}) {
+  // a cell's pipes are written \| even in code; a backslash right before one can't be written there
+  if (cell && t.includes('\\|')) return escapeText(t, { cell });
+  if (cell) t = t.replace(/\|/g, '\\|');
+  const runs = new Set((t.match(/`+/g) || []).map((r) => r.length));
+  let n = 1;
+  while (runs.has(n)) n++;
+  const fence = '`'.repeat(n),
+    pad = t[0] === '`' || t.at(-1) === '`' || (t[0] === ' ' && t.at(-1) === ' ' && /[^ ]/.test(t)) ? ' ' : '';
+  return fence + pad + t + pad + fence;
+}
+
+// `breaks`: a line break is written as one (a paragraph); elsewhere (a heading, a cell) it becomes a space
+function inlineText(node, opts = {}) {
   const open = [];
   let out = '';
   const closeTo = (keep) => {
@@ -240,14 +374,33 @@ function inlineText(node, opts) {
     while (n < open.length && want.includes(open[n])) n++;
     return n;
   };
+  // the pieces to write: text, code (next pieces of code with the same bold and italic as one), and line breaks
   const kids = [];
-  node.forEach((child) => kids.push(child));
+  node.forEach((child) => {
+    const code = child.isText && M.code.isInSet(child.marks),
+      last = kids[kids.length - 1];
+    if (child.type === N.hard_break && !opts.breaks) kids.push({ text: ' ', marks: [] });
+    else if (child.type === N.hard_break) kids.push({ br: true, marks: [] });
+    else if (code && last && last.code && delims(last).join() === delims(child).join()) last.text += child.text;
+    else if (child.isText) kids.push({ text: child.text, marks: child.marks, code: !!code });
+  });
+  // the next piece that isn't a line break: emphasis stays open over a break only if the words after it have it too
+  const after = (i) => kids.slice(i + 1).find((k) => !k.br);
+  let lineStart = false;
   kids.forEach((child, i) => {
+    if (child.br) {
+      out = out.replace(/[ \t]+$/, '');
+      closeTo(common(delims(after(i))));
+      out += '\n';
+      lineStart = true;
+      return;
+    }
     const want = delims(child);
-    // a mark can't start or end against a space, so spaces at a mark's edge stay outside it
-    const m = /^(\s*)(.*?)(\s*)$/s.exec(child.isText ? child.text : '');
+    // a mark can't start or end against a space, so spaces at a mark's edge stay outside it; code keeps its own
+    const m = child.code ? ['', '', child.text, ''] : /^(\s*)(.*?)(\s*)$/s.exec(child.text);
     closeTo(common(want));
-    out += m[1];
+    // a line starts with its words: spaces there would be read as indentation
+    if (!lineStart) out += m[1];
     if (m[2]) {
       want
         .filter((d) => !open.includes(d))
@@ -255,17 +408,24 @@ function inlineText(node, opts) {
           out += d;
           open.push(d);
         });
-      out += escapeText(m[2], opts);
+      out += child.code ? codeSpan(m[2], opts) : escapeText(m[2], opts);
+      lineStart = false;
     }
     if (m[3]) {
-      closeTo(common(delims(kids[i + 1])));
+      closeTo(common(delims(after(i))));
       out += m[3];
     }
   });
   closeTo(0);
   return out;
 }
-const lineOf = (node, opts) => textStart(inlineText(node, opts).trim());
+// a paragraph: each of its lines must not read as the start of another block
+const lineOf = (node, opts) =>
+  inlineText(node, { ...opts, breaks: true })
+    .trim()
+    .split('\n')
+    .map(textStart)
+    .join('\n');
 
 // ---------- blocks: new Markdown for what was edited ----------
 function cellText(cell) {
@@ -280,6 +440,7 @@ const plain = (n) => n.textContent.replace(/\|/g, '\\|');
 function blockText(node, indent = '') {
   if (node.type === N.paragraph) return lineOf(node);
   if (node.type === N.heading) return '#'.repeat(node.attrs.level) + ' ' + inlineText(node).trim();
+  if (node.type === N.horizontal_rule) return '---';
   if (node.type === N.image) return `![${escapeText(node.attrs.alt)}](${node.attrs.src})`;
   if (node.type === N.bullet_list || node.type === N.ordered_list) {
     const ordered = node.type === N.ordered_list,
@@ -292,7 +453,8 @@ function blockText(node, indent = '') {
       item.forEach((b) => {
         const text = blockText(b, pad);
         if (first) {
-          body.push(indent + mark + text.replace(/^\[([ xX])\]/, '\\[$1]'));
+          // the item's own further lines sit under its words
+          body.push(indent + mark + text.replace(/^\[([ xX])\]/, '\\[$1]').replace(/\n/g, '\n' + pad));
           first = false;
         } else if (b.type === N.bullet_list || b.type === N.ordered_list) body.push(text);
         else
@@ -308,12 +470,7 @@ function blockText(node, indent = '') {
     return lines.join(node.attrs.loose ? '\n\n' : '\n');
   }
   if (node.type === N.table) {
-    const rows = [];
-    node.forEach((row) => {
-      const cells = [];
-      row.forEach((c) => cells.push(cellText(c)));
-      rows.push(cells);
-    });
+    const rows = tableGrid(node);
     const line = (cells) => '| ' + cells.join(' | ') + ' |';
     const [head, ...rest] = rows;
     return [line(head), line(head.map(() => '---')), ...rest.map(line)].join('\n');
@@ -321,9 +478,33 @@ function blockText(node, indent = '') {
   return node.textContent;
 }
 
+// A table's words in its grid: a merged cell's words where it starts, and nothing in the other places it covers, so
+// every row has a place for each column.
+function tableGrid(node) {
+  const out = [];
+  node.forEach((row, _, r) => {
+    out[r] = out[r] || [];
+    let col = 0;
+    row.forEach((c) => {
+      while (out[r][col] != null) col++;
+      const w = Math.max(1, c.attrs.colspan || 1),
+        h = Math.min(Math.max(1, c.attrs.rowspan || 1), node.childCount - r);
+      for (let dr = 0; dr < h; dr++) {
+        const line = (out[r + dr] = out[r + dr] || []);
+        for (let dc = 0; dc < w; dc++) line[col + dc] = dr === 0 && dc === 0 ? cellText(c) : '';
+      }
+      col += w;
+    });
+  });
+  const width = Math.max(0, ...out.map((l) => l.length));
+  return out.map((l) => Array.from({ length: width }, (_, i) => l[i] ?? ''));
+}
+
 // ---------- reading blocks ----------
 const LIST = /^(?:([-*+])|(\d{1,9})\.) (.*)$/;
 const DELIM = /^\|?\s*-+\s*(\|\s*-+\s*)*\|?$/;
+// any delimiter row GFM takes, aligned ones too: a line like this under another makes that one a table's header
+const ANY_DELIM = /^\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?$/;
 function splitRow(line) {
   let s = line.trim();
   if (s.startsWith('|')) s = s.slice(1);
@@ -346,15 +527,31 @@ function splitRow(line) {
   cells.push(cur);
   return cells.map((c) => c.trim());
 }
+// a divider as the article view takes one (three or more of one mark, spaces between), and any line CommonMark reads as one
+const RULE = /^([-*_])( *\1){2,}$/,
+  ANY_RULE = /^ {0,3}([-*_])[ \t]*(\1[ \t]*){2,}$/;
+const HEADING_START = /^#{1,6}(\s|$)/;
 function checkLine(l) {
   if (/\s$/.test(l)) foreign('trailing space');
   if (/^\s/.test(l)) foreign('indented text');
-  if (/^(>|```|~~~|<|:::|\$\$)/.test(l)) foreign('block construct');
-  if (/^(#{4,6})(\s|$)/.test(l)) foreign('deep heading');
-  if (/^([-*_])\s*(\1\s*){2,}$/.test(l)) foreign('thematic break');
+  if (/^(>|~~~|<|:::|\$\$)/.test(l)) foreign('block construct');
+  // three backticks start a code block unless another backtick follows on the line (then it is inline code)
+  if (/^`{3,}[^`]*$/.test(l)) foreign('code block');
+  if (/^#{1,6}\t/.test(l)) foreign('heading after a tab');
+  if (ANY_RULE.test(l)) foreign('thematic break');
   if (/^=+$/.test(l) || /^-+$/.test(l)) foreign('setext underline');
   if (/^\[[^\]]+\]:/.test(l)) foreign('link definition');
   if (/^\d{1,9}\)\s/.test(l)) foreign('other list marker');
+}
+// a paragraph's next line, which CommonMark would read as the start of something else, or as its underline
+function checkNextLine(l) {
+  checkLine(l);
+  if (HEADING_START.test(l) || LIST.test(l) || ANY_DELIM.test(l)) foreign('block inside a paragraph');
+}
+// an item's words, which would be another block inside the item
+function checkItemStart(t) {
+  if (HEADING_START.test(t) || LIST.test(t) || ANY_RULE.test(t)) foreign('block inside a list item');
+  checkLine(t);
 }
 const isBlank = (l) => l === '';
 
@@ -371,8 +568,11 @@ function parseList(lines, start, indent) {
     const text = m[3];
     if (/^\[[ xX]\]/.test(text)) foreign('task list');
     if (/\s$/.test(text) || /^\s/.test(text) || !text) foreign('list item spacing');
+    checkItemStart(text);
     const contentIndent = indent + (lines[i].length - indent - text.length);
-    const kids = [N.paragraph.create(null, inlineNodes(text))];
+    // the item's words, its further lines under them, then any lists nested in it
+    const words = [text],
+      kids = [];
     i++;
     while (
       i < lines.length
@@ -380,12 +580,22 @@ function parseList(lines, start, indent) {
       && lines[i][contentIndent] !== ' '
       && !isBlank(lines[i])
     ) {
-      if (!LIST.test(lines[i].slice(contentIndent))) foreign('item continuation');
+      const rest = lines[i].slice(contentIndent),
+        nest = rest.match(LIST);
+      if (!nest) {
+        if (kids.length) foreign('item continuation');
+        checkNextLine(rest);
+        words.push(rest);
+        i++;
+        continue;
+      }
+      // right after words, a numbered list has to start at 1, or CommonMark reads it as more of the words
+      if (!kids.length && nest[2] && +nest[2] !== 1) foreign('numbered list inside an item');
       const nested = parseList(lines, i, contentIndent);
       kids.push(nested.node);
       i = nested.end;
     }
-    items.push(N.list_item.create(null, kids));
+    items.push(N.list_item.create(null, [N.paragraph.create(null, inlineNodes(words.join('\n'))), ...kids]));
     if (i >= lines.length) break;
     if (!isBlank(lines[i])) {
       const peek = lines[i].startsWith(' '.repeat(indent)) ? lines[i].slice(indent).match(LIST) : null;
@@ -422,13 +632,14 @@ function parseList(lines, start, indent) {
 
 function parseBlock(lines, i) {
   const l = lines[i];
+  if (RULE.test(l)) return { node: N.horizontal_rule.create(), end: i + 1 };
   checkLine(l);
-  const heading = l.match(/^(#{1,3}) (.+)$/);
+  const heading = l.match(/^(#{1,6}) (.+)$/);
   if (heading) {
     if (/\s#+$/.test(heading[2]) || /^\s/.test(heading[2])) foreign('heading with closing marks');
     return { node: N.heading.create({ level: heading[1].length }, inlineNodes(heading[2])), end: i + 1 };
   }
-  if (/^#{1,3}$/.test(l)) foreign('empty heading');
+  if (/^#{1,6}$/.test(l)) foreign('empty heading');
   if (LIST.test(l)) return parseList(lines, i, 0);
   const pic = l.match(/^!\[([^\]\\]*)\]\(([^()\s]+)\)$/);
   if (pic) {
@@ -440,7 +651,7 @@ function parseBlock(lines, i) {
     const head = splitRow(l),
       width = head.length;
     if (splitRow(lines[i + 1]).length !== width) foreign('table shape');
-    const cell = (type, s) => type.create(null, N.paragraph.create(null, inlineNodes(s)));
+    const cell = (type, s) => type.create(null, N.paragraph.create(null, inlineNodes(s, { cell: true })));
     const rows = [
       N.table_row.create(
         null,
@@ -461,9 +672,11 @@ function parseBlock(lines, i) {
     }
     return { node: N.table.create(null, rows), end: j };
   }
-  if (DELIM.test(l) && l.includes('-')) foreign('table delimiter');
-  if (i + 1 < lines.length && !isBlank(lines[i + 1])) foreign('paragraph of several lines');
-  return { node: N.paragraph.create(null, inlineNodes(l)), end: i + 1 };
+  if (ANY_DELIM.test(l)) foreign('table delimiter');
+  // a paragraph runs to the next blank line, a line break between each of its lines
+  let end = i + 1;
+  while (end < lines.length && !isBlank(lines[end])) checkNextLine(lines[end++]);
+  return { node: N.paragraph.create(null, inlineNodes(lines.slice(i, end).join('\n'))), end };
 }
 
 const keyOf = (node) => JSON.stringify(node.toJSON());

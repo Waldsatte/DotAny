@@ -1,9 +1,10 @@
 //! RTF, read the way Word writes it and most other programs follow: paragraphs and their runs (bold, italic, underline,
 //! size, color), alignment and spacing, headings from the style sheet, Word's list tables and the older `\pn` numbering,
 //! tables, and PNG, JPEG or GIF pictures. Field results are shown as the words they display. Headers, footers, footnotes,
-//! comments, shapes, objects, equations, links, merged and nested table cells and tracked changes count as missing.
+//! comments, shapes, objects, equations, links, nested tables and tracked changes count as missing; merged cells are
+//! kept (`\clmgf`, `\clmrg`, `\clvmgf`, `\clvmrg`, and cells as wide as several in another row).
 
-use super::{Imported, Look, ParaLook, Sink, code_page};
+use super::{Imported, Look, ParaLook, Part, Shape, Sink, code_page};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -65,6 +66,13 @@ struct Reader<'a> {
     pn: Option<(&'static str, u32)>,
     intbl: bool,
     itap: u32,
+    /// The row's left edge and each cell's right edge (`\trleft`, `\cellx`), in twips.
+    trleft: i64,
+    cellx: Vec<i64>,
+    /// Each cell's part in merged cells, beside `cellx`, and the one for the cell whose `\cellx` comes next (across the
+    /// row, down the column).
+    merges: Vec<Shape>,
+    merging: (Part, Part),
     default_cp: u32,
     default_font: i32,
     font_cp: HashMap<i32, u32>,
@@ -108,6 +116,10 @@ pub fn read(src: &[u8]) -> Option<Imported> {
         pn: None,
         intbl: false,
         itap: 0,
+        trleft: 0,
+        cellx: Vec::new(),
+        merges: Vec::new(),
+        merging: (Part::Alone, Part::Alone),
         default_cp: 1252,
         default_font: 0,
         font_cp: HashMap::new(),
@@ -611,10 +623,30 @@ impl Reader<'_> {
             }
             "row" => {
                 self.flush();
+                // each cell runs from the edge before it to its own
+                if !self.cellx.is_empty() {
+                    let edges = std::iter::once(self.trleft).chain(self.cellx.iter().copied()).collect();
+                    self.sink.row_edges(edges);
+                    self.sink.row_shapes(self.merges.clone());
+                }
                 self.sink.end_row();
             }
-            "trowd" => {}
-            "clmgf" | "clmrg" | "clvmgf" | "clvmrg" => lack!(self.sink),
+            "trowd" => {
+                self.trleft = 0;
+                self.cellx.clear();
+                self.merges.clear();
+                self.merging = (Part::Alone, Part::Alone);
+            }
+            "trleft" => self.trleft = n,
+            "cellx" => {
+                self.cellx.push(n);
+                let (across, down) = std::mem::replace(&mut self.merging, (Part::Alone, Part::Alone));
+                self.merges.push(Shape::Flags { across, down });
+            }
+            "clmgf" => self.merging.0 = Part::First,
+            "clmrg" => self.merging.0 = Part::Next,
+            "clvmgf" => self.merging.1 = Part::First,
+            "clvmrg" => self.merging.1 = Part::Next,
             "field" => {}
             "fldrslt" => {
                 let code = self.field_code.trim_start().to_uppercase();

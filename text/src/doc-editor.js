@@ -15,13 +15,15 @@ import {
   deleteTable,
   isInTable,
   goToNextCell,
+  TableMap,
 } from 'prosemirror-tables';
 import { FOLLOW, REST, FRESH, glideStep, farJump } from '@dotany/web/core.js';
 import { app, el, root, reduce, sound } from '@dotany/web/shared.js';
 import { T } from './i18n.js';
 import { ICON } from './icons.js';
-import { schema, DEFAULT_SIZE, DEFAULT_LH } from './schema.js';
+import { schema, DEFAULT_SIZE, DEFAULT_LH, columnShares } from './schema.js';
 import { docFindPlugin } from './doc-find.js';
+import { commentsPlugin, canComment, startComment } from './doc-comments.js';
 import { linkRanges } from './markdown.js';
 import {
   chrome,
@@ -83,6 +85,13 @@ const setBlockAttr = (key, value) => (view) => {
     tr = state.tr;
   eachBlock(state, (n, pos) => tr.setNodeMarkup(pos, null, { ...n.attrs, [key]: value }));
   if (tr.docChanged) view.dispatch(tr);
+  return true;
+};
+// where Markdown can keep a line break: in a paragraph (a list item's too), not in a heading or a table cell
+const breaksHere = (state) => {
+  const { $from, $to } = state.selection;
+  if ($from.parent.type !== N.paragraph || !$from.sameParent($to)) return false;
+  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.spec.tableRole) return false;
   return true;
 };
 const markActive = (state, type) => {
@@ -279,7 +288,9 @@ const linkDecorations = (doc) => {
     const text = node.textContent;
     if (text.includes('[') || text.includes('http'))
       for (const [a, b] of linkRanges(text))
-        list.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: 'md-link' }));
+        // inside inline code it is code, not a link
+        if (!doc.rangeHasMark(pos + 1 + a, pos + 1 + b, M.code))
+          list.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: 'md-link' }));
     return false;
   });
   return DecorationSet.create(doc, list);
@@ -371,7 +382,7 @@ const curLh = () => view.state.selection.$from.parent.attrs.lh || DEFAULT_LH;
 const curAlign = () => view.state.selection.$from.parent.attrs.align || 'left';
 const curColor = () => markValue(view.state, M.color, 'c') || '';
 const curSize = () =>
-  markValue(view.state, M.size, 'px') || { h1: 40, h2: 26, h3: 20 }[blockKind(view.state)] || DEFAULT_SIZE;
+  markValue(view.state, M.size, 'px') || { h1: 40, h2: 26, h3: 20, h5: 15, h6: 15 }[blockKind(view.state)] || DEFAULT_SIZE;
 const openColor = (b) => openPop(b, COLORS, curColor(), (v) => setValueMark(M.color, v ? { c: v } : null)(view));
 
 const segs = [
@@ -507,9 +518,15 @@ class Motion {
     this.bItalic = makeBtn('tb', ITALIC, '斜体', null, mark(M.em));
     this.bUnder = makeBtn('tb', UNDER, '下划线', null, mark(M.underline));
     this.bColor = makeBtn('tb', ICON.color, '文字色彩', null, openColor);
+    // a Word comment on the selected words, written in the comments panel
+    this.bComment = makeBtn('tb', ICON.commentAdd, '添加批注', '添加批注', () => {
+      this.hideBub();
+      startComment();
+    });
     this.bUnder.classList.add('word-only');
     this.bColor.classList.add('word-only');
-    this.bub.append(this.bBold, this.bItalic, this.bUnder, this.bColor);
+    this.bComment.classList.add('word-only');
+    this.bub.append(this.bBold, this.bItalic, this.bUnder, this.bColor, this.bComment);
     this.tbl = el('div', 'bub tblbar');
     this.tbl.setAttribute('role', 'toolbar');
     this.tbl.setAttribute('aria-label', '表格工具栏');
@@ -533,6 +550,8 @@ class Motion {
     this.shown = false;
     this.timer = 0;
     this.tblOn = false;
+    // until when the table bar is moved with the table every frame (while the page moves under it)
+    this.tblFollow = 0;
     this.frame = this.frame.bind(this);
     this.down = (e) => {
       if (e.button === 0 && v.dom.contains(e.target)) {
@@ -595,6 +614,17 @@ class Motion {
   }
   frame(now) {
     this.raf = 0;
+    // the page is moving (the page view coming or going, the window resized): the table bar stays on its table
+    // the whole way, and the selection's bar is placed again where the page came to rest
+    if (this.tblFollow) {
+      if (now < this.tblFollow) this.placeTable(true);
+      else {
+        this.tblFollow = 0;
+        this.tbl.classList.remove('jump');
+        this.placeTable();
+        if (this.shown) this.placeBub();
+      }
+    }
     const dt = Math.min(64, now - this.last);
     this.last = now;
     const t = this.target();
@@ -693,6 +723,7 @@ class Motion {
     this.bUnder.setAttribute('aria-pressed', String(markActive(v.state, M.underline)));
     const c = curColor();
     this.bColor.querySelector('.bar').style.stroke = c ? `var(--c-${c})` : '';
+    this.bComment.hidden = !canComment(v.state);
     const box = stage.getBoundingClientRect(),
       w = this.bub.offsetWidth,
       h = this.bub.offsetHeight;
@@ -721,7 +752,8 @@ class Motion {
     this.bub.classList.remove('on');
     return true;
   }
-  placeTable() {
+  // follow: put at once, without the bar's own glide, so it moves with the table frame by frame
+  placeTable(follow = false) {
     const v = this.view,
       on = isInTable(v.state) && v.hasFocus();
     if (!on) {
@@ -739,7 +771,7 @@ class Motion {
     if (!dom) return;
     const box = stage.getBoundingClientRect(),
       r = dom.getBoundingClientRect();
-    if (!this.tblOn) this.tbl.classList.add('jump');
+    if (!this.tblOn || follow) this.tbl.classList.add('jump');
     this.tbl.style.setProperty('--x', r.right - box.left - this.tbl.offsetWidth + 'px');
     this.tbl.style.setProperty('--y', r.top - box.top - this.tbl.offsetHeight - 8 + 'px');
     if (!this.tblOn) {
@@ -750,6 +782,7 @@ class Motion {
     }
   }
   relayout(length) {
+    this.tblFollow = performance.now() + length;
     this.kick(false, length);
     this.drawSelection();
     this.placeTable();
@@ -879,8 +912,7 @@ function computePages() {
     // a table and a picture stay whole on their sheet
     if (node.type === N.table || node.isAtom) {
       const dom = view.nodeDOM(pos);
-      if (dom && dom.getBoundingClientRect)
-        place(node, pos, (dom.closest && dom.closest('.tableWrapper')) || dom, true);
+      if (dom && dom.getBoundingClientRect) place(node, pos, dom, true);
       return false;
     }
     return true;
@@ -924,8 +956,43 @@ pageBtn.addEventListener('click', () => {
 });
 
 // ---------- the editor ----------
+// A Word table's columns keep the proportions of its grid across the page; a table whose columns no longer match its
+// grid (one was put in or taken out) shares the page equally, as Word is then told to.
+class TableView {
+  constructor(node) {
+    this.node = node;
+    this.dom = document.createElement('table');
+    this.cols = this.dom.appendChild(document.createElement('colgroup'));
+    this.contentDOM = this.dom.appendChild(document.createElement('tbody'));
+    this.layout();
+  }
+  layout() {
+    const shares = columnShares(this.node.attrs.grid, TableMap.get(this.node).width) || [];
+    const key = shares.join();
+    if (key === this.key) return;
+    this.key = key;
+    this.cols.replaceChildren(
+      ...shares.map((s) => {
+        const col = document.createElement('col');
+        col.style.width = s * 100 + '%';
+        return col;
+      })
+    );
+  }
+  update(node) {
+    if (node.type !== this.node.type) return false;
+    this.node = node;
+    this.layout();
+    return true;
+  }
+  ignoreMutation(m) {
+    return m.target === this.dom ? m.type === 'attributes' : this.cols.contains(m.target);
+  }
+}
+
 const listEnter = splitListItem(N.list_item);
 view = new EditorView(editorHost, {
+  nodeViews: { table: (node) => new TableView(node) },
   // what a paste can bring in is limited to what the open file can keep
   handlePaste: (v, e) => pasteAsText(v, e),
   transformPasted: keepWhatTheFormatCan,
@@ -956,7 +1023,9 @@ view = new EditorView(editorHost, {
         'Mod-Alt-2': only(RICH, (s, d, v) => setBlock('h2')(v)),
         'Mod-Alt-3': only(RICH, (s, d, v) => setBlock('h3')(v)),
         Enter: listEnter,
-        'Shift-Enter': only(WORD, (s, dispatch) => {
+        // a new line in the same paragraph: Word anywhere; Markdown only in a paragraph's lines, not a heading or a cell
+        'Shift-Enter': only(RICH, (s, dispatch) => {
+          if (app.kind === 'md' && !breaksHere(s)) return true;
           dispatch(s.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView());
           return true;
         }),
@@ -978,6 +1047,7 @@ view = new EditorView(editorHost, {
       pagePlugin,
       docFindPlugin,
       linksPlugin,
+      commentsPlugin,
       freshPlugin,
       motionPlugin,
     ],
@@ -990,11 +1060,12 @@ export const resetBar = () => {
   syncBar();
 };
 const STRIP_FOR_MD = ['underline', 'size', 'color', 'rx'];
-function cleanForMarkdown(fragment) {
+// a line break stays one in a paragraph's words (and in words pasted into one); in a heading or a cell it is a space
+function cleanForMarkdown(fragment, lines = true) {
   const out = [];
   fragment.forEach((n) => {
     if (n.type === N.hard_break) {
-      out.push(schema.text(' '));
+      out.push(lines ? n : schema.text(' '));
       return;
     }
     if (n.isText) {
@@ -1002,15 +1073,18 @@ function cleanForMarkdown(fragment) {
       return;
     }
     const attrs = 'align' in n.attrs ? { ...n.attrs, align: null, lh: null } : n.attrs;
-    out.push(n.type.create(attrs, cleanForMarkdown(n.content), n.marks));
+    const inner = n.type === N.paragraph || (!n.isTextblock && !n.type.spec.tableRole);
+    out.push(n.type.create(attrs, cleanForMarkdown(n.content, inner && lines), n.marks));
   });
   return Fragment.fromArray(out);
 }
+// Word keeps three heading levels here, and no inline code
+const STRIP_FOR_WORD = [M.rx, M.code];
 function withoutIds(fragment) {
   const out = [];
   fragment.forEach((n) => {
     if (n.isText || (n.isLeaf && n.type !== N.image)) {
-      if (n.type !== N.doc_locked) out.push(n.mark(n.marks.filter((m) => m.type !== M.rx)));
+      if (n.type !== N.doc_locked) out.push(n.mark(n.marks.filter((m) => !STRIP_FOR_WORD.includes(m.type))));
       return;
     }
     if (n.type === N.image) {
@@ -1019,6 +1093,7 @@ function withoutIds(fragment) {
     }
     const attrs = { ...n.attrs };
     for (const k of ['pid', 'tid']) if (k in attrs) attrs[k] = null;
+    if (n.type === N.heading) attrs.level = Math.min(attrs.level, 3);
     out.push(n.type.create(attrs, withoutIds(n.content), n.marks));
   });
   return Fragment.fromArray(out);

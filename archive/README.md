@@ -24,12 +24,13 @@ TAR.GZ.
 
 Browse it as folders and a list, with a path along the top; search across every folder; preview a text file or a
 picture (Space); see what it holds, its size and what it saves; check every entry's checksum; extract everything or
-only what is picked; add files and folders by choosing them or dropping them on the window; make folders, rename,
-delete, undo and redo; start a new, empty archive; save with a compression level (fast, balanced, smallest) and an
-optional password; open an entry in the DotAny tool for its kind when that tool is installed beside this one, or in the
-system's own program. Names that come out garbled (an old ZIP's, an LHA's) can be read as UTF-8, GBK, Big5 or
-Shift-JIS from the info panel. The system's right-click menu can offer the archive's actions, when you turn that on in
-settings.
+only what is picked, or drag entries out onto the desktop or into a folder to extract them there (Windows); add files
+and folders by choosing them or dropping them on the window; make folders, rename, delete, drag entries into a folder
+or, in the archive's own order (a column heading's third click), into another place in it, undo and redo; start a new,
+empty archive; save with a compression level (fast, balanced, smallest) and an optional password; open an entry in
+the DotAny tool for its kind when that tool is installed beside this one, or in the system's own program. Names that
+come out garbled (an old ZIP's, an LHA's) can be read as UTF-8, GBK, Big5 or Shift-JIS from the info panel. The
+system's right-click menu can offer the archive's actions, when you turn that on in settings.
 
 ## Building
 
@@ -53,7 +54,8 @@ libarchive. `src/notices.generated.js`, the licence notices the program shows, i
 
 - `app.rs`: what makes Archive itself (`TOOL`), the archive open in each window and the one job (extract, save, check)
   running on it, and the commands the page calls.
-- `pack.rs`: writing a new archive (ZIP, 7z, TAR, TAR.GZ). `extract.rs`: extracting.
+- `pack.rs`: writing a new archive (ZIP, 7z, TAR, TAR.GZ). `extract.rs`: extracting. `dragout.rs`: dragging entries
+  out of the window (Windows).
 - `platform.rs`: opening a file in its usual program, showing a folder, and the Mac's name and file conventions.
 - `shellmenu.rs` (Windows) and the module of that name in `lib.rs` (the Mac): the right-click menu.
 
@@ -78,9 +80,16 @@ libarchive. `src/notices.generated.js`, the licence notices the program shows, i
 undo list. Each entry keeps its index in the archive on disk; files added from disk keep their path on disk. Rust
 reads and writes; it is sent the list as the page wants the new archive to be.
 
-**Streaming.** Writing or extracting walks the archive once, in its own order, streaming each wanted entry, so a solid
-7z or a TAR.GZ is never decoded twice and nothing is held in memory whole. A save goes through
+**Streaming.** Extracting walks the archive once, in its own order, streaming each wanted entry, so a solid 7z or a
+TAR.GZ is never decoded twice and nothing is held in memory whole. Saving writes the entries in the order the page
+sends: the longest run of them that still stands in the archive's own order is streamed in one such walk, and the
+entries that were moved out of it are read out first into a temporary folder. A save goes through
 `dotany_base::atomic::atomic_produce` into a temporary file beside the target.
+
+**Dragging out** (`dragout.rs`). What is dragged is extracted first into a folder of its own under the system's
+temporary folder, with the archive's internet mark, and those files are handed to the shell's own drag and drop, as
+Explorer's are; whatever takes the drop copies them from there. The folders are removed once they are an hour old,
+when the next drag starts or the program next starts, since a drop target may still be copying after the drag ends.
 
 **Compressed files** (`codec.rs`). gzip, bzip2, xz and zstd are known by their first bytes, not their names, and read
 as a stream by pure-Rust decoders (flate2, bzip2, lzma-rust2, ruzstd). What is inside decides the rest: a TAR, a cpio,

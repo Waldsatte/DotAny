@@ -58,6 +58,30 @@ export const ICON = {
       'm5 17-3-3h10'
     )
   ),
+  // corner-down-right, as lucide-static 1.66 draws it
+  answer: icon('<path d="m15 10 5 5-5 5" /><path d="M4 4v7a4 4 0 0 0 4 4h12" />'),
+  // message-square, message-square-plus and trash-2
+  comment: icon(
+    p(
+      'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z'
+    )
+  ),
+  commentAdd: icon(
+    p(
+      'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z',
+      'M12 8v6',
+      'M9 11h6'
+    )
+  ),
+  trash: icon(
+    p(
+      'M10 11v6',
+      'M14 11v6',
+      'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6',
+      'M3 6h18',
+      'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'
+    )
+  ),
   moon: icon(
     p('M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401')
   ),

@@ -7,6 +7,8 @@
   --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
   --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
   --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  /* the same, kept as the page has it inside the glass, where --muted is darker for reading over pictures */
+  --page-muted: var(--muted);
   --body: color-mix(in srgb, var(--text) 84%, var(--bg));
   --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
   --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
@@ -153,7 +155,7 @@ svg.i .dt { stroke-width: 3; }
 .go-hint { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* the column: 640px in both views, so switching to pages never rewraps a line */
-.scroll { position: absolute; inset: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; transition: background-color var(--t-3) var(--e-out); }
+.scroll { position: absolute; inset: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; transition: background-color var(--t-3) var(--e-out), padding var(--t-3) var(--e-out); }
 /* Text's stage is the page inside the scroller, not the family's stage over the whole window (shared/web/family.css),
    so none of that one's placing applies */
 .stage { position: relative; box-sizing: border-box; width: 794px; max-width: 100%; margin: 0 auto; padding: calc(var(--chrome-h) + 56px) max(20px, min(77px, calc((100% - 640px) / 2))) 38vh; transition: padding var(--t-3) var(--e-out), margin var(--t-3) var(--e-out), background-color var(--t-3) var(--e-out); }
@@ -169,7 +171,16 @@ svg.i .dt { stroke-width: 3; }
 .ProseMirror h1 { font-size: 40px; line-height: 1.12; letter-spacing: -.012em; padding: 4px 0 18px; }
 .ProseMirror h2 { font-size: 26px; line-height: 1.28; letter-spacing: -.008em; padding: 26px 0 10px; }
 .ProseMirror h3 { font-size: 20px; line-height: 1.38; padding: 16px 0 6px; }
+/* Markdown's deeper headings: the heading face and colour, smaller than h3; 5 and 6 look the same */
+.ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { font-family: var(--font-display); font-weight: 700; color: var(--text); margin: 0; text-wrap: pretty; padding: 16px 0 6px; }
+.ProseMirror h4 { font-size: 17px; line-height: 1.7; }
+.ProseMirror h5, .ProseMirror h6 { font-size: 15px; line-height: 1.55; }
 .ProseMirror strong { font-weight: 600; color: var(--text); }
+/* inline code: the code view's face at the table's size, on a light block */
+.ProseMirror code { padding: 1px 4px; border-radius: 4px; background: var(--tool); font-family: var(--font-mono); font-size: 15px; color: var(--text); font-variant-ligatures: none; }
+/* a divider: the table's line, the table's space below on both sides */
+.ProseMirror hr { height: 0; margin: 1.3em 0; border: 0; border-top: 1px solid var(--tool); }
+.ProseMirror hr.ProseMirror-selectednode { outline: 2px solid var(--text); outline-offset: 2px; }
 .ProseMirror ul, .ProseMirror ol { margin: 0 0 .85em; padding: 0 0 0 1.5em; }
 .ProseMirror li { padding-left: .15em; }
 .ProseMirror li > p { margin-bottom: .3em; }
@@ -179,9 +190,9 @@ svg.i .dt { stroke-width: 3; }
 .ProseMirror ol > li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ProseMirror img { display: block; width: 100%; height: auto; border-radius: 10px; margin: .4em 0 1.1em; }
 .ProseMirror-selectednode img, img.ProseMirror-selectednode { outline: 2px solid var(--text); outline-offset: 2px; }
-.ProseMirror .tableWrapper { margin: .3em 0 1.3em; overflow-x: auto; }
-.ProseMirror table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 15px; line-height: 1.55; }
-.ProseMirror th, .ProseMirror td { position: relative; box-sizing: border-box; padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--tool); }
+.ProseMirror table { width: 100%; margin: .3em 0 1.3em; border-collapse: collapse; table-layout: fixed; font-size: 15px; line-height: 1.55; }
+/* a line round every cell: a merged cell only has lines on its own edge, so its reach shows */
+.ProseMirror th, .ProseMirror td { position: relative; box-sizing: border-box; padding: 9px 12px; text-align: left; vertical-align: top; border: 1px solid var(--tool); }
 .ProseMirror th { font-weight: 600; color: var(--text); border-bottom-color: var(--text); }
 .ProseMirror th p, .ProseMirror td p { margin: 0; }
 .ProseMirror .selectedCell { background: var(--sel); }
@@ -209,7 +220,7 @@ svg.i .dt { stroke-width: 3; }
 .tblbar .tb { font-family: var(--font-text); padding: 0 9px; }
 
 /* a break between sheets: the rest of this sheet, the gap on the desk, the next sheet's top margin */
-.ProseMirror p > .pb, .ProseMirror h1 > .pb, .ProseMirror h2 > .pb, .ProseMirror h3 > .pb { white-space: normal; }
+.ProseMirror p > .pb, .ProseMirror :is(h1, h2, h3, h4, h5, h6) > .pb { white-space: normal; }
 .pb { position: relative; display: block; user-select: none; animation: pb-in var(--t-3) var(--e-out); transition: height var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out); }
 @keyframes pb-in { from { height: 0; opacity: 0; } }
 .pb-gap { position: absolute; left: -77px; right: -77px; bottom: 96px; height: 28px; background: var(--tool); transition: background-color var(--t-3) var(--e-out); }
@@ -238,6 +249,59 @@ svg.i .dt { stroke-width: 3; }
 .code .dfind { display: none; }
 .pm-match { background: color-mix(in srgb, var(--text) 13%, transparent); border-radius: 2px; }
 .pm-match.cur { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+/* Word comments: a quiet line under the words a comment is on, the selection's shade on the one being read; the panel is
+   the family's side panel, under Text's taller top */
+.ProseMirror .cmt { border-radius: 2px; text-decoration: underline 1.5px var(--muted); text-underline-offset: 3px; text-decoration-skip-ink: none; transition: background-color var(--t-1) var(--e-out); }
+/* the words a comment is being written for: the shade comes in by itself, the words stay as they are */
+.ProseMirror .cmt-on { background: var(--sel); border-radius: 2px; animation: cmt-shade var(--t-1) var(--e-out); }
+@keyframes cmt-shade { from { background-color: transparent; } }
+.bub .tb[hidden] { display: none; }
+:root:not(.has-cmts) #commentsBtn { display: none !important; }
+.side.cmts { overflow-x: hidden; top: calc(var(--chrome-h) + 10px); max-height: calc(100% - var(--chrome-h) - 26px); }
+.cmts-open .scroll { padding-right: 296px; }
+.cmts-open .dfind { right: 296px; }
+/* one comment after another, a line between them as between table rows; the open one sits on a pill that slides from
+   comment to comment (Books' contents), in the light shade of a row under the pointer, the lines beside it hidden */
+.cmt-list { position: relative; display: grid; margin: 0 -8px; padding: 0 8px; }
+.cmt-pl { position: absolute; left: 8px; right: 8px; top: 0; border-radius: 7px; background: var(--glass-hover); opacity: 0; pointer-events: none; transition: transform var(--t-3) var(--e-out), height var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out); }
+.cmt-card { position: relative; z-index: 1; padding: 10px 12px; border-top: 1px solid var(--tool); transition: border-color var(--t-2) var(--e-out); }
+.cmt-card:first-of-type { border-top-color: transparent; }
+.cmt-card.on, .cmt-card.on + .cmt-card { border-top-color: transparent; }
+/* a comment's answers, each indented 24 under it in its own box, so what marks it folds and fades with it; a size
+   smaller in name and time */
+.cmt-replies { margin-top: 12px; }
+.cmt-replies > * { position: relative; padding-left: 24px; }
+.cmt-replies > * + * { margin-top: 12px; }
+.cmt-who { position: relative; }
+/* the small turn before an answer's name and before the field one is written in: a hint (14px, the time's colour),
+   centred on the line of the words it points at, 6px before them */
+.cmt-turn { position: absolute; left: -20px; top: 50%; width: 14px; height: 14px; margin-top: -7px; pointer-events: none; color: var(--page-muted); }
+.cmt-turn svg.cmt-mark { width: 14px; height: 14px; }
+/* the field's words sit where an answer's name will: the field's line is 28 high, an answer's first line 24 */
+.cmt-answer .cmt-field { top: -2px; }
+.cmt-replies .cmt-name { font-size: 12px; }
+.cmt-replies .cmt-time { font-size: 11px; }
+.cmt-who { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.cmt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }
+.cmt-time { font-size: 12px; line-height: 1.3; color: var(--page-muted); font-variant-numeric: tabular-nums; }
+.cmt-acts { flex: none; display: flex; align-items: center; gap: 2px; margin: -2px -4px -2px auto; opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.cmt-card.on .cmt-acts, .cmt-note:hover .cmt-acts, .cmt-acts:focus-within { opacity: 1; }
+.cmt-act { height: 24px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--muted); transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
+.cmt-act:hover { background: var(--glass-hover); color: var(--text); }
+.cmt-del { width: 24px; height: 24px; }
+.cmt-text { margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmt-card.done .cmt-text { color: var(--muted); }
+.cmt-fixed { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+/* the family's underline field, at the find box's size (28 high, 13px) and with no padding, so its words line up with a
+   comment's */
+.cmt-field { height: 28px; margin: 0; font-family: inherit; font-size: 13px; font-weight: 400; }
+.cmt-field .field-in { flex: 1; }
+.cmt-field input::placeholder { color: var(--code-faint); }
+.cmt-who + .cmt-field { margin-top: 6px; }
+.cmt-empty { margin: 0; }
+/* Settings › Comments: the comment author's field under the row's words, as wide as the page */
+.author-row .row-t { flex: 1; }
+@media print { .ProseMirror .cmt { text-decoration: none; } .ProseMirror .cmt, .ProseMirror .cmt-on { background: none !important; } .side.cmts { display: none !important; } .cmts-open .scroll { padding-right: 0; } }
 
 /* the long scroll: nothing to edit, so the status line says so; levels read by weight and tone */
 .log-only { display: none !important; }
@@ -296,7 +360,7 @@ svg.i .dt { stroke-width: 3; }
   .chrome, .cstatus, .ctree, .cfind, .cgoto, .pop, .dlg, .set, .ask-wrap, .drop-view, .empty-view, .caret, .sels, .bub, .pb, .last-no, .codehost, .arthost { display: none !important; }
   .scroll { position: static; overflow: visible; background: none !important; }
   .stage, .paged .stage, .has-notice .stage { width: auto; max-width: none; min-width: 0; margin: 0; padding: 0; background: none; }
-  .ProseMirror h1, .ProseMirror h2, .ProseMirror h3 { break-after: avoid; }
+  .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { break-after: avoid; }
   .ProseMirror img, .ProseMirror tr { break-inside: avoid; }
   .print-code-on .print-code { display: block; margin: 0; font-family: var(--font-mono); font-size: 10pt; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
@@ -314,7 +378,7 @@ svg.i .dt { stroke-width: 3; }
 .doc-locked.h2 { font-size: 26px; line-height: 1.28; padding: 26px 0 10px; margin: 0; }
 .doc-locked.h3 { font-size: 20px; line-height: 1.38; padding: 16px 0 6px; margin: 0; }
 .doc-locked table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 15px; line-height: 1.55; }
-.doc-locked td { box-sizing: border-box; padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--tool); }
+.doc-locked td { box-sizing: border-box; padding: 9px 12px; text-align: left; vertical-align: top; border: 1px solid var(--tool); }
 .doc-locked.ProseMirror-selectednode { outline: 2px solid var(--muted); outline-offset: 2px; border-radius: 2px; }
 
 /* a Markdown link is the text it is; a thin line says it is a link, and it never opens anything by itself */

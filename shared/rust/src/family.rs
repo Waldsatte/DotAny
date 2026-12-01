@@ -1,6 +1,6 @@
 //! What the whole family shares between programs, in `%APPDATA%\DotAny\Shared`: one list of recent files that every
-//! tool writes to and DotAny (the hub) reads, and the settings every tool follows: appearance, the top bar's labels,
-//! sound, language and autosave.
+//! tool writes to and DotAny (the hub) reads, the settings every tool follows (appearance, the top bar's labels,
+//! sound, language and autosave), and the update DotAny has downloaded and checked, which every tool shows.
 //! Each program changes these files under a lock, so two tools saving at once never lose each other's line.
 //!
 //! The folder is `DOTANY_FAMILY_DATA` when set. When it isn't, but the tool's own data folder was moved (a test), it is
@@ -145,6 +145,72 @@ pub fn import_recents(dir: &Path, tool: &str, own: &[String]) {
     });
 }
 
+// ---------- an update waiting to be installed ----------
+
+/// An update DotAny (the hub) has downloaded and checked and that waits for Update: the release's version, and each tool
+/// it brings a newer version of (by its settings folder, "Text", "3D") with that version. DotAny writes it and takes it
+/// away; every tool reads it, also while it runs (`watch_update`), so an open tool says so under its top bar. Only
+/// DotAny goes online for it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct UpdateReady {
+    pub version: String,
+    #[serde(default)]
+    pub tools: BTreeMap<String, String>,
+}
+
+fn update_file(dir: &Path) -> PathBuf {
+    dir.join("update.json")
+}
+
+/// The update waiting, or None. A file that can't be read says nothing: DotAny writes it whole again next time.
+pub fn update_ready(dir: &Path) -> Option<UpdateReady> {
+    serde_json::from_slice(&std::fs::read(update_file(dir)).ok()?).ok()
+}
+
+/// DotAny: an update now waits (`Some`), or none does any more. Nothing is written when nothing changed, so the tools
+/// watching aren't told the same thing again.
+pub fn set_update_ready(dir: &Path, ready: Option<&UpdateReady>) {
+    let path = update_file(dir);
+    let _ = std::fs::create_dir_all(dir);
+    let _lock = crate::platform::lock_file(&dir.join(".lock"));
+    if update_ready(dir).as_ref() == ready {
+        return;
+    }
+    match ready {
+        Some(r) => write(&path, r),
+        None => {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// The version waiting for the tool with this settings folder, when it is newer than the one running.
+pub fn update_for(dir: &Path, folder: &str, running: &str) -> Option<String> {
+    update_ready(dir)?.tools.get(folder).filter(|v| newer(v, running)).cloned()
+}
+
+/// Whether version `a` is newer than `b`, number by number ("1.0.10" is newer than "1.0.9"); what follows a "-" (a
+/// pre-release) is not compared.
+pub fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> {
+        v.split('-').next().unwrap_or("").split('.').map(|n| n.trim().parse().unwrap_or(0)).collect()
+    };
+    let (a, b) = (parts(a), parts(b));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
+/// Calls back when DotAny writes or takes away the update waiting.
+pub fn watch_update(dir: &Path, on_change: impl Fn() + Send + 'static) -> Option<FileWatch> {
+    let _ = std::fs::create_dir_all(dir);
+    watcher::watch(&update_file(dir), on_change)
+}
+
 // ---------- settings every tool follows ----------
 
 /// The shared settings, or None before any program wrote them.
@@ -277,6 +343,46 @@ mod tests {
         let d = std::env::temp_dir().join(format!("dotany-family-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn versions_compare_number_by_number() {
+        assert!(newer("1.0.3", "1.0.2"));
+        assert!(newer("1.0.10", "1.0.9"));
+        assert!(newer("1.1", "1.0.9"));
+        assert!(newer("2.0.0", "1.99.99"));
+        assert!(!newer("1.0.3", "1.0.3"));
+        assert!(!newer("1.0.2", "1.0.3"));
+        assert!(!newer("1.0", "1.0.0"));
+        assert!(!newer("1.0.3-beta", "1.0.3"));
+    }
+
+    #[test]
+    fn an_update_is_for_the_tools_it_brings_newer_versions_of() {
+        let dir = fresh("update");
+        assert_eq!(update_ready(&dir), None, "nothing waits before DotAny says so");
+        let ready = UpdateReady {
+            version: "1.0.4".into(),
+            tools: [("Text".to_string(), "1.0.4".to_string()), ("3D".to_string(), "1.0.4".to_string())].into(),
+        };
+        set_update_ready(&dir, Some(&ready));
+        assert_eq!(update_ready(&dir), Some(ready.clone()));
+        assert_eq!(update_for(&dir, "Text", "1.0.3").as_deref(), Some("1.0.4"));
+        assert_eq!(update_for(&dir, "3D", "1.0.3").as_deref(), Some("1.0.4"));
+        assert_eq!(update_for(&dir, "Sheets", "1.0.3"), None, "a tool the update doesn't change isn't told");
+        assert_eq!(update_for(&dir, "Text", "1.0.4"), None, "once installed, the running version is that one");
+        // the same again writes nothing, so a tool watching isn't told twice
+        let before = std::fs::metadata(update_file(&dir)).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        set_update_ready(&dir, Some(&ready));
+        assert_eq!(std::fs::metadata(update_file(&dir)).unwrap().modified().unwrap(), before);
+        set_update_ready(&dir, None);
+        assert_eq!(update_ready(&dir), None);
+        assert_eq!(update_for(&dir, "Text", "1.0.3"), None);
+        // a file that can't be read is no update
+        std::fs::write(update_file(&dir), "not json").unwrap();
+        assert_eq!(update_for(&dir, "Text", "1.0.3"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

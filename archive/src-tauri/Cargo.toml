@@ -1,6 +1,6 @@
 [package]
 name = "dotany-archive"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 rust-version = "1.87"
 publish = false
@@ -35,6 +35,9 @@ rfd = { version = "0.15", default-features = false, features = ["common-controls
 # the right-click menu (HKCU only), opening a file in its usual program, showing a folder
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# dragging entries out to Explorer (src/dragout.rs): the shell's data object and drag loop, which are COM interfaces.
+# Already in Tauri's tree, the same version
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 
 # the Mac (src/platform.rs): Show in Finder with the file chosen, and names composed (NFC).
 # Already in Tauri's tree there

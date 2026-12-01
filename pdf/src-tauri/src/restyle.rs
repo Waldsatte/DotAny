@@ -61,8 +61,21 @@ fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
     doc.dereference(o).map(|(_, o)| o).unwrap_or(o)
 }
 
-/// A font's name and what its descriptor says: serif, fixed pitch, bold.
-fn describe(doc: &Document, font: &Dictionary) -> (String, bool, bool, bool) {
+/// A text string in a PDF (a descriptor's `/FontFamily`): UTF-16 when it starts with the byte order mark, else as
+/// `fontnames::decode` reads a name.
+fn text(bytes: &[u8]) -> String {
+    match bytes {
+        [0xFE, 0xFF, rest @ ..] => {
+            let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            String::from_utf16_lossy(&units)
+        }
+        _ => fontnames::decode(bytes),
+    }
+}
+
+/// A font's names, the most telling first (its `/BaseFont`, then its descriptor's `/FontName` and `/FontFamily`), and
+/// what its descriptor says: serif, fixed pitch, bold.
+fn describe(doc: &Document, font: &Dictionary) -> (Vec<String>, bool, bool, bool) {
     let name = font.get(b"BaseFont").ok().and_then(|o| o.as_name().ok()).map(fontnames::decode).unwrap_or_default();
     // a composite font's descriptor is its descendant's
     let desc_of = |d: &Dictionary| -> Option<Dictionary> {
@@ -85,7 +98,17 @@ fn describe(doc: &Document, font: &Dictionary) -> (String, bool, bool, bool) {
         .and_then(|o| o.as_float().ok().or_else(|| o.as_i64().ok().map(|i| i as f32)))
         .unwrap_or(400.0);
     let bold = fontnames::says_bold(&name) || weight >= 600.0 || flags & (1 << 18) != 0;
-    (name, flags & 2 != 0, flags & 1 != 0, bold)
+    let mut names = vec![name];
+    if let Some(d) = &desc {
+        let get = |key: &[u8]| d.get(key).ok().map(|o| deref(doc, o));
+        if let Some(n) = get(b"FontName").and_then(|o| o.as_name().ok()) {
+            names.push(fontnames::decode(n));
+        }
+        if let Some(Object::String(s, _)) = get(b"FontFamily") {
+            names.push(text(s));
+        }
+    }
+    (names, flags & 2 != 0, flags & 1 != 0, bold)
 }
 
 fn hex(c: [f32; 3]) -> String {
@@ -110,7 +133,8 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
         .and_then(|o| o.as_dict().ok())
         .cloned()
         .unwrap_or_default();
-    let fonts = res.get(b"Font").map(|o| deref(&doc, o)).ok().and_then(|o| o.as_dict().ok()).cloned().unwrap_or_default();
+    let fonts =
+        res.get(b"Font").map(|o| deref(&doc, o)).ok().and_then(|o| o.as_dict().ok()).cloned().unwrap_or_default();
     let inside = |x: f32, y: f32| -> Option<usize> {
         let (vx, vy) = to_view.apply(x, y);
         paras.iter().position(|r| vx >= r.x - 1.0 && vx <= r.x + r.w + 1.0 && vy >= r.y - 1.0 && vy <= r.y + r.h + 1.0)
@@ -127,16 +151,16 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
             let mut families: Vec<&'static str> = Vec::new();
             let mut bold = false;
             for (k, (res_name, _)) in s.fonts.iter().enumerate() {
-                let Some(font) = fonts.get(res_name).ok().map(|o| deref(&doc, o)).and_then(|o| o.as_dict().ok())
-                else {
+                let Some(font) = fonts.get(res_name).ok().map(|o| deref(&doc, o)).and_then(|o| o.as_dict().ok()) else {
                     continue;
                 };
-                let (name, serif, fixed, b) = describe(&doc, font);
+                let (names, serif, fixed, b) = describe(&doc, font);
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 // the weight of the paragraph is its first, most used font's
                 if k == 0 {
                     bold = b;
                 }
-                for f in fontnames::families(&name, serif, fixed, cjk) {
+                for f in fontnames::families(&names, serif, fixed, cjk) {
                     if !families.contains(&f) && embed::available(f).is_some() {
                         families.push(f);
                     }
@@ -145,7 +169,8 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
             // the font for Latin letters first: a page's CSS falls through to the next for what a font doesn't have
             families.sort_by_key(|f| fontnames::target(f).is_some_and(|t| t.cjk));
             // whether the face the paragraph mostly shows (its Chinese one in a Chinese paragraph) has a bold of its own
-            let main = families.iter().find(|f| fontnames::target(f).is_some_and(|t| t.cjk) == cjk).or(families.first());
+            let main =
+                families.iter().find(|f| fontnames::target(f).is_some_and(|t| t.cjk) == cjk).or(families.first());
             let real_bold = main.and_then(|f| embed::available(f)).unwrap_or(false);
             // the original's own heavier stroke when it had one; a bold face drawn heavier when there is none
             let stroke = if s.tr == 2 && s.lw > 0.0 {

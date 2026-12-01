@@ -7,8 +7,20 @@ const N = schema.nodes,
   M = schema.marks;
 const HEX_NAME = Object.fromEntries(Object.entries(COLOR_HEX).map(([k, v]) => [v, k]));
 
-function inline(runs) {
+// the file counts places in characters (code points); a JavaScript string's length counts UTF-16 units
+const count = (s) => {
+  let n = 0;
+  for (const _ of s) n++;
+  return n;
+};
+const slice = (s, from, to) => [...s].slice(from, to).join('');
+
+function inline(runs, spans = []) {
   const out = [];
+  const cuts = new Set();
+  for (const s of spans) cuts.add(s.from).add(s.to);
+  const over = (a, b) => spans.filter((s) => s.from <= a && s.to >= b).map((s) => M.comment.create({ id: s.id }));
+  let at = 0;
   for (const run of runs || []) {
     const marks = [];
     if (run.b) marks.push(M.strong.create());
@@ -17,11 +29,21 @@ function inline(runs) {
     if (run.sz != null) marks.push(M.size.create({ px: (run.sz * 2) / 3 }));
     if (run.color != null) marks.push(M.color.create({ c: HEX_NAME[run.color] || '#' + run.color }));
     if (run.extra != null) marks.push(M.rx.create({ id: run.extra }));
-    const pieces = run.t.split('\n');
-    pieces.forEach((piece, i) => {
-      if (piece) out.push(schema.text(piece, marks));
-      if (i < pieces.length - 1) out.push(N.hard_break.create(null, null, marks));
-    });
+    // the run in pieces wherever a comment starts or ends, each piece with the comments over it
+    const len = count(run.t);
+    const inside = [...cuts].filter((c) => c > at && c < at + len).map((c) => c - at);
+    const edges = [0, ...inside.sort((a, b) => a - b), len];
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const [a, b] = [edges[k], edges[k + 1]];
+      if (a === b) continue;
+      const withComments = spans.length ? [...marks, ...over(at + a, at + b)] : marks;
+      const pieces = (spans.length ? slice(run.t, a, b) : run.t).split('\n');
+      pieces.forEach((piece, i) => {
+        if (piece) out.push(schema.text(piece, withComments));
+        if (i < pieces.length - 1) out.push(N.hard_break.create(null, null, withComments));
+      });
+    }
+    at += len;
   }
   return out;
 }
@@ -35,8 +57,8 @@ const blockAttrs = (p) => ({
 function textblock(p) {
   const attrs = blockAttrs(p);
   return p.style
-    ? N.heading.create({ ...attrs, level: +p.style[1] }, inline(p.runs))
-    : N.paragraph.create(attrs, inline(p.runs));
+    ? N.heading.create({ ...attrs, level: +p.style[1] }, inline(p.runs, p.comments))
+    : N.paragraph.create(attrs, inline(p.runs, p.comments));
 }
 
 // list paragraphs nest by level; a change of kind or number starts another list at that level
@@ -70,7 +92,8 @@ function nest(paras, from, level) {
 const lockedLabel = (b, T) =>
   b.text || (b.kind === 'picture' ? T('图像') : b.rows && b.rows.length ? '' : T('暂不支持渲染的元素'));
 
-export function blocksToDoc(blocks, T = (s) => s) {
+/** The document from the file's blocks, with the comments the file shows (`Opened.comments`). */
+export function blocksToDoc(blocks, T = (s) => s, comments = []) {
   const out = [];
   for (let i = 0; i < blocks.length;) {
     const b = blocks[i];
@@ -101,9 +124,17 @@ export function blocksToDoc(blocks, T = (s) => s) {
     else if (b.type === 'table') {
       const rows = b.rows.map((r) =>
         N.table_row.create(
-          { trpr: r.trpr || '' },
+          { trpr: r.trpr || '', prex: r.prex || '' },
           r.cells.map((c) =>
-            (c.head ? N.table_header : N.table_cell).create({ tcpr: c.tcpr || '' }, c.paras.map(textblock))
+            (c.head ? N.table_header : N.table_cell).create(
+              {
+                tcpr: c.tcpr || '',
+                colspan: c.colspan || 1,
+                rowspan: c.rowspan || 1,
+                below: c.below && c.below.length ? c.below : null,
+              },
+              c.paras.map(textblock)
+            )
           )
         )
       );
@@ -111,7 +142,24 @@ export function blocksToDoc(blocks, T = (s) => s) {
     }
   }
   if (!out.length) out.push(N.paragraph.create());
-  return N.doc.create(null, out);
+  return N.doc.create({ comments }, out);
+}
+
+/** The words each comment is on in this paragraph, in characters, in the order the file keeps them. */
+function spansOf(block) {
+  const spans = [];
+  let at = 0;
+  block.forEach((child) => {
+    const len = child.isText ? count(child.text) : 1;
+    for (const m of child.marks) {
+      if (m.type !== M.comment) continue;
+      const last = spans.findLast((s) => s.id === m.attrs.id);
+      if (last && last.to === at) last.to = at + len;
+      else spans.push({ id: m.attrs.id, from: at, to: at + len });
+    }
+    at += len;
+  });
+  return spans.sort((a, b) => a.from - b.from || a.to - b.to || a.id - b.id);
 }
 
 function runsOf(block) {
@@ -146,11 +194,14 @@ function paraOf(node, list) {
   if (a.lh != null) p.line = Math.round(a.lh * 240);
   if (list) p.list = list;
   if (a.ppr) p.ppr = a.ppr;
+  const spans = spansOf(node);
+  if (spans.length) p.comments = spans;
   return p;
 }
 
+// a table cell's paragraphs carry no comments: a comment's words are in the document's own paragraphs
 function plainPara(node) {
-  const { type, ...p } = paraOf(node, null);
+  const { type, comments, ...p } = paraOf(node, null);
   return p;
 }
 
@@ -201,6 +252,13 @@ export function docToBlocks(doc) {
       }
       out.push(b);
     } else if (n.type === N.doc_locked) out.push({ type: 'locked', id: n.attrs.lid, kind: n.attrs.kind });
+    // a Markdown divider: in Word, an empty paragraph with a line under it
+    else if (n.type === N.horizontal_rule)
+      out.push({
+        type: 'para',
+        runs: [],
+        ppr: '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>',
+      });
     else if (n.type === N.table) {
       const b = { type: 'table', rows: [] };
       if (n.attrs.tid != null) b.id = n.attrs.tid;
@@ -209,10 +267,14 @@ export function docToBlocks(doc) {
       n.forEach((row) => {
         const r = { cells: [] };
         if (row.attrs.trpr) r.trpr = row.attrs.trpr;
+        if (row.attrs.prex) r.prex = row.attrs.prex;
         row.forEach((cell) => {
           const c = { paras: flatCell(cell) };
           if (cell.attrs.tcpr) c.tcpr = cell.attrs.tcpr;
           if (cell.type === N.table_header) c.head = true;
+          if (cell.attrs.colspan > 1) c.colspan = cell.attrs.colspan;
+          if (cell.attrs.rowspan > 1) c.rowspan = cell.attrs.rowspan;
+          if (cell.attrs.below) c.below = cell.attrs.below;
           r.cells.push(c);
         });
         b.rows.push(r);
@@ -227,6 +289,16 @@ export function docToBlocks(doc) {
   };
   doc.forEach(block);
   return out;
+}
+
+/** The comments to save with the document: every one still here, the ones new to the file in full. */
+export function commentsOf(doc) {
+  return doc.attrs.comments.map((c) => {
+    const out = { id: c.id };
+    for (const k of ['author', 'initials', 'date', 'utc', 'text']) if (c[k]) out[k] = c[k];
+    if (c.parent != null) out.parent = c.parent;
+    return out;
+  });
 }
 
 /** After a save: lists that got numbers keep them, so the next save doesn't make new ones. */

@@ -13,7 +13,7 @@ import * as own from './backend.js';
 import { isWebAddress } from './links.js';
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs';
 import { modKey, os, yRedoes, macEdge } from '@dotany/web/keys.js';
-import { mac, pinch } from '@dotany/web/gestures.js';
+import { mac, pinch, rescueScroll } from '@dotany/web/gestures.js';
 
 // PDF.js reads in a thread of its own: the worker built beside this page (scripts/build.mjs), with the HTJ2K guard in it
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.js', import.meta.url).href;
@@ -774,6 +774,9 @@ stage.addEventListener(
 // momentum and WebKit's bounce at its ends, as in Preview; nothing here touches it. The pinch zooms about the fingers, the pages
 // following them; the smart zoom (a double tap with two fingers) fits the page's width, and from there goes back to
 // the zoom it came from.
+// A wheel that a mouse-remapping program sends as a trackpad's scroll can leave the stage unscrolled; then it is
+// scrolled by hand (gestures.js, rescueScroll). Registered after the Ctrl+wheel zoom above, which it leaves alone.
+rescueScroll(stage);
 pinch(stage, {
   zoom: (k, x, y) => {
     if (pagesMode || !pages.length) return;

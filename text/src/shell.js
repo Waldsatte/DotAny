@@ -14,6 +14,7 @@ const ICONS = {
   settings: inner(ICON.settings),
   saveAs: inner(ICON.saveAs),
   pages: inner(ICON.pages),
+  comments: inner(ICON.comment),
   chevron: '<path d="m6 9 6 6 6-6"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
 };

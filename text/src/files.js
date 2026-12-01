@@ -7,7 +7,7 @@ import * as be from './backend.js';
 import { setImageResolver } from './schema.js';
 import { baseName, dirOf, isAbsolute, isRemotePath, joinPath, onSameShare } from '@dotany/web/paths.js';
 import { parseMarkdown, serializeMarkdown, parseText, serializeText } from './markdown.js';
-import { blocksToDoc, docToBlocks, assignListNumbers } from './docx-view.js';
+import { blocksToDoc, docToBlocks, assignListNumbers, commentsOf } from './docx-view.js';
 import { view, showDoc, motion, setPaged, resetBar } from './doc-editor.js';
 import { createArtView } from './art-view.js';
 import {
@@ -259,7 +259,7 @@ export async function save(opts = {}) {
   const version = editVersion;
   const job =
     cur.kind === 'doc'
-      ? be.saveWord(docToBlocks(view.state.doc))
+      ? be.saveWord(docToBlocks(view.state.doc), commentsOf(view.state.doc))
       : be.saveDocument(currentText(), cur.pickedEncoding, cur.pickedEol);
   saving = job
     .catch(() => {})
@@ -301,6 +301,7 @@ function resetChrome() {
   root.classList.remove('is-empty');
   hideNotice();
   setLocked(false);
+  if (app.comments) app.comments.reset(0);
   if (pageBtn.getAttribute('aria-pressed') === 'true') setPaged(false);
   app.closeSaveAs(true);
   app.docFind.close();
@@ -382,7 +383,9 @@ function presentWord(r) {
   app.setKind('doc');
   setRootKind();
   app.refreshSaveFormats();
-  showDoc(blocksToDoc(r.blocks, T));
+  cur.nextComment = r.next_comment || 0;
+  showDoc(blocksToDoc(r.blocks, T, r.comments || []));
+  app.comments.reset(cur.nextComment);
   view.focus();
   if (cur.readOnly) {
     setLocked(true);

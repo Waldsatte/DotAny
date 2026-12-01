@@ -34,8 +34,7 @@ pub fn install(name: &str, version: &str, data_dir: PathBuf) {
         }));
     });
     // only for the tests: a panic on a thread of its own, to see it written down while the program carries on
-    if crate::testing() && std::env::var_os("DOTANY_TEST_PANIC").is_some_and(|v| !v.is_empty())
-    {
+    if crate::testing() && std::env::var_os("DOTANY_TEST_PANIC").is_some_and(|v| !v.is_empty()) {
         let _ = std::thread::Builder::new()
             .name("test-panic".into())
             .spawn(|| panic!("DOTANY_TEST_PANIC: a panic asked for by a test"));

@@ -75,6 +75,11 @@ let opened = false,
   hasOdd = false,
   docDir = '';
 let installed = [];
+// a drag in the list (`startDrag`): the row it holds, what it moves, the folder it would go into (`dropRow`, when
+// that's a row); and a drag out of the window, while its files are on their way (`draggingOut`)
+let drag = null,
+  dropRow = null,
+  draggingOut = false;
 // what the folders hold, worked out once per change instead of once per row
 let kids = new Map(),
   dirSize = new Map(),
@@ -212,7 +217,10 @@ const shell = createShell({
   // New Archive (新建压缩包) beside Open Local File, as Text has New File
   newFile: { label: '新建压缩包', run: () => shell.openPath(NEW) },
   // into what's open, dropped files are added; on the empty window one archive opens, anything else makes a new archive of it
+  // files dragged out of this window pass over it on their way: they aren't taken back in
+  refuseDrop: () => draggingOut,
   drop: async (paths) => {
+    if (draggingOut) return;
     if (!opened && paths.length === 1 && ARCHIVE.test(paths[0])) {
       shell.openRequest(paths[0]);
       return;
@@ -318,17 +326,20 @@ function syncPads() {
   root.style.setProperty('--gut', gutter() + 'px');
 }
 const collator = new Intl.Collator('zh-CN', { numeric: true });
+// sortKey null: the archive's own order, the order it is written in, which a drag in the list changes
 const sorted = (a) =>
-  a.slice().sort((x, y) => {
-    if (x.dir !== y.dir) return x.dir ? -1 : 1;
-    const d =
-      sortKey === 'size'
-        ? sizeOf(x) - sizeOf(y)
-        : sortKey === 'time'
-          ? (x.time || '').localeCompare(y.time || '')
-          : collator.compare(baseOf(x.path), baseOf(y.path));
-    return sortUp ? d : -d;
-  });
+  !sortKey
+    ? a.slice()
+    : a.slice().sort((x, y) => {
+        if (x.dir !== y.dir) return x.dir ? -1 : 1;
+        const d =
+          sortKey === 'size'
+            ? sizeOf(x) - sizeOf(y)
+            : sortKey === 'time'
+              ? (x.time || '').localeCompare(y.time || '')
+              : collator.compare(baseOf(x.path), baseOf(y.path));
+        return sortUp ? d : -d;
+      });
 const heads = [
   ['name', '名称', 'c-name'],
   ['size', '大小', 'c-size'],
@@ -345,8 +356,11 @@ function drawHead() {
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.addEventListener('click', () => {
       sound();
-      if (sortKey === k) sortUp = !sortUp;
-      else {
+      // one way, the other way, then the archive's own order
+      if (sortKey === k) {
+        if (sortUp === (k === 'name')) sortUp = !sortUp;
+        else sortKey = null;
+      } else {
         sortKey = k;
         sortUp = k === 'name';
       }
@@ -370,6 +384,11 @@ function rowFor(n) {
   row.dataset.path = n.path;
   row.setAttribute('role', 'row');
   row.classList.toggle('on', picked.has(n.path));
+  // a row drawn again while a drag is on keeps its part in it
+  if (drag && drag.moved) {
+    row.classList.toggle('lifted', n.path === drag.path);
+    row.classList.toggle('drop', n.path === dropRow);
+  }
   const ic = n.dir ? 'folder' : kindOf(n.path),
     nm = el('span', 'c-name ar-nm'),
     label = el('span', 'ar-text', baseOf(n.path));
@@ -424,6 +443,7 @@ stage.addEventListener(
       paintRows(false);
       if (renaming && !renaming.i.isConnected) finishRename(true);
     }
+    if (drag && drag.moved && drag.last) moveDrag(drag.last);
   },
   { passive: true }
 );
@@ -753,6 +773,348 @@ function finishRename(cancel) {
   drawRows();
   renderPanel();
   commit();
+}
+
+// ---------- dragging: among the rows to change the order, onto a folder to move into it, out of the window to extract
+// The row picked up rides on the pointer and the others make room, as DotAny PDF's pages do. On Windows, once the
+// pointer leaves the window the system's drag and drop takes over, and the files go where they are let go (`dragOut`).
+const canDragOut = os({ windows: true, mac: false });
+// the archive's own order is shown (no column sorts it, nothing searched): rows can be moved among themselves
+const inOrder = () => !sortKey && !searching;
+const rowOf = (path) => [...rowsEl.children].find((x) => x.dataset.path === path);
+const byPath = (path) => nodes.find((n) => n.path === path);
+const holds = (n, p) => n.path === p || (p.endsWith('/') && n.path.startsWith(p));
+let dropEl = null;
+rowsEl.addEventListener('pointerdown', (e) => {
+  if (e.button || drag || draggingOut || e.target.closest('.ar-rename')) return;
+  const r = e.target.closest('.ar-row');
+  if (!r || !r.dataset.path) return;
+  drag = { path: r.dataset.path, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false };
+});
+addEventListener('pointermove', (e) => {
+  const d = drag;
+  if (!d || e.pointerId !== d.id) return;
+  if (!d.moved) {
+    if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5 || root.classList.contains('extracting')) return;
+    startDrag(d, e);
+  }
+  d.last = { clientX: e.clientX, clientY: e.clientY };
+  if (canDragOut && outside(e)) {
+    drag = null;
+    endDrag(d, false);
+    dragOut(d.group);
+    return;
+  }
+  moveDrag(d.last);
+});
+const outside = (e) => e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight;
+addEventListener('pointerup', (e) => {
+  const d = drag;
+  if (!d || e.pointerId !== d.id) return;
+  drag = null;
+  // let go outside the window (where the system doesn't carry it on): nothing changes
+  if (d.moved) endDrag(d, !outside(e));
+});
+addEventListener('pointercancel', (e) => {
+  const d = drag;
+  if (!d || e.pointerId !== d.id) return;
+  drag = null;
+  if (d.moved) endDrag(d, false);
+});
+function startDrag(d, e) {
+  d.moved = true;
+  if (renaming) finishRename();
+  if (!picked.has(d.path)) {
+    picked = new Set([d.path]);
+    anchor = d.path;
+    syncAll();
+    renderPanel();
+  }
+  // what moves, in the order it's shown; where the list stood before
+  d.group = shown.filter((n) => picked.has(n.path)).map((n) => n.path);
+  d.before = shown.slice();
+  const r = rowOf(d.path);
+  d.grabY = r ? e.clientY - r.getBoundingClientRect().top : 0;
+  if (r) r.classList.add('lifted');
+  try {
+    rowsEl.setPointerCapture(d.id);
+  } catch {
+    /* the pointer is already gone */
+  }
+  scrollNear(d);
+}
+// the folder a drop goes into, shown on its row or on the button that stands for it
+function setTarget(t) {
+  const row = t && t.row ? t.dir : null;
+  if (row !== dropRow) {
+    const was = dropRow && rowOf(dropRow);
+    if (was) was.classList.remove('drop');
+    dropRow = row;
+    const now = row && rowOf(row);
+    if (now) now.classList.add('drop');
+  }
+  const el_ = t && !t.row ? t.el : null;
+  if (el_ !== dropEl) {
+    if (dropEl) dropEl.classList.remove('drop');
+    dropEl = el_;
+    if (dropEl) dropEl.classList.add('drop');
+  }
+  if (drag) drag.target = t;
+}
+const inside = (el_, p) => {
+  if (!el_ || !el_.isConnected) return false;
+  const b = el_.getBoundingClientRect();
+  return b.width && p.clientX >= b.left && p.clientX < b.right && p.clientY >= b.top && p.clientY < b.bottom;
+};
+// a folder above this one: the up button, a folder in the path, the archive's name for its top level
+function folderAbove(p) {
+  if (cwd && inside(upBtn, p)) return { dir: parentOf(cwd), el: upBtn };
+  for (const b of crumbs.querySelectorAll('.crumb')) if (inside(b, p)) return { dir: b.dataset.to, el: b };
+  const top = where.querySelector('.file');
+  if (cwd && inside(top, p)) return { dir: '', el: top };
+  return null;
+}
+function moveDrag(p) {
+  const d = drag;
+  if (!d || !d.moved) return;
+  const group = new Set(d.group);
+  const rest = [...rowsEl.children].filter((r) => r.dataset.path && !group.has(r.dataset.path));
+  let t = folderAbove(p);
+  if (!t) {
+    const over = rest.find((r) => inside(r, p));
+    const n = over && byPath(over.dataset.path);
+    // never a folder into itself or into what it holds
+    if (n && n.dir && !d.group.some((g) => g.endsWith('/') && n.path.startsWith(g))) {
+      const b = over.getBoundingClientRect();
+      // in the archive's own order a folder's top and bottom edges place the rows before or after it; its middle takes
+      // them in
+      if (!inOrder() || (p.clientY > b.top + b.height / 4 && p.clientY < b.bottom - b.height / 4))
+        t = { dir: n.path, row: true };
+    }
+  }
+  setTarget(t);
+  if (!t && inOrder()) makeRoom(p, rest, group);
+  const r = rowOf(d.path);
+  if (r) {
+    // where the row sits in the list, from the layout alone: an easing step below may be moving it just now
+    const lt = rowsEl.getBoundingClientRect().top,
+      at = r.offsetParent === rowsEl ? lt + rowsEl.clientTop + r.offsetTop : lt + r.offsetTop - rowsEl.offsetTop;
+    // over a folder's row it steps down below that row, which stays in sight; the step eases in and out on top of the
+    // pointer's own movement
+    const top = p.clientY - d.grabY,
+      over = t && t.row && rowOf(t.dir),
+      shift = over ? Math.max(0, over.getBoundingClientRect().bottom + 2 - top) : 0;
+    r.style.transform = `translate(${p.clientX - d.sx}px, ${top + shift - at}px)`;
+    const from = (d.shift || 0) - shift;
+    if (!!over !== !!d.over && from && !reduce)
+      r.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { ...MOVE, composite: 'add' });
+    d.over = !!over;
+    d.shift = shift;
+  }
+}
+// the rows that aren't moving slide apart where the moving ones would go
+function makeRoom(p, rest, group) {
+  const others = shown.filter((n) => !group.has(n.path)),
+    moving = shown.filter((n) => group.has(n.path));
+  let at = 0;
+  for (const r of rest) {
+    const b = r.getBoundingClientRect();
+    if (b.top + b.height / 2 < p.clientY) at = others.findIndex((n) => n.path === r.dataset.path) + 1;
+    else {
+      if (!at) at = others.findIndex((n) => n.path === r.dataset.path);
+      break;
+    }
+  }
+  const next = [...others.slice(0, at), ...moving, ...others.slice(at)];
+  if (next.every((n, k) => n === shown[k])) return;
+  slide(() => {
+    shown = next;
+    paintRows(true);
+  });
+}
+// a change to the rows, each sliding from where it was to where it is now (FLIP)
+function slide(change, skip = drag && drag.path) {
+  const was = new Map(
+    [...rowsEl.children].filter((r) => r.dataset.path).map((r) => [r.dataset.path, r.getBoundingClientRect().top])
+  );
+  change();
+  if (reduce) return;
+  for (const r of rowsEl.children) {
+    const y = r.dataset.path && was.get(r.dataset.path);
+    if (y == null || r.dataset.path === skip) continue;
+    const dy = y - r.getBoundingClientRect().top;
+    if (Math.abs(dy) > 0.5) r.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], MOVE);
+  }
+}
+// near the top or the bottom of the list it scrolls, faster the nearer
+function scrollNear(d) {
+  if (d !== drag) return;
+  if (d.last) {
+    const b = stage.getBoundingClientRect(),
+      y = d.last.clientY,
+      up = b.top + 93 - y,
+      down = y - (b.bottom - 96);
+    const by = up > 0 ? -Math.min(16, up / 4) : down > 0 ? Math.min(16, down / 4) : 0;
+    if (by) stage.scrollTop += by;
+  }
+  requestAnimationFrame(() => scrollNear(d));
+}
+// a click ends every drag: the one that ends this one isn't a click on a row
+function swallowClick() {
+  const stop = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => removeEventListener('click', stop, { capture: true }), 0);
+}
+function endDrag(d, dropped) {
+  const t = d.target;
+  setTarget(null);
+  try {
+    rowsEl.releasePointerCapture(d.id);
+  } catch {
+    /* already let go */
+  }
+  swallowClick();
+  const r0 = rowOf(d.path),
+    from = r0 && r0.getBoundingClientRect();
+  // a step below a folder still easing ends where it is
+  if (r0) for (const a of r0.getAnimations()) a.cancel();
+  // into a folder: the rows fade where they are
+  if (dropped && t && moveInto(d.group, t.dir)) return;
+  if (r0) {
+    r0.classList.remove('lifted');
+    r0.style.transform = '';
+  }
+  const moved = shown.some((n, k) => n !== d.before[k]);
+  if (moved && dropped && !t && inOrder()) reorder(shown.map((n) => n.path));
+  // given up, or the folder couldn't take them: the rows go back where they were
+  else if (moved)
+    slide(() => {
+      shown = d.before;
+      paintRows(true);
+    }, d.path);
+  // the row it held glides from where it was let go into its place
+  const r1 = rowOf(d.path);
+  if (r1 && from && !reduce) {
+    const b = r1.getBoundingClientRect();
+    r1.animate(
+      [{ transform: `translate(${from.left - b.left}px, ${from.top - b.top}px)` }, { transform: 'none' }],
+      MOVE
+    );
+  }
+}
+// the folder's children in a new order: each one with everything it holds, in the places they held among the rest
+function reorder(order) {
+  const keyOf = (n) => {
+    const rel = n.path.slice(cwd.length),
+      k = rel.indexOf('/');
+    return k < 0 || k === rel.length - 1 ? n.path : cwd + rel.slice(0, k + 1);
+  };
+  const blocks = new Map(order.map((p) => [p, []])),
+    slots = [];
+  nodes.forEach((n, k) => {
+    if (!n.path.startsWith(cwd) || n.path === cwd) return;
+    const key = keyOf(n),
+      b = blocks.get(key);
+    if (!b) return;
+    slots.push(k);
+    if (n.path === key) b.unshift(n);
+    else b.push(n);
+  });
+  const flat = order.flatMap((p) => blocks.get(p) || []);
+  if (flat.length !== slots.length) return;
+  const next = nodes.slice();
+  slots.forEach((k, j) => {
+    next[k] = flat[j];
+  });
+  if (next.every((n, k) => n === nodes[k])) return;
+  nodes = next;
+  index();
+  drawRows();
+  commit();
+}
+// what was dragged, into the folder `dir`: its rows fade, and it goes in last in that folder's own order. False when
+// nothing moves (it is there already, or a name there is taken)
+function moveInto(paths, dir) {
+  const moving = paths.filter((p) => parentOf(p) !== dir && !(p.endsWith('/') && dir.startsWith(p)));
+  if (!moving.length) return false;
+  const to = new Map(moving.map((p) => [p, dir + baseOf(p) + (p.endsWith('/') ? '/' : '')]));
+  if (new Set(to.values()).size < to.size || [...to.values()].some((t) => nodes.some((x) => x.path === t))) {
+    sound();
+    say('当前目录下已存在同名文件夹。');
+    return false;
+  }
+  const finish = () => {
+    const moved = [],
+      kept = [];
+    for (const n of nodes) {
+      const p = moving.find((q) => holds(n, q));
+      if (p) moved.push({ ...n, path: to.get(p) + n.path.slice(p.length) });
+      else kept.push(n);
+    }
+    const last = dir ? kept.findLastIndex((n) => n.path.startsWith(dir)) : kept.length - 1;
+    nodes = [...kept.slice(0, last + 1), ...moved, ...kept.slice(last + 1)];
+    picked = new Set();
+    anchor = null;
+    index();
+    drawRows();
+    renderPanel();
+    commit();
+  };
+  const rows = [...rowsEl.children].filter((r) => moving.includes(r.dataset.path));
+  if (reduce || !rows.length) finish();
+  else {
+    const fades = rows.map((r) =>
+      r.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' })
+    );
+    fades[0].onfinish = finish;
+  }
+  return true;
+}
+// out of the window: extracted into a temporary folder, then carried by the system's drag and drop. The progress line
+// rises only when that takes a moment; a locked file's password is asked first, and the files are dragged again
+let outTimer = 0,
+  outRisen = false;
+function outDone() {
+  clearTimeout(outTimer);
+  if (outRisen) {
+    outRisen = false;
+    running = false;
+    leaveProgress();
+  }
+}
+be.on('drag-ready', outDone);
+async function dragOut(paths) {
+  if (draggingOut || root.classList.contains('extracting')) return;
+  // what's dragged and everything inside it, named from the folder each one sits in
+  const items = [];
+  for (const p of paths) {
+    const base = parentOf(p);
+    for (const n of nodes) if (holds(n, p)) items.push({ ...n, path: n.path.slice(base.length) });
+  }
+  if (!items.length) return;
+  if (items.some((n) => n.lock && n.src) && password == null) {
+    sound();
+    if (kindExt === 'rar') say('暂不支持打开加密的 RAR 压缩包。');
+    else await needPassword(false);
+    return;
+  }
+  draggingOut = true;
+  outTimer = setTimeout(() => {
+    outRisen = true;
+    running = true;
+    rise();
+  }, 400);
+  const r = await own.dragOut(plainNodes(items), password);
+  draggingOut = false;
+  outDone();
+  if (r.status === 'failed') sayFailed(r.kind);
+  else if ((r.status === 'dropped' || r.status === 'empty') && r.bad) {
+    sound();
+    shell.say(N.damaged(r.bad));
+  } else if (r.status === 'empty') sayFailed('');
 }
 
 // ---------- the password: asked once, only when it's needed ----------
@@ -1594,18 +1956,8 @@ be.on('progress', (p) => {
     paintName();
   }
 });
-async function runExtract(folder, items) {
-  if (items.some((n) => n.lock && n.src) && password == null) {
-    if (kindExt === 'rar') {
-      sound();
-      say('暂不支持打开加密的 RAR 压缩包。');
-      return;
-    }
-    if (!(await needPassword(true))) items = items.filter((n) => !(n.lock && n.src));
-    if (!items.some((n) => !n.dir)) return;
-  }
-  const skippedLocked = password == null ? items.filter((n) => n.lock && n.src).length : 0;
-  running = true;
+// the dock rises with the line at its start, and the job's Cancel
+function rise() {
   shownP = 0;
   targetP = 0;
   progLast = 0;
@@ -1621,6 +1973,30 @@ async function runExtract(folder, items) {
   extractBtn.disabled = true;
   cancelAnimationFrame(progRaf);
   progRaf = requestAnimationFrame(tickP);
+}
+function sayFailed(kind) {
+  sound();
+  say(
+    kind === 'diskfull'
+      ? '目标磁盘空间不足，无法完成解压。'
+      : kind === 'denied' || kind === 'readonly'
+        ? '目标路径缺少写入权限，无法完成解压。'
+        : '解压未能完成。'
+  );
+}
+async function runExtract(folder, items) {
+  if (items.some((n) => n.lock && n.src) && password == null) {
+    if (kindExt === 'rar') {
+      sound();
+      say('暂不支持打开加密的 RAR 压缩包。');
+      return;
+    }
+    if (!(await needPassword(true))) items = items.filter((n) => !(n.lock && n.src));
+    if (!items.some((n) => !n.dir)) return;
+  }
+  const skippedLocked = password == null ? items.filter((n) => n.lock && n.src).length : 0;
+  running = true;
+  rise();
   const r = await own.extractTo(plainNodes(items), location_, folder, password);
   running = false;
   if (r.status === 'cancelled') {
@@ -1632,14 +2008,7 @@ async function runExtract(folder, items) {
   }
   if (r.status === 'failed') {
     leaveProgress();
-    sound();
-    say(
-      r.kind === 'diskfull'
-        ? '目标磁盘空间不足，无法完成解压。'
-        : r.kind === 'denied' || r.kind === 'readonly'
-          ? '目标路径缺少写入权限，无法完成解压。'
-          : '解压未能完成。'
-    );
+    sayFailed(r.kind);
     return;
   }
   targetP = 1;
@@ -1683,8 +2052,7 @@ function buildNodes(entries) {
     const path = parts.join('/') + (isDir ? '/' : '');
     const time = e.t || (e.u != null ? stamp(new Date(e.u * 1000)) : '');
     const u = e.u != null ? e.u : null;
-    if (isDir) map.set(path, { path, dir: true, size: 0, time, u, src: e });
-    else map.set(path, { path, dir: false, size: e.s, time, u, lock: e.l, src: e });
+    // the folders it is in come first: in the archive's own order a folder stands where it is first met
     const bits = path.replace(/\/$/, '').split('/');
     bits.pop();
     let at = '';
@@ -1692,6 +2060,8 @@ function buildNodes(entries) {
       at += b + '/';
       if (!map.has(at)) map.set(at, { path: at, dir: true, size: 0, time, u });
     }
+    if (isDir) map.set(path, { path, dir: true, size: 0, time, u, src: e });
+    else map.set(path, { path, dir: false, size: e.s, time, u, lock: e.l, src: e });
   }
   // a folder named in the archive as a folder doesn't carry an index into the data: only files are read
   for (const n of map.values()) if (n.dir) delete n.src;
@@ -1799,6 +2169,16 @@ function onKey(e) {
     k = e.key,
     typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
   if (!opened || pwWrap.classList.contains('on') || document.querySelector('.ask-wrap.on')) return;
+  // Escape gives up a drag in the list; nothing else acts while one is on
+  if (drag && drag.moved) {
+    e.preventDefault();
+    if (k === 'Escape') {
+      const d = drag;
+      drag = null;
+      endDrag(d, false);
+    }
+    return;
+  }
   if (mod && k.toLowerCase() === 'f') {
     e.preventDefault();
     openFind();
@@ -1966,6 +2346,19 @@ Object.defineProperties(
       renderPanel();
     },
     addItems,
+    // the column the list is sorted by: 'name', 'size', 'time', or null for the archive's own order
+    get sortKey() {
+      return sortKey;
+    },
+    sortBy(k, up = k === 'name') {
+      sortKey = k;
+      sortUp = up;
+      drawHead();
+      drawRows();
+    },
+    // what a drag ends in: these rows into a folder, or this folder's rows in a new order
+    moveInto,
+    reorder,
     plainNodes: () => plainNodes(nodes),
     own,
   })

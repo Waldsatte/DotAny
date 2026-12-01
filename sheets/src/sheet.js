@@ -963,6 +963,55 @@ export function evaluate(source, ctx) {
   return check(scalar(v));
 }
 
+// ---------- a formula typed with a Chinese, Japanese or Korean input method still on ----------
+// The input method turns the keys into full-width forms: （） for (), ，for a comma, ：for a colon, “” for quotes, 。for a
+// point, ￥ for $, 《》 for <>, and full-width letters and digits in its full-width mode. Outside quotes none of them can
+// mean anything else in a formula, so they become what the key means. Words in quotes and quoted sheet names stay
+// exactly as typed; only their quote marks become " and '.
+const WIDE = { '\u3000': ' ', '。': '.', '￥': '$', '¥': '$', '《': '<', '》': '>' };
+const DOUBLE = '"＂“”',
+  SINGLE = "'＇‘’";
+const narrow = (ch) => {
+  const n = ch.charCodeAt(0);
+  if (n >= 0xff01 && n <= 0xff5e) return String.fromCharCode(n - 0xfee0);
+  return WIDE[ch] ?? ch;
+};
+/** What was typed into a cell: a formula (starting with = or ＝) with its full-width marks made plain; anything else as is. */
+export function typedFormula(t) {
+  if (!/^[=＝]/.test(t)) return t;
+  let out = '';
+  for (let i = 0; i < t.length;) {
+    const ch = t[i];
+    const quotes = DOUBLE.includes(ch) ? DOUBLE : SINGLE.includes(ch) ? SINGLE : null;
+    if (!quotes) {
+      out += narrow(ch);
+      i++;
+      continue;
+    }
+    // a quote opened with the plain mark ends only at the plain mark, where a doubled one is the mark itself; one opened
+    // with a full-width or curly mark ends at any of the four
+    const mark = quotes[0],
+      plain = ch === mark;
+    let j = i + 1,
+      body = '';
+    for (; j < t.length; j++) {
+      const c = t[j];
+      if (plain ? c === mark : quotes.includes(c)) {
+        if (t[j + 1] === mark && (plain || c === mark)) {
+          body += mark + mark;
+          j++;
+          continue;
+        }
+        break;
+      }
+      body += c;
+    }
+    out += mark + body + (j < t.length ? mark : '');
+    i = j + 1;
+  }
+  return out;
+}
+
 /** A formula as the person wrote it, with names and references in capitals as every spreadsheet keeps them. */
 export function tidyFormula(f) {
   return f.replace(/("(?:[^"]|"")*")|('(?:[^']|'')+'!)|([^"']+)/g, (all, s, sh, rest) =>

@@ -26,20 +26,31 @@ const colorCss = (c) => {
   return ((v >> 16) & 255) < 48 && ((v >> 8) & 255) < 48 && (v & 255) < 48 ? 'var(--text)' : c;
 };
 
+// a Word cell's properties travel unread; a cell merged down also keeps, as the file has them, the cells that continue
+// it in the rows below (Word writes one in each), so an edit elsewhere doesn't change them
 const baseTables = tableNodes({
   tableGroup: 'block',
   cellContent: 'block+',
-  cellAttributes: { tcpr: { default: '' } },
+  cellAttributes: { tcpr: { default: '' }, below: { default: null } },
 });
 const wordTables = {
   ...baseTables,
   table: { ...baseTables.table, attrs: { tid: { default: null }, tblpr: { default: '' }, grid: { default: '' } } },
-  table_row: { ...baseTables.table_row, attrs: { trpr: { default: '' } } },
+  table_row: { ...baseTables.table_row, attrs: { trpr: { default: '' }, prex: { default: '' } } },
 };
+
+/** Each column's share of the table's width, from a Word table's grid, when it has one for every column; else null. */
+export function columnShares(grid, columns) {
+  const widths = [...(grid || '').matchAll(/<w:gridCol\b[^>]*\bw:w="(\d+)"/g)].map((m) => +m[1]);
+  const total = widths.reduce((a, b) => a + b, 0);
+  if (!columns || widths.length !== columns || !(total > 0)) return null;
+  return widths.map((w) => w / total);
+}
 
 export const schema = new Schema({
   nodes: {
-    doc: { content: 'block+' },
+    // a Word file's comments, as the page has them: `docx-view.js` keeps them, the comment marks place them
+    doc: { content: 'block+', attrs: { comments: { default: [] } } },
     paragraph: {
       group: 'block',
       content: 'inline*',
@@ -52,7 +63,8 @@ export const schema = new Schema({
       content: 'inline*',
       defining: true,
       attrs: { ...blockAttrs, level: { default: 1 } },
-      parseDOM: [1, 2, 3].map((level) => ({ tag: 'h' + level, getAttrs: (d) => ({ ...readBlock(d), level }) })),
+      // 1-3 are what the toolbar makes; a Markdown file may also have 4-6
+      parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: 'h' + level, getAttrs: (d) => ({ ...readBlock(d), level }) })),
       toDOM: (n) => ['h' + n.attrs.level, blockStyle(n.attrs), 0],
     },
     // how a Markdown file wrote its list (marker, first number, blank lines between items) travels with the list
@@ -71,6 +83,8 @@ export const schema = new Schema({
       toDOM: (n) => ['ol', n.attrs.start === 1 ? {} : { start: n.attrs.start }, 0],
     },
     list_item: { content: 'paragraph block*', defining: true, parseDOM: [{ tag: 'li' }], toDOM: () => ['li', 0] },
+    // a Markdown divider (---)
+    horizontal_rule: { group: 'block', parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr'] },
     image: {
       group: 'block',
       atom: true,
@@ -129,6 +143,8 @@ export const schema = new Schema({
   marks: {
     strong: { parseDOM: [{ tag: 'strong' }, { tag: 'b' }], toDOM: () => ['strong', 0] },
     em: { parseDOM: [{ tag: 'em' }, { tag: 'i' }], toDOM: () => ['em', 0] },
+    // Markdown's inline code; words typed right after it are not code
+    code: { code: true, inclusive: false, parseDOM: [{ tag: 'code' }], toDOM: () => ['code', 0] },
     underline: { parseDOM: [{ tag: 'u' }], toDOM: () => ['u', 0] },
     // run properties the toolbar doesn't know about, by their place in the document's table
     rx: {
@@ -146,6 +162,14 @@ export const schema = new Schema({
       attrs: { c: {} },
       parseDOM: [{ tag: 'span[data-color]', getAttrs: (d) => ({ c: d.dataset.color }) }],
       toDOM: (m) => ['span', { 'data-color': m.attrs.c, style: `color:${colorCss(m.attrs.c)}` }, 0],
+    },
+    // the words a Word comment is on, by the comment's number; comments may overlap, and words typed at either edge
+    // stay outside. Nothing parses one from HTML, so a paste never brings a comment's mark along.
+    comment: {
+      attrs: { id: {} },
+      excludes: '',
+      inclusive: false,
+      toDOM: (m) => ['span', { class: 'cmt', 'data-cmt': m.attrs.id }, 0],
     },
   },
 });

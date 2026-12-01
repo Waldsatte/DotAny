@@ -593,7 +593,12 @@ fn new_word_document(window: WebviewWindow, state: State<AppState>) -> Result<do
 }
 
 #[tauri::command(async)]
-fn save_word(window: WebviewWindow, state: State<AppState>, blocks: Vec<Block>) -> Saved {
+fn save_word(
+    window: WebviewWindow,
+    state: State<AppState>,
+    blocks: Vec<Block>,
+    comments: Option<Vec<docx::CommentIn>>,
+) -> Saved {
     let slot = state.doc(window.label());
     let mut doc = lock(&slot);
     let Some(path) = doc.path.clone() else { return Saved::Nopath };
@@ -609,7 +614,7 @@ fn save_word(window: WebviewWindow, state: State<AppState>, blocks: Vec<Block>) 
         }
     }
     let base = path.parent().map(Path::to_path_buf);
-    let done = match word.prepare(&blocks, base.as_deref()) {
+    let done = match word.prepare_with(&blocks, comments.as_deref(), base.as_deref()) {
         Ok(d) => d,
         Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
     };
@@ -640,6 +645,7 @@ fn save_word_as(
     state: State<AppState>,
     path: String,
     blocks: Vec<Block>,
+    comments: Option<Vec<docx::CommentIn>>,
     overwrite: bool,
 ) -> Saved {
     let target = PathBuf::from(&path);
@@ -651,7 +657,7 @@ fn save_word_as(
     }
     let Some(word) = doc.docx.as_ref() else { return Saved::Nopath };
     let base = target.parent().map(Path::to_path_buf);
-    let done = match word.prepare(&blocks, base.as_deref()) {
+    let done = match word.prepare_with(&blocks, comments.as_deref(), base.as_deref()) {
         Ok(d) => d,
         Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
     };
@@ -1102,6 +1108,7 @@ pub fn run() {
         dotany_base::commands::set_menu_words,
         dotany_base::commands::set_edited,
         new_word_document,
+        crate::author::comment_author,
         save_word,
         save_word_as,
         export_word,

@@ -384,12 +384,23 @@ fn shared_recents_changed(app: &AppHandle) {
     platform::family_recents_changed(app);
 }
 
+/// The version of this tool that DotAny has downloaded and that waits for Update, when it is newer than this one
+/// (`family::UpdateReady`): the page says so under its top bar.
+fn waiting_update(app: &AppHandle) -> Option<String> {
+    let state = app.state::<Base>();
+    family::update_for(&state.family_dir, state.tool.folder, &app.package_info().version.to_string())
+}
+
 /// Watches the family's folder for as long as the program runs.
 fn watch_family(app: &AppHandle) {
     let state = app.state::<Base>();
-    let (a, b) = (app.clone(), app.clone());
-    *state.family_watch.lock().unwrap() =
+    let (a, b, c) = (app.clone(), app.clone(), app.clone());
+    let mut watches =
         family::watch(&state.family_dir, move || shared_settings_changed(&a), move || shared_recents_changed(&b));
+    watches.extend(family::watch_update(&state.family_dir, move || {
+        let _ = c.emit("family-update", waiting_update(&c));
+    }));
+    *state.family_watch.lock().unwrap() = watches;
 }
 
 // ---------- another program changed the file ----------
@@ -542,7 +553,7 @@ pub(crate) fn open_window_at(
     let tool = state.tool;
     let settings = state.settings.lock().unwrap().clone();
     let test = testing();
-    let mut boot = serde_json::json!({ "settings": settings.values, "recents": state.recents(), "start": null, "version": app.package_info().version.to_string(), "test": test });
+    let mut boot = serde_json::json!({ "settings": settings.values, "recents": state.recents(), "start": null, "version": app.package_info().version.to_string(), "update": waiting_update(app), "test": test });
     // kept, to make the window again if its WebView goes (`webview`)
     let kept = spec.extra.clone();
     // its row in the table of open files, before its page can ask anything; a window made with a file takes no other
@@ -1151,6 +1162,7 @@ macro_rules! handler {
             ::dotany_base::commands::set_snap_button, ::dotany_base::commands::set_title, ::dotany_base::commands::window_ready,
             ::dotany_base::commands::startup_done, ::dotany_base::commands::close_window, ::dotany_base::commands::print_window,
             ::dotany_base::commands::set_menu_words, ::dotany_base::commands::set_edited,
+            ::dotany_base::commands::open_update,
             $($cmd),*
         ]
     };

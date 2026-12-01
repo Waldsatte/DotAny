@@ -26,6 +26,7 @@ export const setSnapButton = (x, y, w, h) => invoke('set_snap_button', { x, y, w
 export const setTitle = (title) => invoke('set_title', { title });
 export const setMenuWords = (words) => invoke('set_menu_words', { words });
 export const setEdited = (edited) => invoke('set_edited', { edited });
+export const openUpdate = () => invoke('open_update');
 export const windowReady = () => invoke('window_ready');
 export const startupDone = (js) => invoke('startup_done', { js });
 export const closeWindow = () => invoke('close_window');

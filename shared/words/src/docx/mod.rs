@@ -6,18 +6,22 @@
 //!
 //! What a paragraph can hold and still be edited: text, tabs, line breaks, the toolbar's formatting, and properties
 //! the toolbar doesn't know about, which are carried along unread. Things with no width of their own (bookmarks, comment ranges, comment
-//! references, page breaks) stay in an edited paragraph at the same place in its words. Anything else in a paragraph
+//! references, page breaks) stay in an edited paragraph at the same place in its words. Comments whose marks all sit in
+//! such paragraphs are the editor's to move, add and remove (`comments`); the others are shown and kept as they are. Anything else in a paragraph
 //! (tracked changes, fields, links, footnote references, text boxes, equations, section breaks and so on) makes that paragraph a
-//! locked block: shown, never changed, and never removed. Tables with merged cells or anything unusual inside are locked too.
+//! locked block: shown, never changed, and never removed. Tables with anything unusual inside, or merged the old way
+//! (`hMerge`), are locked too; merged cells as Word makes them (`gridSpan`, `vMerge`) can be edited.
 //!
 //! If a promise can't be kept for the whole file, it opens read-only: Save As copies it exactly.
 
+mod comments;
 mod package;
 mod write;
 pub mod xml;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+pub use comments::{Comment, CommentIn};
 pub use write::{Prepared, data_url};
 use xml::{El, Node};
 
@@ -74,6 +78,18 @@ pub struct Para {
     /// Paragraph properties the toolbar doesn't know about, unread.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub ppr: String,
+    /// The words of this paragraph that comments are on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Span>,
+}
+
+/// Part of a paragraph a comment is on, in characters: from `from` up to `to`. A comment over several paragraphs has
+/// one in each.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub id: u32,
+    pub from: usize,
+    pub to: usize,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -83,13 +99,42 @@ pub struct Cell {
     pub tcpr: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub head: bool,
+    /// How many of the table's grid columns the cell covers (Word's `gridSpan`).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub colspan: u32,
+    /// How many rows the cell covers. The rows below hold no cell of their own there: in Word each of them has a
+    /// continuing cell (`vMerge` without "restart"), which is written for it.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub rowspan: u32,
+    /// Those continuing cells exactly as the file has them, one per row below, so an edit elsewhere in the table
+    /// keeps their properties. Used only while there is still one for each row the cell covers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub below: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+impl Default for Cell {
+    fn default() -> Self {
+        Cell { paras: Vec::new(), tcpr: String::new(), head: false, colspan: 1, rowspan: 1, below: Vec::new() }
+    }
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Row {
     pub cells: Vec<Cell>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub trpr: String,
+    /// The table properties this row has of its own (`w:tblPrEx`), unread; Word writes them for rows that came from
+    /// another table or another format.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prex: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -146,6 +191,11 @@ pub struct Opened {
     /// The format this was read from when the file isn't a Word document itself: it is shown, never written back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The comments shown in the document, in the file's order; replies name the comment they answer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Comment>,
+    /// The lowest number a new comment can take.
+    pub next_comment: u32,
 }
 
 // ---------- what we remember about the file ----------
@@ -161,6 +211,8 @@ pub(crate) struct Stored {
     p_attrs: String,
     /// Zero-width things, with where they sit in the paragraph's words (in characters).
     anchors: Vec<(usize, String)>,
+    /// The marks of comments the editor moves, with where they sit in the paragraph's words, in their order.
+    marks: Vec<comments::Mark>,
     is_locked: bool,
 }
 
@@ -178,6 +230,7 @@ pub struct Docx {
     pub(crate) numbering: Numbering,
     pub(crate) rels: HashMap<String, String>,
     pub(crate) next_id: u32,
+    pub(crate) comments: comments::Comments,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -246,6 +299,7 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
         numbering: numbering.clone(),
         rels: rels.clone(),
         next_id: 1,
+        comments: comments::Comments::default(),
     };
     let mut blocks: Vec<Block> = Vec::new();
     // the last sectPr and whatever follows it stay with the end of the file
@@ -281,6 +335,7 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
     docx.tail = format!("{lead}{}", &src[tail_from..]);
     settle_lists(&mut blocks, &mut docx.stored);
     docx.extras = reader.extras.clone();
+    let shown = comments::read(&mut docx, &mut blocks, &root, &src);
     let has_locked = reader.has_quiet || docx.stored.values().any(|s| s.is_locked || !s.anchors.is_empty());
 
     // the promise itself, checked: nothing edited means the same bytes
@@ -289,7 +344,8 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
     }
     docx.read_only = read_only.clone();
     let extras = docx.extras.clone();
-    Ok((docx, Opened { blocks, extras, read_only, has_locked, source: None }))
+    let next_comment = docx.comments.next_id();
+    Ok((docx, Opened { blocks, extras, read_only, has_locked, source: None, comments: shown, next_comment }))
 }
 
 /// A blank document, with only what a blank document needs.
@@ -453,6 +509,7 @@ impl Reading<'_> {
             model,
             p_attrs,
             anchors,
+            marks: Vec::new(),
             is_locked: false,
         };
         match el.name.as_str() {
@@ -715,11 +772,19 @@ impl Reading<'_> {
         Some((para, anchors))
     }
 
+    /// A table the editor can hold: every row as wide as the others once each cell counts the grid columns it spans,
+    /// and every cell that continues one above (`vMerge`) sitting right under it, as wide as it is. Anything else in
+    /// the table's structure (cells merged the old way with `hMerge`, tracked changes to cells or rows) keeps it locked.
     fn table(&mut self, t: &El) -> Option<Block> {
-        let mut rows = Vec::new();
+        let mut rows: Vec<Row> = Vec::new();
         let mut tblpr = String::new();
         let mut grid = String::new();
         let mut width = None;
+        // by grid column: the cell going down from there, as (row, cell, columns it spans)
+        let mut down: HashMap<usize, (usize, usize, u32)> = HashMap::new();
+        // rows that start further right (`gridBefore`) and cells merged down: the editor places cells by the rows above,
+        // Word by the grid, and with both the two can disagree
+        let (mut shifted, mut merged_down) = (false, false);
         for k in &t.kids {
             let Node::El(e) = k else {
                 if matches!(k, Node::Other(..)) {
@@ -733,28 +798,77 @@ impl Reading<'_> {
                 "w:tr" => {
                     let mut cells = Vec::new();
                     let mut trpr = String::new();
+                    let mut prex = String::new();
+                    // where the row's first cell starts in the grid, and how many grid columns its cells cover
+                    let mut col = 0usize;
+                    let mut covered = 0usize;
                     for c in e.els() {
                         match c.name.as_str() {
+                            "w:tblPrEx" => {
+                                if c.has_deep("w:tblPrExChange") {
+                                    return None;
+                                }
+                                prex = c.inner(self.src).to_string();
+                            }
                             "w:trPr" => {
                                 if c.has_deep("w:ins") || c.has_deep("w:del") || c.has_deep("w:trPrChange") {
                                     return None;
                                 }
                                 trpr = c.inner(self.src).to_string();
+                                col = grid_before(c);
+                                shifted |= col > 0;
                             }
-                            "w:tc" => cells.push(self.cell(c)?),
+                            "w:tc" => {
+                                let props = c.child("w:tcPr");
+                                let span = props.map_or(Some(1), grid_span)?;
+                                match props.map_or(Merge::None, vertical) {
+                                    Merge::Continue => {
+                                        if props.is_some_and(|p| {
+                                            p.has_deep("w:tcPrChange")
+                                                || p.has_deep("w:cellIns")
+                                                || p.has_deep("w:cellDel")
+                                                || p.child("w:hMerge").is_some()
+                                        }) {
+                                            return None;
+                                        }
+                                        let (r, i, w) = *down.get(&col)?;
+                                        if w != span {
+                                            return None;
+                                        }
+                                        let above = &mut rows[r].cells[i];
+                                        above.rowspan += 1;
+                                        above.below.push(c.raw(self.src).to_string());
+                                        merged_down = true;
+                                    }
+                                    merge => {
+                                        let mut cell = self.cell(c)?;
+                                        cell.colspan = span;
+                                        for g in col..col + span as usize {
+                                            down.remove(&g);
+                                        }
+                                        if merge == Merge::Restart {
+                                            down.insert(col, (rows.len(), cells.len(), span));
+                                        }
+                                        cells.push(cell);
+                                    }
+                                }
+                                col += span as usize;
+                                covered += span as usize;
+                            }
                             _ => return None,
                         }
                     }
-                    if width.is_some_and(|w| w != cells.len()) || cells.is_empty() {
+                    // a row may be all cells continuing ones above; it still has its place
+                    if width.is_some_and(|w| w != covered) || covered == 0 {
                         return None;
                     }
-                    width = Some(cells.len());
-                    rows.push(Row { cells, trpr });
+                    width = Some(covered);
+                    rows.push(Row { cells, trpr, prex });
                 }
                 _ => return None,
             }
         }
-        if rows.is_empty() {
+        if rows.is_empty() || shifted && merged_down {
             return None;
         }
         let first_is_head = rows[0].trpr.contains("<w:tblHeader") || tblpr.contains("w:firstRow=\"1\"");
@@ -778,9 +892,7 @@ impl Reading<'_> {
             };
             match e.name.as_str() {
                 "w:tcPr" => {
-                    if e.child("w:gridSpan").is_some()
-                        || e.child("w:vMerge").is_some()
-                        || e.child("w:hMerge").is_some()
+                    if e.child("w:hMerge").is_some()
                         || e.has_deep("w:tcPrChange")
                         || e.has_deep("w:cellIns")
                         || e.has_deep("w:cellDel")
@@ -803,8 +915,41 @@ impl Reading<'_> {
         if paras.is_empty() {
             return None;
         }
-        Some(Cell { paras, tcpr, head: false })
+        Some(Cell { paras, tcpr, ..Cell::default() })
     }
+}
+
+/// How a cell takes part in a merge down its column.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Merge {
+    None,
+    Restart,
+    Continue,
+}
+
+/// `w:vMerge` with "restart" starts a merged cell; without a value, or with "continue", the cell is covered by the one
+/// above.
+pub(crate) fn vertical(tcpr: &El) -> Merge {
+    match tcpr.child("w:vMerge") {
+        None => Merge::None,
+        Some(v) => match v.attr("w:val").as_deref() {
+            Some("restart") => Merge::Restart,
+            _ => Merge::Continue,
+        },
+    }
+}
+
+/// The grid columns a cell covers; a span that isn't a sensible number makes the table one the editor can't hold.
+pub(crate) fn grid_span(tcpr: &El) -> Option<u32> {
+    match tcpr.child("w:gridSpan") {
+        None => Some(1),
+        Some(g) => g.attr("w:val")?.trim().parse::<u32>().ok().filter(|n| (1..=1000).contains(n)),
+    }
+}
+
+/// The grid columns a row leaves empty before its first cell.
+pub(crate) fn grid_before(trpr: &El) -> usize {
+    trpr.child("w:gridBefore").and_then(|g| g.attr("w:val")).and_then(|v| v.trim().parse().ok()).unwrap_or(0)
 }
 
 /// The editor nests lists by level: a run of paragraphs that jumps levels stays plain paragraphs with its numbering untouched,
@@ -870,6 +1015,10 @@ fn settle_lists(blocks: &mut [Block], stored: &mut HashMap<u32, Stored>) {
     }
 }
 
+pub(crate) fn para_text(p: &Para) -> String {
+    p.runs.iter().map(|r| r.t.as_str()).collect()
+}
+
 fn same_look(a: &Run, b: &Run) -> bool {
     a.b == b.b && a.i == b.i && a.u == b.u && a.sz == b.sz && a.color == b.color && a.extra == b.extra
 }
@@ -906,7 +1055,7 @@ fn find_attr(el: &El, name: &str, attr: &str) -> Option<String> {
 }
 
 /// The words a person sees in something we won't edit.
-fn visible_text(el: &El, src: &str) -> String {
+pub(crate) fn visible_text(el: &El, src: &str) -> String {
     let mut out = String::new();
     gather(el, src, &mut out);
     out

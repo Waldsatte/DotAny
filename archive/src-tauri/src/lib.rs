@@ -1,4 +1,6 @@
 pub mod app;
+#[cfg(windows)]
+mod dragout;
 mod extract;
 mod pack;
 mod platform;

@@ -444,6 +444,99 @@ fn extract_to(
     }
 }
 
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+enum DraggedOut {
+    /// something took the files; `bad` and `locked` as an extraction's
+    Dropped {
+        bad: usize,
+        locked: usize,
+    },
+    /// let go where nothing takes files, Escape, or the extraction was cancelled
+    Cancelled,
+    /// nothing could be extracted: every entry was damaged or locked
+    Empty {
+        bad: usize,
+        locked: usize,
+    },
+    Failed {
+        kind: WriteFailure,
+        detail: String,
+    },
+    /// this system's drag and drop isn't wired up yet (the Mac)
+    #[cfg(not(windows))]
+    Unsupported,
+}
+
+/// Drags `nodes` out of the window (named from the folder the page shows): extracted into a temporary folder of their
+/// own (`dragout`), the progress line showing while that runs, then handed to the system's drag and drop. Runs until
+/// they are dropped or the drag is given up.
+#[tauri::command(async)]
+fn drag_out(window: WebviewWindow, docs: State<Docs>, nodes: Vec<Node>, password: Option<String>) -> DraggedOut {
+    #[cfg(not(windows))]
+    {
+        let _ = (window, docs, nodes, password);
+        DraggedOut::Unsupported
+    }
+    #[cfg(windows)]
+    {
+        crate::dragout::sweep();
+        let dir = match crate::dragout::new_folder() {
+            Ok(d) => d,
+            Err(e) => {
+                let w = WriteError::from(e);
+                return DraggedOut::Failed { kind: w.kind, detail: w.detail };
+            }
+        };
+        let doc = docs.of(window.label());
+        doc.stop.store(false, Ordering::Relaxed);
+        let stop = doc.stop.clone();
+        let out = {
+            let mut guard = lock(&doc.source);
+            let total = total_of(guard.as_ref(), &nodes);
+            let modes = extract::Modes::new();
+            with_progress(&window, total, |done, now| {
+                extract::extract(&dir, None, guard.as_mut(), password.as_deref(), &nodes, &modes, done, now, &stop)
+            })
+        };
+        let out = match out {
+            Ok(out) => out,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return match e {
+                    ExtractError::Cancelled => DraggedOut::Cancelled,
+                    ExtractError::Io(e) => {
+                        let w = WriteError::from(e);
+                        DraggedOut::Failed { kind: w.kind, detail: w.detail }
+                    }
+                };
+            }
+        };
+        let items = crate::dragout::items(&dir);
+        let (bad, locked) = (out.bad.len(), out.locked);
+        if items.is_empty() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return DraggedOut::Empty { bad, locked };
+        }
+        let Ok(hwnd) = window.hwnd() else { return DraggedOut::Cancelled };
+        let hwnd = hwnd.0 as usize;
+        // the page puts its progress line away: from here the pointer carries the files
+        let _ = window.emit_to(window.label(), "drag-ready", ());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sent = window.run_on_main_thread(move || {
+            let _ = tx.send(crate::dragout::drag(hwnd as *mut core::ffi::c_void, &items));
+        });
+        match sent.ok().and_then(|_| rx.recv().ok()) {
+            Some(Ok(true)) => DraggedOut::Dropped { bad, locked },
+            // nothing took them: nothing can be copying out of the folder
+            _ => {
+                let _ = std::fs::remove_dir_all(&dir);
+                DraggedOut::Cancelled
+            }
+        }
+    }
+}
+
 /// Stops this window's job; another window's goes on.
 #[tauri::command]
 fn cancel_job(window: WebviewWindow, docs: State<Docs>) {
@@ -846,6 +939,9 @@ pub fn run() {
             *lock(&PACK) = Some(std::path::absolute(&p).unwrap_or(p));
         }
     }
+    // what earlier drags out of the window left behind
+    #[cfg(windows)]
+    std::thread::spawn(crate::dragout::sweep);
     dotany_base::builder_per_window(&TOOL, FileWindows { forget, extra: dotany_base::no_extra })
         .manage(Docs::default())
         .invoke_handler(dotany_base::handler![
@@ -858,6 +954,7 @@ pub fn run() {
             read_local,
             try_password,
             extract_to,
+            drag_out,
             cancel_job,
             save_archive,
             estimate_save,
