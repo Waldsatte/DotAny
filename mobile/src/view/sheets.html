@@ -124,7 +124,7 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .tlay .cbar { position: relative; z-index: auto; inset: auto; flex: 1 1 0; align-self: flex-start; margin-top: 2px; }
 
 /* ===== the table: the family's. Row height 30, hairlines across and none down, the column letters and row numbers in the muted 12px.
-   The first row and the first column stay put while the rest moves under them ===== */
+   The rows and columns the file freezes stay put while the rest moves under them ===== */
 .scroll { position: absolute; z-index: 1; left: var(--safe-x); right: var(--safe-x); top: calc(var(--safe-t) + 92px); bottom: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-x pan-y; -webkit-touch-callout: none; user-select: none; }
 .scroll::-webkit-scrollbar { display: none; }
 .land .scroll, .land .layer-sel { top: calc(var(--safe-t) + 48px); }
@@ -142,7 +142,8 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .no, .corner { box-shadow: 1px 0 0 var(--bg), -1px 0 0 var(--bg); }
 .corner { top: 0; left: 0; z-index: 5; height: 28px; }
 .lt.on, .no.on { color: var(--text); font-weight: 500; }
-/* frozen: the header row under the letters, the first column after the numbers (the family's frozen row: weight 500) */
+/* frozen (as the file says): rows under the letters, columns after the numbers, each one's own top or left set where it is
+   drawn; a frozen row has the family's weight 500 */
 .frz .hd { position: sticky; top: 28px; z-index: 2; background: var(--bg); font-weight: 500; }
 .frz .fc { position: sticky; left: var(--nw, 40px); z-index: 1; background: var(--bg); }
 .frz .hd.fc { z-index: 4; }
@@ -313,9 +314,9 @@ body.live .phone.land { max-width: none; }
 .land .top .tb:has(+ .fchip) svg.i { width: 20px; height: 20px; }
 </style>
 </style>
+<script src="../lib/app.js"></script>
 </head>
 <body class="live">
-<script src="../lib/app.js"></script>
 <script>
 // 落墨 Inkfall: the family's typing feel for fields (a drawn caret that glides, letters that settle in), kept apart from the page's own names
 window.Inkfall = (() => {
@@ -532,13 +533,15 @@ return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfa
 })();
 </script>
 <script type="module">
-// The table page: the open file's sheets in the family's grid, with the first row and column frozen, the sheets along
+// The table page: the open file's sheets in the family's grid, with the rows and columns the file freezes kept put, the sheets along
 // the bottom, the cell's line (Excel's formula bar) under the top bar, a picked range's sums, find, and writing in a cell.
 // Only the rows and columns on screen are in the page, so a table of a hundred thousand rows scrolls as lightly as a small one.
 //
 // LIMIT: Save as PDF is left out: the app carries no PDF writer.
 // LIMIT: .xls (Excel 97-2003, binary) is not read; the page says 暂不支持该文件格式。
 // LIMIT: ODS opens read-only: its cells can be looked at, picked, summed, found and copied, not written.
+// LIMIT: only an XLSX's frozen panes are read (the first sheet view's); an ODS or a CSV shows nothing frozen. Frozen rows or
+//        columns that would take more than half the screen are not kept put.
 // LIMIT: an xlsx whose sheets are written in an unusual way (prefixed tags, cells without addresses, a protected sheet) opens read-only.
 // LIMIT: cells inside an array formula, a table's header or totals row, a pivot table or a rich value are not written, as changing them in place can break the workbook.
 // LIMIT: after an edit, formulas the small engine knows are worked out again; others keep the value Excel saved, and the saved file asks Excel to work everything out again when it opens.
@@ -1111,6 +1114,16 @@ const textOf = (inner) => unOoxml(unxml((inner.replace(/<(?:\w+:)?rPh\b[\s\S]*?<
 function readSheet(xml, strings, fmts, d1904) {
   const sh = { rows: [], locked: [], rowAt: new Map(), odd: false, xml };
   const open = xml.match(/<(\w+:)?sheetData\b[^>]*?(\/?)>/);
+  // the panes the file freezes (Excel's freeze panes): how many rows at the top and columns at the left stay put. A split
+  // that is not frozen is measured in points, not cells, and is left alone
+  const pane = /<(?:\w+:)?pane\b([^>]*?)\/?>/.exec(open ? xml.slice(0, open.index) : xml);
+  if (pane) {
+    const pa = attrsOf(pane[1]), state = attr(pa, 'state');
+    if (state === 'frozen' || state === 'frozenSplit') {
+      sh.fr = Math.max(0, Math.floor(+attr(pa, 'ySplit') || 0));
+      sh.fc = Math.max(0, Math.floor(+attr(pa, 'xSplit') || 0));
+    }
+  }
   sh.ro = /<(?:\w+:)?sheetProtection\b[^>]*\bsheet="(1|true)"/.test(xml);
   if (!open) { sh.odd = true; sh.end = -1; return sh; }
   const P = open[1] || '';
@@ -1228,6 +1241,7 @@ function loadCsv(buf, file) {
 let measure = null;
 function shape(sh) {
   sh.nR = Math.max(1, sh.rows.length);
+  sh.fr = sh.fr || 0; sh.fc = sh.fc || 0;
   let nC = 1;
   sh.rows.forEach((row) => { if (row && row.length > nC) nC = row.length; });
   sh.nC = nC;
@@ -1240,7 +1254,7 @@ function shape(sh) {
   for (let r = 0; r < upto; r++) {
     const row = sh.rows[r];
     if (!row) continue;
-    measure.font = `${r === 0 ? 500 : 400} 13px ${measure.fam}`;
+    measure.font = `${r < sh.fr ? 500 : 400} 13px ${measure.fam}`;
     for (let c = 0; c < row.length; c++) { const t = get(row[c]); if (t) wide[c] = Math.max(wide[c], measure.measureText(t.length > 60 ? t.slice(0, 60) : t).width); }
   }
   // numbers are drawn with even-width figures, a little wider than the canvas measures them
@@ -1496,41 +1510,53 @@ function makePhone(land0) {
   const cellOf = (r, c) => { const x = book.sheets[at].rows[r] && book.sheets[at].rows[r][c]; return x == null ? EMPTY : typeof x === 'string' ? csvCell(x) : x; };
   let win = null, cellMap = new Map();
   const K = (r, c) => r * 16384 + c;
+  // the rows and columns the file freezes, as long as they leave at least half the screen to move: frozen any further,
+  // nothing would be left to scroll on a phone, and they move with the rest
+  function frozen() {
+    const s = sheet();
+    let fr = Math.min(s.fr || 0, s.nR), fc = Math.min(s.fc || 0, s.nC);
+    if (scroll.clientHeight && 28 + 30 * fr > scroll.clientHeight / Z / 2) fr = 0;
+    if (scroll.clientWidth && s.nw + s.cx[fc] > scroll.clientWidth / Z / 2) fc = 0;
+    return { fr, fc };
+  }
   function needed() {
     const s = sheet(), st = scroll.scrollTop / Z, sl = scroll.scrollLeft / Z, h = scroll.clientHeight / Z, w = scroll.clientWidth / Z;
-    const r0 = Math.max(1, Math.floor(st / 30)), r1 = Math.min(s.nR - 1, Math.ceil((st + h - 28) / 30));
-    let c0 = 1; while (c0 < s.nC - 1 && s.cx[c0 + 1] <= sl + s.w[0]) c0++;
+    const { fr, fc } = frozen();
+    const r0 = Math.max(fr, Math.floor(st / 30)), r1 = Math.min(s.nR - 1, Math.ceil((st + h - 28) / 30));
+    let c0 = fc; while (c0 < s.nC - 1 && s.cx[c0 + 1] <= sl + s.cx[fc]) c0++;
     let c1 = c0; while (c1 < s.nC - 1 && s.nw + s.cx[c1 + 1] < sl + w) c1++;
-    return { r0, r1, c0, c1 };
+    return { r0, r1, c0, c1, fr, fc };
   }
   function paint(force) {
     if (!book) return;
     const s = sheet(), n = needed();
-    if (!force && win && n.r0 >= win.r0 && n.r1 <= win.r1 && n.c0 >= win.c0 && n.c1 <= win.c1) return;
-    render({ r0: Math.max(1, n.r0 - 24), r1: Math.min(s.nR - 1, n.r1 + 24), c0: Math.max(1, n.c0 - 4), c1: Math.min(s.nC - 1, n.c1 + 4) });
+    if (!force && win && win.fr === n.fr && win.fc === n.fc && n.r0 >= win.r0 && n.r1 <= win.r1 && n.c0 >= win.c0 && n.c1 <= win.c1) return;
+    render({ r0: Math.max(n.fr, n.r0 - 24), r1: Math.min(s.nR - 1, n.r1 + 24), c0: Math.max(n.fc, n.c0 - 4), c1: Math.min(s.nC - 1, n.c1 + 4), fr: n.fr, fc: n.fc });
   }
+  // a frozen cell sticks where it stands: below the letters and the frozen rows above it, right of the numbers and the
+  // frozen columns before it
   function cellHtml(r, c) {
-    const x = cellOf(r, c), k = K(r, c);
-    return `<div class="c${typeof x.v === 'number' ? ' num' : ''}${r === 0 ? ' hd' : ''}${c === 0 ? ' fc' : ''}${hitSet.has(k) ? ' hit' : ''}${k === hitNow ? ' now' : ''}" data-r="${r}" data-c="${c}" role="gridcell">${esc(x.t)}</div>`;
+    const x = cellOf(r, c), k = K(r, c), s = sheet(), fr = win ? win.fr : 0, fc = win ? win.fc : 0;
+    const at = (r < fr ? `top:${28 + 30 * r}px;` : '') + (c < fc ? `left:${s.nw + s.cx[c]}px;` : '');
+    return `<div class="c${typeof x.v === 'number' ? ' num' : ''}${r < fr ? ' hd' : ''}${c < fc ? ' fc' : ''}${hitSet.has(k) ? ' hit' : ''}${k === hitNow ? ' now' : ''}"${at ? ` style="${at}"` : ''} data-r="${r}" data-c="${c}" role="gridcell">${esc(x.t)}</div>`;
   }
   function render(w) {
-    const s = sheet(), cols = [];
+    const s = sheet(), cols = [], fr = w.fr, fc = w.fc, fcols = [];
     win = w;
+    for (let c = 0; c < fc; c++) fcols.push(c);
     for (let c = w.c0; c <= w.c1; c++) cols.push(c);
-    const L = s.nC > 1 ? s.cx[w.c0] - s.cx[1] : 0, R = s.nC > 1 ? s.cx[s.nC] - s.cx[w.c1 + 1] : 0;
+    const L = cols.length ? s.cx[w.c0] - s.cx[fc] : 0, R = cols.length ? s.cx[s.nC] - s.cx[w.c1 + 1] : 0;
     grid.style.setProperty('--nw', s.nw + 'px');
-    grid.style.gridTemplateColumns = [s.nw, s.w[0], L, ...cols.map((c) => s.w[c]), R].map((x) => x + 'px').join(' ');
+    grid.style.gridTemplateColumns = [s.nw, ...fcols.map((c) => s.w[c]), L, ...cols.map((c) => s.w[c]), R].map((x) => x + 'px').join(' ');
     const k = Math.max(0, w.r1 - w.r0 + 1);
-    grid.style.gridTemplateRows = s.nR > 1 ? `28px 30px ${(w.r0 - 1) * 30}px ${k ? `repeat(${k}, 30px) ` : ''}${Math.max(0, s.nR - 1 - Math.max(w.r1, w.r0 - 1)) * 30}px` : '28px 30px';
+    grid.style.gridTemplateRows = ['28px', ...new Array(fr).fill('30px'), `${Math.max(0, w.r0 - fr) * 30}px`, ...(k ? [`repeat(${k}, 30px)`] : []), `${Math.max(0, s.nR - 1 - Math.max(w.r1, w.r0 - 1)) * 30}px`].join(' ');
     const sp = '<i class="sp"></i>';
-    let h = '<div class="c corner"></div><div class="c lt fc" data-c="0">A</div>' + sp + cols.map((c) => `<div class="c lt" data-c="${c}">${colName(c)}</div>`).join('') + sp;
-    const line = (r) => `<div class="c no${r === 0 ? ' h' : ''}" data-r="${r}">${r + 1}</div>` + cellHtml(r, 0) + sp + cols.map((c) => cellHtml(r, c)).join('') + sp;
-    h += line(0);
-    if (s.nR > 1) {
-      h += '<i class="sp-row"></i>';
-      for (let r = w.r0; r <= w.r1; r++) h += line(r);
-      h += '<i class="sp-row"></i>';
-    }
+    let h = '<div class="c corner"></div>' + fcols.map((c) => `<div class="c lt fc" data-c="${c}" style="left:${s.nw + s.cx[c]}px">${colName(c)}</div>`).join('') + sp + cols.map((c) => `<div class="c lt" data-c="${c}">${colName(c)}</div>`).join('') + sp;
+    const line = (r) => `<div class="c no${r < fr ? ' h' : ''}" data-r="${r}"${r < fr ? ` style="top:${28 + 30 * r}px"` : ''}>${r + 1}</div>` + fcols.map((c) => cellHtml(r, c)).join('') + sp + cols.map((c) => cellHtml(r, c)).join('') + sp;
+    for (let r = 0; r < fr; r++) h += line(r);
+    h += '<i class="sp-row"></i>';
+    for (let r = w.r0; r <= w.r1; r++) h += line(r);
+    h += '<i class="sp-row"></i>';
     grid.innerHTML = h;
     cellMap = new Map();
     grid.querySelectorAll('.c[data-r][data-c]').forEach((d) => cellMap.set(K(+d.dataset.r, +d.dataset.c), d));
@@ -1550,7 +1576,8 @@ function makePhone(land0) {
   let picking = false, movingT = 0;
   function rectOf(r, c) {
     const s = sheet();
-    return { x: c === 0 ? s.nw * Z : (s.nw + s.cx[c]) * Z - scroll.scrollLeft, y: r === 0 ? 28 * Z : (28 + 30 * r) * Z - scroll.scrollTop, w: s.w[c] * Z, h: 30 * Z };
+    const fr = win ? win.fr : 0, fc = win ? win.fc : 0;
+    return { x: (s.nw + s.cx[c]) * Z - (c < fc ? 0 : scroll.scrollLeft), y: (28 + 30 * r) * Z - (r < fr ? 0 : scroll.scrollTop), w: s.w[c] * Z, h: 30 * Z };
   }
   function placeSel() {
     if (!book) return;
@@ -1561,8 +1588,9 @@ function makePhone(land0) {
     knobs[0].style.transform = `translate(${x}px, ${y}px)`; knobs[1].style.transform = `translate(${x + w}px, ${y + h}px)`;
     rng.classList.toggle('on', isMany());
     knobs.forEach((kb) => kb.classList.toggle('on', picking));
-    // what scrolls passes under the letters, the numbers and the frozen row and column: so does its frame
-    const t = (b.r0 > 0 ? 58 : 28) * Z, l = (b.c0 > 0 ? s.nw + s.w[0] : s.nw) * Z;
+    // what scrolls passes under the letters, the numbers and the frozen rows and columns: so does its frame
+    const fr = win ? win.fr : 0, fc = win ? win.fc : 0;
+    const t = (b.r0 >= fr ? 28 + 30 * fr : 28) * Z, l = (b.c0 >= fc ? s.nw + s.cx[fc] : s.nw) * Z;
     layer.style.clipPath = `inset(${Math.max(0, t - 1)}px 0 0 ${Math.max(0, l - 1)}px)`;
     markHeads();
     if (selBar.classList.contains('on')) placeBar();
@@ -1804,13 +1832,14 @@ function makePhone(land0) {
   // bring a cell into the part of the table that moves: clear of the frozen row and column, and of the dock or the keyboard
   function reveal(r, c) {
     const s = sheet();
-    const fy = (28 + 30) * Z, fx = (s.nw + s.w[0]) * Z;
+    const fr = win ? win.fr : 0, fc = win ? win.fc : 0;
+    const fy = (28 + 30 * fr) * Z, fx = (s.nw + s.cx[fc]) * Z;
     const y = (28 + 30 * r) * Z, x = (s.nw + s.cx[c]) * Z, h = 30 * Z, w = s.w[c] * Z;
     const under = phone.classList.contains('typing') ? (parseFloat(getComputedStyle(phone).getPropertyValue('--kbd-h')) || 0) + 8 : dock.offsetHeight + 40;
     const bottom = scroll.clientHeight - under;
     let top = scroll.scrollTop, left = scroll.scrollLeft;
-    if (r > 0) { if (y - top < fy) top = y - fy - 30 * Z; else if (y + h - top > bottom) top = y + h - bottom + 30 * Z; }
-    if (c > 0) { if (x - left < fx) left = x - fx; else if (x + w - left > scroll.clientWidth) left = x + w - scroll.clientWidth + 8; }
+    if (r >= fr) { if (y - top < fy) top = y - fy - 30 * Z; else if (y + h - top > bottom) top = y + h - bottom + 30 * Z; }
+    if (c >= fc) { if (x - left < fx) left = x - fx; else if (x + w - left > scroll.clientWidth) left = x + w - scroll.clientWidth + 8; }
     // a far jump lands at once: a smooth scroll over thousands of rows would only blur past them
     const far = Math.abs(top - scroll.scrollTop) > scroll.clientHeight * 3;
     scroll.scrollTo({ top: Math.max(0, top), left: Math.max(0, left), behavior: far ? 'auto' : motion() });

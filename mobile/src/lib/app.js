@@ -136,13 +136,52 @@
     if (e) { e.time = Date.now(); saveRecent([e, ...list.filter((x) => x !== e)]); }
   }
 
+  // ---- from page to page: the home page's push, as its settings do (motion.md: the old page fades out in 160ms, the new
+  //      comes in over 320ms). A file's page pushes in from the right; going back, it slides away to the right while Recent
+  //      fades in under it. Where the engine animates between pages itself (cross-document view transitions) it draws
+  //      this; elsewhere the old page fades out and the new one fades in. With reduced motion, nothing moves ----
+  const WAY = 'dotany.way';
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const between = 'onpagereveal' in window;
+  let way = null;
+  try { way = sessionStorage.getItem(WAY); sessionStorage.removeItem(WAY); } catch { /* no storage: no motion */ }
+  if (way === 'open' || way === 'back') document.documentElement.classList.add('way-' + way, ...(between ? [] : ['way-enter']));
+  const wayCss = document.createElement('style');
+  wayCss.textContent = `
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+.way-open::view-transition-old(root) { animation: way-fade-out 160ms var(--e-out) both; }
+.way-open::view-transition-new(root) { animation: way-from-right 320ms var(--e-out) both; }
+.way-back::view-transition-old(root) { z-index: 1; animation: way-to-right 320ms var(--e-out) both; }
+.way-back::view-transition-new(root) { animation: way-fade-in 320ms var(--e-out) 80ms both; }
+@keyframes way-fade-out { to { opacity: 0; } }
+@keyframes way-fade-in { from { opacity: 0; } }
+@keyframes way-from-right { from { transform: translateX(100%); } }
+@keyframes way-to-right { to { transform: translateX(100%); } }
+.way-enter body { animation: way-fade-in 320ms var(--e-out) both; }
+.way-leave body { opacity: 0; transition: opacity 160ms var(--e-out); }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .way-enter body { animation: none; }
+  .way-leave body { transition: none; }
+}`;
+  document.head.appendChild(wayCss);
+  function go(url, w) {
+    try { sessionStorage.setItem(WAY, w); } catch { /* the next page simply appears */ }
+    if (between || still) { location.href = url; return; }
+    document.documentElement.classList.add('way-leave');
+    setTimeout(() => { location.href = url; }, 160);
+  }
+  // a page shown again from the engine's back-forward cache is shown as it was before it faded
+  addEventListener('pageshow', (e) => { if (e.persisted) document.documentElement.classList.remove('way-leave'); });
+
   // opens a file in the page of its kind
   function open(path, name, extra = {}) {
     name = name || path.split(/[\\/]/).pop();
     remember({ path, name, folder: extra.folder || (/[\\/]Inbox[\\/]/.test(path) ? '下载' : 'DotAny'), size: extra.size || 0, uri: extra.uri });
-    location.href = `${root}view/${kindOf(name)}.html?p=${encodeURIComponent(path)}&n=${encodeURIComponent(name)}`;
+    go(`${root}view/${kindOf(name)}.html?p=${encodeURIComponent(path)}&n=${encodeURIComponent(name)}`, 'open');
   }
-  const back = () => { location.href = root + 'index.html'; };
+  const back = () => go(root + 'index.html', 'back');
 
   // renames the open file, or another one (a picture swiped to, the song now playing) when its path is given
   async function rename(newName, path = file && file.path) {
