@@ -161,17 +161,19 @@
     if (e) { e.time = Date.now(); saveRecent([e, ...list.filter((x) => x !== e)]); }
   }
 
-  // ---- from page to page. Leaving, the page fades out over --t-1; then the next one comes in. Each page is its own
-  //      document: what shows between them is the page colour, set on <html> here and on the web view itself, never
-  //      the engine's white. The chosen appearance is set at the top of this file, before anything is drawn, and
-  //      nothing eases its colours while a page first appears: only a later change of appearance does. This works the
-  //      same in every web view (WebKit on iOS 17 has no transitions between documents).
+  // ---- from page to page. Leaving does nothing: the old page stays on screen until the new one draws its first frame.
+  //      Each page is its own document: what shows between them is the page colour, set on <html> here and on the web
+  //      view itself, never the engine's white. The chosen appearance is set at the top of this file, before anything
+  //      is drawn, and nothing eases its colours while a page first appears: only a later change of appearance does.
+  //      This works the same in every web view (WebKit on iOS 17 has no transitions between documents).
   //
   //      Every page builds its frame first and fills it once the file is read, marking its .phone `still` until then.
-  //      A file's page shows its top bar at once, so going back is always in reach, and covers the rest with a small
-  //      blank page that writes itself line by line while the file is read. When the page is ready the small page
-  //      grows into it and fades over --t-3 as the content shows through. It always stays at least --t-2 + --t-1, so
-  //      it never flickers. Other pages (the list) stay hidden until drawn, then fade in over --t-2.
+  //      A file's page shows its top bar from its first frame, so going back is always in reach, and covers the rest
+  //      with a small blank page that writes itself line by line while the file is read. The cover is put in place
+  //      here, before the page's own markup, so it is in that first frame. Its writing is CSS animation of transform
+  //      and opacity only, which the compositor runs even while the page is busy reading and laying out the file.
+  //      When the page is ready, the small page grows into it and fades over --t-3 while the content fades in behind
+  //      it, --t-1 later. The small page is seen for at least --t-2 + --t-1 so it never flickers. Other pages (the list) stay hidden until drawn, then fade in over --t-2.
   //      With reduced motion nothing moves: pages simply appear once drawn ----
   const WAY = 'dotany.way';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -180,103 +182,112 @@
   const html = document.documentElement;
   if (still || (way !== 'open' && way !== 'back')) way = null;
   const filePage = !still && /\/view\/[^/]+\.html$/.test(location.pathname);
-  // every page is hidden until there is something worth showing
-  html.classList.add('way-wait');
+  // a page that is not a file's page is hidden until it has something worth showing
+  if (!filePage) html.classList.add('way-wait');
+
+  // the small page: 148 × 194, 22 px in from the top and 18 from the sides; a title stroke and eight lines, each
+  // written in 260 ms, then a 520 ms pause and a 240 ms clearing before it starts again
+  const W = 148, H = 194, LINE = 260, HOLD = 520, CLEAR = 240;
+  const widths = [66, 100, 93, 100, 86, 97, 70, 100, 42];
+  const CYCLE = widths.length * LINE + HOLD + CLEAR;
+  const pc = (ms) => (ms / CYCLE * 100).toFixed(3) + '%';
+  const mid = (i) => (i === 0 ? 27 : 48 + (i - 1) * 15 + 2.5); // where each stroke's middle sits
+  let keys = '';
+  widths.forEach((w, i) => {
+    const a = i * LINE, z = a + LINE, gone = widths.length * LINE + HOLD;
+    keys += `@keyframes way-l${i} { 0%, ${pc(a)} { transform: scaleX(0); animation-timing-function: var(--e-out); } ${pc(z)}, ${pc(gone)} { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }\n`;
+  });
+  // the caret rides the tip of the stroke being written, waits through the pause, and is gone while the page clears
+  let caret = '';
+  widths.forEach((w, i) => {
+    const a = i * LINE, z = a + LINE - 1, x = 18 + (W - 36) * w / 100;
+    caret += `${pc(a)} { transform: translate(18px, ${mid(i)}px); animation-timing-function: var(--e-out); } ${pc(z)} { transform: translate(${x.toFixed(1)}px, ${mid(i)}px); animation-timing-function: steps(1, end); } `;
+  });
+  const end = widths.length * LINE, x8 = 18 + (W - 36) * widths[8] / 100;
+  keys += `@keyframes way-caret { ${caret}${pc(end)}, 100% { transform: translate(${x8.toFixed(1)}px, ${mid(8)}px); } }\n`;
+  keys += `@keyframes way-caret-on { 0%, ${pc(end + 260)} { opacity: 1; } ${pc(end + 261)}, 100% { opacity: 0; } }\n`;
+  const lift = 24; // the small page sits a little above the middle of the space it covers
+
   const wayCss = document.createElement('style');
   wayCss.textContent = `
 html { background: var(--bg); }
 html:not(.way-settled) body { transition: none !important; }
 .way-wait body { opacity: 0; }
 .way-in body { animation: way-fade var(--t-2) var(--e-out) both; }
-.way-in.way-file body { animation-duration: var(--t-1); }
-.way-out body { animation: way-gone var(--t-1) var(--e-out) both; }
 @keyframes way-fade { from { opacity: 0; } }
-@keyframes way-gone { to { opacity: 0; } }
-.way-load { position: absolute; z-index: 100; left: 0; right: 0; bottom: 0; top: calc(var(--safe-t, 0px) + 48px);
-  display: grid; place-items: center; padding-bottom: 48px; background: var(--bg); pointer-events: none; }
-.way-load i { position: relative; box-sizing: border-box; width: 148px; height: 194px; padding: 22px 18px; display: grid;
-  align-content: start; gap: 10px; border-radius: 12px; background: var(--tool);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 18px 36px -18px color-mix(in srgb, #000 40%, transparent);
-  animation: way-sheet var(--t-1) var(--e-out) both; }
-.way-load b, .way-load s { display: block; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--text) 26%, var(--bg));
-  transform-origin: 0 50%; transform: scaleX(0); text-decoration: none; }
-.way-load b { height: 10px; margin-bottom: 6px; border-radius: 5px; width: 66%; background: var(--text); }
-.way-load u { position: absolute; left: 0; top: 0; width: 2px; height: 13px; margin: -6.5px 0 0 -1px; border-radius: 1px; background: var(--accent); }
-@keyframes way-sheet { from { opacity: 0; transform: scale(.94); } }`;
+.way-load { position: fixed; z-index: 2147483000; top: 48px; bottom: 0; left: 50%; width: min(100%, 430px); transform: translateX(-50%); pointer-events: none; }
+.way-load > * { position: absolute; }
+.way-bg { inset: 0; background: var(--bg); }
+.way-pg { left: calc(50% - ${W / 2}px); top: calc(50% - ${H / 2 + lift}px); width: ${W}px; height: ${H}px; }
+.way-sh, .way-ln { position: absolute; inset: 0; border-radius: 12px; }
+.way-sh { background: var(--tool); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 18px 36px -18px color-mix(in srgb, #000 40%, transparent); }
+.way-ln i { position: absolute; left: 18px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--text) 26%, var(--bg));
+  transform-origin: 0 50%; transform: scaleX(0); animation: none ${CYCLE}ms linear infinite; }
+.way-ln i:first-child { height: 10px; border-radius: 5px; background: var(--text); }
+.way-ln u { position: absolute; left: 0; top: 0; width: 2px; height: 13px; margin: -6.5px 0 0 -1px; border-radius: 1px; background: var(--accent);
+  animation: way-caret ${CYCLE}ms linear infinite, way-caret-on ${CYCLE}ms linear infinite; }
+.way-load:not(.way-done) .way-pg { animation: way-sheet var(--t-1) var(--e-out) both; }
+@keyframes way-sheet { from { opacity: 0; transform: scale(.94); } }
+${keys}`;
   document.head.appendChild(wayCss);
+
+  let load = null;
+  if (filePage) {
+    load = document.createElement('div');
+    load.className = 'way-load';
+    load.setAttribute('aria-hidden', 'true');
+    load.innerHTML = '<div class="way-bg"></div><div class="way-pg"><div class="way-sh"></div><div class="way-ln">'
+      + widths.map((w, i) => `<i style="top:${i === 0 ? 22 : 48 + (i - 1) * 15}px;width:${(W - 36) * w / 100}px;animation-name:way-l${i}"></i>`).join('')
+      + '<u></u></div></div>';
+    // in front of everything the page will add; <body> does not exist yet, so it goes on <html>
+    html.appendChild(load);
+  }
   // once the page has been drawn, its colours may ease again (the appearance switch in settings)
   const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => html.classList.add('way-settled')));
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', settle, { once: true }); else settle();
 
-  // the small page writing itself, one line every 260 ms with the caret at its tip, then clearing and starting again
-  function writeOn(sheet) {
-    const lines = [...sheet.querySelectorAll('b, s')], caret = sheet.querySelector('u');
-    const per = 260, hold = 520, clear = 240, total = lines.length * per + hold + clear;
-    const ease = (x) => 1 - Math.pow(1 - x, 2.2);
-    let t0 = 0, raf = 0;
-    const step = (now) => {
-      if (!t0) t0 = now;
-      const t = (now - t0) % total, k = Math.floor(t / per), gone = t > lines.length * per + hold;
-      lines.forEach((l, i) => {
-        l.style.transform = `scaleX(${i < k ? 1 : i === k ? ease((t - i * per) / per) : 0})`;
-        l.style.opacity = gone ? String(1 - (t - lines.length * per - hold) / clear) : '1';
-      });
-      const at = Math.min(k, lines.length - 1), l = lines[at], p = k >= lines.length ? 1 : ease((t - at * per) / per);
-      caret.style.left = l.offsetLeft + l.offsetWidth * p + 'px';
-      caret.style.top = l.offsetTop + l.offsetHeight / 2 + 'px';
-      caret.style.opacity = gone || (k >= lines.length && Math.floor(now / 530) % 2) ? '0' : '1';
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }
-
   {
-    let shown = false, done = false, load = null, stop = null, since = 0;
-    const show = () => {
-      if (shown) return;
-      shown = true;
-      html.classList.remove('way-wait');
-      if (way || load) html.classList.add('way-in');
-    };
-    // the page is ready: the small page grows into it, or the page simply comes in
+    let since = 0, done = false;
+    if (load) requestAnimationFrame((t) => { since = t; });
+    // the page is ready: the small page opens out into it, or the page simply comes in
     const finish = () => {
       if (done) return;
       done = true;
-      if (!load) { requestAnimationFrame(show); return; }
-      const wait = Math.max(0, since + 380 - performance.now());
-      setTimeout(() => {
-        if (stop) stop();
-        const sheet = load.firstElementChild, ease = 'cubic-bezier(.2,.7,.2,1)';
-        sheet.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(2.5, 3.6)' }], { duration: 420, easing: ease, fill: 'forwards' });
-        load.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, delay: 120, easing: ease, fill: 'forwards' })
+      if (!load) {
+        requestAnimationFrame(() => {
+          html.classList.remove('way-wait');
+          if (way) html.classList.add('way-in');
+        });
+        return;
+      }
+      const go = () => {
+        const ease = 'cubic-bezier(.2,.7,.2,1)', T1 = 140, T3 = 420;
+        const o = { easing: ease, fill: 'forwards' };
+        load.classList.add('way-done');
+        const [bg, pg] = load.children;
+        // it grows from where it sits to the middle of the page, as big as the page's text
+        pg.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${lift}px) scale(2.5, 3.6)` }], { ...o, duration: T3 });
+        bg.animate([{ opacity: 1 }, { opacity: 0 }], { ...o, duration: T3, delay: T1 })
           .finished.then(() => load.remove(), () => load.remove());
-      }, wait);
+      };
+      // seen for at least --t-2 + --t-1 from its first frame
+      const wait = since ? Math.max(0, since + 380 - performance.now()) : 380;
+      setTimeout(() => requestAnimationFrame(go), wait);
     };
     const watch = () => {
       const phone = document.querySelector('.phone');
       if (!phone || !phone.classList.contains('still')) { finish(); return; }
-      if (filePage) {
-        load = document.createElement('div');
-        load.className = 'way-load';
-        load.setAttribute('aria-hidden', 'true');
-        load.innerHTML = `<i><b></b>${[100, 93, 100, 86, 97, 70, 100, 42].map((w) => `<s style="width:${w}%"></s>`).join('')}<u></u></i>`;
-        phone.appendChild(load);
-        html.classList.add('way-file');
-        requestAnimationFrame(() => { since = performance.now(); show(); stop = writeOn(load.firstElementChild); });
-      }
       const seen = new MutationObserver(() => { if (!phone.classList.contains('still')) { seen.disconnect(); finish(); } });
       seen.observe(phone, { attributes: true, attributeFilter: ['class'] });
     };
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', watch, { once: true }); else watch();
-    // a page that is not a file's page and takes long comes in as it is after a second and a half (this also covers
-    // the app being in the background, when frames don't come); a file's page keeps writing until the file is read,
-    // and gives up after fifteen seconds
-    setTimeout(() => { if (!load) show(); }, 1500);
+    // a page that takes long comes in as it is after a second and a half (this also covers the app being in the
+    // background, when frames don't come); a file's page keeps writing until the file is read, up to fifteen seconds
+    setTimeout(() => { if (!load && !done) { done = true; html.classList.remove('way-wait'); } }, 1500);
     setTimeout(finish, 15000);
   }
   addEventListener('animationend', (e) => {
-    if (e.target === document.body && e.animationName === 'way-fade') html.classList.remove('way-in', 'way-file');
+    if (e.target === document.body && e.animationName === 'way-fade') html.classList.remove('way-in');
   });
 
   let leaving = false;
@@ -284,12 +295,10 @@ html:not(.way-settled) body { transition: none !important; }
     if (leaving) return;
     leaving = true;
     try { sessionStorage.setItem(WAY, w); } catch { /* the next page simply appears */ }
-    if (still) { location.href = url; return; }
-    html.classList.add('way-out');
-    setTimeout(() => { location.href = url; }, 140);
+    location.href = url;
   }
-  // a page shown again from the engine's back-forward cache can be seen and left again
-  addEventListener('pageshow', (e) => { if (e.persisted) { leaving = false; html.classList.remove('way-out'); } });
+  // a page shown again from the engine's back-forward cache can be left again
+  addEventListener('pageshow', (e) => { if (e.persisted) leaving = false; });
 
   // opens a file in the page of its kind
   function open(path, name, extra = {}) {
