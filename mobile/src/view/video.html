@@ -29,12 +29,12 @@
   --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  color-scheme: dark; --bg: #000000; --tool: #161616; --text: #E6E6E6;
   --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
   --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
 } }
 :root[data-theme="dark"] {
-  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  color-scheme: dark; --bg: #000000; --tool: #161616; --text: #E6E6E6;
   --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
   --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
 }
@@ -75,7 +75,7 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .ctl { position: absolute; z-index: 10; box-sizing: border-box; height: 54px; display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
 /* a player is dark whatever the phone's theme, as every player is: the family's dark values */
 .phone {
-  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  color-scheme: dark; --bg: #000000; --tool: #161616; --text: #E6E6E6;
   --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
   --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
   --body: color-mix(in srgb, var(--text) 84%, var(--bg));

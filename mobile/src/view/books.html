@@ -29,12 +29,12 @@
   --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  color-scheme: dark; --bg: #000000; --tool: #161616; --text: #E6E6E6;
   --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
   --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
 } }
 :root[data-theme="dark"] {
-  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  color-scheme: dark; --bg: #000000; --tool: #161616; --text: #E6E6E6;
   --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
   --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
 }
@@ -52,7 +52,7 @@
   --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
 }
 .phone.t-night {
-  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  color-scheme: dark; --bg: #000000; --tool: #161616; --text: #E6E6E6;
   --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
   --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
 }
@@ -1219,7 +1219,7 @@ function makePhone(land0) {
   const ckRow = (html, f) => { const b = btn('row-b', html + `<span class="ck">${ICON.check}</span>`); b.setAttribute('role', 'menuitemradio'); b.addEventListener('click', f); aaRows.appendChild(b); return b; };
   const faceRows = [ckRow('<span class="face serif">衬线（宋体）</span>', () => setFace(false)), ckRow('<span class="face">无衬线（黑体）</span>', () => setFace(true))];
   aaRows.appendChild(el('i', 'rule'));
-  const THEMES = [['day', NEW.day, '#ECEBE7'], ['paper', NEW.paper, 'color-mix(in srgb, #FF6A00 6%, #ECEBE7)'], ['night', NEW.night, '#161616']];
+  const THEMES = [['day', NEW.day, '#ECEBE7'], ['paper', NEW.paper, 'color-mix(in srgb, #FF6A00 6%, #ECEBE7)'], ['night', NEW.night, '#000000']];
   const themeRows = THEMES.map(([k, t, c]) => ckRow(`<i class="sw" style="--c:${c}"></i><span>${t}</span>`, () => setPaper(k)));
   function setFace(v, quiet) { sans = v; phone.classList.toggle('sans', v); if (!quiet) { layout(); saveType(); } syncAa(); }
   // the reader's own background; until one is picked it follows the phone's light or dark
