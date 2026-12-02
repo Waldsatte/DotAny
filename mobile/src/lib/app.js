@@ -162,7 +162,7 @@
   }
 
   // ---- from page to page. The old page stays until the new one is ready, so nothing waits on the way out; the new
-  //      page holds back until its first frame is laid out, then comes in over --t-2 with --e-out, in one of four ways
+  //      page holds back until its content is drawn, then comes in over --t-2 with --e-out, in one of four ways
   //      (being tried, kept in 'dotany.motion'): fade, lift (rises opening, settles going back), zoom (grows in
   //      opening, shrinks in going back) or slide (from the right opening, from the left going back). Each page is its
   //      own document: what shows between them is the page colour, set on <html> here and on the web view itself,
@@ -180,7 +180,9 @@
   } catch { /* no storage: no motion */ }
   const html = document.documentElement;
   if (still || (way !== 'open' && way !== 'back')) way = null;
-  if (way) html.classList.add('way-wait', 'way-' + motion);
+  // every page is hidden until its content is drawn, however it was reached; only one reached from another page moves
+  html.classList.add('way-wait');
+  if (way) html.classList.add('way-' + motion);
   const wayCss = document.createElement('style');
   wayCss.textContent = `
 html { background: var(--bg); }
@@ -205,19 +207,28 @@ html:not(.way-settled) body { transition: none !important; }
   // once the page has been drawn, its colours may ease again (the appearance switch in settings)
   const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => html.classList.add('way-settled')));
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', settle, { once: true }); else settle();
-  if (way) {
+  {
     // starts once the page has its content and a frame laid out, so the motion is seen rather than spent loading
     let begun = false;
     const begin = () => {
       if (begun) return;
       begun = true;
       html.classList.remove('way-wait');
-      html.classList.add('way-in-' + way);
+      if (way) html.classList.add('way-in-' + way);
     };
-    const ready = () => requestAnimationFrame(() => requestAnimationFrame(begin));
-    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
-    // frames don't come while the app is in the background: the page never stays hidden waiting for them
-    setTimeout(begin, 1000);
+    // every page builds its frame first and fills it once the file is read; it marks its .phone `still` until then.
+    // Coming in before that would bring in the empty frame, with the content popping in after the motion
+    const ready = () => requestAnimationFrame(begin);
+    const watch = () => {
+      const phone = document.querySelector('.phone');
+      if (!phone || !phone.classList.contains('still')) { ready(); return; }
+      const seen = new MutationObserver(() => { if (!phone.classList.contains('still')) { seen.disconnect(); ready(); } });
+      seen.observe(phone, { attributes: true, attributeFilter: ['class'] });
+    };
+    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', watch, { once: true }); else watch();
+    // a large file can take a while to read: past a second and a half the page comes in as it is, so going back is
+    // never out of reach (this also covers the app being in the background, when frames don't come)
+    setTimeout(begin, 1500);
   }
   addEventListener('animationend', (e) => {
     if (e.target === document.body && /^way-/.test(e.animationName)) html.classList.remove('way-in-open', 'way-in-back');
