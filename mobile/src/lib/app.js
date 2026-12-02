@@ -161,77 +161,122 @@
     if (e) { e.time = Date.now(); saveRecent([e, ...list.filter((x) => x !== e)]); }
   }
 
-  // ---- from page to page. The old page stays until the new one is ready, so nothing waits on the way out; the new
-  //      page holds back until its content is drawn, then comes in over --t-2 with --e-out, in one of four ways
-  //      (being tried, kept in 'dotany.motion'): fade, lift (rises opening, settles going back), zoom (grows in
-  //      opening, shrinks in going back) or slide (from the right opening, from the left going back). Each page is its
-  //      own document: what shows between them is the page colour, set on <html> here and on the web view itself,
-  //      never the engine's white. The chosen appearance is set at the top of this file, before anything is drawn, and
+  // ---- from page to page. Leaving, the page fades out over --t-1; then the next one comes in. Each page is its own
+  //      document: what shows between them is the page colour, set on <html> here and on the web view itself, never
+  //      the engine's white. The chosen appearance is set at the top of this file, before anything is drawn, and
   //      nothing eases its colours while a page first appears: only a later change of appearance does. This works the
-  //      same in every web view (WebKit on iOS 17 has no transitions between documents). With reduced motion, nothing
-  //      moves ----
-  const WAY = 'dotany.way', MOTION = 'dotany.motion';
-  const MOTIONS = ['fade', 'lift', 'zoom', 'slide'];
+  //      same in every web view (WebKit on iOS 17 has no transitions between documents).
+  //
+  //      Every page builds its frame first and fills it once the file is read, marking its .phone `still` until then.
+  //      A file's page shows its top bar at once, so going back is always in reach, and covers the rest with a small
+  //      blank page that writes itself line by line while the file is read. When the page is ready the small page
+  //      grows into it and fades over --t-3 as the content shows through. It always stays at least --t-2 + --t-1, so
+  //      it never flickers. Other pages (the list) stay hidden until drawn, then fade in over --t-2.
+  //      With reduced motion nothing moves: pages simply appear once drawn ----
+  const WAY = 'dotany.way';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let way = null, motion = 'zoom';
-  try {
-    way = sessionStorage.getItem(WAY); sessionStorage.removeItem(WAY);
-    const m = localStorage.getItem(MOTION); if (MOTIONS.includes(m)) motion = m;
-  } catch { /* no storage: no motion */ }
+  let way = null;
+  try { way = sessionStorage.getItem(WAY); sessionStorage.removeItem(WAY); } catch { /* no storage: no motion */ }
   const html = document.documentElement;
   if (still || (way !== 'open' && way !== 'back')) way = null;
-  // every page is hidden until its content is drawn, however it was reached; only one reached from another page moves
+  const filePage = !still && /\/view\/[^/]+\.html$/.test(location.pathname);
+  // every page is hidden until there is something worth showing
   html.classList.add('way-wait');
-  if (way) html.classList.add('way-' + motion);
   const wayCss = document.createElement('style');
   wayCss.textContent = `
 html { background: var(--bg); }
 html:not(.way-settled) body { transition: none !important; }
 .way-wait body { opacity: 0; }
-.way-in-open body, .way-in-back body { animation: none var(--t-2) var(--e-out) both; transform-origin: 50% 50vh; }
-.way-fade:is(.way-in-open, .way-in-back) body { animation-name: way-fade; }
-.way-lift.way-in-open body { animation-name: way-rise; }
-.way-lift.way-in-back body { animation-name: way-settle; }
-.way-zoom.way-in-open body { animation-name: way-grow; }
-.way-zoom.way-in-back body { animation-name: way-shrink; }
-.way-slide.way-in-open body { animation-name: way-from-right; }
-.way-slide.way-in-back body { animation-name: way-from-left; }
+.way-in body { animation: way-fade var(--t-2) var(--e-out) both; }
+.way-in.way-file body { animation-duration: var(--t-1); }
+.way-out body { animation: way-gone var(--t-1) var(--e-out) both; }
 @keyframes way-fade { from { opacity: 0; } }
-@keyframes way-rise { from { opacity: 0; transform: translateY(16px); } }
-@keyframes way-settle { from { opacity: 0; transform: translateY(-16px); } }
-@keyframes way-grow { from { opacity: 0; transform: scale(.96); } }
-@keyframes way-shrink { from { opacity: 0; transform: scale(1.04); } }
-@keyframes way-from-right { from { opacity: 0; transform: translateX(16px); } }
-@keyframes way-from-left { from { opacity: 0; transform: translateX(-16px); } }`;
+@keyframes way-gone { to { opacity: 0; } }
+.way-load { position: absolute; z-index: 100; left: 0; right: 0; bottom: 0; top: calc(var(--safe-t, 0px) + 48px);
+  display: grid; place-items: center; padding-bottom: 48px; background: var(--bg); pointer-events: none; }
+.way-load i { position: relative; box-sizing: border-box; width: 148px; height: 194px; padding: 22px 18px; display: grid;
+  align-content: start; gap: 10px; border-radius: 12px; background: var(--tool);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 18px 36px -18px color-mix(in srgb, #000 40%, transparent);
+  animation: way-sheet var(--t-1) var(--e-out) both; }
+.way-load b, .way-load s { display: block; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--text) 26%, var(--bg));
+  transform-origin: 0 50%; transform: scaleX(0); text-decoration: none; }
+.way-load b { height: 10px; margin-bottom: 6px; border-radius: 5px; width: 66%; background: var(--text); }
+.way-load u { position: absolute; left: 0; top: 0; width: 2px; height: 13px; margin: -6.5px 0 0 -1px; border-radius: 1px; background: var(--accent); }
+@keyframes way-sheet { from { opacity: 0; transform: scale(.94); } }`;
   document.head.appendChild(wayCss);
   // once the page has been drawn, its colours may ease again (the appearance switch in settings)
   const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => html.classList.add('way-settled')));
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', settle, { once: true }); else settle();
-  {
-    // starts once the page has its content and a frame laid out, so the motion is seen rather than spent loading
-    let begun = false;
-    const begin = () => {
-      if (begun) return;
-      begun = true;
-      html.classList.remove('way-wait');
-      if (way) html.classList.add('way-in-' + way);
+
+  // the small page writing itself, one line every 260 ms with the caret at its tip, then clearing and starting again
+  function writeOn(sheet) {
+    const lines = [...sheet.querySelectorAll('b, s')], caret = sheet.querySelector('u');
+    const per = 260, hold = 520, clear = 240, total = lines.length * per + hold + clear;
+    const ease = (x) => 1 - Math.pow(1 - x, 2.2);
+    let t0 = 0, raf = 0;
+    const step = (now) => {
+      if (!t0) t0 = now;
+      const t = (now - t0) % total, k = Math.floor(t / per), gone = t > lines.length * per + hold;
+      lines.forEach((l, i) => {
+        l.style.transform = `scaleX(${i < k ? 1 : i === k ? ease((t - i * per) / per) : 0})`;
+        l.style.opacity = gone ? String(1 - (t - lines.length * per - hold) / clear) : '1';
+      });
+      const at = Math.min(k, lines.length - 1), l = lines[at], p = k >= lines.length ? 1 : ease((t - at * per) / per);
+      caret.style.left = l.offsetLeft + l.offsetWidth * p + 'px';
+      caret.style.top = l.offsetTop + l.offsetHeight / 2 + 'px';
+      caret.style.opacity = gone || (k >= lines.length && Math.floor(now / 530) % 2) ? '0' : '1';
+      raf = requestAnimationFrame(step);
     };
-    // every page builds its frame first and fills it once the file is read; it marks its .phone `still` until then.
-    // Coming in before that would bring in the empty frame, with the content popping in after the motion
-    const ready = () => requestAnimationFrame(begin);
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }
+
+  {
+    let shown = false, done = false, load = null, stop = null, since = 0;
+    const show = () => {
+      if (shown) return;
+      shown = true;
+      html.classList.remove('way-wait');
+      if (way || load) html.classList.add('way-in');
+    };
+    // the page is ready: the small page grows into it, or the page simply comes in
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (!load) { requestAnimationFrame(show); return; }
+      const wait = Math.max(0, since + 380 - performance.now());
+      setTimeout(() => {
+        if (stop) stop();
+        const sheet = load.firstElementChild, ease = 'cubic-bezier(.2,.7,.2,1)';
+        sheet.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(2.5, 3.6)' }], { duration: 420, easing: ease, fill: 'forwards' });
+        load.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, delay: 120, easing: ease, fill: 'forwards' })
+          .finished.then(() => load.remove(), () => load.remove());
+      }, wait);
+    };
     const watch = () => {
       const phone = document.querySelector('.phone');
-      if (!phone || !phone.classList.contains('still')) { ready(); return; }
-      const seen = new MutationObserver(() => { if (!phone.classList.contains('still')) { seen.disconnect(); ready(); } });
+      if (!phone || !phone.classList.contains('still')) { finish(); return; }
+      if (filePage) {
+        load = document.createElement('div');
+        load.className = 'way-load';
+        load.setAttribute('aria-hidden', 'true');
+        load.innerHTML = `<i><b></b>${[100, 93, 100, 86, 97, 70, 100, 42].map((w) => `<s style="width:${w}%"></s>`).join('')}<u></u></i>`;
+        phone.appendChild(load);
+        html.classList.add('way-file');
+        requestAnimationFrame(() => { since = performance.now(); show(); stop = writeOn(load.firstElementChild); });
+      }
+      const seen = new MutationObserver(() => { if (!phone.classList.contains('still')) { seen.disconnect(); finish(); } });
       seen.observe(phone, { attributes: true, attributeFilter: ['class'] });
     };
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', watch, { once: true }); else watch();
-    // a large file can take a while to read: past a second and a half the page comes in as it is, so going back is
-    // never out of reach (this also covers the app being in the background, when frames don't come)
-    setTimeout(begin, 1500);
+    // a page that is not a file's page and takes long comes in as it is after a second and a half (this also covers
+    // the app being in the background, when frames don't come); a file's page keeps writing until the file is read,
+    // and gives up after fifteen seconds
+    setTimeout(() => { if (!load) show(); }, 1500);
+    setTimeout(finish, 15000);
   }
   addEventListener('animationend', (e) => {
-    if (e.target === document.body && /^way-/.test(e.animationName)) html.classList.remove('way-in-open', 'way-in-back');
+    if (e.target === document.body && e.animationName === 'way-fade') html.classList.remove('way-in', 'way-file');
   });
 
   let leaving = false;
@@ -239,16 +284,12 @@ html:not(.way-settled) body { transition: none !important; }
     if (leaving) return;
     leaving = true;
     try { sessionStorage.setItem(WAY, w); } catch { /* the next page simply appears */ }
-    location.href = url;
+    if (still) { location.href = url; return; }
+    html.classList.add('way-out');
+    setTimeout(() => { location.href = url; }, 140);
   }
-  // a page shown again from the engine's back-forward cache can be left again
-  addEventListener('pageshow', (e) => { if (e.persisted) leaving = false; });
-  const motionNow = () => motion;
-  function setMotion(m) {
-    if (!MOTIONS.includes(m)) return;
-    motion = m;
-    try { localStorage.setItem(MOTION, m); } catch { /* this time only */ }
-  }
+  // a page shown again from the engine's back-forward cache can be seen and left again
+  addEventListener('pageshow', (e) => { if (e.persisted) { leaving = false; html.classList.remove('way-out'); } });
 
   // opens a file in the page of its kind
   function open(path, name, extra = {}) {
@@ -365,7 +406,7 @@ html:not(.way-settled) body { transition: none !important; }
   window.DotAny = {
     inApp, ios, file, KINDS, extOf, kindOf, url, readBytes, readText, decode, writeText, writeBytes, writePdf, readWord, writeWord, version, rename, remove, exists,
     folders, pickFolder, removeFolder, listFolders, copyOf, openUri, takeIncoming,
-    recent, remember, forget, open, back, MOTIONS, motionNow, setMotion, share, saveTo, saveToPhotos, pickFile, haptic, soundOn, dir, inbox, newDocument, sibling, info,
+    recent, remember, forget, open, back, share, saveTo, saveToPhotos, pickFile, haptic, soundOn, dir, inbox, newDocument, sibling, info,
     bars, setBack: (fn) => { onBack = fn; },
   };
 })();
