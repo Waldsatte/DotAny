@@ -45,6 +45,8 @@
 
   const url = (path) => (inApp ? tauri.core.convertFileSrc(path) : path);
   const invoke = (cmd, args) => (inApp ? tauri.core.invoke(cmd, args) : Promise.resolve(null));
+  // the app's version as the installed package reports it (outside the app there is none)
+  const version = () => invoke('plugin:app|version').catch(() => null);
 
   async function readBytes(path = file && file.path) {
     const r = await fetch(url(path));
@@ -133,10 +135,10 @@
     try { return JSON.parse(android.openUri(uri, name)); } catch { return null; }
   }
   // opens a file from a chosen folder
-  async function openUri(uri, name, folder) {
+  async function openUri(uri, name, folder, from) {
     const f = await copyOf(uri, name);
     if (!f) return false;
-    open(f.path, f.name, { size: f.size, folder, uri });
+    open(f.path, f.name, { size: f.size, folder, uri, from });
     return true;
   }
   // files opened with DotAny from another app, or shared to it, that no page has taken yet: [{ path, name, size }]
@@ -159,64 +161,157 @@
     if (e) { e.time = Date.now(); saveRecent([e, ...list.filter((x) => x !== e)]); }
   }
 
-  // ---- from page to page, as the settings pages change (motion.md: the old page fades out in 160ms, the new one comes in
-  //      over 320ms from the way it is going). Opening a file, the list drifts left as it fades and the file comes in
-  //      from the right; going back, the other way round. Each page is its own document, so the old one is gone before
-  //      the new one is drawn: what shows between them is the page colour, set on <html> here and on the web view
-  //      itself, never the engine's white. The chosen appearance is set at the top of this file, before anything is
-  //      drawn, and nothing eases its colours while a page first appears: only a later change of appearance does.
-  //      This works the same in every web view (WebKit on iOS 17 has no transitions between documents). With reduced
-  //      motion, nothing moves ----
-  const WAY = 'dotany.way';
+  // ---- from page to page. The file's name leads: opening a file from the list, everything but its name fades
+  //      (--t-1), the name stays where it was while the next page loads, then flies up into the top bar and grows into
+  //      the page's title (--t-3) as the page rises in under it (--t-2, after --t-1). Going back, the title flies down
+  //      into its row and the list settles in from above. Without a name to carry (a file picked from the system, a new
+  //      document), the old page fades and the new one rises or settles the same way.
+  //      Each page is its own document, so the old one is gone before the new one is drawn: the name crosses over as a
+  //      copy laid on <html>, outside <body>, so the page can fade without it. What shows between pages is the page
+  //      colour, set on <html> here and on the web view itself, never the engine's white. The chosen appearance is set
+  //      at the top of this file, before anything is drawn, and nothing eases its colours while a page first appears:
+  //      only a later change of appearance does. This works the same in every web view (WebKit on iOS 17 has no
+  //      transitions between documents). With reduced motion, nothing moves ----
+  const WAY = 'dotany.way', NAME = 'dotany.name';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let way = null;
-  try { way = sessionStorage.getItem(WAY); sessionStorage.removeItem(WAY); } catch { /* no storage: no motion */ }
+  let way = null, came = null;
+  try {
+    way = sessionStorage.getItem(WAY); came = JSON.parse(sessionStorage.getItem(NAME) || 'null');
+    sessionStorage.removeItem(WAY); sessionStorage.removeItem(NAME);
+  } catch { /* no storage: no motion */ }
   const html = document.documentElement;
-  if (!still && (way === 'open' || way === 'back')) html.classList.add('way-in-' + way);
+  if (still || (way !== 'open' && way !== 'back')) way = null;
+  if (!way) came = null;
+  if (way) html.classList.add(came ? 'way-hold' : 'way-in-' + way);
   const wayCss = document.createElement('style');
   wayCss.textContent = `
 html { background: var(--bg); }
 html:not(.way-settled) body { transition: none !important; }
-.way-in-open body { animation: way-from-right 320ms var(--e-out) both; }
-.way-in-back body { animation: way-from-left 320ms var(--e-out) both; }
-.way-out-open body { animation: way-to-left 160ms var(--e-out) both; pointer-events: none; }
-.way-out-back body { animation: way-to-right 160ms var(--e-out) both; pointer-events: none; }
-@keyframes way-from-right { from { opacity: 0; transform: translateX(16px); } }
-@keyframes way-from-left { from { opacity: 0; transform: translateX(-16px); } }
-@keyframes way-to-left { to { opacity: 0; transform: translateX(-16px); } }
-@keyframes way-to-right { to { opacity: 0; transform: translateX(16px); } }
-@media (prefers-reduced-motion: reduce) { .way-in-open body, .way-in-back body, .way-out-open body, .way-out-back body { animation: none; } }`;
+.way-hold body { opacity: 0; }
+.way-in-open body { animation: way-rise var(--t-2) var(--e-out) both; }
+.way-in-back body { animation: way-settle var(--t-2) var(--e-out) both; }
+.way-led body { animation-delay: var(--t-1); }
+.way-out body { animation: way-fade var(--t-1) var(--e-out) both; pointer-events: none; }
+.way-name { position: fixed; z-index: 2147483647; margin: 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transform-origin: 0 50%; pointer-events: none; }
+@keyframes way-rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes way-settle { from { opacity: 0; transform: translateY(-16px); } }
+@keyframes way-fade { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .way-in-open body, .way-in-back body, .way-out body { animation: none; } .way-hold body { opacity: 1; } }`;
   document.head.appendChild(wayCss);
   // once the page has been drawn, its colours may ease again (the appearance switch in settings)
   const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => html.classList.add('way-settled')));
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', settle, { once: true }); else settle();
   addEventListener('animationend', (e) => {
-    if (e.target === document.body && /^way-from/.test(e.animationName)) html.classList.remove('way-in-open', 'way-in-back');
+    if (e.target === document.body && /^way-(rise|settle)/.test(e.animationName)) html.classList.remove('way-in-open', 'way-in-back', 'way-led');
   });
+  const token = (v) => getComputedStyle(html).getPropertyValue(v).trim();
+  const ms = (v) => parseFloat(token(v)) || 0;
+
+  // a copy of a name, drawn where the name was, in the type it was set in
+  function nameCopy(n) {
+    const g = document.createElement('div');
+    g.className = 'way-name';
+    g.textContent = n.text;
+    Object.assign(g.style, {
+      left: n.x + 'px', top: n.y + 'px', width: n.w + 'px', height: n.h + 'px', lineHeight: n.h + 'px',
+      fontFamily: n.family, fontSize: n.size + 'px', fontWeight: n.weight, letterSpacing: n.spacing, color: n.color,
+    });
+    html.appendChild(g);
+    return g;
+  }
+  function measure(el) {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return { text: el.textContent, x: r.left, y: r.top, w: r.width, h: r.height, family: cs.fontFamily, size: parseFloat(cs.fontSize),
+      weight: cs.fontWeight, spacing: cs.letterSpacing, color: cs.color };
+  }
+  // the name on this page that the carried one lands on: a file page's title, or the file's row in the list
+  function landing() {
+    const all = way === 'open'
+      ? document.querySelectorAll('.top .fchip .name, .vtop .fchip .name, .fchip .name')
+      : document.querySelectorAll('[data-name-of]');
+    for (const el of all) {
+      if (way === 'back' && el.dataset.nameOf !== came.path) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.bottom > 0 && r.top < innerHeight && el.textContent) return el;
+    }
+    return null;
+  }
+  if (came) {
+    const g = nameCopy(came);
+    const start = performance.now();
+    const show = (led) => {
+      html.classList.remove('way-hold');
+      html.classList.add('way-in-' + way);
+      if (led) html.classList.add('way-led');
+    };
+    const fly = () => {
+      const to = landing();
+      if (!to) {
+        // the page may still be filling in its name or its list; past --t-2 the name fades where it is
+        if (performance.now() - start < ms('--t-2')) { requestAnimationFrame(fly); return; }
+        show(false);
+        g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms('--t-1'), easing: token('--e-out'), fill: 'forwards' }).onfinish = () => g.remove();
+        return;
+      }
+      const n = measure(to), k = n.size / came.size;
+      const dx = n.x - came.x, dy = n.y + n.h / 2 - (came.y + came.h / 2);
+      to.style.visibility = 'hidden';
+      show(true);
+      g.animate([
+        { transform: 'none', width: came.w + 'px', color: came.color },
+        { transform: `translate(${dx}px, ${dy}px) scale(${k})`, width: n.w / k + 'px', color: n.color },
+      ], { duration: ms('--t-3'), easing: token('--e-out'), fill: 'forwards' }).onfinish = () => {
+        // the page's own name takes over in place
+        to.style.visibility = '';
+        const t = { duration: ms('--t-1'), easing: token('--e-out') };
+        to.animate([{ opacity: 0 }, { opacity: 1 }], t);
+        g.animate([{ opacity: 1 }, { opacity: 0 }], { ...t, fill: 'forwards' }).onfinish = () => g.remove();
+      };
+    };
+    const ready = () => requestAnimationFrame(fly);
+    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
+    // frames don't come while the app is in the background: the page never stays hidden waiting for them
+    setTimeout(() => { if (html.classList.contains('way-hold')) { g.remove(); show(false); } }, 1000);
+  }
+
   let leaving = false;
-  function go(url, w) {
+  // `from` is the name to carry over: the row's name opening a file, the title going back
+  function go(url, w, from) {
     if (leaving) return;
     leaving = true;
     try { sessionStorage.setItem(WAY, w); } catch { /* the next page simply appears */ }
     if (still) { location.href = url; return; }
-    html.classList.remove('way-in-open', 'way-in-back');
-    html.classList.add('way-out-' + w);
-    setTimeout(() => { location.href = url; }, 160);
+    html.classList.remove('way-in-open', 'way-in-back', 'way-led', 'way-hold');
+    if (from && from.getBoundingClientRect().width > 0) {
+      const n = { ...measure(from), path: w === 'back' ? file && file.path : null };
+      try { sessionStorage.setItem(NAME, JSON.stringify(n)); } catch { /* no name to carry */ }
+      nameCopy(n).dataset.left = '';
+      from.style.visibility = 'hidden';
+      from.dataset.wayHidden = '';
+    }
+    html.classList.add('way-out');
+    setTimeout(() => { location.href = url; }, ms('--t-1'));
   }
   // a page shown again from the engine's back-forward cache comes back as it was before it left
   addEventListener('pageshow', (e) => {
     if (!e.persisted) return;
     leaving = false;
-    html.classList.remove('way-out-open', 'way-out-back');
+    html.classList.remove('way-out');
+    document.querySelectorAll('.way-name[data-left]').forEach((g) => g.remove());
+    document.querySelectorAll('[data-way-hidden]').forEach((el) => { el.style.visibility = ''; delete el.dataset.wayHidden; });
   });
 
-  // opens a file in the page of its kind
+  // opens a file in the page of its kind; `extra.from` is the name that was tapped, which leads the way
   function open(path, name, extra = {}) {
     name = name || path.split(/[\\/]/).pop();
     remember({ path, name, folder: extra.folder || (/[\\/]Inbox[\\/]/.test(path) ? '下载' : 'DotAny'), size: extra.size || 0, uri: extra.uri });
-    go(`${root}view/${kindOf(name)}.html?p=${encodeURIComponent(path)}&n=${encodeURIComponent(name)}`, 'open');
+    go(`${root}view/${kindOf(name)}.html?p=${encodeURIComponent(path)}&n=${encodeURIComponent(name)}`, 'open', extra.from);
   }
-  const back = () => go(root + 'index.html', 'back');
+  // back to Recent, the file's name going home to its row
+  const back = () => {
+    const title = [...document.querySelectorAll('.top .fchip .name, .vtop .fchip .name')].find((el) => el.getBoundingClientRect().width > 0);
+    go(root + 'index.html', 'back', title);
+  };
 
   // renames the open file, or another one (a picture swiped to, the song now playing) when its path is given
   async function rename(newName, path = file && file.path) {
@@ -323,7 +418,7 @@ html:not(.way-settled) body { transition: none !important; }
   };
 
   window.DotAny = {
-    inApp, ios, file, KINDS, extOf, kindOf, url, readBytes, readText, decode, writeText, writeBytes, writePdf, readWord, writeWord, rename, remove, exists,
+    inApp, ios, file, KINDS, extOf, kindOf, url, readBytes, readText, decode, writeText, writeBytes, writePdf, readWord, writeWord, version, rename, remove, exists,
     folders, pickFolder, removeFolder, listFolders, copyOf, openUri, takeIncoming,
     recent, remember, forget, open, back, share, saveTo, saveToPhotos, pickFile, haptic, soundOn, dir, inbox, newDocument, sibling, info,
     bars, setBack: (fn) => { onBack = fn; },

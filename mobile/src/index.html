@@ -790,6 +790,8 @@ function makePhone(start) {
     const when = f.gone || !f.w ? '' : `<span class="when">${whenOf(f)}</span>`;
     const inner = el('div', 'in', `<span class="ic">${leadOf(f)}</span><span class="nm"><b>${mark(f.n)}</b><small>${metaOf(f)}</small></span>${when}`);
     inner.setAttribute('role', 'button'); inner.tabIndex = 0;
+    const nm = inner.querySelector('.nm b');
+    if (f.path) nm.dataset.nameOf = f.path;
     inner.setAttribute('aria-label', `${f.n}，${f.gone ? NEW.gone : [f.x, f.w, f.s].join(' · ')}`);
     row.appendChild(inner);
     if (f.gone) { const rm = btn('tb lab', NEW.remove); tap(rm, () => removeFile(f, fr)); row.appendChild(rm); }
@@ -833,7 +835,7 @@ function makePhone(start) {
       if (held) { held = false; return; }
       if (openRow) { closeRow(); return; }
       if (f.gone) return;
-      playTik(); if (f.path) DotAny.open(f.path, f.name); else DotAny.openUri(f.uri, f.name, f.folder);
+      playTik(); if (f.path) DotAny.open(f.path, f.name, { from: nm }); else DotAny.openUri(f.uri, f.name, f.folder, nm);
     });
     inner.addEventListener('keydown', (e) => { if (e.key === 'Enter') inner.click(); });
     return fr;
@@ -953,7 +955,9 @@ function makePhone(start) {
     });
     g3.appendChild(srow(`${ICON.plus}<span class="nm"><b>${NEW.chooseFolder}</b></span>`, () => chooseDownloads(), 'lead'));
     const g5 = grp(NEW.about);
-    g5.append(srow(`<span class="lic">${ICON.info}</span><span class="nm"><b>${NEW.version}</b></span><span class="v">0.1</span>`, null, 'lead'));
+    const ver = srow(`<span class="lic">${ICON.info}</span><span class="nm"><b>${NEW.version}</b></span><span class="v"></span>`, null, 'lead');
+    g5.append(ver);
+    DotAny.version().then((v) => { ver.querySelector('.v').textContent = v || '—'; });
   }
   function markLook() {
     const v = root.dataset.theme || 'system';
