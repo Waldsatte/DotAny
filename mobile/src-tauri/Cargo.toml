@@ -24,6 +24,8 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std", "o
 subsetter = { version = "0.2", features = ["variable-fonts"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 dotany-base-lite = { path = "../base-lite" }
+# Word files read and written by the same library as Text on the desktop
+dotany-words = { path = "../../shared/words" }
 
 [profile.release]
 codegen-units = 1

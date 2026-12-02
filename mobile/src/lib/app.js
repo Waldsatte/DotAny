@@ -89,6 +89,20 @@
     touch(path);
   }
 
+  // A Word file as the desktop's Text reads it: its blocks (paragraphs, pictures, tables and what can only be kept) and
+  // its pictures as data URLs. Rejects with "not docx" when the bytes aren't a Word package
+  async function readWord(session, path = file && file.path) {
+    return invoke('word_open', { path, session });
+  }
+  // The blocks written back by the same library: a block given back unchanged keeps the file's own bytes. Answers the
+  // numbers new lists were given, as [key, number] pairs
+  async function writeWord(blocks, session, path = file && file.path) {
+    const assigned = await invoke('word_save', { path, session, blocks });
+    await syncBack(path);
+    touch(path);
+    return assigned;
+  }
+
   // ---- folders chosen to show on Recent ----
   // on iPhone the list is also kept here, so that it can be read at once as on Android
   const FOLDERS = 'dotany.folders';
@@ -309,7 +323,7 @@ html:not(.way-settled) body { transition: none !important; }
   };
 
   window.DotAny = {
-    inApp, ios, file, KINDS, extOf, kindOf, url, readBytes, readText, decode, writeText, writeBytes, writePdf, rename, remove, exists,
+    inApp, ios, file, KINDS, extOf, kindOf, url, readBytes, readText, decode, writeText, writeBytes, writePdf, readWord, writeWord, rename, remove, exists,
     folders, pickFolder, removeFolder, listFolders, copyOf, openUri, takeIncoming,
     recent, remember, forget, open, back, share, saveTo, saveToPhotos, pickFile, haptic, soundOn, dir, inbox, newDocument, sibling, info,
     bars, setBack: (fn) => { onBack = fn; },

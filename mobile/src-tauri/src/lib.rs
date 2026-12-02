@@ -6,6 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 mod pdf;
+mod word;
 // The PDF tool's writer and what it uses, the same files as the desktop's
 #[path = "../../../pdf/src-tauri/src/embed.rs"]
 #[allow(dead_code)]
@@ -131,7 +132,7 @@ fn decode_base64(s: &str) -> Option<Vec<u8>> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dotany::init())
-        .invoke_handler(tauri::generate_handler![write_text, write_base64, rename_file, delete_file, new_document, file_info, pdf::pdf_save])
+        .invoke_handler(tauri::generate_handler![write_text, write_base64, rename_file, delete_file, new_document, file_info, pdf::pdf_save, word::word_open, word::word_save])
         .run(tauri::generate_context!())
         .expect("error while running DotAny");
 }

@@ -168,6 +168,15 @@ svg.i .dt { stroke-width: 3; }
 .doc code { font-family: "JetBrains Mono", ui-monospace, Consolas, "Noto Sans SC", monospace; font-size: 14px; }
 .doc a { color: inherit; text-decoration: underline; text-decoration-color: var(--muted); }
 .doc li > ul, .doc li > ol { margin: .3em 0 0; }
+.doc .wi { font-style: italic; }
+.doc .wu { text-decoration: underline; text-decoration-color: var(--muted); }
+.doc .wlock { margin: 0 0 .85em; color: var(--muted); white-space: pre-wrap; min-height: 1em; -webkit-user-select: none; user-select: none; }
+.doc .wlock.h1, .doc .wlock.h2, .doc .wlock.h3 { font-family: var(--font-display); font-weight: 700; margin: 0; }
+.doc .wlock.h1 { font-size: 40px; line-height: 1.12; padding: 4px 0 18px; }
+.doc .wlock.h2 { font-size: 26px; line-height: 1.28; padding: 26px 0 10px; }
+.doc .wlock.h3 { font-size: 20px; line-height: 1.38; padding: 16px 0 6px; }
+.doc .wrows td { border: 1px solid var(--tool); padding: 9px 12px; }
+.doc .wtab { -webkit-user-select: none; user-select: none; }
 /* the read-only notice: a small card out of the dock, words and two answers */
 .ro p { margin: 4px 4px 14px; font-size: 13px; line-height: 1.6; color: var(--body); text-wrap: pretty; }
 .ro .dlg-foot { margin-top: 0; }
@@ -478,11 +487,15 @@ return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfa
 // shown as their own words and written back a moment after the typing stops; Word, OpenDocument and RTF are shown for
 // reading. Everything here runs in the phone's web view with no server: files come and go through DotAny (../lib/app.js).
 //
-// LIMIT: .docx, .odt and .rtf open for reading only: their words are shown, but this page cannot write those formats back without losing what it does not show (styles, comments, layout).
+// LIMIT: .odt and .rtf open for reading only: their words are shown, but this page cannot write those formats back without losing what it does not show (styles, comments, layout).
+// LIMIT: a .docx is written back in the app (by the same library as Text on the desktop): paragraphs, headings, bold, bulleted and numbered lists and pictures can be changed; a paragraph not touched keeps the file's own bytes. In a plain browser it is read only.
+// LIMIT: in a .docx, tables and what the library keeps without showing (tracked changes, text boxes, fields, comments' own text) are shown but can't be changed; a tap on one says so. A kept block deleted by the keyboard comes back at its place on the next save.
+// LIMIT: in a .docx, italic and underline are shown; a run's size, colour and other properties are not shown but stay in the file. A heading of level 4 to 6 shows as level 3.
+// LIMIT: a .docx the library opens read only (a layout it can't promise to keep) stays read only here; its Word copy from save as is the simple one below, which can be edited.
+// LIMIT: a picture put into a .docx goes into the file itself (PNG or GIF as they are, anything else as JPEG), not beside it.
 // LIMIT: .doc (the old binary Word format) cannot be read in a browser engine; the page says 暂不支持该文件格式。
 // LIMIT: an .rtf is shown as plain paragraphs: its control words are dropped, with bold, colours, tables and pictures.
-// LIMIT: a .docx or .odt shows paragraphs, headings by style, bold, lists, simple tables and embedded PNG/JPEG/GIF pictures; text boxes, footnotes, comments and EMF/WMF drawings are left out.
-// LIMIT: the read-only notice offers 另存为 Word, but a .docx opens read-only here too: the copy can be edited in Word, not on this page.
+// LIMIT: an .odt (and a .docx in a plain browser) shows paragraphs, headings by style, bold, lists, simple tables and embedded PNG/JPEG/GIF pictures; text boxes, footnotes, comments and EMF/WMF drawings are left out.
 // LIMIT: save as PDF is left out: a browser engine has no way to lay out and write a PDF without a library.
 // LIMIT: Markdown blocks the page cannot edit as rich text (quotes, HTML, rules, front matter, indented code) are shown and edited as their own Markdown source; tables are shown but not editable; reference-style links stay as written.
 // LIMIT: a Word copy made by save as is simple: headings, paragraphs, bold, lists as bulleted or numbered lines, tables and PNG/JPEG/GIF pictures.
@@ -544,7 +557,7 @@ const FORMATS = [
   { ext: '.txt', label: '纯文本', warn: '仅导出纯文字内容，图片、表格及所有排版样式将被移除。' },
   { ext: '.html', label: '网页（HTML）', warn: '导出为标准网页文件，实际排版可能因浏览器而异。' },
 ];
-const NEW = { readOnly: '当前格式仅支持阅览，如需修改请另存为 Word 文档（.docx）。', ok: '知道了', oldWord: '可编辑的新文档，原文件不变。', album: '相册', camera: '拍照', send: '分享…', saveTo: '保存至…', unsupported: '暂不支持该文件格式。' };
+const NEW = { readOnly: '当前格式仅支持阅览，如需修改请另存为 Word 文档（.docx）。', wordReadOnly: '为保护原始排版数据，当前以只读模式打开。你可以另存为副本以进行编辑。', wordPartial: '文档包含修订记录、批注、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。', picture: '图像', notShown: '暂不支持渲染的元素', ok: '知道了', oldWord: '可编辑的新文档，原文件不变。', album: '相册', camera: '拍照', send: '分享…', saveTo: '保存至…', unsupported: '暂不支持该文件格式。' };
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
@@ -1289,6 +1302,196 @@ function readRtf(buf) {
 }
 
 // ===================================================================================================================
+// Word, written back (in the app only). The file is read by the same library as Text on the desktop, into blocks:
+// paragraphs (with their runs), pictures, tables and locked blocks (what it keeps without showing). Here a paragraph
+// becomes the page's own element and remembers what it doesn't show (data-p); a run's properties beyond bold ride on a
+// span (data-r); a picture, a table or a locked block is one element holding its whole block (data-b). On saving the
+// page is read back into blocks: a paragraph that comes back as it went in is written as the file's own bytes.
+// ===================================================================================================================
+let word = null; // { session, edit, order, locked } while a .docx is shown from the library
+const RUN_KEYS = ['b', 'i', 'u', 'sz', 'color', 'extra'];
+function wordRunsHtml(runs) {
+  let h = '';
+  for (const r of runs || []) {
+    let x = esc(r.t).replace(/\n/g, '<br>');
+    if (r.b) x = `<strong>${x}</strong>`;
+    const rest = {};
+    for (const k of RUN_KEYS.slice(1)) if (r[k] != null && r[k] !== false) rest[k] = r[k];
+    if (Object.keys(rest).length) x = `<span class="wr${rest.i ? ' wi' : ''}${rest.u ? ' wu' : ''}" data-r="${esc(JSON.stringify(rest))}">${x}</span>`;
+    h += x;
+  }
+  // a line break at the very end shows only with one more after it; reading back takes that one off again
+  if (!h || /<br>(<\/strong>)?(<\/span>)?$/.test(h)) h += '<br>';
+  return h;
+}
+const headTag = (p) => (p.style && /^h\d$/.test(p.style) ? 'h' + Math.min(3, +p.style[1]) : 'p');
+function wordParaEl(p, tag) {
+  const e = document.createElement(tag), { runs, type, ...rest } = p;
+  e.dataset.p = JSON.stringify(rest);
+  e.innerHTML = wordRunsHtml(runs);
+  return e;
+}
+// list paragraphs nest by level; a change of kind or number starts another list at that level (as on the desktop)
+function wordNest(paras, i, level, into) {
+  while (i < paras.length && paras[i].list.level >= level) {
+    const head = paras[i].list, l = document.createElement(head.kind === 'bullet' ? 'ul' : 'ol');
+    if (head.num != null) { l.dataset.num = head.num; l.dataset.kind = head.kind; }
+    while (i < paras.length && paras[i].list.level >= level && (paras[i].list.level > level || (paras[i].list.kind === head.kind && paras[i].list.num === head.num))) {
+      const li = wordParaEl(paras[i++], 'li');
+      l.appendChild(li);
+      if (i < paras.length && paras[i].list.level > level) i = wordNest(paras, i, level + 1, li);
+    }
+    into.appendChild(l);
+  }
+  return i;
+}
+const cellText = (c) => c.paras.map((p) => esc((p.runs || []).map((r) => r.t).join('')).replace(/\n/g, '<br>')).join('<br>');
+function wordBlockEl(b, pics) {
+  if (b.type === 'para') return wordParaEl(b, headTag(b));
+  const box = (cls, html) => { const e = el('div', cls, html); e.contentEditable = 'false'; e.dataset.b = JSON.stringify(b); return e; };
+  if (b.type === 'image') {
+    const src = b.src || (b.rel && pics[b.rel]);
+    if (!src) return box('wlock', esc(b.alt || NEW.picture));
+    const im = el('img'); im.src = src; im.alt = b.alt || ''; im.dataset.b = JSON.stringify(b);
+    return im;
+  }
+  if (b.type === 'table') {
+    const rows = b.rows.map((r) => '<tr>' + r.cells.map((c) => { const t = c.head ? 'th' : 'td'; return `<${t}${c.colspan > 1 ? ` colspan="${c.colspan}"` : ''}${c.rowspan > 1 ? ` rowspan="${c.rowspan}"` : ''}>${cellText(c)}</${t}>`; }).join('') + '</tr>').join('');
+    return box('tw wtab', `<table>${rows}</table>`);
+  }
+  if (b.rows && b.rows.length) return box('wlock wrows', `<table>${b.rows.map((r) => '<tr>' + r.map((c) => `<td>${esc(c)}</td>`).join('') + '</tr>').join('')}</table>`);
+  const e = box('wlock' + (b.style && /^h[1-3]$/.test(b.style) ? ' ' + b.style : ''), esc(b.text || (b.kind === 'picture' ? NEW.picture : NEW.notShown)));
+  return e;
+}
+function renderWord(opened) {
+  const frag = document.createDocumentFragment(), bl = opened.blocks, pics = opened.pictures || {};
+  for (let i = 0; i < bl.length;) {
+    if (bl[i].type === 'para' && bl[i].list) {
+      const run = [];
+      while (i < bl.length && bl[i].type === 'para' && bl[i].list) run.push(bl[i++]);
+      wordNest(run, 0, 0, frag);
+      continue;
+    }
+    frag.appendChild(wordBlockEl(bl[i++], pics));
+  }
+  if (!frag.firstChild) frag.appendChild(el('p', null, '<br>'));
+  return frag;
+}
+const ofJson = (t) => { try { return JSON.parse(t); } catch { return null; } };
+// the page as blocks again; `fresh` holds the lists that have no number in the file yet, in the order their keys were given
+function wordBlocks() {
+  const out = [], outTop = [], used = new Set(), elOf = new Map(), fresh = [];
+  let curTop = null;
+  const push = (b) => { if (b.id != null) elOf.set(b.id, curTop); out.push(b); outTop.push(curTop); };
+  const claim = (id) => id != null && !used.has(id) && (used.add(id), true);
+  // one element's words as paragraphs; a picture or a block met inside it comes out as its own block
+  function para(e, tag, list) {
+    const b0 = (e.dataset && ofJson(e.dataset.p || 'null')) || {};
+    let runs = [], made = 0;
+    const add = (t, c) => {
+      const r = { t };
+      for (const k of RUN_KEYS) if (c[k] != null && c[k] !== false) r[k] = c[k];
+      const last = runs[runs.length - 1];
+      if (last && RUN_KEYS.every((k) => last[k] === r[k])) last.t += t; else runs.push(r);
+    };
+    const flush = () => {
+      const last = runs[runs.length - 1];
+      if (last && last.t.endsWith('\n')) { last.t = last.t.slice(0, -1); if (!last.t) runs.pop(); }
+      const p = { type: 'para', runs };
+      // the first paragraph made from the element is that paragraph; one split off it (by Enter, or a picture) is new
+      if (!made && claim(b0.id)) { p.id = b0.id; if (b0.comments) p.comments = b0.comments; }
+      const lv = /^H(\d)$/.exec(tag);
+      if (lv) p.style = +lv[1] === 3 && b0.style && /^h[4-9]$/.test(b0.style) ? b0.style : 'h' + lv[1];
+      if (b0.align) p.align = b0.align;
+      if (b0.line != null) p.line = b0.line;
+      if (b0.ppr) p.ppr = b0.ppr;
+      // a list paragraph keeps the level the file gave it (a level can be skipped there); a new one takes its depth here
+      if (list) p.list = { ...list, ...(b0.list && b0.list.kind === list.kind && Number.isInteger(b0.list.level) ? { level: b0.list.level } : {}) };
+      push(p); runs = []; made++;
+    };
+    const walk = (nodes, c) => {
+      for (const nd of nodes) {
+        if (nd.nodeType === 3) { if (nd.data) add(nd.data, c); continue; }
+        if (nd.nodeType !== 1) continue;
+        const t = nd.tagName;
+        if (t === 'BR') { add('\n', c); continue; }
+        if (t === 'UL' || t === 'OL') continue;
+        if (t === 'IMG' || nd.dataset.b) { if (runs.length) flush(); top(nd, true); continue; }
+        if (/^(P|DIV|H[1-6]|BLOCKQUOTE|PRE|TABLE)$/.test(t)) { if (runs.length) flush(); para(nd, /^H[1-6]$/.test(t) ? t : 'P', list); continue; }
+        const k = { ...c };
+        if (t === 'B' || t === 'STRONG') k.b = true;
+        if (t === 'EM' || t === 'I') k.i = true;
+        if (t === 'U') k.u = true;
+        const fw = nd.style && nd.style.fontWeight;
+        if (fw) k.b = fw === 'bold' || +fw >= 600;
+        if (nd.dataset.r) Object.assign(k, ofJson(nd.dataset.r) || {});
+        walk([...nd.childNodes], k);
+      }
+    };
+    walk(e.nodeType === 1 ? [...e.childNodes] : [e], {});
+    if (runs.length || !made) flush();
+  }
+  function list(l, level) {
+    const kind = l.tagName === 'UL' ? 'bullet' : 'ordered', ref = { kind, level };
+    if (l.dataset.num && l.dataset.kind === kind) ref.num = +l.dataset.num;
+    else { fresh.push(l); ref.new = fresh.length; }
+    for (const li of l.children) {
+      if (li.tagName !== 'LI') { top(li, true); continue; }
+      para(li, 'P', ref);
+      for (const sub of li.children) if (sub.tagName === 'UL' || sub.tagName === 'OL') list(sub, level + 1);
+    }
+  }
+  function top(nd, inner) {
+    if (!inner) curTop = nd;
+    if (nd.nodeType === 3) { if (nd.data.trim()) para(nd, 'P', null); return; }
+    if (nd.nodeType !== 1) return;
+    const t = nd.tagName;
+    if (nd.dataset.b) {
+      const b = ofJson(nd.dataset.b);
+      if (b && (b.id == null || claim(b.id))) push(b);
+      return;
+    }
+    if (t === 'IMG') {
+      // a picture put in here: in the file as it is shown
+      if (/^data:image\/(png|jpeg|gif);/.test(nd.src)) push({ type: 'image', src: nd.src, alt: nd.alt || '', ...(nd.naturalWidth ? { width: nd.naturalWidth, height: nd.naturalHeight } : {}) });
+      return;
+    }
+    if (t === 'UL' || t === 'OL') { list(nd, 0); return; }
+    if (t === 'HR') return;
+    para(nd, /^H[1-6]$/.test(t) ? t : 'P', null);
+  }
+  for (const nd of [...doc.childNodes]) top(nd, false);
+  // a locked block the keyboard took away comes back after the block it followed
+  for (const lb of word.locked) {
+    if (used.has(lb.id)) continue;
+    const k = word.order.indexOf(lb.id);
+    let prev = null;
+    for (let j = k - 1; j >= 0 && prev == null; j--) if (used.has(word.order[j])) prev = word.order[j];
+    const host = prev == null ? null : elOf.get(prev), back = wordBlockEl(lb, {});
+    let at = 0;
+    if (host) { at = outTop.lastIndexOf(host) + 1; host.after(back); } else doc.prepend(back);
+    out.splice(at, 0, lb); outTop.splice(at, 0, back); elOf.set(lb.id, back); used.add(lb.id);
+  }
+  return { blocks: out, fresh };
+}
+async function writeWordOut() {
+  const { blocks, fresh } = wordBlocks();
+  const assigned = await DotAny.writeWord(blocks, word.session);
+  // lists given numbers keep them, so the next save doesn't make new ones
+  for (const [k, n] of assigned || []) { const l = fresh[k - 1]; if (l) { l.dataset.num = n; l.dataset.kind = l.tagName === 'UL' ? 'bullet' : 'ordered'; } }
+}
+// a picture for a Word file: PNG and GIF as they are; anything else drawn again as JPEG, which every Word reads
+async function wordPicture(f) {
+  const asIs = /^image\/(png|gif|jpeg)$/.test(f.type);
+  const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+  if (asIs) return url;
+  const im = new Image(); im.src = url; await im.decode();
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+  c.getContext('2d').drawImage(im, 0, 0);
+  return c.toDataURL('image/jpeg', .9);
+}
+
+// ===================================================================================================================
 // Writing copies for save as: Word and a web page, made from what the page shows
 // ===================================================================================================================
 const xe = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1438,7 +1641,8 @@ const isOld = () => /^(doc|rtf|odt)$/.test(extNow());
 const isLog = () => extNow() === 'log';
 // code, configuration, subtitles and logs: their own lines, in the code face
 const isCode = () => !isMd() && !isPlain() && !isRich();
-const writable = () => readable && !isRich() && !isLog();
+const wordOn = () => !!(word && word.edit);
+const writable = () => readable && (!isRich() || wordOn()) && !isLog();
 
 // ---- the file's name at the top: its dot, its name, and find ----
 const top = el('div', 'top');
@@ -1505,6 +1709,8 @@ phone.appendChild(ro);
 const roOk = btn('btn soft', NEW.ok), roAs = btn('btn primary', '另存为…');
 ro.querySelector('.dlg-foot').append(roOk, roAs);
 roOk.addEventListener('click', () => closeAll());
+// the notice says why the words can't be changed: the format, a Word file kept as it is, or one block of it
+function notice(text, asToo) { ro.querySelector('p').textContent = text; roAs.hidden = !asToo; grow(ro, 54); }
 roAs.addEventListener('click', () => { fmt = 0; openSaveAs(); });
 
 // ---- save as: the family's card; on a phone its last step sends the copy somewhere ----
@@ -1569,13 +1775,13 @@ function openSaveAs() {
   const from = sheetOn ? sheetOn.offsetHeight : 44;
   dlgIn.value = name.replace(/\.[^.]+$/, '');
   // Word keeps a Word file as it is; from anything else it is a new document beside it
-  fmtBtns[0].querySelector('.fmt-d span').textContent = extNow() === 'docx' ? FORMATS[0].warn : NEW.oldWord;
+  fmtBtns[0].querySelector('.fmt-d span').textContent = extNow() === 'docx' && !(word && !word.edit) ? FORMATS[0].warn : NEW.oldWord;
   fitIn(); pickFormat(fmt < 0 ? ownFormat() : fmt, true); grow(dlg, from);
 }
 // the copy in the chosen format, as text or as bytes
 async function convert(i) {
   const ext = FORMATS[i].ext, lines = isPlain() || isCode();
-  if (ext === '.docx') return extNow() === 'docx' ? new Uint8Array(await DotAny.readBytes()) : docxFrom(doc);
+  if (ext === '.docx') return extNow() === 'docx' && !(word && !word.edit) ? new Uint8Array(await DotAny.readBytes()) : docxFrom(doc);
   if (ext === '.md') {
     if (isCode()) return '```' + extNow() + '\n' + linesOf(doc) + '\n```\n';
     return markdownOf(doc);
@@ -1621,8 +1827,8 @@ function setMode(m) {
   phone.classList.toggle('typing', m === 'find' || (m === 'doc' && document.activeElement === doc));
   phone.classList.toggle('finding', m === 'find');
   if (m !== 'doc') phone.classList.remove('away');
-  // headings, lists, bold and pictures are only for Markdown; plain text and code keep undo alone
-  const words = !isMd();
+  // headings, lists, bold and pictures are for Markdown and Word; plain text and code keep undo alone
+  const words = !isMd() && !wordOn();
   [bHead, bList, bBold, sepUndo].forEach((b) => b.classList.toggle('off', words));
   bImg.classList.toggle('gone', words); sepImg.hidden = words;
   picBar.classList.remove('on');
@@ -1728,6 +1934,14 @@ const PIC_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', '
 async function putPicture(f) {
   if (!f) return;
   const two = (n) => String(n).padStart(2, '0'), d = new Date();
+  if (wordOn()) {
+    let src;
+    try { src = await wordPicture(f); } catch { return; }
+    ensureFocus(); typingRun = false; keep();
+    document.execCommand('insertHTML', false, `<img src="${esc(src)}" alt=""><p><br></p>`);
+    changed();
+    return;
+  }
   const ext = PIC_EXT[f.type] || DotAny.extOf(f.name) || 'jpg';
   const nm = `IMG_${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.${ext}`;
   try { await DotAny.writeBytes(new Uint8Array(await f.arrayBuffer()), DotAny.sibling(nm)); } catch { return; }
@@ -1753,7 +1967,7 @@ bList.addEventListener('click', () => {
 // what a phone keyboard can reach: "# " starts a heading ("## ", "### " smaller ones), "- " or "* " a list, "1. " a numbered one;
 // backspace at the very start of a heading or a list item makes it body text again
 doc.addEventListener('beforeinput', (e) => {
-  if (mode !== 'doc' || !isMd()) return;
+  if (mode !== 'doc' || !(isMd() || wordOn())) return;
   const sel = getSelection();
   if (!sel.rangeCount || !sel.isCollapsed) return;
   const b = blockOf(sel.anchorNode);
@@ -1933,7 +2147,7 @@ async function save() {
   while (saving) await saving;
   if (!edited || !writable()) return;
   edited = false;
-  saving = writeOut(fileText()).catch(() => { edited = true; }); // not written: it stays orange and goes with the next change
+  saving = (word ? writeWordOut() : writeOut(fileText())).catch(() => { edited = true; }); // not written: it stays orange and goes with the next change
   await saving; saving = null;
   if (!edited) setDots('');
 }
@@ -2072,11 +2286,13 @@ scroll.addEventListener('scroll', () => {
 });
 scroll.addEventListener('click', () => { if (mode === 'doc') phone.classList.remove('away'); });
 // old formats can only be read: reaching to write says so
-doc.addEventListener('click', () => {
-  if (mode !== 'doc' || !isOld() || !readable || (press && press.done)) return;
+doc.addEventListener('click', (e) => {
+  if (mode !== 'doc' || !readable || (press && press.done)) return;
   const sel = getSelection();
   if (sel.rangeCount && !sel.isCollapsed) return;
-  grow(ro, 54);
+  if (isOld()) notice(NEW.readOnly, true);
+  else if (word && !word.edit) notice(NEW.wordReadOnly, true);
+  else if (wordOn() && e.target.closest && e.target.closest('.wlock, .wtab')) notice(NEW.wordPartial, false);
 });
 
 // ---- what is open over the words ----
@@ -2109,7 +2325,16 @@ async function load() {
   doc.classList.toggle('plain', isPlain());
   try {
     if (!DotAny.file) throw new Error('no file');
-    if (isRich()) {
+    let opened = null;
+    if (extNow() === 'docx' && DotAny.inApp) {
+      const session = Date.now().toString(36) + Math.random().toString(36).slice(2);
+      try { opened = await DotAny.readWord(session); } catch { opened = null; }
+      if (opened) {
+        word = { session, edit: !opened.read_only, order: opened.blocks.map((b) => b.id).filter((i) => i != null), locked: opened.blocks.filter((b) => b.type === 'locked') };
+        doc.replaceChildren(renderWord(opened));
+      }
+    }
+    if (opened) { /* shown from the library */ } else if (isRich()) {
       const buf = await DotAny.readBytes(), x = extNow();
       const frag = x === 'docx' ? readDocx(buf) : x === 'odt' ? readOdt(buf) : x === 'rtf' ? readRtf(buf) : null;
       if (!frag) throw new Error('unsupported');
