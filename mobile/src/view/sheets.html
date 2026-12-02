@@ -581,8 +581,8 @@ const ICON = {
   share: icon(p('M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8')),
   search: icon(p('m21 21-4.34-4.34') + '<circle cx="11" cy="11" r="8"/>'),
   undo: icon(p('M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11')),
-  x: icon(p('M18 6 6 18', 'm6 6 12 12')),
   check: icon(p('M20 6 9 17l-5-5')),
+  copy: icon('<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>' + p('M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2')),
   up: icon(p('m18 15-6-6-6 6')),
   down: icon(p('m6 9 6 6 6-6')),
 };
@@ -1487,9 +1487,13 @@ function makePhone(land0) {
   // ---- the cell's line: where you are and what is in it (Excel's formula bar), and where it is written. On its side it sits in the top row ----
   const cbar = el('div', 'cbar', `<span class="ref"></span><span class="val"></span><span class="ed"><textarea rows="1" aria-label="${NEW.edit}" spellcheck="false" autocomplete="off" enterkeyhint="done"></textarea></span>${ICON.down}`);
   cbar.setAttribute('role', 'button'); cbar.tabIndex = 0; cbar.setAttribute('aria-label', NEW.edit);
-  const edX = btn('tb', ICON.x, '取消'), edOk = btn('tb', ICON.check, '完成');
-  cbar.append(edX, edOk);
-  const seatCbar = () => { if (phone.classList.contains('land')) T.view.insertBefore(cbar, topR); else phone.insertBefore(cbar, dock); };
+  const edCopy = btn('tb', ICON.copy, '复制'), edOk = btn('tb', ICON.check, '完成');
+  cbar.append(edCopy, edOk);
+  const seatCbar = () => {
+    const land = phone.classList.contains('land');
+    if (land && cbar.parentNode !== T.view) T.view.insertBefore(cbar, topR);
+    else if (!land && cbar.parentNode !== phone) phone.insertBefore(cbar, dock);
+  };
   seatCbar();
   const refEl = cbar.querySelector('.ref'), valEl = cbar.querySelector('.val'), ta = cbar.querySelector('textarea');
   valEl.dataset.ph = NEW.typeHere;
@@ -1851,8 +1855,8 @@ function makePhone(land0) {
   findDone.addEventListener('click', () => { findIn.blur(); setMode('doc'); });
 
   // ---- writing in a cell, in the cell's line (Excel's formula bar): a tap on the line, or two quick taps on the cell. The keyboard
-  //      comes up and the line grows with the words; × leaves the cell as it was, ✓ or the return key keeps what was written.
-  //      Leaving the line any other way keeps it too. What is kept stays on the screen until the file is saved on the way out ----
+  //      comes up and the line grows with the words; the copy button copies what is in the line (or the part chosen in it), ✓
+  //      or the return key keeps what was written. Leaving the line any other way keeps it too; Escape leaves the cell as it was. What is kept stays on the screen until the file is saved on the way out ----
   let editing = null;
   inkfall(ta);
   const fitTa = () => {
@@ -1894,9 +1898,13 @@ function makePhone(land0) {
     else if (e.key === 'Escape') { e.preventDefault(); endEdit(false); }
   });
   ta.addEventListener('blur', () => endEdit(true));
-  // × and ✓ answer without taking the caret out of the line first
-  [edX, edOk].forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault()));
-  edX.addEventListener('click', () => endEdit(false));
+  // copy and ✓ answer without taking the caret out of the line first
+  [edCopy, edOk].forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault()));
+  edCopy.addEventListener('click', async () => {
+    const part = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+    const ok = await copy(part || ta.value);
+    toast(ok ? NEW.copied : '当前位置无法复制');
+  });
   edOk.addEventListener('click', () => endEdit(true));
   // while a formula is being written, a tap on a cell puts its address where the caret is, as in Excel
   const wantsRef = () => book.kind !== 'csv' && /^\s*[=＝]/.test(ta.value) && /[=＝(（,，+\-*/^&<>:：]\s*$/.test(ta.value.slice(0, ta.selectionStart));
@@ -2130,7 +2138,10 @@ function makePhone(land0) {
   function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1800); }
 
   // on its side or upright: the same table, laid out again
-  phone.setLand = (v) => { phone.classList.toggle('land', v); seatCbar(); requestAnimationFrame(() => { if (!book) return; placeTabs(); fillBar(true); moving(); }); };
+  phone.setLand = (v) => {
+    if (v === phone.classList.contains('land')) return;
+    phone.classList.toggle('land', v); seatCbar(); requestAnimationFrame(() => { if (!book) return; placeTabs(); fillBar(true); moving(); });
+  };
 
   // ---- the file: its sheets in the table, or the family's words when it can't be shown ----
   function show(b) {
@@ -2169,7 +2180,10 @@ function makePhone(land0) {
 }
 
 // ===== the page: one phone, the whole screen, held the way the real screen is =====
-const phone = makePhone(innerWidth > innerHeight);
+// on a phone the screen's turn decides (the keyboard shortens the page without turning it); in a desktop window, its shape
+const coarse = matchMedia('(pointer: coarse)').matches;
+const landNow = () => (coarse && screen.orientation ? /landscape/.test(screen.orientation.type) : innerWidth > innerHeight);
+const phone = makePhone(landNow());
 document.body.appendChild(phone);
 if (window.visualViewport) {
   // the keyboard is the real one: its height is what the visual viewport loses at the bottom
@@ -2177,7 +2191,7 @@ if (window.visualViewport) {
   const fit = () => phone.style.setProperty('--kbd-h', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px');
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
 }
-addEventListener('resize', () => phone.setLand(innerWidth > innerHeight));
+addEventListener('resize', () => phone.setLand(landNow()));
 (async () => {
   // the columns are measured in the family's face, so it is loaded first (a slow network gets a second and a half)
   const faces = Promise.all(['400 13px "Stack Sans Text"', '500 13px "Stack Sans Text"', '400 13px "HarmonyOS Sans SC"'].map((f) => document.fonts.load(f, 'A中1').catch(() => null)));

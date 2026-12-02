@@ -183,6 +183,7 @@ svg.i .dt { stroke-width: 3; }
 .sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--glass-edge); }
 /* a paragraph's kind: two switches. Body text is neither, so nothing is lit while you write plain text */
 .tb.kind { padding: 0 12px; }
+.tb.done { padding: 0 12px; font-weight: 500; color: var(--text); }
 .fi { position: relative; flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding-left: 12px; color: var(--muted); }
 .fi input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; caret-color: var(--accent); }
 .fi input::placeholder { color: var(--muted); }
@@ -1658,8 +1659,8 @@ L.write = el('div', 'layer tools');
 const bHead = btn('tb', ICON.heading, '标题'), bList = btn('tb', ICON.list, '列表');
 const bBold = btn('tb', ICON.bold, '加粗'), bUndo = btn('tb', ICON.undo, '撤销'), bImg = btn('tb fold', ICON.image, '插入图片');
 const sepImg = el('i', 'sep');
-const sepUndo = el('i', 'sep');
-L.write.append(bHead, bList, bBold, sepImg, bImg, sepUndo, bUndo);
+const sepUndo = el('i', 'sep'), sepDone = el('i', 'sep'), bDone = btn('tb done', '完成');
+L.write.append(bHead, bList, bBold, sepImg, bImg, sepUndo, bUndo, sepDone, bDone);
 L.find = el('div', 'layer');
 const fi = el('label', 'fi', ICON.search + '<input type="text" placeholder="查找" aria-label="查找" spellcheck="false" autocomplete="off">');
 const fCount = el('span', 'f-count'), fClose = btn('tb', ICON.x, '关闭查找');
@@ -1848,6 +1849,38 @@ scroll.addEventListener('touchstart', (e) => { touchY = e.touches[0].clientY; },
 scroll.addEventListener('touchmove', (e) => { if (touchY != null && document.activeElement === doc && e.touches[0].clientY - touchY > 24) { touchY = null; dismissKbd(); } }, { passive: true });
 scroll.addEventListener('wheel', (e) => { if (e.deltaY < 0 && document.activeElement === doc) dismissKbd(); }, { passive: true });
 function dismissKbd() { doc.blur(); if (mode === 'doc') phone.classList.remove('typing'); }
+// 完成: the keyboard goes and what was written is written now, not a moment later
+bDone.addEventListener('click', () => { dismissKbd(); save(); });
+// ---- where the caret is: a tap, the keyboard coming up or a line written low on the screen brings the caret's line to about
+// two fifths of the way down what is left between the name at the top and the tools above the keyboard. Inside that
+// band nothing moves ----
+function caretLine() {
+  const sel = getSelection();
+  if (!sel.rangeCount || !doc.contains(sel.focusNode)) return null;
+  const r = document.createRange(); r.setStart(sel.focusNode, sel.focusOffset); r.collapse(true);
+  const b = caretBox(r);
+  if (b) return { top: b.top, bottom: b.top + b.height };
+  // at the start of an empty line the range has no box of its own: the line's block stands for it
+  const n = sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement;
+  return n ? n.getBoundingClientRect() : null;
+}
+function comfy() {
+  if (mode !== 'doc' || document.activeElement !== doc) return;
+  const b = caretLine();
+  if (!b) return;
+  const vv = window.visualViewport, seen = vv ? vv.offsetTop + vv.height : innerHeight;
+  const upper = top.getBoundingClientRect().bottom + 16, lower = seen - 62 - 48; // the tools are 54 tall and 8 above the keyboard
+  if (b.top >= upper && b.bottom <= lower) return;
+  const want = upper + Math.max(0, lower - upper) * .4;
+  scroll.scrollTo({ top: Math.max(0, scroll.scrollTop + b.top - want), behavior: reduce ? 'auto' : 'smooth' });
+}
+let comfyT = 0;
+const comfySoon = (ms = 60) => { clearTimeout(comfyT); comfyT = setTimeout(comfy, ms); };
+doc.addEventListener('pointerup', () => comfySoon(120));
+doc.addEventListener('focus', () => comfySoon(120));
+doc.addEventListener('input', () => comfySoon(0));
+// the keyboard takes its room over a few frames: once it has, the caret is placed again
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => comfySoon(160));
 // where the caret last stood: a tool pressed while the keyboard is down works there, and brings the keyboard up
 let lastRange = null;
 document.addEventListener('selectionchange', () => { const sl = getSelection(); if (sl.rangeCount && doc.contains(sl.anchorNode)) { lastRange = sl.getRangeAt(0).cloneRange(); if (mode === 'doc' && document.activeElement === doc) phone.classList.add('typing'); } });
@@ -1949,7 +1982,7 @@ async function putPicture(f) {
   document.execCommand('insertHTML', false, `<img src="${esc(URL.createObjectURL(f))}" alt="" data-md-src="${esc(nm)}"><p><br></p>`);
   changed();
 }
-L.write.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== bUndo && b !== bImg) { ensureFocus(); typingRun = false; keep(); } }, true);
+L.write.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== bUndo && b !== bImg && b !== bDone) { ensureFocus(); typingRun = false; keep(); } }, true);
 pbAlbum.addEventListener('click', () => { picBar.classList.remove('on'); albumIn.click(); });
 pbCamera.addEventListener('click', () => { picBar.classList.remove('on'); cameraIn.click(); });
 bHead.addEventListener('click', () => {
