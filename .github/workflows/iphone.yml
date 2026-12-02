@@ -33,6 +33,8 @@ env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: '1.97.1'
   CARGO_INCREMENTAL: '0'
+  # the oldest iOS the app runs on; Tauri builds the Swift plugin for iOS 13 unless told otherwise
+  IPHONEOS_DEPLOYMENT_TARGET: '17.0'
 
 jobs:
   check:
