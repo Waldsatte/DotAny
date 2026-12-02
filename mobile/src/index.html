@@ -657,7 +657,7 @@ const NEW = {
   share: '分享…', saveTo: '保存至…', shareSys: '交给系统的分享面板', folderPick: '选一个文件夹', picker: '系统的文件选择器',
   chooseFolder: '选择文件夹…', folderSys: '系统的文件夹选择器',
   opened: (n) => `正在打开「${n}」`,
-  settings: '设置', back: '返回', look: '外观', sound: '声音', tik: '交互音效', tikNote: '触发按钮操作时播放提示音。',
+  settings: '设置', back: '返回', look: '外观', motion: '换页动效（试用）', motions: ['淡入', '浮起', '缩放', '侧滑'], sound: '声音', tik: '交互音效', tikNote: '触发按钮操作时播放提示音。',
   folders: '文件夹', lang: '语言', langSys: '打开系统设置里的 DotAny',
   about: '关于', version: '版本', licences: '开源许可与字体协议', contact: '联系我们',
 };
@@ -790,8 +790,6 @@ function makePhone(start) {
     const when = f.gone || !f.w ? '' : `<span class="when">${whenOf(f)}</span>`;
     const inner = el('div', 'in', `<span class="ic">${leadOf(f)}</span><span class="nm"><b>${mark(f.n)}</b><small>${metaOf(f)}</small></span>${when}`);
     inner.setAttribute('role', 'button'); inner.tabIndex = 0;
-    const nm = inner.querySelector('.nm b');
-    if (f.path) nm.dataset.nameOf = f.path;
     inner.setAttribute('aria-label', `${f.n}，${f.gone ? NEW.gone : [f.x, f.w, f.s].join(' · ')}`);
     row.appendChild(inner);
     if (f.gone) { const rm = btn('tb lab', NEW.remove); tap(rm, () => removeFile(f, fr)); row.appendChild(rm); }
@@ -835,7 +833,7 @@ function makePhone(start) {
       if (held) { held = false; return; }
       if (openRow) { closeRow(); return; }
       if (f.gone) return;
-      playTik(); if (f.path) DotAny.open(f.path, f.name, { from: nm }); else DotAny.openUri(f.uri, f.name, f.folder, nm);
+      playTik(); if (f.path) DotAny.open(f.path, f.name); else DotAny.openUri(f.uri, f.name, f.folder);
     });
     inner.addEventListener('keydown', (e) => { if (e.key === 'Enter') inner.click(); });
     return fr;
@@ -937,6 +935,14 @@ function makePhone(start) {
     opts.setAttribute('role', 'radiogroup'); opts.setAttribute('aria-label', NEW.look);
         lookRows = LOOKS.map((o) => { const b = srow(`<span class="lic">${ICON[o.ic]}</span><span class="nm"><b>${o.t}</b></span>${ICON.check}`, () => setTheme(o.v), 'lead'); b.setAttribute('role', 'radio'); b.dataset.v = o.v; opts.appendChild(b); return b; });
     g1.appendChild(opts); markLook();
+    // the ways pages change, being tried side by side on the phone
+    const gw = grp(NEW.motion), wopts = el('div', 'opts');
+    wopts.setAttribute('role', 'radiogroup'); wopts.setAttribute('aria-label', NEW.motion);
+    const wayRows = DotAny.MOTIONS.map((m, i) => {
+      const b = srow(`<span class="nm"><b>${'ABCD'[i]} · ${NEW.motions[i]}</b></span>${ICON.check}`, () => { DotAny.setMotion(m); playTik(); wayRows.forEach((r) => r.setAttribute('aria-checked', String(r.dataset.v === m))); });
+      b.setAttribute('role', 'radio'); b.dataset.v = m; b.setAttribute('aria-checked', String(DotAny.motionNow() === m)); wopts.appendChild(b); return b;
+    });
+    gw.appendChild(wopts);
     const g2 = grp(NEW.sound);
     const tik = srow(`<span class="lic">${ICON.volume}</span><span class="nm"><b>${NEW.tik}</b><small>${NEW.tikNote}</small></span><i class="tog"></i>`, () => { soundOn = !soundOn; try { localStorage.setItem('dotany.tik', soundOn ? 'on' : 'off'); } catch { /* not remembered */ } tik.setAttribute('aria-checked', String(soundOn)); if (soundOn) playTik(); }, 'lead');
     tik.setAttribute('role', 'switch'); tik.setAttribute('aria-checked', String(soundOn));
