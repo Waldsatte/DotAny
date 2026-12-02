@@ -756,7 +756,7 @@ function makePhone(start) {
   });
 
   // ---- the list ----
-  const metaOf = (f) => f.gone ? NEW.gone : [f.x, f.s].join(' · ');
+  const metaOf = (f) => f.gone ? NEW.gone : [f.x, f.s].filter(Boolean).join(' · ');
   // the day it falls under, and the time shown on its right
   const dayOf = (f) => (f.gone ? NEW.earlier : /^(刚刚|今天)/.test(f.w) ? NEW.today : /^昨天/.test(f.w) ? NEW.yesterday : NEW.earlier);
   const whenOf = (f) => f.w.replace(/^(今天|昨天) /, '');
@@ -790,7 +790,7 @@ function makePhone(start) {
     const when = f.gone || !f.w ? '' : `<span class="when">${whenOf(f)}</span>`;
     const inner = el('div', 'in', `<span class="ic">${leadOf(f)}</span><span class="nm"><b>${mark(f.n)}</b><small>${metaOf(f)}</small></span>${when}`);
     inner.setAttribute('role', 'button'); inner.tabIndex = 0;
-    inner.setAttribute('aria-label', `${f.n}，${f.gone ? NEW.gone : [f.x, f.w, f.s].join(' · ')}`);
+    inner.setAttribute('aria-label', `${f.n}，${f.gone ? NEW.gone : [f.x, f.w, f.s].filter(Boolean).join(' · ')}`);
     row.appendChild(inner);
     if (f.gone) { const rm = btn('tb lab', NEW.remove); tap(rm, () => removeFile(f, fr)); row.appendChild(rm); }
     fr.append(x, row);

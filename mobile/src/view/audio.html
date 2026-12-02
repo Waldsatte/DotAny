@@ -1075,11 +1075,13 @@ function makePhone() {
     syncLoop();
     toast(rep === 'all' ? NEW.loopAll : rep === 'one' ? NEW.loopOne : NEW.loopOff);
   });
-  // back goes to the recent list: now playing slides down out of the way first, as it does when pulled
+  // back goes to the recent list: now playing slides down out of the way first, as it does when pulled. Opened over the list,
+  // the whole page slides away instead
   let gone = false;
   function leave() {
     if (gone) return;
     gone = true; closeAll();
+    if (D.layer) { D.back(); return; }
     phone.classList.add('is-home');
     if (reduce) D.back(); else setTimeout(() => D.back(), 420);
   }

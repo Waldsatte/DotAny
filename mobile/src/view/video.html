@@ -737,6 +737,8 @@ bFull.addEventListener('click', () => {
   go.then(() => screen.orientation.lock('landscape'))
     .catch(() => setTimeout(() => { if (!landQ.matches) toast(NEW.turn); }, 300));
 });
+// however full screen ends (this button, the system's back, the engine), the phone turns with the sensor again
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) try { screen.orientation.unlock(); } catch { /* nothing was locked */ } });
 bUnfull.addEventListener('click', () => {
   try { screen.orientation.unlock(); } catch { /* nothing was locked */ }
   const done = () => setTimeout(() => { if (landQ.matches) toast(NEW.turnUp); }, 300);

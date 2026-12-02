@@ -10,8 +10,12 @@
     if (look === 'light' || look === 'dark') document.documentElement.dataset.theme = look;
   } catch { /* no storage: follow the phone */ }
 
-  const tauri = window.__TAURI__;
-  const android = window.DotAnyAndroid;
+  // a file's page opened from the list lives in a layer over it (a frame of the same app). The list's window is then
+  // the host: the phone's own side talks to it, and the layer reaches the phone through it
+  const host = (() => { try { return window.parent !== window && window.parent.__dotanyShell ? window.parent : window; } catch { return window; } })();
+  const layer = host !== window;
+  const tauri = host.__TAURI__;
+  const android = host.DotAnyAndroid;
   const inApp = !!tauri;
   // Tauri on a phone that is not Android is the iPhone
   const ios = inApp && !android;
@@ -117,7 +121,7 @@
       if (f && f.uri) setIosFolders([...iosFolders().filter((x) => x.uri !== f.uri), f]);
       return f && f.uri ? f : null;
     }
-    return new Promise((res) => { if (!android) return res(null); window.__dotanyFolder = (f) => res(f); android.pickFolder(); });
+    return new Promise((res) => { if (!android) return res(null); host.__dotanyFolder = (f) => res(f); android.pickFolder(); });
   }
   async function removeFolder(uri) {
     if (ios) { setIosFolders(iosFolders().filter((x) => x.uri !== uri)); await ask('removeFolder', { uri }); }
@@ -127,7 +131,7 @@
   async function listFolders() {
     if (!folders().length) return [];
     if (ios) return ((await ask('listFolders')) || {}).files || [];
-    return new Promise((res) => { if (!android) return res([]); window.__dotanyListed = (list) => res(list || []); android.listFolders(); });
+    return new Promise((res) => { if (!android) return res([]); host.__dotanyListed = (list) => res(list || []); android.listFolders(); });
   }
   // a fresh copy of a file from a chosen folder, tied to its document: { path, name, size }, or null
   async function copyOf(uri, name) {
@@ -161,42 +165,29 @@
     if (e) { e.time = Date.now(); saveRecent([e, ...list.filter((x) => x !== e)]); }
   }
 
-  // ---- from page to page. Each page is its own document: what shows between them is the page colour, set on <html>
-  //      here and on the web view itself, never the engine's white. The chosen appearance is set at the top of this
-  //      file, before anything is drawn, and nothing eases its colours while a page first appears: only a later change
-  //      of appearance does. This works the same in every web view (WebKit on iOS 17 has no transitions between
-  //      documents), and the engine keeps the old page on screen until the new one has something to show.
-  //
-  //      Opening a file answers the tap at once: the screen fades to the page colour and a small blank page comes up
-  //      and starts writing itself, line by line, on the page that was tapped. The file's page puts the same cover in
-  //      place before its own markup, so it is in that page's first frame, and carries the writing on from where it was
-  //      (the moment of the tap is passed along). The writing is CSS animation of transform and opacity only, which
-  //      the compositor runs even while the page is busy reading and laying out the file. The top bar shows through
-  //      once the page has filled it; when the page is ready, the small page grows into it and fades over --t-3 while
-  //      the content fades in behind it, --t-1 later. The small page is seen for at least --t-2 + --t-1 from the tap,
-  //      so it never flickers.
+  // ---- from page to page. The list stays open the whole time: a file's page is opened in a layer over it (a frame of
+  //      the same app) that slides in from the right over --t-3 while the list steps back a little, and going back
+  //      slides it away again, onto the list as it was. The slide starts once the page has its frame, so its top bar
+  //      comes in with it. The file is read while the layer slides, so a small file is there by the time it stops.
+  //      Until the page has its file on screen, the space under its top bar is covered in the page's colour, so
+  //      nothing half-drawn shows; the cover goes over --t-1 when it is. A file that takes longer than SLOW gets the
+  //      small blank page that writes itself, line by line, on that cover, seen for at least --t-2 + --t-1 once it is
+  //      there. Its writing is CSS animation of transform and opacity only, which the compositor runs even while the
+  //      page is busy reading.
   //
   //      Every page builds its frame first and fills it once the file is read, marking its .phone `still` until then.
-  //      Other pages (the list) stay hidden until drawn and then are simply there; until then the engine keeps the
-  //      page before them on screen. With reduced motion nothing moves: pages simply appear once drawn ----
-  const WAY = 'dotany.way', WAY_AT = 'dotany.way.at';
+  //      A page opened on its own (the list when the app starts) stays hidden until drawn and then is simply there.
+  //      The chosen appearance is set at the top of this file, before anything is drawn, and nothing eases its colours
+  //      while a page first appears: only a later change of appearance does. With reduced motion nothing slides ----
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let way = null, tapped = -1;
-  try {
-    way = sessionStorage.getItem(WAY); tapped = Date.now() - Number(sessionStorage.getItem(WAY_AT) || 0);
-    sessionStorage.removeItem(WAY); sessionStorage.removeItem(WAY_AT);
-  } catch { /* no storage: no motion */ }
   const html = document.documentElement;
-  if (still || (way !== 'open' && way !== 'back')) way = null;
-  // how long ago the file was tapped, when this page carries on what that page began
-  const ago = way === 'open' && tapped >= 0 && tapped < 5000 ? tapped : 0;
-  const filePage = !still && /\/view\/[^/]+\.html$/.test(location.pathname);
-  // a page that is not a file's page is hidden until it has something worth showing
-  if (!filePage) html.classList.add('way-wait');
+  const isList = !layer && !file;
+  if (!layer) html.classList.add('way-wait');
+  const ease = 'cubic-bezier(.2,.7,.2,1)', T1 = 140, T2 = 240, T3 = 420, SLOW = 1000, SETTLE = 150, BAR = 48;
 
   // the small page: 148 × 194, 22 px in from the top and 18 from the sides; a title stroke and eight lines, each
   // written in 260 ms, then a 520 ms pause and a 240 ms clearing before it starts again
-  const W = 148, H = 194, LINE = 260, HOLD = 520, CLEAR = 240, BAR = 48, LIFT = 560;
+  const W = 148, H = 194, LINE = 260, HOLD = 520, CLEAR = 240;
   const widths = [66, 100, 93, 100, 86, 97, 70, 100, 42];
   const CYCLE = widths.length * LINE + HOLD + CLEAR;
   const pc = (ms) => (ms / CYCLE * 100).toFixed(3) + '%';
@@ -217,131 +208,169 @@
   keys += `@keyframes way-caret-on { 0%, ${pc(end + 260)} { opacity: 1; } ${pc(end + 261)}, 100% { opacity: 0; } }\n`;
   const lift = 24; // the small page sits a little above the middle of the space it covers
 
-  // every part of the cover starts with the tap: --way-ago moves its animations on by the time since then
   const wayCss = document.createElement('style');
   wayCss.textContent = `
 html { background: var(--bg); }
 html:not(.way-settled) body { transition: none !important; }
 .way-wait body { opacity: 0; }
-.way-load, .way-cap { position: fixed; z-index: 2147483000; left: 50%; width: min(100%, 430px); transform: translateX(-50%); pointer-events: none; }
-.way-load { top: ${BAR}px; bottom: 0; }
-.way-cap { top: 0; height: ${BAR}px; background: var(--bg); }
-.way-load > * { position: absolute; }
-.way-bg { inset: 0; background: var(--bg); }
-.way-cap, .way-bg { animation: way-cover var(--t-1) var(--e-out) both; animation-delay: var(--way-ago); }
-@keyframes way-cover { from { opacity: 0; } }
-/* on a file's page the top band lifts by itself, run by the compositor, even if the page is still busy then */
-.way-cap.way-lifts { animation: way-cover var(--t-1) var(--e-out) both, way-lift var(--t-1) var(--e-out) ${LIFT}ms forwards; animation-delay: var(--way-ago), ${LIFT}ms; }
-@keyframes way-lift { to { opacity: 0; } }
-.way-pg { left: calc(50% - ${W / 2}px); top: calc(50% - ${H / 2 + lift}px); width: ${W}px; height: ${H}px; }
+.way-lay { position: fixed; z-index: 2147483000; inset: 0; background: var(--bg); box-shadow: 0 0 56px color-mix(in srgb, #000 12%, transparent); }
+.way-lay iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.way-load { position: absolute; top: ${BAR}px; bottom: 0; left: 50%; width: min(100%, 430px); transform: translateX(-50%); pointer-events: none; background: var(--way-bg, var(--bg)); }
+.way-pg { position: absolute; left: calc(50% - ${W / 2}px); top: calc(50% - ${H / 2 + lift}px); width: ${W}px; height: ${H}px;
+  animation: way-sheet var(--t-1) var(--e-out) ${SLOW}ms both; }
+.way-done .way-pg { visibility: hidden; }
+@keyframes way-sheet { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
 .way-sh, .way-ln { position: absolute; inset: 0; border-radius: 12px; }
-.way-sh { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 18px 36px -18px color-mix(in srgb, #000 40%, transparent); }
-.way-sh svg { display: block; fill: var(--tool); }
+.way-sh { background: var(--tool); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 18px 36px -18px color-mix(in srgb, #000 40%, transparent); }
 .way-ln i { position: absolute; left: 18px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--text) 26%, var(--bg));
-  transform-origin: 0 50%; transform: scaleX(0); animation: none ${CYCLE}ms linear infinite; animation-delay: var(--way-ago); }
+  transform-origin: 0 50%; transform: scaleX(0); animation: none ${CYCLE}ms linear ${SLOW}ms infinite; }
 .way-ln i:first-child { height: 10px; border-radius: 5px; background: var(--text); }
 .way-ln u { position: absolute; left: 0; top: 0; width: 2px; height: 13px; margin: -6.5px 0 0 -1px; border-radius: 1px; background: var(--accent);
-  animation: way-caret ${CYCLE}ms linear infinite, way-caret-on ${CYCLE}ms linear infinite; animation-delay: var(--way-ago); }
-.way-load:not(.way-done) .way-pg { animation: way-sheet var(--t-1) var(--e-out) both; animation-delay: var(--way-ago); }
-@keyframes way-sheet { from { opacity: 0; transform: scale(.94); } }
+  animation: way-caret ${CYCLE}ms linear ${SLOW}ms infinite, way-caret-on ${CYCLE}ms linear ${SLOW}ms infinite; }
 ${keys}`;
   document.head.appendChild(wayCss);
 
-  // the cover: the top band, and below it the page colour with the small page on it. The sheet is drawn as a picture
-  // so the engine counts the cover as something to show and lets go of the page before it at once
-  function cover(ms, to) {
-    const top = document.createElement('div'), below = document.createElement('div');
-    top.className = 'way-cap'; below.className = 'way-load';
-    [top, below].forEach((e) => { e.setAttribute('aria-hidden', 'true'); e.style.setProperty('--way-ago', `${-Math.round(ms)}ms`); });
-    below.innerHTML = `<div class="way-bg"></div><div class="way-pg"><div class="way-sh"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" rx="12"/></svg></div><div class="way-ln">`
-      + widths.map((w, i) => `<i style="top:${i === 0 ? 22 : 48 + (i - 1) * 15}px;width:${(W - 36) * w / 100}px;animation-name:way-l${i}"></i>`).join('')
-      + '<u></u></div></div>';
-    to.append(top, below);
-    return [top, below];
-  }
-  // a file's page: in front of everything the page will add; <body> does not exist yet, so it goes on <html>
-  let cap = null, load = null;
-  if (filePage) { [cap, load] = cover(ago, html); cap.classList.add('way-lifts'); }
   // once the page has been drawn, its colours may ease again (the appearance switch in settings)
   const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => html.classList.add('way-settled')));
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', settle, { once: true }); else settle();
 
-  {
+  // the page is ready once its .phone is no longer `still`. A page that reads its file before it builds its frame has
+  // no .phone yet when its markup is in: that is waited for too
+  function whenDrawn(cb) {
     let done = false;
-    const since = performance.now() - ago;
-    const ease = 'cubic-bezier(.2,.7,.2,1)', T1 = 140, T3 = 420;
-    const o = { easing: ease, fill: 'forwards' };
-    // the top bar shows through once the page has put its name in it. Pages fill it when their type is ready, which
-    // is when this is asked to run too (it is asked first, so it waits two frames for the page's own part). A page
-    // that also loads a book's own typefaces, or is busy reading the file then, is not kept waiting: the band lifts
-    // by itself LIFT ms after the page starts
-    let shown = false;
-    const showTop = () => {
-      if (shown || !cap) return;
-      shown = true;
-      const from = Number(getComputedStyle(cap).opacity);
-      cap.getAnimations().forEach((a) => a.cancel());
-      cap.animate([{ opacity: from }, { opacity: 0 }], { ...o, duration: T1 * from }).finished.then(() => cap.remove(), () => cap.remove());
-    };
-    if (cap) document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(showTop)));
-    // the page is ready: the small page opens out into it, or the page is simply there
-    const finish = () => {
-      if (done) return;
-      done = true;
-      if (!load) { requestAnimationFrame(() => html.classList.remove('way-wait')); return; }
-      const grow = () => {
-        showTop();
-        load.classList.add('way-done');
-        const [bg, pg] = load.children;
-        // it grows from where it sits to the middle of the page, as big as the page's text
-        pg.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${lift}px) scale(2.5, 3.6)` }], { ...o, duration: T3 });
-        bg.animate([{ opacity: 1 }, { opacity: 0 }], { ...o, duration: T3, delay: T1 })
-          .finished.then(() => load.remove(), () => load.remove());
-      };
-      // seen for at least --t-2 + --t-1 from the tap
-      setTimeout(() => requestAnimationFrame(grow), Math.max(0, since + 380 - performance.now()));
-    };
+    const once = () => { if (!done) { done = true; cb(); } };
     const watch = () => {
       const phone = document.querySelector('.phone');
-      // a page that reads its file before it builds its frame has none yet when its markup is in: wait for it
       if (!phone) {
         const look = new MutationObserver(() => { if (document.querySelector('.phone')) { look.disconnect(); watch(); } });
-        look.observe(document.documentElement, { childList: true, subtree: true });
+        look.observe(html, { childList: true, subtree: true });
         return;
       }
-      if (!phone.classList.contains('still')) { finish(); return; }
-      const seen = new MutationObserver(() => { if (!phone.classList.contains('still')) { seen.disconnect(); finish(); } });
+      if (!phone.classList.contains('still')) { once(); return; }
+      const seen = new MutationObserver(() => { if (!phone.classList.contains('still')) { seen.disconnect(); once(); } });
       seen.observe(phone, { attributes: true, attributeFilter: ['class'] });
     };
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', watch, { once: true }); else watch();
-    // a page that takes long comes in as it is after a second and a half (this also covers the app being in the
-    // background, when frames don't come); a file's page keeps writing until the file is read, up to fifteen seconds
-    setTimeout(() => { if (!load && !done) { done = true; html.classList.remove('way-wait'); } }, 1500);
-    setTimeout(showTop, LIFT + T1);
-    setTimeout(finish, 15000);
+    return once;
+  }
+  if (layer) {
+    // in the layer: the list is told, and lifts the cover
+    const told = whenDrawn(() => { try { host.__dotanyShell.ready(window); } catch { /* the layer is already gone */ } });
+    setTimeout(told, 15000);
+    addEventListener('DOMContentLoaded', () => { try { host.__dotanyShell.tint(window); } catch { /* gone */ } }, { once: true });
+  } else {
+    // on its own: shown once drawn, or after a second and a half as it is (this also covers the app being in the
+    // background, when frames don't come)
+    const shown = whenDrawn(() => requestAnimationFrame(() => html.classList.remove('way-wait')));
+    setTimeout(() => { shown(); html.classList.remove('way-wait'); }, 1500);
   }
 
-  let leaving = false, left = [];
-  function go(url, w) {
-    if (leaving) return;
-    leaving = true;
-    try { sessionStorage.setItem(WAY, w); } catch { /* the next page simply appears */ }
-    if (w !== 'open' || still || !document.body) { location.href = url; return; }
-    // the tap is answered here, at once; the file's page carries the small page on once it is drawn
-    try { sessionStorage.setItem(WAY_AT, String(Date.now())); } catch { /* the next page starts the writing again */ }
-    left = cover(0, document.body);
-    requestAnimationFrame(() => setTimeout(() => { location.href = url; }, 0));
+  // ---- the list: the layer it opens files in. Each slide leaves its end written on the element itself: an animation
+  //      that held its end instead could stay on the element in this engine after being cancelled ----
+  let lay = null, busy = false;
+  function slide(el, from, to, done) {
+    el.style.transform = to === 'none' ? '' : to;
+    if (still) { if (done) done(); return; }
+    el.animate([{ transform: from }, { transform: to }], { duration: T3, easing: ease }).finished.then(done || null, done || null);
   }
-  // a page shown again from the engine's back-forward cache can be left again, and is shown without the cover
-  addEventListener('pageshow', (e) => { if (e.persisted) { leaving = false; left.forEach((x) => x.remove()); left = []; } });
+  function openLayer(url) {
+    if (busy) return;
+    if (lay) { lay.frame.src = url; return; }
+    busy = true;
+    const box = document.createElement('div'), frame = document.createElement('iframe'), load = document.createElement('div');
+    box.className = 'way-lay';
+    box.style.transform = 'translateX(100%)';
+    frame.setAttribute('allow', 'fullscreen; autoplay; clipboard-read; clipboard-write');
+    frame.setAttribute('allowfullscreen', '');
+    load.className = 'way-load';
+    load.setAttribute('aria-hidden', 'true');
+    load.innerHTML = '<div class="way-pg"><div class="way-sh"></div><div class="way-ln">'
+      + widths.map((w, i) => `<i style="top:${i === 0 ? 22 : 48 + (i - 1) * 15}px;width:${(W - 36) * w / 100}px;animation-name:way-l${i}"></i>`).join('')
+      + '<u></u></div></div>';
+    box.append(frame, load);
+    // the small page comes up by itself, by CSS, SLOW after this: a page busy reading its file runs no timers then
+    const me = lay = { box, frame, load, ready: false, at: performance.now(), start: null };
+    frame.src = url;
+    html.appendChild(box);
+    document.body.inert = true;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    // it slides once the page has its frame (its top bar comes in with it), and never later than SETTLE after the tap
+    let started = false;
+    me.start = () => {
+      if (started || lay !== me) return;
+      started = true;
+      slide(document.body, 'none', 'translateX(-24%)');
+      slide(box, 'translateX(100%)', 'none', () => { busy = false; });
+    };
+    setTimeout(me.start, SETTLE);
+  }
+  function closeLayer() {
+    if (!lay) return;
+    const me = lay;
+    lay = null;
+    busy = true;
+    document.body.inert = false;
+    slide(document.body, 'translateX(-24%)', 'none');
+    slide(me.box, 'none', 'translateX(100%)', () => {
+      me.box.remove();
+      busy = false;
+      const ph = document.querySelector('.phone');
+      if (ph && ph.refresh) ph.refresh();
+    });
+    bars();
+  }
+  // the colour of what fills a page: the first thing behind the middle of the screen that is not see-through
+  function groundOf(win) {
+    const d = win.document, mid = d.elementFromPoint(win.innerWidth / 2, win.innerHeight / 2);
+    // only something that fills the screen counts: a slide or a picture in the middle is not the page's ground
+    for (let e = mid; e; e = e.parentElement) {
+      const r = e.getBoundingClientRect();
+      if (r.width < win.innerWidth * .9 || r.height < win.innerHeight * .5) continue;
+      const c = win.getComputedStyle(e).backgroundColor;
+      if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c;
+    }
+    return win.getComputedStyle(d.documentElement).backgroundColor;
+  }
+  if (isList) {
+    window.__dotanyShell = {
+      ready(win) {
+        if (!lay || lay.frame.contentWindow !== win || lay.ready) return;
+        const me = lay;
+        me.ready = true;
+        const load = me.load;
+        if (still) { load.remove(); return; }
+        // the small page, once it has come up, stays --t-2 + --t-1 so it never flickers; before then it never comes
+        const since = performance.now() - me.at;
+        if (since < SLOW) load.classList.add('way-done');
+        const wait = since < SLOW ? 0 : Math.max(0, SLOW + T2 + T1 - since);
+        setTimeout(() => load.animate([{ opacity: 1 }, { opacity: 0 }], { duration: T1, easing: ease, fill: 'forwards' }).finished.then(() => load.remove(), () => load.remove()), wait);
+      },
+      // the cover takes the colour the page has under its top bar (a player is dark whatever the theme)
+      tint(win) {
+        if (!lay || lay.frame.contentWindow !== win) return;
+        try { lay.load.style.setProperty('--way-bg', groundOf(win)); } catch { /* unknown */ }
+        requestAnimationFrame(lay.start);
+      },
+      open: openLayer,
+      close: closeLayer,
+      back() { if (!lay) return false; try { const w = lay.frame.contentWindow; if (w && w.__dotanyBack) return w.__dotanyBack(); } catch { /* gone */ } closeLayer(); return true; },
+    };
+  }
+
+  // a file opened from the list slides in over it; one opened from a file's page takes that page's place
+  function go(url) {
+    if (isList && !still) openLayer(url);
+    else location.href = url;
+  }
 
   // opens a file in the page of its kind
   function open(path, name, extra = {}) {
     name = name || path.split(/[\\/]/).pop();
     remember({ path, name, folder: extra.folder || (/[\\/]Inbox[\\/]/.test(path) ? '下载' : 'DotAny'), size: extra.size || 0, uri: extra.uri });
-    go(`${root}view/${kindOf(name)}.html?p=${encodeURIComponent(path)}&n=${encodeURIComponent(name)}`, 'open');
+    go(`${root}view/${kindOf(name)}.html?p=${encodeURIComponent(path)}&n=${encodeURIComponent(name)}`);
   }
-  const back = () => go(root + 'index.html', 'back');
+  // back to the list: the layer slides away; a file's page opened on its own goes to the list
+  const back = () => { if (layer) host.__dotanyShell.close(); else location.href = root + 'index.html'; };
 
   // renames the open file, or another one (a picture swiped to, the song now playing) when its path is given
   async function rename(newName, path = file && file.path) {
@@ -364,15 +393,12 @@ ${keys}`;
   const exists = async (path) => { if (!inApp) { try { return (await fetch(url(path), { method: 'HEAD' })).ok; } catch { return false; } } try { await invoke('file_info', { path }); return true; } catch { return false; } };
 
   // the system's ways out. Each resolves when the system is done, true if something was written
-  const waiters = {};
-  window.__dotanySaved = (ok) => { waiters.saved && waiters.saved(!!ok); waiters.saved = null; };
-  window.__dotanyPicked = (f) => { waiters.picked && waiters.picked(f); waiters.picked = null; };
   const nameOf = (path) => path.split(/[\\/]/).pop();
   const share = (path = file && file.path) => { if (ios) ask('share', { path }); else if (android) android.share(path); };
   const saveTo = (path = file && file.path, name) => new Promise((res) => {
     if (ios) return ask('saveTo', { path, name: name || nameOf(path) }).then((r) => res(!!(r && r.ok)));
     if (!android) return res(false);
-    waiters.saved = res; android.saveTo(path, name || nameOf(path));
+    host.__dotanySaved = (ok) => res(!!ok); android.saveTo(path, name || nameOf(path));
   });
   // resolves true when the picture or video is in the phone's photos
   async function saveToPhotos(path = file && file.path, name) {
@@ -382,7 +408,7 @@ ${keys}`;
   const pickFile = () => new Promise((res) => {
     if (ios) return ask('pickFile').then((f) => res(f && f.path ? f : null));
     if (!android) return res(null);
-    waiters.picked = res; android.pickFile();
+    host.__dotanyPicked = (f) => res(f); android.pickFile();
   });
   // the tik's sound can be turned off in settings; the light tap of the motor stays with it
   const soundOn = () => { try { return localStorage.getItem('dotany.tik') !== 'off'; } catch { return true; } };
@@ -416,7 +442,8 @@ ${keys}`;
   // the system bars take the page's ground colour
   function bars() {
     if (!android && !ios) return;
-    const bg = getComputedStyle(document.body).backgroundColor || getComputedStyle(document.documentElement).getPropertyValue('--bg');
+    // a file's page takes the colour of what fills it (a player is dark on a light page); the list, its own
+    const bg = (file ? groundOf(window) : getComputedStyle(document.body).backgroundColor) || getComputedStyle(document.documentElement).getPropertyValue('--bg');
     const m = /(\d+),\s*(\d+),\s*(\d+)/.exec(bg);
     if (!m) return;
     const [r, g, b] = m.slice(1).map(Number);
@@ -442,6 +469,7 @@ ${keys}`;
   // the system's back: a page may close what is open first (onBack returns true); otherwise viewers go back to Recent
   let onBack = null;
   window.__dotanyBack = () => {
+    if (window.__dotanyShell && window.__dotanyShell.back()) return true;
     if (onBack && onBack()) return true;
     if (file) { back(); return true; }
     return false;
@@ -451,6 +479,6 @@ ${keys}`;
     inApp, ios, file, KINDS, extOf, kindOf, url, readBytes, readText, decode, writeText, writeBytes, writePdf, readWord, writeWord, version, rename, remove, exists,
     folders, pickFolder, removeFolder, listFolders, copyOf, openUri, takeIncoming,
     recent, remember, forget, open, back, share, saveTo, saveToPhotos, pickFile, haptic, soundOn, dir, inbox, newDocument, sibling, info,
-    bars, setBack: (fn) => { onBack = fn; },
+    bars, setBack: (fn) => { onBack = fn; }, layer,
   };
 })();
