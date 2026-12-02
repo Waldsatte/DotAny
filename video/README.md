@@ -1,4 +1,6 @@
-# DotAny Video
+# DotAny Video — Native Video Player & Lossless Keyframe Trimmer
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Video plays a film, cuts it without re-encoding, changes its title and cover, shows subtitles beside it, and
 leaves the file alone until you save a new one. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain

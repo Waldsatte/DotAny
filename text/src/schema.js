@@ -64,7 +64,10 @@ export const schema = new Schema({
       defining: true,
       attrs: { ...blockAttrs, level: { default: 1 } },
       // 1-3 are what the toolbar makes; a Markdown file may also have 4-6
-      parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: 'h' + level, getAttrs: (d) => ({ ...readBlock(d), level }) })),
+      parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({
+        tag: 'h' + level,
+        getAttrs: (d) => ({ ...readBlock(d), level }),
+      })),
       toDOM: (n) => ['h' + n.attrs.level, blockStyle(n.attrs), 0],
     },
     // how a Markdown file wrote its list (marker, first number, blank lines between items) travels with the list

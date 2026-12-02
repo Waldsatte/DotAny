@@ -1,4 +1,6 @@
-# DotAny PDF
+# DotAny PDF — Lightweight Offline PDF Editor (Tauri + Rust + PDF.js)
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny PDF opens a PDF, lets you read it, mark it, change its words, rearrange its pages and save the result, and
 leaves the file alone until you save. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain

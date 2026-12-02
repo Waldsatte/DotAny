@@ -1,4 +1,6 @@
-# DotAny Text
+# DotAny Text — Lightweight Word, Markdown, Code & Large Log Editor
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Text opens a text file, a Markdown file, a Word document or a log of any size, lets you read and change it, and
 leaves everything it was not asked to change exactly as it found it. It is a [Tauri 2](https://tauri.app) program: a

@@ -1,0 +1,48 @@
+name: Format Request
+description: Request support for a new file format or conversion pair
+labels: ["format-request"]
+body:
+  - type: input
+    id: format
+    attributes:
+      label: File format / extension
+      placeholder: "e.g. .avif, .odt write support, .epub to .txt"
+    validations:
+      required: true
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Related tool
+      options:
+        - Format Converter
+        - PDF
+        - Text
+        - Image
+        - Sheets
+        - Slides
+        - Video
+        - Audio
+        - Archive
+        - Books
+        - 3D
+        - Recorder
+        - New tool / Other
+    validations:
+      required: true
+  - type: dropdown
+    id: action
+    attributes:
+      label: Needed capability
+      options:
+        - View / Read only
+        - Edit & Save
+        - Convert to another format
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Use case
+      description: Briefly describe how you use this format in everyday workflows.
+    validations:
+      required: true

@@ -1,4 +1,6 @@
-# DotAny Sheets
+# DotAny Sheets — Lightweight XLSX, CSV, SQLite & DBF Spreadsheet Editor
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Sheets opens a spreadsheet, lets you look at it and change cells, and leaves the file alone until you save. It is
 a [Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript, built with esbuild) and a Rust program in

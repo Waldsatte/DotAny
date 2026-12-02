@@ -573,7 +573,8 @@ impl Reading<'_> {
                 "w:r" => {
                     for c in e.els() {
                         match c.name.as_str() {
-                            "w:rPr" => {}
+                            // Word puts its last page-break mark in the first run of a page, picture or not
+                            "w:rPr" | "w:lastRenderedPageBreak" => {}
                             "w:drawing" if pic.is_none() => pic = Some(c),
                             _ => return None,
                         }

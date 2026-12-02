@@ -1,4 +1,6 @@
-# dotany-convert
+# dotany-convert — Offline Batch File Format Converter Library (Rust)
+
+> Part of [DotAny](../../README.md) · [Website](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 The converter of the DotAny hub, as a Rust library. Files go in; the same thing comes out in another format, saved
 beside each original under a name that is free, and the original is never opened for writing. The hub's page and its

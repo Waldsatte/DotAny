@@ -1,4 +1,6 @@
-# DotAny Audio
+# DotAny Audio — Non-Destructive Audio Editor, Normalizer & Converter
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Audio opens a song, shows its wave, lets you cut it and adjust it (volume, evening out, fades, reverb) and edit
 its tags and cover, and saves it as MP3, FLAC, WAV, AIFF or Ogg Vorbis. It leaves the file alone until you save. It is a

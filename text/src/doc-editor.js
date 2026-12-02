@@ -382,7 +382,9 @@ const curLh = () => view.state.selection.$from.parent.attrs.lh || DEFAULT_LH;
 const curAlign = () => view.state.selection.$from.parent.attrs.align || 'left';
 const curColor = () => markValue(view.state, M.color, 'c') || '';
 const curSize = () =>
-  markValue(view.state, M.size, 'px') || { h1: 40, h2: 26, h3: 20, h5: 15, h6: 15 }[blockKind(view.state)] || DEFAULT_SIZE;
+  markValue(view.state, M.size, 'px')
+  || { h1: 40, h2: 26, h3: 20, h5: 15, h6: 15 }[blockKind(view.state)]
+  || DEFAULT_SIZE;
 const openColor = (b) => openPop(b, COLORS, curColor(), (v) => setValueMark(M.color, v ? { c: v } : null)(view));
 
 const segs = [

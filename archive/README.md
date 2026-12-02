@@ -1,4 +1,6 @@
-# DotAny Archive
+# DotAny Archive — Streaming Archive Manager (ZIP, 7z, TAR, RAR, DEB, RPM)
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Archive opens an archive, lets you look inside it, change what it holds, extract it and save the result, and
 leaves the file alone until you save. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript,

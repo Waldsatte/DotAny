@@ -1,4 +1,6 @@
-# DotAny Image
+# DotAny Image — Color-Managed Image Viewer, Editor & Format Converter
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Image opens a picture, lets you look at it, make the common changes and save it, and leaves the file alone until
 you save. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript, built with esbuild) and a
