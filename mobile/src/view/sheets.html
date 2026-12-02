@@ -1,0 +1,2162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>DotAny · 表格</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<style>
+/* the family's Chinese face, the same file the desktop tools carry */
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+/* ===== the family's variables ===== */
+:root {
+  --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
+  --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-blur: blur(22px) saturate(1.5);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+  --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+html, body { margin: 0; }
+body { background: var(--tool); color: var(--text); font-family: var(--font-text); transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+button { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes blink { 0%, 44% { opacity: 1; } 54%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fresh { from { opacity: .06; } }
+.still, .still * { transition: none !important; }
+
+
+/* ===== the phone ===== */
+.phone {
+  --safe-t: 50px; --safe-b: 34px; --safe-x: 0px; --kbd-h: 336px;
+  position: relative; width: 390px; height: 844px; overflow: hidden; isolation: isolate; border-radius: 48px;
+  background: var(--bg); color: var(--text); box-shadow: 0 0 0 9px #000, var(--glass-shadow);
+  transition: background-color var(--t-2) var(--e-out);
+}
+/* on its side (Video's) */
+.phone.land { --safe-t: 8px; --safe-b: 21px; --safe-x: 59px; width: 844px; height: 390px; }
+.dock, .sheet, .sel-bar { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+
+/* ===== the top bar, the family's one row (Text's): back and the file's name on the left, a tap on the name grows the file's card
+   out of it; on the right only find. While finding, the search field takes the row, as Excel's and the iPhone's do ===== */
+.top { position: absolute; z-index: 10; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); top: calc(var(--safe-t) + 2px); height: 44px; display: grid; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.tlay { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.tlay.on { opacity: 1; pointer-events: auto; }
+.tlay.view { justify-content: space-between; gap: 8px; }
+.top-l { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
+.top-r { flex: none; display: flex; align-items: center; gap: 2px; }
+/* undo is there only once there is something to undo (Text's button that comes and goes) */
+.fold { width: 40px; overflow: hidden; transition: width var(--t-2) var(--e-out), min-width var(--t-2) var(--e-out), margin var(--t-2) var(--e-out), opacity var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.fold.gone { width: 0; min-width: 0; padding: 0; margin-left: -2px; opacity: 0; pointer-events: none; }
+.fchip { flex: 0 1 auto; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 13px; line-height: 1; transition: background-color var(--t-1) var(--e-out); }
+.fchip:active { background: var(--glass-hover); }
+.fchip .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
+.fchip svg.i { width: 14px; height: 14px; color: var(--muted); margin-left: -6px; }
+.grown-top .top { opacity: 0; pointer-events: none; }
+.swapping .top, .swapping .cbar { transition: none; }
+.top .fi { padding-left: 10px; }
+.tb { position: relative; flex: none; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border-radius: 10px; color: var(--body); font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.tb:active { background: var(--glass-hover); transform: scale(.92); }
+/* Done in a bar is a word, as the iPhone writes it: no block */
+.tb.done { padding: 0 12px; font-weight: 500; color: var(--text); }
+/* words on the bar over a selection */
+.tb.kind { padding: 0 12px; }
+.fi { position: relative; flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding-left: 12px; color: var(--muted); }
+.fi input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; caret-color: var(--accent); }
+.fi input::placeholder { color: var(--muted); }
+.f-count { flex: none; padding: 0 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ===== the cell's line under the top bar: Excel's formula bar. Which cell, and what is in it (a formula as it was written).
+   A tap on it, or two quick taps on the cell, writes in it: the keyboard comes up, the line grows to show all of it, and
+   × and ✓ stand at its end. The reference in the muted colour, the content in the text colour ===== */
+.cbar { position: absolute; z-index: 10; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); top: calc(var(--safe-t) + 48px); height: 40px; display: flex; align-items: flex-start; gap: 12px; padding: 0 10px; box-sizing: border-box; border-radius: 10px; font-size: 13px; line-height: 1; cursor: text; transition: background-color var(--t-1) var(--e-out), opacity var(--t-2) var(--e-out), height var(--t-2) var(--e-out); }
+.cbar:active { background: var(--glass-hover); }
+.cbar .ref { flex: none; min-width: 28px; line-height: 40px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cbar .val { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 40px; color: var(--text); }
+.cbar .val.num { font-variant-numeric: tabular-nums; }
+.cbar .val.swap { animation: fresh 240ms var(--e-out) both; }
+/* the small arrow says there is more than one line shows: 14px, as the family's hint arrows are */
+.cbar > svg.i { align-self: center; width: 14px; height: 14px; color: var(--muted); opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.cbar.more > svg.i { opacity: 1; }
+.grown-top .cbar { opacity: 0; pointer-events: none; }
+/* writing: the words wrap and the line grows with them, up to five lines, then they scroll; the family's field line runs under it */
+.cbar .ed, .cbar > .tb { display: none; }
+.cbar.editing { overflow: hidden; padding-right: 0; background: var(--bg); }
+.cbar.editing:active { background: var(--bg); }
+.cbar.editing .val, .cbar.editing > svg.i { display: none; }
+.cbar.editing .ed { display: block; position: relative; flex: 1; min-width: 0; }
+.cbar.editing > .tb { display: inline-flex; animation: fade-in var(--t-2) var(--e-out); }
+/* the bar's 12px gap is for the reference and the content; the two buttons sit 2px apart, as the family's buttons in a row do */
+.cbar.editing > .tb + .tb { margin-left: -10px; }
+/* before it is touched it is a field the way phones draw one: a block of the family's tool colour. Writing in it keeps the block
+   and lifts it a little off the page: up 1px, with the family's glass edge and floating shadow; no line under it */
+.cbar { background: var(--tool); transition: background-color var(--t-1) var(--e-out), opacity var(--t-2) var(--e-out), height var(--t-2) var(--e-out), box-shadow var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.cbar.editing, .cbar.editing:active { background: var(--tool); transform: translateY(-1px); box-shadow: inset 0 0 0 1px var(--glass-edge), var(--glass-shadow); }
+/* an empty cell says where to type */
+.cbar .val:empty::before { content: attr(data-ph); color: var(--muted); }
+.ed textarea { display: block; box-sizing: border-box; width: 100%; height: 40px; margin: 0; padding: 11px 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--text); font: inherit; font-size: 13px; line-height: 1.4; caret-color: var(--accent); overflow-wrap: anywhere; overflow-y: auto; scrollbar-width: none; }
+.ed textarea::-webkit-scrollbar { display: none; }
+/* the cell being written keeps its frame; the knobs wait until it is done */
+.editing .knob.on { opacity: 0; pointer-events: none; }
+/* on its side the cell's line moves up into the top row, between the name and the buttons, so the table gets the height back;
+   while written in, it grows down over the table */
+.tlay .cbar { position: relative; z-index: auto; inset: auto; flex: 1 1 0; align-self: flex-start; margin-top: 2px; }
+
+/* ===== the table: the family's. Row height 30, hairlines across and none down, the column letters and row numbers in the muted 12px.
+   The first row and the first column stay put while the rest moves under them ===== */
+.scroll { position: absolute; z-index: 1; left: var(--safe-x); right: var(--safe-x); top: calc(var(--safe-t) + 92px); bottom: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-x pan-y; -webkit-touch-callout: none; user-select: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.land .scroll, .land .layer-sel { top: calc(var(--safe-t) + 48px); }
+.grid { position: relative; display: grid; width: max-content; grid-auto-rows: 30px; font-size: 13px; line-height: 1; color: var(--text); padding-bottom: calc(var(--safe-b) + 150px); }
+.typing .grid { padding-bottom: calc(var(--kbd-h) + 110px); }
+.grid.fade { animation: fade-in var(--t-2) var(--e-out); }
+.c { box-sizing: border-box; height: 30px; padding: 0 10px; line-height: 29px; border-bottom: 1px solid var(--glass-edge); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* a cell worked out again after an edit: its new words settle in, as changed words do across the family */
+.c.swap { animation: fresh 240ms var(--e-out) both; }
+.lt, .no, .corner { position: sticky; background: var(--bg); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out), background-color var(--t-2) var(--e-out); }
+.lt { top: 0; z-index: 3; height: 28px; line-height: 27px; text-align: center; padding: 0; }
+.no { left: 0; z-index: 2; text-align: right; padding: 0 10px 0 0; }
+/* the numbers meet the frozen column and the screen edge on a fraction of a pixel when zoomed: their own colour closes both seams */
+.no, .corner { box-shadow: 1px 0 0 var(--bg), -1px 0 0 var(--bg); }
+.corner { top: 0; left: 0; z-index: 5; height: 28px; }
+.lt.on, .no.on { color: var(--text); font-weight: 500; }
+/* frozen: the header row under the letters, the first column after the numbers (the family's frozen row: weight 500) */
+.frz .hd { position: sticky; top: 28px; z-index: 2; background: var(--bg); font-weight: 500; }
+.frz .fc { position: sticky; left: var(--nw, 40px); z-index: 1; background: var(--bg); }
+.frz .hd.fc { z-index: 4; }
+.frz .lt.fc { z-index: 4; }
+.frz .no.h { position: sticky; top: 28px; z-index: 4; }
+.frz .hd, .frz .fc { transition: background-color var(--t-2) var(--e-out); }
+/* found: Text's find greys, the one you are on in the family's orange. Mixed onto the page colour, so a frozen cell stays solid */
+/* the rows and columns off screen are empty tracks; their hairline runs on so a row reads as one line */
+.grid .sp { border-bottom: 1px solid var(--glass-edge); }
+.sp-row { grid-column: 1 / -1; }
+/* a file this page can't show: the family's words where the table would be */
+.none { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; padding: 0 32px 120px; font-size: 13px; line-height: 1.6; color: var(--muted); text-align: center; }
+[hidden] { display: none !important; }
+.c.hit { background: color-mix(in srgb, var(--text) 13%, var(--bg)); }
+.c.hit.now { background: color-mix(in srgb, var(--accent) 34%, var(--bg)); }
+
+/* ===== the selection, drawn over the table: the family's 2px frame sliding between cells (--t-1), the range's soft fill,
+   and two orange knobs at its corners to stretch it (the family's handles) ===== */
+.layer-sel { position: absolute; z-index: 6; left: var(--safe-x); right: var(--safe-x); top: calc(var(--safe-t) + 92px); bottom: 0; overflow: hidden; pointer-events: none; }
+.frame, .rng, .knob { position: absolute; left: 0; top: 0; transition: transform var(--t-1) var(--e-out), width var(--t-1) var(--e-out), height var(--t-1) var(--e-out), opacity var(--t-1) var(--e-out); }
+.frame { box-sizing: border-box; border: 2px solid var(--text); border-radius: 3px; }
+.rng { background: var(--glass-hover); opacity: 0; }
+.rng.on { opacity: 1; }
+.knob { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); opacity: 0; pointer-events: none; touch-action: none; cursor: grab; }
+.knob.on { opacity: 1; pointer-events: auto; }
+/* a finger-sized target round each knob */
+.knob::before { content: ""; position: absolute; left: -15px; top: -15px; width: 40px; height: 40px; }
+.moving .frame, .moving .rng, .moving .knob { transition: none; }
+
+/* ===== the dock at the bottom: the sheets, as Excel's phone app keeps its tabs at the bottom. While a range is picked,
+   its sums open above them (Excel's status bar), in the family's words ===== */
+.dock { position: absolute; z-index: 10; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); bottom: var(--safe-b); box-sizing: border-box; padding: 6px; display: flex; flex-direction: column; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
+/* as wide as what is in it and in the middle, as the family's other bottom pills; it reaches the sides only when the sheets need the room */
+.dock { width: fit-content; margin-inline: auto; }
+.typing .dock { transform: translateY(calc(100% + var(--safe-b))); opacity: 0; pointer-events: none; }
+.stats-w { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-2) var(--e-out); }
+.many .stats-w { grid-template-rows: 1fr; }
+.stats-w { width: 0; min-width: 100%; }
+.many .stats-w, .land .stats-w { width: auto; min-width: 0; }
+.stats-w > div { min-height: 0; min-width: 0; overflow: hidden; }
+.stats { height: 40px; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; opacity: 0; transition: opacity var(--t-2) var(--e-out); }
+.stats::-webkit-scrollbar { display: none; }
+.many .stats { opacity: 1; }
+.stats-w .rule { display: block; height: 1px; margin: 6px 10px;  background: var(--glass-edge); }
+.tb.stat { display: inline-block; padding: 0 10px; line-height: 40px; color: var(--text); }
+.stat b { margin-left: 6px; }
+.stat i { font-style: normal; font-size: 12px; color: var(--muted); }
+.stat b { font-weight: 500; }
+.stats.swap > * { animation: fresh 240ms var(--e-out) both; }
+.layers { position: relative; height: 40px; display: grid; }
+.layer { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.layer.on { opacity: 1; pointer-events: auto; }
+/* the sheets in a row; the one you are on carries the dark block, which slides (the family's tabs, at a finger's height) */
+.tabs { position: relative; flex: 1; min-width: 0; height: 40px; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs .pl { position: absolute; left: 0; top: 0; height: 40px; width: 0; border-radius: 10px; background: var(--text); transition: transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); }
+.tab { z-index: 1; padding: 0 12px; }
+/* on its side there is room for both in one row: the sheets on the left, the sums opening to their right */
+.land .dock { flex-direction: row; align-items: center; }
+.land .layers { flex: 1; min-width: 0; }
+.land .stats-w { order: 2; grid-template-rows: none; grid-template-columns: 0fr; transition: grid-template-columns var(--t-2) var(--e-out); }
+.land.many .stats-w { grid-template-columns: 1fr; }
+.land .stats-w > div { display: flex; flex-direction: row-reverse; align-items: center; }
+.land .stats-w .rule { flex: none; width: 1px; height: 20px; margin: 0 6px; }
+.tab[aria-current="true"] { color: var(--bg); font-weight: 500; }
+.tab[aria-current="true"]:active { background: transparent; }
+
+
+/* the family's bar over what is picked (PDF's .sel-bar): here only Copy */
+.sel-bar { position: absolute; z-index: 11; left: 0; top: 0; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(var(--x, 0px), calc(var(--y, 0px) + 6px)) scale(.96); transform-origin: 50% 100%; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.sel-bar.below { transform-origin: 50% 0; transform: translate(var(--x, 0px), calc(var(--y, 0px) - 6px)) scale(.96); }
+.sel-bar.on { opacity: 1; pointer-events: auto; transform: translate(var(--x, 0px), var(--y, 0px)); }
+.sel-bar.jump { transition: none; }
+.sel-bar > * { animation: fade-in var(--t-2) var(--e-out); }
+
+/* sheets: the glass grows down out of the bar it came from */
+.sheet { position: absolute; z-index: 12; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); bottom: var(--safe-b); box-sizing: border-box; padding: 18px 16px 12px; border-radius: 14px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); overflow: hidden; opacity: 0; pointer-events: none; }
+.sheet.on { opacity: 1; pointer-events: auto; }
+.sheet.top-s { bottom: auto; top: calc(var(--safe-t) + 2px); }
+/* on its side the file's card and save as stay under the name */
+.land .sheet.file, .land .sheet.dlg, .land .sheet.ask { right: auto; width: 374px; }
+/* the file's card (Text's): the name is the field that renames it, then one small line, then the two rows */
+.fs-name { display: flex; align-items: center; gap: 10px; margin: 0 4px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
+.fs-name span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fs-name .field { flex: 1; min-width: 0; height: 40px; margin: 0; }
+.fs-name .field .ext { margin-left: 0; }
+.fs-state { margin: 6px 4px 14px; font-size: 12px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rows { display: grid; gap: 2px; }
+.row-b { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); transition: background-color var(--t-1) var(--e-out); }
+.row-b svg.i { color: var(--muted); }
+.row-b:active { background: var(--glass-hover); }
+.dlg { padding: 14px 20px 18px; }
+.field { position: relative; display: flex; align-items: center; height: 46px; margin-bottom: 16px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1; cursor: text; }
+.field::before, .field::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--glass-edge); }
+.field::after { background: var(--text); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--t-3) var(--e-out); }
+.field:focus-within::after { transform: scaleX(1); }
+.field input { box-sizing: border-box; flex: 0 1 auto; min-width: 3px; max-width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); }
+.field .ext { flex: none; color: var(--muted); font-weight: 400; }
+.field-in { position: relative; flex: 0 1 auto; min-width: 3px; height: 100%; }
+/* 落墨 for fields, as in Text's sample: while focused the words are drawn by a layer, so letters can settle in */
+.is-inkfall > input, .is-inkfall > textarea { position: relative; z-index: 1; color: transparent !important; caret-color: transparent !important; }
+.is-inkfall > input::selection, .is-inkfall > textarea::selection { color: transparent; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.inkfall-layer, .inkfall-caret { display: none; }
+.is-inkfall > .inkfall-layer { display: block; position: absolute; z-index: 0; overflow: hidden; white-space: pre; pointer-events: none; }
+.is-inkfall > .inkfall-layer > span { display: inline-block; white-space: pre; will-change: transform; }
+/* a field of several lines (a textarea): the words wrap in the layer exactly as in the field */
+.is-inkfall > .inkfall-layer.multi, .is-inkfall > .inkfall-layer.multi > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.is-inkfall > .inkfall-layer.multi > span { display: block; }
+.is-inkfall > .inkfall-caret { display: block; position: absolute; left: 0; top: 0; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; will-change: transform; }
+.is-inkfall > .inkfall-caret.on { opacity: 1; }
+.is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite; }
+.inkfall-fresh { position: relative; animation: fresh 240ms var(--e-out) both; }
+.ext.swap { animation: fresh 240ms var(--e-out) both; }
+.dlg-foot { display: flex; gap: 6px; margin-top: 14px; }
+.dlg-foot .btn { flex: 1 1 0; }
+/* formats run down the card: the selected one carries the dark block, and its note opens right under it */
+.fmts { position: relative; display: grid; gap: 2px; margin: 0 -10px; }
+.fmt-pl { position: absolute; left: 0; right: 0; top: 0; height: 40px; border-radius: 7px; background: var(--text); transition: transform var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); }
+.fmt { position: relative; z-index: 1; display: grid; grid-template-rows: 40px 0fr; transition: grid-template-rows var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] { grid-template-rows: 40px 1fr; }
+.fmt-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px; font-size: 13px; line-height: 1; color: var(--body); transition: color var(--t-2) var(--e-out); }
+.fmt-x { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] .fmt-h { color: var(--bg); font-weight: 500; }
+.fmt[aria-checked="true"] .fmt-x { color: color-mix(in srgb, var(--bg) 72%, var(--text)); }
+.fmt-d { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] .fmt-d { opacity: 1; }
+.fmt-d span { display: block; padding: 6px 10px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.btn { flex: none; height: 40px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 7px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--text); white-space: nowrap; transition: background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.btn.soft { background: var(--glass-hover); }
+/* save or not (PDF's card): the family's question as it stands (17px title, the file's name cut short if it must, the words kept whole).
+   Don't Save is plain words on the left, in line with the title; Cancel and Save on the right, Save the one solid block */
+.ask-title { display: flex; min-width: 0; margin: 4px 4px 0; font-family: var(--font-display); font-size: 17px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.ask-title > span { flex: none; }
+.ask-title > .ask-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ask-row { display: flex; align-items: center; gap: 6px; margin-top: 20px; }
+.ask-gap { flex: 1; min-width: 24px; }
+.ask-row .btn { flex: none; white-space: nowrap; }
+.ask-drop { position: relative; flex: none; height: 32px; margin-left: 4px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; color: var(--muted); transition: color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.ask-drop::before { content: ""; position: absolute; inset: 0 -10px; }
+.ask-drop:active { transform: scale(.96); color: var(--c-red); }
+
+.toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 8px); padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* the page is the phone, held the way the real screen is; the system keeps it inside its bars and above its keyboard */
+html:has(body.live), body.live { height: 100%; overflow: hidden; }
+body.live { background: var(--bg); }
+body.live .phone { --safe-t: 0px; --safe-b: 8px; --safe-x: 0px; --kbd-h: 0px; zoom: 1; width: 100%; max-width: 430px; height: 100%; margin: 0 auto; border-radius: 0; box-shadow: none; }
+body.live .phone.land { max-width: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite !important; }
+}
+/* the top bar is larger than the tool rows: the name at 17, its buttons at 20, the back arrow at 22 because its narrow stroke reads lighter; the name sits right after the back button and both pressed blocks keep even sides */
+:is(.top, .vtop) .fchip { padding: 0 8px; font-size: 17px; }
+:is(.top, .vtop) .fchip svg.i { margin-left: -4px; }
+:is(.top, .vtop) .tb svg.i { width: 20px; height: 20px; }
+:is(.top, .vtop) .tb:has(+ .fchip) { margin-right: -2px; }
+:is(.top, .vtop) .tb:has(+ .fchip) svg.i { width: 22px; height: 22px; }
+/* 20 in a 40 box sits 10 in, 22 sits 9 in: one pixel less on the right puts the icons on both sides 17 from the edge */
+.top { right: calc(var(--safe-x) + 7px); }
+/* on its side the top row sits just over the bottom row across the content, so it steps down one size to match it: the name at
+   15, its buttons at the bottom row's 18, the back arrow at 20 (two over, as upright) */
+.land .top .fchip { font-size: 15px; }
+.land .top .tb svg.i { width: 18px; height: 18px; }
+.land .top .tb:has(+ .fchip) svg.i { width: 20px; height: 20px; }
+</style>
+</style>
+</head>
+<body class="live">
+<script src="../lib/app.js"></script>
+<script>
+// 落墨 Inkfall: the family's typing feel for fields (a drawn caret that glides, letters that settle in), kept apart from the page's own names
+window.Inkfall = (() => {
+// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
+
+const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
+const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
+const REST = 520;    // ms: still this long before the caret starts to blink
+const FRESH = 240;   // ms: how long a typed letter takes to settle
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
+function glideStep(cur, target, dt) {
+  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
+  let moving = false;
+  for (const key of Object.keys(target)) {
+    const v = cur[key] + (target[key] - cur[key]) * k;
+    if (Math.abs(target[key] - v) > 0.3) moving = true;
+    next[key] = v;
+  }
+  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
+}
+
+// a jump to another line or far along one lands at once: the glide is for writing and stepping
+const farJump = (cur, target, lineH) =>
+  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
+
+// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
+function changeOf(before, after) {
+  let s = 0;
+  const n = Math.min(before.length, after.length);
+  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
+  let e = 0;
+  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
+  return { from: s, oldTo: before.length - e, newTo: after.length - e };
+}
+
+// what typing added, or null
+function insertedRange(before, after) {
+  if (after.length <= before.length) return null;
+  const c = changeOf(before, after);
+  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
+}
+
+// a settling range carried across a later edit; null once the edit eats into it
+function mapRange(r, c) {
+  const d = (c.newTo - c.from) - (c.oldTo - c.from);
+  if (r.to <= c.from) return r;
+  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
+  return null;
+}
+
+// 落墨 Inkfall for native <input> fields — framework-free.
+// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
+// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
+// again, so a value changed from code while unfocused is never shown stale.
+//
+// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
+//    or:   inkfall(inputElement);                                                       // one field
+// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
+// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
+// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
+// root (Books' top bar) would otherwise go round forever
+const recolors = new Set();
+let shade = '';
+const recolorAll = () => {
+  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
+  if (s === shade) return;
+  shade = s; recolors.forEach((f) => f());
+};
+new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
+
+function inkfall(input) {
+  if (input._inkfall) return input._inkfall;
+  const wrap = input.parentElement;
+  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
+  // a textarea wraps its words: the layer wraps them the same way, and the caret is found on its line
+  const multi = input.tagName === 'TEXTAREA';
+  ink.className = 'inkfall-layer' + (multi ? ' multi' : ''); caret.className = 'inkfall-caret';
+  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
+  ink.appendChild(tx); wrap.append(ink, caret);
+
+  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
+
+  function place() {
+    const cs = getComputedStyle(input);
+    for (const k of COPY) ink.style[k] = cs[k];
+    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize), lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4 };
+    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: multi ? cs.lineHeight : h + 'px' });
+  }
+  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
+  function draw() {
+    const now = performance.now();
+    fresh = fresh.filter(f => now - f.t < FRESH);
+    tx.textContent = '';
+    let at = 0;
+    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
+      if (f.from < at) continue;
+      if (f.from > at) tx.append(value.slice(at, f.from));
+      const s = document.createElement('span');
+      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
+      tx.appendChild(s); at = f.to;
+    }
+    if (at < value.length) tx.append(value.slice(at));
+    clearTimeout(settle);
+    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
+  }
+  function target() {
+    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
+    let off = input.selectionStart ?? value.length, x = 0, y = 0, node;
+    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    while ((node = walker.nextNode())) {
+      if (off <= node.length) {
+        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
+        const rr = r.getBoundingClientRect(), tr = tx.getBoundingClientRect();
+        x = rr.left - tr.left; y = rr.top - tr.top;
+        break;
+      }
+      off -= node.length;
+    }
+    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
+    if (multi) {
+      const h = Math.min(box.lh, box.fs * 1.25), line = Math.floor((y + box.lh / 2) / box.lh);
+      return { x: box.left + x, y: box.top + line * box.lh + (box.lh - h) / 2 - input.scrollTop, h };
+    }
+    const h = Math.min(box.h, box.fs * 1.25);
+    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
+  }
+  function frame(now) {
+    raf = 0;
+    if (!wrap.classList.contains('is-inkfall')) return;
+    const dt = Math.min(64, now - last); last = now;
+    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
+    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.scrollTop}|${input.clientWidth}|${input.clientHeight}`;
+    if (s !== sig) { sig = s; place(); tx.style.transform = multi ? `translateY(${-input.scrollTop}px)` : `translateX(${-input.scrollLeft}px)`; }
+    const t = target();
+    caret.classList.toggle('on', !!t);
+    if (t) {
+      const was = cur;
+      let moving = false;
+      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
+      else ({ pos: cur, moving } = glideStep(cur, t, dt));
+      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
+      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
+      caret.style.height = cur.h + 'px';
+      caret.classList.toggle('is-blink', now - movedAt > REST);
+    } else cur = null;
+    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
+  }
+  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+
+  input.addEventListener('input', (e) => {
+    const c = changeOf(value, input.value);
+    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
+    // typed letters settle in; pastes, deletions and text still being composed do not
+    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
+      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
+    }
+    value = input.value; draw(); kick();
+  });
+  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
+  input.addEventListener('compositionend', () => {
+    const from = compFrom; compFrom = -1;
+    setTimeout(() => {
+      value = input.value;
+      const to = input.selectionStart;
+      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
+      draw(); kick();
+    }, 0);
+  });
+  input.addEventListener('keydown', kick);
+  input.addEventListener('pointerdown', kick);
+  input.addEventListener('focus', on);
+  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
+  function on() {
+    if (input.readOnly || input.disabled) return;
+    value = input.value; fresh = []; sig = ''; cur = null;
+    color();
+    place(); draw();
+    wrap.classList.add('is-inkfall');
+    kick();
+  }
+  // the field's own color, read while it is still showing it, where any transition will land
+  function color() {
+    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
+    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
+    ink.style.color = getComputedStyle(input).color;
+    input.style.transition = tr;
+    if (was) wrap.classList.add('is-inkfall');
+  }
+  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
+  input._inkfall = on;
+  if (document.activeElement === input) on();
+  return on;
+}
+
+// attach lazily to every matching text field the first time it is focused, including ones added later
+function inkfallAuto(selector = 'input') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
+  });
+}
+
+return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
+})();
+</script>
+<script type="module">
+// The table page: the open file's sheets in the family's grid, with the first row and column frozen, the sheets along
+// the bottom, the cell's line (Excel's formula bar) under the top bar, a picked range's sums, find, and writing in a cell.
+// Only the rows and columns on screen are in the page, so a table of a hundred thousand rows scrolls as lightly as a small one.
+//
+// LIMIT: Save as PDF is left out: the app carries no PDF writer.
+// LIMIT: .xls (Excel 97-2003, binary) is not read; the page says 暂不支持该文件格式。
+// LIMIT: ODS opens read-only: its cells can be looked at, picked, summed, found and copied, not written.
+// LIMIT: an xlsx whose sheets are written in an unusual way (prefixed tags, cells without addresses, a protected sheet) opens read-only.
+// LIMIT: cells inside an array formula, a table's header or totals row, a pivot table or a rich value are not written, as changing them in place can break the workbook.
+// LIMIT: after an edit, formulas the small engine knows are worked out again; others keep the value Excel saved, and the saved file asks Excel to work everything out again when it opens.
+// LIMIT: number formats: general, fixed decimals, thousands, percent, currency signs and dates; fractions, scientific and conditional sections show the general way.
+// LIMIT: merged cells, colours, fonts, borders, hidden rows and columns, charts, pictures and comments are not drawn; the table shows the values.
+// LIMIT: a CSV holds text: a formula typed into a CSV cell is kept as the words typed.
+import { unzipSync, zipSync, strFromU8, strToU8 } from '../lib/fflate.js';
+
+const { inkfall } = window.Inkfall;
+const D = window.DotAny;
+// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything, and a light tap of the motor
+const playTik = (() => {
+  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
+  let ctx = null, lastAt = -1;
+  return () => {
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
+      lastAt = ctx.currentTime;
+      D.haptic();
+      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
+      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
+    } catch { /* no sound is always acceptable */ }
+  };
+})();
+const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
+const ICON = {
+  back: icon(p('m15 18-6-6 6-6')),
+  saveAs: icon(p('M4.226 20.925A2 2 0 0 0 6 22h12a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v3.127', 'M14 2v5a1 1 0 0 0 1 1h5', 'm5 11-3 3', 'm5 17-3-3h10')),
+  share: icon(p('M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8')),
+  search: icon(p('m21 21-4.34-4.34') + '<circle cx="11" cy="11" r="8"/>'),
+  undo: icon(p('M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11')),
+  x: icon(p('M18 6 6 18', 'm6 6 12 12')),
+  check: icon(p('M20 6 9 17l-5-5')),
+  up: icon(p('m18 15-6-6-6 6')),
+  down: icon(p('m6 9 6 6 6-6')),
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+const UNSUPPORTED = '暂不支持该文件格式。';
+
+// ===== numbers, shown the way their cells are set =====
+const money = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const whole = (n) => n.toLocaleString('en-US');
+// Excel's General: whole numbers as they are, others to about eleven figures, which hides a binary fraction's tail (0.1 + 0.2)
+const general = (v) => !isFinite(v) ? String(v) : Number.isInteger(v) && Math.abs(v) < 1e15 ? String(v) : String(+v.toPrecision(11));
+const pct = (n) => (n < 0 ? '-' : '') + Math.abs(n * 100).toFixed(1) + '%';
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// a format code read into what this page can draw: a percentage, a date, a number with decimals and signs, text, or the general way
+function fmtOf(code) {
+  if (code == null) return null;
+  const secs = []; let cur = '', q = false;
+  for (const ch of code) { if (ch === '"') q = !q; if (ch === ';' && !q) { secs.push(cur); cur = ''; } else cur += ch; }
+  secs.push(cur);
+  const sec = secs[0];
+  const plain = sec.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(/\[(?!h+\]|m+\]|s+\])[^\]]*\]/gi, '').replace(/_.|\*./g, '');
+  const t = plain.trim();
+  if (t === '@') return { k: 'text' };
+  if (t === '' || /^general$/i.test(t)) return null;
+  if (/[yYdDhHsS]/.test(plain.replace(/AM\/PM|A\/P/gi, '')) || (/[mM]/.test(plain) && !/[#0?]/.test(plain))) return { k: 'date', code: sec };
+  if (/E[+-]/i.test(plain) || /\//.test(plain)) return null;
+  const num = plain.match(/[#0?,]*[#0?](?:\.[#0?]*)?/);
+  if (!num) return null;
+  const dp = (num[0].split('.')[1] || '').replace(/[^#0?]/g, '').length;
+  if (plain.includes('%')) return { k: 'pct', dp };
+  const lit = sec.replace(/\[[^\]]*\]/g, '').replace(/_.|\*./g, '').replace(/"([^"]*)"/g, '$1').replace(/\\(.)/g, '$1');
+  const m = lit.match(/[#0?,]*[#0?](?:\.[#0?]*)?/);
+  return { k: 'num', dp, comma: num[0].includes(','), pre: m ? lit.slice(0, m.index).trim() : '', post: m ? lit.slice(m.index + m[0].length).trimEnd() : '' };
+}
+// a date's serial number (days since 1899-12-30, the part after the point the time of day) drawn with its code
+function fmtDate(v, code) {
+  if (!(v >= 0) || v > 2958465) return general(v);
+  const d = new Date(Math.round((v - 25569) * 86400000));
+  const Y = d.getUTCFullYear(), M = d.getUTCMonth(), Dd = d.getUTCDate(), W = d.getUTCDay(), h = d.getUTCHours(), mi = d.getUTCMinutes(), s = d.getUTCSeconds();
+  const toks = [];
+  for (let i = 0; i < code.length;) {
+    const ch = code[i], rest = code.slice(i);
+    let m;
+    if (ch === '"') { const j = code.indexOf('"', i + 1); toks.push({ lit: code.slice(i + 1, j < 0 ? code.length : j) }); i = j < 0 ? code.length : j + 1; continue; }
+    if (ch === '\\') { toks.push({ lit: code[i + 1] || '' }); i += 2; continue; }
+    if (ch === '_' || ch === '*') { i += 2; continue; }
+    if (ch === '[') { const j = code.indexOf(']', i); const inner = code.slice(i + 1, j < 0 ? code.length : j); if (/^(h+|m+|s+)$/i.test(inner)) toks.push({ k: inner[0].toLowerCase(), n: inner.length, el: true }); i = j < 0 ? code.length : j + 1; continue; }
+    if ((m = rest.match(/^(AM\/PM|A\/P|上午\/下午)/i))) { toks.push({ k: 'ap', v: m[1] }); i += m[1].length; continue; }
+    if ((m = rest.match(/^(y+|m+|d+|h+|s+)/i))) { toks.push({ k: m[1][0].toLowerCase(), n: m[1].length }); i += m[1].length; continue; }
+    if ((m = rest.match(/^\.0+/)) && toks.length && toks[toks.length - 1].k === 's') { toks.push({ k: 'f', n: m[0].length - 1 }); i += m[0].length; continue; }
+    toks.push({ lit: ch }); i++;
+  }
+  // m is minutes right after an hour or right before seconds, otherwise the month
+  const kinds = toks.filter((t) => t.k && t.k !== 'ap' && t.k !== 'f');
+  kinds.forEach((t, j) => { if (t.k === 'm' && t.n <= 2 && ((kinds[j - 1] && kinds[j - 1].k === 'h') || (kinds[j + 1] && kinds[j + 1].k === 's'))) t.k = 'mi'; });
+  const ap = toks.some((t) => t.k === 'ap'), two = (n) => String(n).padStart(2, '0');
+  const hh = ap ? (h % 12 || 12) : h;
+  return toks.map((t) => {
+    if (t.lit != null) return t.lit;
+    switch (t.k) {
+      case 'y': return t.n <= 2 ? two(Y % 100) : String(Y);
+      case 'm': return t.n === 1 ? String(M + 1) : t.n === 2 ? two(M + 1) : t.n === 3 ? MONTHS[M].slice(0, 3) : t.n === 5 ? MONTHS[M][0] : MONTHS[M];
+      case 'd': return t.n === 1 ? String(Dd) : t.n === 2 ? two(Dd) : t.n === 3 ? DAYS[W].slice(0, 3) : DAYS[W];
+      case 'h': return t.el ? String(Math.floor(v * 24)) : t.n === 1 ? String(hh) : two(hh);
+      case 'mi': return t.el ? String(Math.floor(v * 1440)) : t.n === 1 ? String(mi) : two(mi);
+      case 's': return t.n === 1 ? String(s) : two(s);
+      case 'f': return t.n ? ((v * 86400) % 1).toFixed(t.n).slice(1) : '';
+      case 'ap': return /上午/.test(t.v) ? (h < 12 ? '上午' : '下午') : t.v.length > 3 ? (h < 12 ? 'AM' : 'PM') : (h < 12 ? 'A' : 'P');
+      default: return '';
+    }
+  }).join('');
+}
+const fmtNum = (v, f) => {
+  if (!f || f.k === 'text') return general(v);
+  if (f.k === 'pct') return (v * 100).toFixed(f.dp) + '%';
+  if (f.k === 'date') return fmtDate(v, f.code);
+  const s = f.comma ? Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: f.dp, maximumFractionDigits: f.dp }) : Math.abs(v).toFixed(f.dp);
+  return (v < 0 && /[1-9]/.test(s) ? '-' : '') + f.pre + s + f.post;
+};
+// a date as the cell's line shows and takes it, whatever the cell's own format: 2026/11/3, 14:05:00, or both
+function dateRaw(v, f) {
+  const c = f.code.replace(/"[^"]*"/g, '');
+  const day = /[yd]/i.test(c) || (/m/i.test(c) && !/[hs]/i.test(c)), time = /[hs]/i.test(c);
+  return fmtDate(v, [day && 'yyyy/m/d', time && 'h:mm:ss'].filter(Boolean).join(' ') || 'yyyy/m/d');
+}
+function typedDate(s) {
+  let m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) { const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); return isNaN(t) ? null : t / 86400000 + 25569; }
+  m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  return m ? (+m[1] * 3600 + +m[2] * 60 + +(m[3] || 0)) / 86400 : null;
+}
+
+// ===== formulas: a small engine, enough for what a received workbook usually carries. After an edit the whole book is worked
+//      out again; a cell whose formula it doesn't know keeps the value the file was saved with =====
+const BAD = { bad: true };
+const ERR_T = '#错误';
+// typed with a Chinese input method on, a formula comes in with full-width （），：＝ and the rest: outside quotes they become the
+// half-width ones a formula needs; words inside quotes are kept, only the quotes themselves become " and '
+function typedFormula(src) {
+  let out = '', q = '';
+  for (const ch of src) {
+    let c = '“”＂'.includes(ch) ? '"' : '‘’＇'.includes(ch) ? "'" : ch;
+    if (q) { out += c; if (c === q) q = ''; continue; }
+    if (c === '"' || c === "'") { q = c; out += c; continue; }
+    const k = c.codePointAt(0);
+    if (k >= 0xFF01 && k <= 0xFF5E) c = String.fromCodePoint(k - 0xFEE0);
+    else c = { '　': ' ', '。': '.', '￥': '$', '¥': '$', '《': '<', '》': '>' }[c] || c;
+    out += c;
+  }
+  return out.trim();
+}
+const colOf = (a) => [...a.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+const colName = (c) => { let s = ''; for (c++; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + ((c - 1) % 26)) + s; return s; };
+const REF = /^(?:('(?:[^']|'')+'|[A-Za-z_一-鿿][\w.一-鿿]*)!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?(?![\w(])/;
+function tokens(src) {
+  const out = [];
+  for (let s = src, m; s.length; s = s.slice(m[0].length)) {
+    if ((m = s.match(/^\s+/))) continue;
+    if ((m = s.match(/^"((?:[^"]|"")*)"/))) out.push({ k: 'str', v: m[1].replace(/""/g, '"') });
+    else if ((m = s.match(REF))) out.push({ k: 'ref', sh: m[1] ? m[1].replace(/^'|'$/g, '').replace(/''/g, "'") : null, c0: colOf(m[2]), r0: +m[3] - 1, c1: m[4] ? colOf(m[4]) : null, r1: m[5] ? +m[5] - 1 : null });
+    else if ((m = s.match(/^(TRUE|FALSE)(?![\w(])/i))) out.push({ k: 'bool', v: m[1].toUpperCase() === 'TRUE' });
+    else if ((m = s.match(/^([A-Za-z][A-Za-z0-9.]*)\s*\(/))) out.push({ k: 'fn', v: m[1].toUpperCase() });
+    else if ((m = s.match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/))) out.push({ k: 'num', v: +m[0] });
+    else if ((m = s.match(/^(?:<>|<=|>=|[-+*/^&=<>(),%])/))) out.push({ k: 'op', v: m[0] });
+    else throw new Error('unknown');
+  }
+  return out;
+}
+// comparing < joining & < adding < multiplying < powers < a sign in front < a percent after, as Excel reads them
+function parseFormula(src) {
+  const ts = tokens(src); let p = 0;
+  const isOp = (...os) => ts[p] && ts[p].k === 'op' && os.includes(ts[p].v);
+  const chain = (next, ...os) => () => { let a = next(); while (isOp(...os)) { const op = ts[p++].v; a = { k: 'bin', op, a, b: next() }; } return a; };
+  const prim = () => {
+    const t = ts[p++];
+    if (!t) throw new Error('end');
+    if (t.k !== 'op' && t.k !== 'fn') return t;
+    if (t.k === 'fn') {
+      const args = [];
+      if (!isOp(')')) do args.push(cmp()); while (isOp(',') && ++p);
+      if (!isOp(')')) throw new Error(')');
+      p++;
+      return { k: 'fn', n: t.v, args };
+    }
+    if (t.v === '(') { const a = cmp(); if (!isOp(')')) throw new Error(')'); p++; return a; }
+    throw new Error(t.v);
+  };
+  const post = () => { let a = prim(); while (isOp('%')) { p++; a = { k: 'pct', a }; } return a; };
+  const un = () => { if (isOp('-')) { p++; return { k: 'neg', a: un() }; } if (isOp('+')) { p++; return un(); } return post(); };
+  const pow = chain(un, '^'), mul = chain(pow, '*', '/'), add = chain(mul, '+', '-'), cat = chain(add, '&'), cmp = chain(cat, '=', '<>', '<', '>', '<=', '>=');
+  const tree = cmp();
+  if (p !== ts.length) throw new Error('rest');
+  return tree;
+}
+const toNum = (v) => v === BAD || Array.isArray(v) ? BAD : v == null ? 0 : typeof v === 'number' ? v : typeof v === 'boolean' ? +v
+  : v.trim() !== '' && isFinite(+v.replace(/,/g, '')) ? +v.replace(/,/g, '') : BAD;
+const toStr = (v) => v == null ? '' : typeof v === 'number' ? String(+v.toPrecision(12)) : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : v;
+const order = (a, b) => {
+  const n = (v) => v == null || typeof v === 'number' || typeof v === 'boolean';
+  if (n(a) && n(b)) return Math.sign(toNum(a) - toNum(b));
+  return toStr(a).toLowerCase().localeCompare(toStr(b).toLowerCase());
+};
+const OPS = { '=': (d) => d === 0, '<>': (d) => d !== 0, '<': (d) => d < 0, '>': (d) => d > 0, '<=': (d) => d <= 0, '>=': (d) => d >= 0 };
+// SUMIF's and COUNTIF's test: "湖滨店", 5, or ">5"
+function meets(v, crit) {
+  if (typeof crit === 'string') {
+    const m = crit.match(/^(<=|>=|<>|<|>|=)(.*)$/);
+    if (!m) return toStr(v).toLowerCase() === crit.toLowerCase();
+    return OPS[m[1]](order(v, m[2] !== '' && isFinite(+m[2]) ? +m[2] : m[2]));
+  }
+  return typeof v === 'number' && v === toNum(crit);
+}
+// a formula the engine can't read or a function it doesn't know: the cell keeps the value the file was saved with
+const UNKNOWN = new Error('unknown formula');
+// every formula in the workbook worked out, each once; a formula that reaches back to itself is an error. Returns key → value
+function calcBook(sheets) {
+  const memo = new Map(), busy = new Set(), byName = new Map(sheets.map((s, i) => [s.name.toLowerCase(), i]));
+  const cached = (x) => (x.cv !== undefined ? x.cv : BAD);
+  function cellVal(si, r, c) {
+    const x = sheets[si].rows[r] && sheets[si].rows[r][c];
+    if (x == null) return null;
+    if (x.fx == null) return x.e ? BAD : x.b != null ? x.b : typeof x.v === 'number' ? x.v : x.t === '' ? null : x.t;
+    const key = `${si}:${r}:${c}`;
+    if (memo.has(key)) return memo.get(key);
+    if (busy.has(key)) return BAD;
+    busy.add(key);
+    let v;
+    try {
+      if (x.tf !== x.fx) { x.tf = x.fx; try { x.tree = parseFormula(x.fx.replace(/^=/, '')); } catch { x.tree = null; } }
+      if (!x.tree) throw UNKNOWN;
+      v = run(x.tree, si);
+      if (Array.isArray(v)) v = BAD;
+    } catch (e) { v = e === UNKNOWN ? cached(x) : BAD; }
+    busy.delete(key);
+    memo.set(key, v);
+    return v;
+  }
+  function nums(args, si) {
+    const out = [];
+    for (const a of args) {
+      const v = run(a, si);
+      if (Array.isArray(v)) { for (const x of v) { if (x === BAD) return BAD; if (typeof x === 'number') out.push(x); } }
+      else { const x = toNum(v); if (x === BAD) return BAD; out.push(x); }
+    }
+    return out;
+  }
+  const total = (n) => n.reduce((s, x) => s + x, 0);
+  const one = (a, si, f) => { const x = toNum(run(a[0], si)); return x === BAD ? x : f(x); };
+  const rnd = (a, si, f) => { const x = toNum(run(a[0], si)), d = a[1] ? toNum(run(a[1], si)) : 0; if (x === BAD || d === BAD) return BAD; const k = 10 ** d; return Math.sign(x) * f(+(Math.abs(x) * k).toPrecision(15)) / k; };
+  const truth = (v) => { if (v === BAD || Array.isArray(v) || typeof v === 'string') return BAD; return !!toNum(v); };
+  const FN = {
+    SUM: (a, si) => { const n = nums(a, si); return n === BAD ? n : total(n); },
+    AVERAGE: (a, si) => { const n = nums(a, si); return n === BAD || !n.length ? BAD : total(n) / n.length; },
+    MIN: (a, si) => { const n = nums(a, si); return n === BAD ? n : n.length ? Math.min(...n) : 0; },
+    MAX: (a, si) => { const n = nums(a, si); return n === BAD ? n : n.length ? Math.max(...n) : 0; },
+    PRODUCT: (a, si) => { const n = nums(a, si); return n === BAD ? n : n.reduce((s, x) => s * x, 1); },
+    COUNT: (a, si) => a.reduce((s, x) => { const v = run(x, si); return s + (Array.isArray(v) ? v.filter((y) => typeof y === 'number').length : typeof v === 'number' ? 1 : 0); }, 0),
+    COUNTA: (a, si) => a.reduce((s, x) => { const v = run(x, si); return s + (Array.isArray(v) ? v.filter((y) => y != null && y !== '').length : v != null && v !== '' ? 1 : 0); }, 0),
+    ROUND: (a, si) => rnd(a, si, Math.round),
+    ROUNDUP: (a, si) => rnd(a, si, Math.ceil),
+    ROUNDDOWN: (a, si) => rnd(a, si, Math.floor),
+    INT: (a, si) => one(a, si, Math.floor),
+    ABS: (a, si) => one(a, si, Math.abs),
+    IF: (a, si) => { const c = truth(run(a[0], si)); if (c === BAD) return BAD; return c ? (a[1] ? run(a[1], si) : true) : (a[2] ? run(a[2], si) : false); },
+    IFERROR: (a, si) => { const v = run(a[0], si); return v === BAD ? (a[1] ? run(a[1], si) : null) : v; },
+    AND: (a, si) => { for (const x of a) { const c = truth(run(x, si)); if (c === BAD) return BAD; if (!c) return false; } return true; },
+    OR: (a, si) => { for (const x of a) { const c = truth(run(x, si)); if (c === BAD) return BAD; if (c) return true; } return false; },
+    NOT: (a, si) => { const c = truth(run(a[0], si)); return c === BAD ? BAD : !c; },
+    LEN: (a, si) => { const v = run(a[0], si); return v === BAD || Array.isArray(v) ? BAD : toStr(v).length; },
+    CONCATENATE: (a, si) => { let s = ''; for (const x of a) { const v = run(x, si); if (v === BAD || Array.isArray(v)) return BAD; s += toStr(v); } return s; },
+    SUMIF: (a, si) => {
+      const r = run(a[0], si), crit = run(a[1], si), s = a[2] ? run(a[2], si) : r;
+      if (!Array.isArray(r) || !Array.isArray(s) || crit === BAD || Array.isArray(crit)) return BAD;
+      return r.reduce((t, v, i) => t + (meets(v, crit) && typeof s[i] === 'number' ? s[i] : 0), 0);
+    },
+    COUNTIF: (a, si) => { const r = run(a[0], si), crit = run(a[1], si); if (!Array.isArray(r) || crit === BAD || Array.isArray(crit)) return BAD; return r.filter((v) => meets(v, crit)).length; },
+  };
+  function run(n, si) {
+    if (n.k === 'num' || n.k === 'str' || n.k === 'bool') return n.v;
+    if (n.k === 'ref') {
+      const t = n.sh == null ? si : byName.get(n.sh.toLowerCase());
+      if (t == null) throw UNKNOWN;
+      if (n.c1 == null) return cellVal(t, n.r0, n.c0);
+      const out = [];
+      for (let r = Math.min(n.r0, n.r1); r <= Math.max(n.r0, n.r1); r++) for (let c = Math.min(n.c0, n.c1); c <= Math.max(n.c0, n.c1); c++) out.push(cellVal(t, r, c));
+      return out;
+    }
+    if (n.k === 'fn') { if (!FN[n.n]) throw UNKNOWN; return FN[n.n](n.args, si); }
+    if (n.k === 'neg' || n.k === 'pct') { const x = toNum(run(n.a, si)); return x === BAD ? x : n.k === 'neg' ? -x : x / 100; }
+    const a = run(n.a, si), b = run(n.b, si);
+    if (a === BAD || b === BAD || Array.isArray(a) || Array.isArray(b)) return BAD;
+    if (n.op === '&') return toStr(a) + toStr(b);
+    if (OPS[n.op]) return OPS[n.op](order(a, b));
+    const x = toNum(a), y = toNum(b);
+    if (x === BAD || y === BAD) return BAD;
+    if (n.op === '/') return y === 0 ? BAD : x / y;
+    return { '+': x + y, '-': x - y, '*': x * y, '^': x ** y }[n.op];
+  }
+  const out = new Map();
+  sheets.forEach((sh, si) => sh.rows.forEach((row, r) => row && row.forEach((x, c) => { if (x && x.fx != null) out.set(`${si}:${r}:${c}`, cellVal(si, r, c)); })));
+  return out;
+}
+const sameVal = (a, b) => a === b || (typeof a === 'number' && typeof b === 'number' && isNaN(a) && isNaN(b));
+// a value the engine worked out, drawn in its cell
+function showCalc(x, v) {
+  const ok = typeof v === 'number' && isFinite(v);
+  x.v = ok ? v : undefined; x.ev = v; x.calc = true;
+  x.t = v === BAD || (typeof v === 'number' && !ok) ? ERR_T : ok ? fmtNum(v, x.f) : v == null ? fmtNum(0, x.f) : toStr(v);
+}
+
+// ===== a cell: words (t), a number (v) in its format (f), a formula (fx) with the value it was saved with (cv, ct). In a CSV a
+//      cell is only the words written in the file: a number among them is right-aligned and summed, never written again =====
+const EMPTY = Object.freeze({ t: '' });
+const CSVNUM = /^[-+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+const csvCell = (s) => (CSVNUM.test(s) && !/^[-+]?0\d/.test(s) ? { t: s, v: +s.replace(/,/g, ''), raw: true } : { t: s, raw: true });
+// what the cell's line shows and takes: the formula as written, a number as it is (no thousands commas), a date as a date, or the words
+const rawOf = (x) => x.raw ? x.t : x.fx != null ? x.fx : typeof x.v === 'number'
+  ? (x.f && x.f.k === 'pct' ? toStr(x.v * 100) + '%' : x.f && x.f.k === 'date' ? dateRaw(x.v, x.f) : toStr(x.v)) : x.t;
+// what was typed, made into a cell that keeps the old one's style. In a percentage cell 45 means 45%, as in Excel
+function fromTyped(raw, old) {
+  const s = raw.replace(/\n/g, ' ').trim();
+  const base = {}; if (old.s != null) base.s = old.s; if (old.f) base.f = old.f;
+  if (s === '') return { ...base, t: '' };
+  if (old.f && old.f.k === 'text') return { ...base, t: s };
+  if (/^[=＝]./.test(s)) return { ...base, fx: typedFormula(s), t: '' };
+  if (old.f && old.f.k === 'date') { const d = typedDate(s); if (d != null) return { ...base, v: d, t: fmtNum(d, old.f) }; }
+  const m = s.replace(/,/g, '').replace(/^−/, '-').match(/^(-?(?:\d+\.?\d*|\.\d+))(%?)$/);
+  if (m) {
+    const v = m[2] || (old.f && old.f.k === 'pct') ? +m[1] / 100 : +m[1];
+    return { ...base, v, t: fmtNum(v, old.f) };
+  }
+  return { ...base, t: s };
+}
+
+// ===== reading a text table: its encoding (kept for writing back), its separator, and where each record sits in the text =====
+function encodingOf(u8) {
+  if (u8[0] === 0xff && u8[1] === 0xfe) return 'utf-16le';
+  if (u8[0] === 0xfe && u8[1] === 0xff) return 'utf-16be';
+  try { new TextDecoder('utf-8', { fatal: true }).decode(u8); return u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf ? 'utf-8-bom' : 'utf-8'; } catch { return 'gb18030'; }
+}
+// the separator that splits the most of the first rows into the same number of fields as the first (quotes respected), then the
+// one that makes the most fields; a .tsv is tab-separated, a file with none of them comma-separated
+function sniffDelimiter(text, ext) {
+  if (ext === 'tsv') return '\t';
+  const sample = text.slice(0, 64 * 1024), all = sample.length === text.length;
+  const perRow = (d) => {
+    const out = []; let n = 0, q = false, start = true, i = 0;
+    for (; i < sample.length && out.length < 20; i++) {
+      const c = sample[i];
+      if (q) { if (c === '"') { if (sample[i + 1] === '"') i++; else q = false; } continue; }
+      if (c === '"' && start) { q = true; start = false; continue; }
+      if (c === d) { n++; start = true; continue; }
+      if (c === '\n' || c === '\r') { if (c === '\r' && sample[i + 1] === '\n') i++; out.push(n); n = 0; start = true; continue; }
+      start = false;
+    }
+    if (all && i >= sample.length && !q && (n || !start)) out.push(n);
+    return out;
+  };
+  let best = ',', bestKey = [0, 0];
+  for (const d of [',', '\t', ';']) {
+    const rows = perRow(d), first = rows[0] || 0;
+    if (!first) continue;
+    const key = [rows.filter((n) => n === first).length, first];
+    if (key[0] > bestKey[0] || (key[0] === bestKey[0] && key[1] > bestKey[1])) { best = d; bestKey = key; }
+  }
+  return best;
+}
+// records and their fields; at[r] = [where the record starts, where its line ending starts, where the next record starts]
+function parseDelimited(text, d) {
+  const rows = [], at = [], n = text.length;
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const stop = (e) => { while (e < n) { const ch = text[e]; if (ch === d || ch === '\n' || ch === '\r') break; e++; } return e; };
+  while (i < n) {
+    const start = i, row = [];
+    for (;;) {
+      if (text[i] === '"') {
+        let s = '', j = i + 1;
+        for (;;) {
+          const k = text.indexOf('"', j);
+          if (k < 0) { s += text.slice(j); j = n; break; }
+          s += text.slice(j, k);
+          if (text[k + 1] === '"') { s += '"'; j = k + 2; } else { j = k + 1; break; }
+        }
+        // anything after the closing quote up to the separator belongs to the field, as spreadsheet programs read it
+        const e = stop(j);
+        row.push(s + text.slice(j, e)); i = e;
+      } else {
+        const e = stop(i);
+        row.push(text.slice(i, e)); i = e;
+      }
+      if (i < n && text[i] === d) { i++; if (i >= n) { row.push(''); break; } continue; }
+      break;
+    }
+    const end = i;
+    if (text[i] === '\r' && text[i + 1] === '\n') i += 2; else if (text[i] === '\r' || text[i] === '\n') i++;
+    rows.push(row); at.push([start, end, i]);
+  }
+  return { rows, at };
+}
+// one record's fields exactly as they are written (quotes and all), so an unchanged field goes back the same way
+function rawFields(text, start, end, d) {
+  const out = []; let i = start;
+  for (;;) {
+    let e = i;
+    if (text[i] === '"') { e = i + 1; for (;;) { const k = text.indexOf('"', e); if (k < 0 || k >= end) { e = end; break; } if (text[k + 1] === '"') e = k + 2; else { e = k + 1; break; } } }
+    while (e < end && text[e] !== d) e++;
+    out.push(text.slice(i, e));
+    if (e >= end) break;
+    i = e + 1;
+    if (i >= end) { out.push(''); break; }
+  }
+  return out;
+}
+const quoteField = (v, d, was) => (was || v.includes(d) || /["\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+
+// ===== writing text back in the encoding it came in. GB18030 has no encoder in the browser: its table is read back out of the
+//      decoder once, the first time a file in it is saved (two-byte codes, then four-byte ones for the rest of the BMP) =====
+let gbMap = null;
+function gbTable() {
+  if (gbMap) return gbMap;
+  gbMap = new Map();
+  const dec = new TextDecoder('gb18030');
+  const fill = (codes, width) => {
+    const buf = new Uint8Array(codes.length * width);
+    codes.forEach((c, i) => { for (let k = 0; k < width; k++) buf[i * width + k] = c[k]; });
+    const s = dec.decode(buf);
+    const each = s.length === codes.length ? s : null;
+    codes.forEach((c, i) => {
+      const ch = each ? each[i] : dec.decode(new Uint8Array(c));
+      if (ch.length === 1 && ch !== '�' && !gbMap.has(ch)) gbMap.set(ch, c);
+    });
+  };
+  const two = [];
+  for (let a = 0x81; a <= 0xfe; a++) for (let b = 0x40; b <= 0xfe; b++) if (b !== 0x7f) two.push([a, b]);
+  fill(two, 2);
+  const four = [];
+  for (let a = 0x81; a <= 0x84; a++) for (let b = 0x30; b <= 0x39; b++) for (let c = 0x81; c <= 0xfe; c++) for (let d = 0x30; d <= 0x39; d++) four.push([a, b, c, d]);
+  fill(four, 4);
+  return gbMap;
+}
+function encodeText(text, enc) {
+  if (enc === 'utf-8' || enc === 'utf-8-bom') {
+    const b = new TextEncoder().encode(text);
+    if (enc === 'utf-8') return b;
+    const out = new Uint8Array(b.length + 3); out.set([0xef, 0xbb, 0xbf]); out.set(b, 3); return out;
+  }
+  if (enc === 'utf-16le' || enc === 'utf-16be') {
+    const le = enc === 'utf-16le', out = new Uint8Array(2 + text.length * 2);
+    out[0] = le ? 0xff : 0xfe; out[1] = le ? 0xfe : 0xff;
+    for (let i = 0; i < text.length; i++) { const u = text.charCodeAt(i); out[2 + i * 2 + (le ? 0 : 1)] = u & 0xff; out[2 + i * 2 + (le ? 1 : 0)] = u >> 8; }
+    return out;
+  }
+  const map = gbTable(), out = [];
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp < 0x80) { out.push(cp); continue; }
+    const m = map.get(ch);
+    if (m) { for (const b of m) out.push(b); continue; }
+    if (cp >= 0x10000) { let l = 189000 + cp - 0x10000; const d4 = l % 10; l = Math.floor(l / 10); const d3 = l % 126; l = Math.floor(l / 126); const d2 = l % 10; out.push(0x90 + Math.floor(l / 10), 0x30 + d2, 0x81 + d3, 0x30 + d4); continue; }
+    return null; // a character the encoding can't hold: not written rather than written wrong
+  }
+  return new Uint8Array(out);
+}
+
+// ===== XML: the parts of an xlsx are read with regular expressions where they are large (the cells), with the browser's parser
+//      where they are small, and written back by replacing only the cells that changed =====
+const unxml = (s) => s.replace(/&(?:lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, (e) => ({ '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"', '&apos;': "'" }[e.toLowerCase()]
+  || String.fromCodePoint(/^&#x/i.test(e) ? parseInt(e.slice(3), 16) : +e.slice(2, -1))));
+// OOXML writes characters XML can't carry as _xHHHH_
+const unOoxml = (s) => s.replace(/_x([0-9A-Fa-f]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const xmlEsc = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const attrsOf = (s) => { const out = []; const re = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g; let m; while ((m = re.exec(s))) out.push([m[1], unxml(m[2] != null ? m[2] : m[3])]); return out; };
+const attr = (list, name) => { const a = list.find((x) => x[0] === name); return a ? a[1] : undefined; };
+const attrStr = (list) => list.map(([k, v]) => ` ${k}="${xmlEsc(v)}"`).join('');
+const dom = (s) => { const d = new DOMParser().parseFromString(s, 'application/xml'); if (d.getElementsByTagName('parsererror').length) throw new Error('xml'); return d; };
+const byLocal = (d, name) => [...d.getElementsByTagName('*')].filter((e) => e.localName === name);
+const relId = (e) => { for (const a of e.attributes) if (a.localName === 'id' && /relationships/.test(a.namespaceURI || '')) return a.value; return null; };
+const joinPath = (dir, target) => {
+  if (target.startsWith('/')) return target.slice(1);
+  const out = [];
+  for (const x of (dir + target).split('/')) { if (x === '..') out.pop(); else if (x !== '.') out.push(x); }
+  return out.join('/');
+};
+function relsOf(z, part) {
+  const k = part.lastIndexOf('/'), path = part.slice(0, k + 1) + '_rels/' + part.slice(k + 1) + '.rels', map = new Map();
+  if (!z[path]) return map;
+  for (const r of byLocal(dom(strFromU8(z[path])), 'Relationship')) {
+    if (r.getAttribute('TargetMode') === 'External') continue;
+    map.set(r.getAttribute('Id'), { type: r.getAttribute('Type') || '', path: joinPath(part.slice(0, k + 1), r.getAttribute('Target') || '') });
+  }
+  return map;
+}
+const rangeOf = (ref) => { const m = /^\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/i.exec(ref || ''); return m ? [+m[2] - 1, colOf(m[1]), +(m[4] || m[2]) - 1, colOf(m[3] || m[1])] : null; };
+// a shared formula written once for a block of cells: each other cell's own text, its relative references moved along
+const shiftFormula = (fx, dr, dc) => fx.replace(/("(?:[^"]|"")*")|(?<![A-Za-z0-9_.])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(!])/g,
+  (m, str, d1, col, d2, row) => str || `${d1}${d1 ? col : colName(colOf(col) + dc)}${d2}${d2 ? row : +row + dr}`);
+
+const BUILTIN = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 14: 'yyyy/m/d', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM',
+  20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy/m/d h:mm', 27: 'yyyy"年"m"月"', 28: 'm"月"d"日"', 29: 'm"月"d"日"', 30: 'm-d-yy', 31: 'yyyy"年"m"月"d"日"', 32: 'h"时"mm"分"',
+  33: 'h"时"mm"分"ss"秒"', 34: '上午/下午h"时"mm"分"', 35: '上午/下午h"时"mm"分"ss"秒"', 36: 'yyyy"年"m"月"', 37: '#,##0', 38: '#,##0', 39: '#,##0.00', 40: '#,##0.00',
+  45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 49: '@', 50: 'yyyy"年"m"月"', 51: 'm"月"d"日"', 52: 'yyyy"年"m"月"', 53: 'm"月"d"日"', 54: 'm"月"d"日"', 55: '上午/下午h"时"mm"分"',
+  56: '上午/下午h"时"mm"分"ss"秒"', 57: 'yyyy"年"m"月"', 58: 'm"月"d"日"' };
+
+// ===== reading an xlsx or xlsm =====
+function loadXlsx(u8) {
+  const z = unzipSync(u8);
+  const text = (path) => (z[path] ? strFromU8(z[path]) : null);
+  const root = [...relsOf(z, '').values()].find((r) => /\/officeDocument$/.test(r.type));
+  const wbPath = root ? root.path : 'xl/workbook.xml';
+  const wbXml = text(wbPath);
+  if (!wbXml) throw new Error('no workbook');
+  const wb = dom(wbXml), rels = relsOf(z, wbPath);
+  const pr = byLocal(wb, 'workbookPr')[0], d1904 = pr && /^(1|true)$/.test(pr.getAttribute('date1904') || '') ? 1462 : 0;
+  const relOf = (type) => [...rels.values()].find((r) => r.type.endsWith('/' + type));
+  // shared strings: a rich run's pieces joined, the phonetic guide left out
+  const strings = [];
+  const ss = relOf('sharedStrings');
+  if (ss && z[ss.path]) {
+    const xml = strFromU8(z[ss.path]), re = /<(?:\w+:)?si\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?si>)/g;
+    let m;
+    while ((m = re.exec(xml))) strings.push(m[1] ? textOf(m[1]) : '');
+  }
+  // the number format of each cell style
+  const fmts = [];
+  const st = relOf('styles');
+  if (st && z[st.path]) {
+    const sd = dom(strFromU8(z[st.path])), codes = {};
+    byLocal(sd, 'numFmt').forEach((n) => { codes[n.getAttribute('numFmtId')] = n.getAttribute('formatCode'); });
+    const xfs = byLocal(sd, 'cellXfs')[0];
+    if (xfs) [...xfs.children].filter((e) => e.localName === 'xf').forEach((x) => { const id = x.getAttribute('numFmtId') || '0'; fmts.push(fmtOf(codes[id] != null ? codes[id] : BUILTIN[id])); });
+  }
+  let editable = /<workbook[\s>]/.test(wbXml);
+  const all = [], sheets = [];
+  for (const s of byLocal(wb, 'sheet')) {
+    const r = rels.get(relId(s));
+    if (!r || !/\/worksheet$/.test(r.type) || !z[r.path]) continue;
+    const sh = readSheet(strFromU8(z[r.path]), strings, fmts, d1904);
+    sh.name = s.getAttribute('name') || `Sheet${all.length + 1}`; sh.path = r.path;
+    if (sh.odd) editable = false;
+    // what must not be written in place: the header and totals rows of a table, a pivot table's cells
+    for (const x of relsOf(z, r.path).values()) {
+      const part = text(x.path);
+      if (!part) continue;
+      if (/\/table$/.test(x.type)) {
+        const a = attrsOf((part.match(/<(?:\w+:)?table\b([^>]*)>/) || ['', ''])[1]), g = rangeOf(attr(a, 'ref'));
+        if (!g) continue;
+        const head = attr(a, 'headerRowCount') == null ? 1 : +attr(a, 'headerRowCount'), foot = +(attr(a, 'totalsRowCount') || 0);
+        if (head) sh.locked.push([g[0], g[1], g[0] + head - 1, g[3]]);
+        if (foot) sh.locked.push([g[2] - foot + 1, g[1], g[2], g[3]]);
+      } else if (/\/pivotTable$/.test(x.type)) {
+        const g = rangeOf(attr(attrsOf((part.match(/<(?:\w+:)?location\b([^>]*)>/) || ['', ''])[1]), 'ref'));
+        if (g) sh.locked.push(g);
+      }
+    }
+    all.push(sh);
+    if (!/^(hidden|veryHidden)$/.test(s.getAttribute('state') || '')) sheets.push(sh);
+  }
+  if (!sheets.length) throw new Error('no sheets');
+  return { kind: 'xlsx', zip: z, wbPath, editable, all, sheets, d1904: !!d1904 };
+}
+// the words of a shared or inline string: its <t> pieces, without the phonetic runs
+const textOf = (inner) => unOoxml(unxml((inner.replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, '').match(/<(?:\w+:)?t\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?t>)/g) || [])
+  .map((t) => (t.endsWith('/>') ? '' : t.replace(/^<[^>]*>/, '').replace(/<\/[^>]*>$/, ''))).join('')));
+function readSheet(xml, strings, fmts, d1904) {
+  const sh = { rows: [], locked: [], rowAt: new Map(), odd: false, xml };
+  const open = xml.match(/<(\w+:)?sheetData\b[^>]*?(\/?)>/);
+  sh.ro = /<(?:\w+:)?sheetProtection\b[^>]*\bsheet="(1|true)"/.test(xml);
+  if (!open) { sh.odd = true; sh.end = -1; return sh; }
+  const P = open[1] || '';
+  if (P) sh.odd = true;
+  const from = open.index + open[0].length;
+  if (open[2]) { sh.end = -1; return sh; }
+  sh.end = xml.indexOf(`</${P}sheetData>`, from);
+  const re = new RegExp(`<${P}row\\b([^>]*?)(/?)>|</${P}row>|<${P}c\\b([^>]*?)(?:/>|>([\\s\\S]*?)</${P}c>)`, 'g');
+  re.lastIndex = from;
+  const masters = new Map();
+  let r = -1, c = -1, row = null, m;
+  while ((m = re.exec(xml)) && m.index < sh.end) {
+    if (m[0].startsWith('</')) { if (row) row.close = m.index; row = null; continue; }
+    if (m[3] === undefined) {
+      const rr = attr(attrsOf(m[1]), 'r');
+      r = rr ? +rr - 1 : r + 1; c = -1;
+      row = { s: m.index, e: m.index + m[0].length, self: m[2] === '/', close: -1, cells: [] };
+      sh.rowAt.set(r, row);
+      if (row.self) row = null;
+      continue;
+    }
+    const ca = attrsOf(m[3]), ref = attr(ca, 'r');
+    if (ref) { const g = /^([A-Z]+)(\d+)$/.exec(ref); if (g) { c = colOf(g[1]); r = +g[2] - 1; } else sh.odd = true; } else { c++; sh.odd = true; }
+    const inner = m[4] || '', type = attr(ca, 't') || 'n', s = attr(ca, 's');
+    const x = { t: '', p0: m.index, p1: m.index + m[0].length };
+    if (s != null) { x.s = s; if (fmts[+s]) x.f = fmts[+s]; }
+    if (attr(ca, 'vm') != null || attr(ca, 'cm') != null) x.lock = true;
+    const vm = inner.match(/<(?:\w+:)?v>([\s\S]*?)<\/(?:\w+:)?v>/), vs = vm ? unxml(vm[1]) : null;
+    const fm = inner.match(/<(?:\w+:)?f\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?f>)/);
+    if (type === 's') x.t = vs != null ? strings[+vs] || '' : '';
+    else if (type === 'inlineStr') { const im = inner.match(/<(?:\w+:)?is>([\s\S]*?)<\/(?:\w+:)?is>/); x.t = im ? textOf(im[1]) : ''; }
+    else if (type === 'str') x.t = vs != null ? unOoxml(vs) : '';
+    else if (type === 'b') { x.b = vs === '1' || vs === 'true'; x.t = x.b ? 'TRUE' : 'FALSE'; }
+    else if (type === 'e') { x.e = true; x.t = vs || '#N/A'; }
+    else if (type === 'd') { const t = Date.parse(vs); if (!isNaN(t)) { x.v = t / 86400000 + 25569; x.t = fmtNum(x.v, x.f || { k: 'date', code: 'yyyy/m/d' }); } x.lock = true; }
+    else if (vs != null && vs !== '' && isFinite(+vs)) { x.v = +vs + (x.f && x.f.k === 'date' ? d1904 : 0); x.t = fmtNum(x.v, x.f); }
+    if (fm) {
+      const fa = attrsOf(fm[1]), ft = attr(fa, 't'), si = attr(fa, 'si');
+      let fx = fm[2] != null ? unxml(fm[2]) : '';
+      if (ft === 'shared' && si != null) {
+        if (fx) { masters.set(si, { fx, r, c }); if (attr(fa, 'ref')) x.master = true; }
+        else { const ms = masters.get(si); fx = ms ? shiftFormula(ms.fx, r - ms.r, c - ms.c) : ''; }
+        x.si = si;
+      }
+      if (ft === 'array' || ft === 'dataTable') { const g = rangeOf(attr(fa, 'ref')); if (g) sh.locked.push(g); x.lock = true; }
+      if (fx) {
+        x.fx = '=' + fx;
+        x.cv = x.e ? BAD : x.b != null ? x.b : typeof x.v === 'number' ? x.v : vs != null ? x.t : undefined;
+        x.ct = x.t; x.cnum = x.v;
+      }
+    }
+    if (r < 0 || r >= 1048576 || c < 0 || c >= 16384) continue;
+    (sh.rows[r] || (sh.rows[r] = []))[c] = x;
+    const rw = sh.rowAt.get(r);
+    if (rw) rw.cells.push([c, x.p0]);
+  }
+  return sh;
+}
+
+// ===== reading an ODS (read-only): content.xml's tables, their repeated rows and cells, formulas shown as Excel writes them =====
+function loadOds(u8) {
+  const z = unzipSync(u8, { filter: (f) => f.name === 'content.xml' });
+  if (!z['content.xml']) throw new Error('no content');
+  const d = dom(strFromU8(z['content.xml']));
+  const T = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0', O = 'urn:oasis:names:tc:opendocument:xmlns:office:1.0', X = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0';
+  const tableOf = (e) => { for (let n = e.parentNode; n; n = n.parentNode) if (n.localName === 'table' && n.namespaceURI === T) return n; return null; };
+  // a comment's paragraphs sit inside the cell too, in an annotation: they aren't the cell's words
+  const inNote = (e, cell) => { for (let n = e.parentNode; n && n !== cell; n = n.parentNode) if (n.localName === 'annotation') return true; return false; };
+  const odsFx = (s) => '=' + s.replace(/^(?:of|oooc|msoxl):=?/, '').replace(/\[([^\]]+)\]/g, (_, inner) => inner.split(':').map((part) => {
+    const k = part.lastIndexOf('.'), sh = part.slice(0, k).replace(/^\$/, ''), ref = part.slice(k + 1).replace(/\$/g, '');
+    return (sh ? sh + '!' : '') + ref;
+  }).join(':')).replace(/;/g, ',');
+  const sheets = [...d.getElementsByTagNameNS(T, 'table')].map((tb, n) => {
+    const rows = []; let r = 0;
+    for (const row of tb.getElementsByTagNameNS(T, 'table-row')) {
+      if (tableOf(row) !== tb) continue;
+      const rep = +row.getAttributeNS(T, 'number-rows-repeated') || 1, cells = []; let c = 0, any = false;
+      for (const cell of row.children) {
+        if (cell.namespaceURI !== T || !/^(covered-)?table-cell$/.test(cell.localName)) continue;
+        const crep = +cell.getAttributeNS(T, 'number-columns-repeated') || 1;
+        const type = cell.getAttributeNS(O, 'value-type'), fx = cell.getAttributeNS(T, 'formula');
+        const words = [...cell.getElementsByTagNameNS(X, 'p')].filter((q) => !inNote(q, cell)).map((q) => q.textContent).join('\n');
+        if (!type && !words && !fx) { c += crep; continue; }
+        const x = { t: words };
+        if (/^(float|currency|percentage)$/.test(type)) { x.v = +cell.getAttributeNS(O, 'value'); if (type === 'percentage') x.f = { k: 'pct', dp: 0 }; }
+        else if (type === 'date') { const dv = cell.getAttributeNS(O, 'date-value') || '', t = Date.parse(dv + (/T/.test(dv) ? 'Z' : 'T00:00:00Z')); if (!isNaN(t)) { x.v = t / 86400000 + 25569; x.f = { k: 'date', code: 'yyyy/m/d' }; } }
+        else if (type === 'time') { const m = /PT(\d+)H(\d+)M([\d.]+)S/.exec(cell.getAttributeNS(O, 'time-value') || ''); if (m) { x.v = (+m[1] * 3600 + +m[2] * 60 + +m[3]) / 86400; x.f = { k: 'date', code: 'h:mm:ss' }; } }
+        else if (type === 'boolean') { x.b = cell.getAttributeNS(O, 'boolean-value') === 'true'; x.t = words || (x.b ? 'TRUE' : 'FALSE'); }
+        if (typeof x.v === 'number' && isNaN(x.v)) delete x.v;
+        if (typeof x.v === 'number' && !x.t) x.t = fmtNum(x.v, x.f);
+        if (fx) x.fx = odsFx(fx);
+        for (let k = 0; k < Math.min(crep, 1024); k++) cells[c + k] = k ? { ...x } : x;
+        c += crep; any = true;
+      }
+      if (any) for (let k = 0; k < Math.min(rep, 10000); k++) rows[r + k] = k ? cells.map((x) => x && { ...x }) : cells;
+      r += rep;
+      if (r >= 1048576) break;
+    }
+    return { name: tb.getAttributeNS(T, 'name') || `Sheet${n + 1}`, rows, locked: [], ro: true };
+  });
+  if (!sheets.length) throw new Error('no sheets');
+  return { kind: 'ods', editable: false, all: sheets, sheets };
+}
+
+// ===== reading a CSV or TSV: DotAny's decoding (UTF-8, UTF-16 by its mark, else GB18030), the encoding kept for writing back =====
+function loadCsv(buf, file) {
+  const u8 = new Uint8Array(buf), enc = encodingOf(u8), text = D.decode(buf);
+  const delim = sniffDelimiter(text, file.ext), { rows, at } = parseDelimited(text, delim);
+  if (!rows.length) rows.push(['']);
+  const sh = { name: file.name.replace(/\.[^.]+$/, ''), rows, locked: [], at };
+  return { kind: 'csv', editable: true, text, enc, delim, all: [sh], sheets: [sh] };
+}
+
+// how many rows and columns, and how wide each column is: wide enough for what its first rows hold, within 56 to 280
+let measure = null;
+function shape(sh) {
+  sh.nR = Math.max(1, sh.rows.length);
+  let nC = 1;
+  sh.rows.forEach((row) => { if (row && row.length > nC) nC = row.length; });
+  sh.nC = nC;
+  if (!measure) {
+    measure = document.createElement('canvas').getContext('2d');
+    measure.fam = getComputedStyle(document.documentElement).getPropertyValue('--font-text');
+  }
+  const wide = new Array(nC).fill(0), get = (x) => (x == null ? '' : typeof x === 'string' ? x : x.t);
+  const upto = Math.min(sh.nR, 240);
+  for (let r = 0; r < upto; r++) {
+    const row = sh.rows[r];
+    if (!row) continue;
+    measure.font = `${r === 0 ? 500 : 400} 13px ${measure.fam}`;
+    for (let c = 0; c < row.length; c++) { const t = get(row[c]); if (t) wide[c] = Math.max(wide[c], measure.measureText(t.length > 60 ? t.slice(0, 60) : t).width); }
+  }
+  // numbers are drawn with even-width figures, a little wider than the canvas measures them
+  sh.w = wide.map((w) => Math.max(56, Math.min(280, Math.ceil(w * 1.08) + 24)));
+  sh.cx = [0]; sh.w.forEach((w, c) => sh.cx.push(sh.cx[c] + w));
+  // the row numbers' column: 40, wider only when the numbers need it
+  sh.nw = Math.max(40, Math.ceil(String(sh.nR).length * 7.5 + 20));
+  sh.sel = { r: 0, c: 0, r2: 0, c2: 0 };
+  return sh;
+}
+
+// ===== writing back =====
+// a CSV: every record nobody changed goes back exactly as it was read; a changed record keeps its untouched fields as they were
+// written (quotes and all) and its line ending. In the encoding it came in
+function csvBytes(book) {
+  const sh = book.sheets[0], { text, delim } = book, parts = [], orig = book.origRec || new Map();
+  sh.rows.forEach((row, r) => {
+    const a = sh.at[r], o = orig.get(r);
+    const same = !o || (row.length >= o.length ? row.every((v, c) => (v || '') === (o[c] || '')) : o.every((v, c) => (v || '') === (row[c] || '')));
+    if (a && same) { parts.push(text.slice(a[0], a[2])); return; }
+    const raw = a ? rawFields(text, a[0], a[1], delim) : [];
+    let n = row.length; while (n > (o ? o.length : 0) && !row[n - 1]) n--;
+    const f = [];
+    for (let c = 0; c < n; c++) { const v = row[c] || ''; f.push(o && c < o.length && v === o[c] && raw[c] != null ? raw[c] : quoteField(v, delim, raw[c] != null && raw[c][0] === '"')); }
+    parts.push(f.join(delim) + (a ? text.slice(a[1], a[2]) : '\r\n'));
+  });
+  return encodeText((text.charCodeAt(0) === 0xfeff ? '﻿' : '') + parts.join(''), book.enc);
+}
+const inLocked = (sh, r, c) => sh.locked.some(([r0, c0, r1, c1]) => r >= r0 && r <= r1 && c >= c0 && c <= c1);
+// an xlsx: only the cells that changed are written, in place, into their sheet's XML; the rest of the package stays as it was.
+// Returns null when that can't be done safely, so the file is never written broken
+function xlsxBytes(book) {
+  if (!book.editable) return null;
+  const z = { ...book.zip }, orig = book.orig || new Map(), bySheet = new Map();
+  for (const [key, o] of orig) {
+    const [si, r, c] = key.split(':').map(Number), sh = book.all[si], x = sh.rows[r] && sh.rows[r][c];
+    if (x === o) continue;
+    if (!bySheet.has(si)) bySheet.set(si, new Map());
+    bySheet.get(si).set(`${r}:${c}`, { r, c, x: x || EMPTY, o });
+  }
+  let touched = false;
+  for (let si = 0; si < book.all.length; si++) {
+    const sh = book.all[si], edits = bySheet.get(si) || new Map(), over = new Map(), ins = [], xml = sh.xml;
+    // a block of shared formulas whose first cell changes: every other cell of the block gets its own formula written out
+    const unshare = new Set([...edits.values()].filter((e) => e.o && e.o.master).map((e) => e.o.si));
+    sh.rows.forEach((row, r) => row && row.forEach((x, c) => {
+      if (!x || x.p0 == null || edits.has(`${r}:${c}`)) return;
+      const share = x.si != null && unshare.has(x.si) && x.fx;
+      if (!share && !x.calc) return;
+      over.set(`${r}:${c}`, { pos: x.p0, end: x.p1, ord: r * 20000 + c, text: rewriteCell(xml.slice(x.p0, x.p1), share ? `<f>${xmlEsc(x.fx.slice(1))}</f>` : null, x.calc ? x.ev : undefined) });
+    }));
+    for (const { r, c, x, o } of edits.values()) {
+      if ((o && o.lock) || inLocked(sh, r, c)) return null;
+      const ref = colName(c) + (r + 1), s = x.s != null ? ` s="${xmlEsc(x.s)}"` : '';
+      let body = '', t = '';
+      if (x.fx != null) {
+        const v = x.ev;
+        body = `<f>${xmlEsc(x.fx.slice(1))}</f>`;
+        if (typeof v === 'number' && isFinite(v)) body += `<v>${v}</v>`;
+        else if (typeof v === 'string') { t = ' t="str"'; body += `<v>${xmlEsc(v)}</v>`; }
+        else if (typeof v === 'boolean') { t = ' t="b"'; body += `<v>${v ? 1 : 0}</v>`; }
+      } else if (typeof x.v === 'number') body = `<v>${x.f && x.f.k === 'date' && book.d1904 ? x.v - 1462 : x.v}</v>`;
+      else if (x.t !== '') { t = ' t="inlineStr"'; body = `<is><t xml:space="preserve">${xmlEsc(x.t)}</t></is>`; }
+      const text = body ? `<c r="${ref}"${s}${t}>${body}</c>` : `<c r="${ref}"${s}/>`;
+      if (o && o.p0 != null) over.set(`${r}:${c}`, { pos: o.p0, end: o.p1, ord: r * 20000 + c, text });
+      else ins.push({ r, c, text });
+    }
+    if (!over.size && !ins.length) continue;
+    if (sh.odd || (sh.end < 0 && ins.length)) return null;
+    const ops = [...over.values()];
+    // new cells go into their row before the first cell to their right; a row that isn't there yet is made in its place
+    const newRows = new Map(), selfRows = new Map();
+    for (const n of ins) {
+      const row = sh.rowAt.get(n.r);
+      if (!row) { if (!newRows.has(n.r)) newRows.set(n.r, []); newRows.get(n.r).push(n); continue; }
+      if (row.self || row.close < 0) { if (!row.self) return null; if (!selfRows.has(row)) selfRows.set(row, []); selfRows.get(row).push(n); continue; }
+      const next = row.cells.find(([cc]) => cc > n.c);
+      ops.push({ pos: next ? next[1] : row.close, end: next ? next[1] : row.close, ord: n.r * 20000 + n.c, text: n.text });
+    }
+    for (const [row, list] of selfRows) {
+      const open = xml.slice(row.s, row.e).replace(/\s+spans="[^"]*"/, '').replace(/\s*\/>$/, '>');
+      ops.push({ pos: row.s, end: row.e, ord: 0, text: open + list.sort((a, b) => a.c - b.c).map((n) => n.text).join('') + '</row>' });
+    }
+    const rowKeys = [...sh.rowAt.keys()].sort((a, b) => a - b);
+    for (const [r, list] of newRows) {
+      const after = rowKeys.find((k) => k > r), pos = after != null ? sh.rowAt.get(after).s : sh.end;
+      ops.push({ pos, end: pos, ord: r * 20000, text: `<row r="${r + 1}">${list.sort((a, b) => a.c - b.c).map((n) => n.text).join('')}</row>` });
+    }
+    ops.sort((a, b) => a.pos - b.pos || a.ord - b.ord);
+    const out = []; let last = 0;
+    for (const op of ops) { if (op.pos < last) return null; out.push(xml.slice(last, op.pos), op.text); last = op.end; }
+    out.push(xml.slice(last));
+    const next = out.join('');
+    try { dom(next); } catch { return null; }
+    z[sh.path] = strToU8(next);
+    touched = true;
+  }
+  if (!touched) return book.bytes;
+  // Excel keeps the order it works formulas out in; it is out of date now, so it goes, and Excel works everything out on opening
+  const calc = Object.keys(z).find((k) => /(^|\/)calcChain\.xml$/.test(k));
+  if (calc) {
+    delete z[calc];
+    const ct = '[Content_Types].xml';
+    if (z[ct]) z[ct] = strToU8(strFromU8(z[ct]).replace(/<Override\b[^>]*PartName="\/[^"]*calcChain\.xml"[^>]*\/>/g, ''));
+    const rp = book.wbPath.replace(/[^/]+$/, '_rels/') + book.wbPath.split('/').pop() + '.rels';
+    if (z[rp]) z[rp] = strToU8(strFromU8(z[rp]).replace(/<Relationship\b[^>]*Target="[^"]*calcChain\.xml"[^>]*\/>/g, ''));
+  }
+  let wb = strFromU8(z[book.wbPath]);
+  if (/<calcPr\b[^>]*\bfullCalcOnLoad=/.test(wb)) wb = wb.replace(/(<calcPr\b[^>]*\bfullCalcOnLoad=)("[^"]*"|'[^']*')/, '$1"1"');
+  else if (/<calcPr\b/.test(wb)) wb = wb.replace(/<calcPr\b/, '<calcPr fullCalcOnLoad="1"');
+  else {
+    // calcPr has its place in the workbook's order: before these, or at the end
+    const m = /<(oleSize|customWorkbookViews|pivotCaches|smartTagPr|smartTagTypes|webPublishing|fileRecoveryPr|webPublishObjects|extLst)\b|<\/workbook>/.exec(wb);
+    if (!m) return null;
+    wb = wb.slice(0, m.index) + '<calcPr fullCalcOnLoad="1"/>' + wb.slice(m.index);
+  }
+  try { dom(wb); } catch { return null; }
+  z[book.wbPath] = strToU8(wb);
+  try {
+    const out = zipSync(z);
+    if (Object.keys(unzipSync(out)).length !== Object.keys(z).length) return null;
+    return out;
+  } catch { return null; }
+}
+// a cell's element with its formula and its saved value changed, everything else kept
+function rewriteCell(elem, fNew, val) {
+  const m = /^<c\b([^>]*?)(?:\/>|>([\s\S]*)<\/c>)$/.exec(elem);
+  if (!m) return elem;
+  const a = attrsOf(m[1]), inner = m[2] || '';
+  let f = (inner.match(/<f\b[^>]*\/>|<f\b[^>]*>[\s\S]*?<\/f>/) || [''])[0], v = (inner.match(/<v\/>|<v>[\s\S]*?<\/v>/) || [''])[0], t = attr(a, 't');
+  if (fNew != null) f = fNew;
+  if (val !== undefined) {
+    if (typeof val === 'number' && isFinite(val)) { v = `<v>${val}</v>`; t = null; }
+    else if (typeof val === 'string') { v = `<v>${xmlEsc(val)}</v>`; t = 'str'; }
+    else if (typeof val === 'boolean') { v = `<v>${val ? 1 : 0}</v>`; t = 'b'; }
+    else { v = ''; t = null; }
+  }
+  const rest = a.filter(([k]) => k !== 't');
+  if (t) rest.push(['t', t]);
+  return `<c${attrStr(rest)}>${f}${v}</c>`;
+}
+// the open sheet as CSV: what each cell shows, formulas as their values; UTF-8 with the mark Excel looks for, Excel's line endings
+function csvOf(sh) {
+  const lines = [];
+  for (let r = 0; r < sh.nR; r++) {
+    const row = sh.rows[r] || [], f = [];
+    for (let c = 0; c < row.length; c++) { const x = row[c]; f.push(quoteField(x == null ? '' : typeof x === 'string' ? x : x.t, ',', false)); }
+    while (f.length && f[f.length - 1] === '') f.pop();
+    lines.push(f.join(','));
+  }
+  return encodeText(lines.join('\r\n') + '\r\n', 'utf-8-bom');
+}
+// a text table as a workbook of one sheet: plain numbers as numbers, everything else as the words written
+function xlsxOf(sh) {
+  const NS = 'http://schemas.openxmlformats.org/', head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const rows = [];
+  for (let r = 0; r < sh.nR; r++) {
+    const row = sh.rows[r] || [], cs = [];
+    for (let c = 0; c < row.length; c++) {
+      const s = row[c] == null ? '' : typeof row[c] === 'string' ? row[c] : row[c].t, ref = colName(c) + (r + 1);
+      if (s === '') continue;
+      if (/^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/.test(s)) cs.push(`<c r="${ref}"><v>${s}</v></c>`);
+      else cs.push(`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(s)}</t></is></c>`);
+    }
+    if (cs.length) rows.push(`<row r="${r + 1}">${cs.join('')}</row>`);
+  }
+  const name = (sh.name.replace(/[[\]:*?/\\]/g, ' ').trim() || 'Sheet1').slice(0, 31);
+  return zipSync({
+    '[Content_Types].xml': strToU8(`${head}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`),
+    '_rels/.rels': strToU8(`${head}<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${NS}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
+    'xl/workbook.xml': strToU8(`${head}<workbook xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${NS}officeDocument/2006/relationships"><sheets><sheet name="${xmlEsc(name)}" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+    'xl/_rels/workbook.xml.rels': strToU8(`${head}<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${NS}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
+    'xl/worksheets/sheet1.xml': strToU8(`${head}<worksheet xmlns="${NS}spreadsheetml/2006/main"><sheetData>${rows.join('')}</sheetData></worksheet>`),
+  });
+}
+
+function readBook(buf, file) {
+  const ext = file.ext;
+  let book;
+  if (ext === 'csv' || ext === 'tsv') book = loadCsv(buf, file);
+  else if (ext === 'xlsx' || ext === 'xlsm') book = loadXlsx(new Uint8Array(buf));
+  else if (ext === 'ods') book = loadOds(new Uint8Array(buf));
+  else return null;
+  book.bytes = new Uint8Array(buf);
+  book.all.forEach(shape);
+  book.undo = [];
+  return book;
+}
+
+// ===== words =====
+const NEW = { share: '分享…', send: '分享…', saveTo: '保存至…', edit: '编辑单元格', sheets: (n) => `${n} 张工作表`, rowsOf: (n) => `${n} 行`, copied: '已复制', copiedN: (n) => `已复制 ${n} 个单元格`, typeHere: '轻点输入内容' };
+const SUM_W = { sum: '求和', avg: '平均值', count: '计数' };
+const FORMATS = {
+  xlsx: { ext: '.xlsx', label: 'XLSX', warn: '标准工作簿格式，可在 Excel 及各类表格软件中无缝编辑。' },
+  csv: { ext: '.csv', label: 'CSV', warn: '仅导出当前激活的工作表，单元格公式将转换为静态计算结果。' },
+};
+
+function makePhone(land0) {
+  const phone = el('div', 'phone still' + (land0 ? ' land' : ''));
+  phone.innerHTML = `
+    <div class="scroll"><div class="grid frz" role="grid"></div><p class="none" hidden></p></div>
+    <div class="layer-sel"><i class="rng"></i><i class="frame"></i><i class="knob" aria-hidden="true"></i><i class="knob" aria-hidden="true"></i></div>
+    <div class="dock"><div class="stats-w"><div><div class="stats" role="status"></div><i class="rule"></i></div></div><div class="layers"></div></div>
+    <div class="toast" role="status"></div>`;
+  const $ = (s) => phone.querySelector(s);
+  const scroll = $('.scroll'), grid = $('.grid'), layer = $('.layer-sel'), dock = $('.dock'), layers = $('.layers'), statsEl = $('.stats'), toastEl = $('.toast'), noneEl = $('.none');
+  const frame = $('.frame'), rng = $('.rng'), knobs = [...phone.querySelectorAll('.knob')];
+  const motion = () => (reduce || phone.classList.contains('still') ? 'auto' : 'smooth');
+  let book = null, at = 0, mode = 'doc', Z = 1;
+  const sheet = () => book.sheets[at];
+  const canEdit = (r, c) => !!book && book.editable && !sheet().ro && !inLocked(sheet(), r, c) && !((sheet().rows[r] || [])[c] || {}).lock;
+
+  // ---- the top bar: back and the name on the left; on the right undo (once there is something to undo, where Excel's phone app
+  //      keeps it) and find. While finding, the search field ----
+  const top = el('div', 'top');
+  const T = {};
+  T.view = el('div', 'tlay view');
+  const backB = btn('tb', ICON.back, '返回'), fchip = btn('fchip', `<span class="name"></span>${ICON.down}`, '文件'), findB = btn('tb', ICON.search, '查找');
+  const undoB = btn('tb fold gone', ICON.undo, '撤销');
+  const topL = el('div', 'top-l'), topR = el('div', 'top-r');
+  topL.append(backB, fchip); topR.append(undoB, findB);
+  T.view.append(topL, topR);
+  const nameEl = fchip.querySelector('.name');
+  T.find = el('div', 'tlay');
+  const fi = el('label', 'fi', ICON.search + '<input type="text" placeholder="查找" aria-label="查找" spellcheck="false" autocomplete="off" enterkeyhint="search">');
+  const fCount = el('span', 'f-count'), fUp = btn('tb', ICON.up, '上一个'), fDown = btn('tb', ICON.down, '下一个'), findDone = btn('tb done', '完成');
+  T.find.append(fi, fCount, fUp, fDown, findDone);
+  Object.values(T).forEach((l) => top.appendChild(l));
+  phone.insertBefore(top, dock);
+  // ---- the cell's line: where you are and what is in it (Excel's formula bar), and where it is written. On its side it sits in the top row ----
+  const cbar = el('div', 'cbar', `<span class="ref"></span><span class="val"></span><span class="ed"><textarea rows="1" aria-label="${NEW.edit}" spellcheck="false" autocomplete="off" enterkeyhint="done"></textarea></span>${ICON.down}`);
+  cbar.setAttribute('role', 'button'); cbar.tabIndex = 0; cbar.setAttribute('aria-label', NEW.edit);
+  const edX = btn('tb', ICON.x, '取消'), edOk = btn('tb', ICON.check, '完成');
+  cbar.append(edX, edOk);
+  const seatCbar = () => { if (phone.classList.contains('land')) T.view.insertBefore(cbar, topR); else phone.insertBefore(cbar, dock); };
+  seatCbar();
+  const refEl = cbar.querySelector('.ref'), valEl = cbar.querySelector('.val'), ta = cbar.querySelector('textarea');
+  valEl.dataset.ph = NEW.typeHere;
+  // ---- the dock: the sheets, always there, as Excel keeps its tabs ----
+  const tabs = el('div', 'tabs', '<i class="pl"></i>'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', '工作表');
+  layers.appendChild(el('div', 'layer on')).appendChild(tabs);
+
+  function setMode(m) {
+    mode = m;
+    T.view.classList.toggle('on', m === 'doc');
+    T.find.classList.toggle('on', m === 'find');
+    phone.classList.toggle('typing', m === 'find');
+    if (m !== 'find') clearFind();
+  }
+
+  // ---- the table. Only the rows and columns on screen (and a margin round them) are in the page; empty tracks stand for the
+  //      rest, so the frozen row and column still stick and the scroll is the table's full size ----
+  const cellOf = (r, c) => { const x = book.sheets[at].rows[r] && book.sheets[at].rows[r][c]; return x == null ? EMPTY : typeof x === 'string' ? csvCell(x) : x; };
+  let win = null, cellMap = new Map();
+  const K = (r, c) => r * 16384 + c;
+  function needed() {
+    const s = sheet(), st = scroll.scrollTop / Z, sl = scroll.scrollLeft / Z, h = scroll.clientHeight / Z, w = scroll.clientWidth / Z;
+    const r0 = Math.max(1, Math.floor(st / 30)), r1 = Math.min(s.nR - 1, Math.ceil((st + h - 28) / 30));
+    let c0 = 1; while (c0 < s.nC - 1 && s.cx[c0 + 1] <= sl + s.w[0]) c0++;
+    let c1 = c0; while (c1 < s.nC - 1 && s.nw + s.cx[c1 + 1] < sl + w) c1++;
+    return { r0, r1, c0, c1 };
+  }
+  function paint(force) {
+    if (!book) return;
+    const s = sheet(), n = needed();
+    if (!force && win && n.r0 >= win.r0 && n.r1 <= win.r1 && n.c0 >= win.c0 && n.c1 <= win.c1) return;
+    render({ r0: Math.max(1, n.r0 - 24), r1: Math.min(s.nR - 1, n.r1 + 24), c0: Math.max(1, n.c0 - 4), c1: Math.min(s.nC - 1, n.c1 + 4) });
+  }
+  function cellHtml(r, c) {
+    const x = cellOf(r, c), k = K(r, c);
+    return `<div class="c${typeof x.v === 'number' ? ' num' : ''}${r === 0 ? ' hd' : ''}${c === 0 ? ' fc' : ''}${hitSet.has(k) ? ' hit' : ''}${k === hitNow ? ' now' : ''}" data-r="${r}" data-c="${c}" role="gridcell">${esc(x.t)}</div>`;
+  }
+  function render(w) {
+    const s = sheet(), cols = [];
+    win = w;
+    for (let c = w.c0; c <= w.c1; c++) cols.push(c);
+    const L = s.nC > 1 ? s.cx[w.c0] - s.cx[1] : 0, R = s.nC > 1 ? s.cx[s.nC] - s.cx[w.c1 + 1] : 0;
+    grid.style.setProperty('--nw', s.nw + 'px');
+    grid.style.gridTemplateColumns = [s.nw, s.w[0], L, ...cols.map((c) => s.w[c]), R].map((x) => x + 'px').join(' ');
+    const k = Math.max(0, w.r1 - w.r0 + 1);
+    grid.style.gridTemplateRows = s.nR > 1 ? `28px 30px ${(w.r0 - 1) * 30}px ${k ? `repeat(${k}, 30px) ` : ''}${Math.max(0, s.nR - 1 - Math.max(w.r1, w.r0 - 1)) * 30}px` : '28px 30px';
+    const sp = '<i class="sp"></i>';
+    let h = '<div class="c corner"></div><div class="c lt fc" data-c="0">A</div>' + sp + cols.map((c) => `<div class="c lt" data-c="${c}">${colName(c)}</div>`).join('') + sp;
+    const line = (r) => `<div class="c no${r === 0 ? ' h' : ''}" data-r="${r}">${r + 1}</div>` + cellHtml(r, 0) + sp + cols.map((c) => cellHtml(r, c)).join('') + sp;
+    h += line(0);
+    if (s.nR > 1) {
+      h += '<i class="sp-row"></i>';
+      for (let r = w.r0; r <= w.r1; r++) h += line(r);
+      h += '<i class="sp-row"></i>';
+    }
+    grid.innerHTML = h;
+    cellMap = new Map();
+    grid.querySelectorAll('.c[data-r][data-c]').forEach((d) => cellMap.set(K(+d.dataset.r, +d.dataset.c), d));
+    markHeads();
+  }
+  const cellEl = (r, c) => cellMap.get(K(r, c));
+  const box = () => { const a = sheet().sel; return { r0: Math.min(a.r, a.r2), r1: Math.max(a.r, a.r2), c0: Math.min(a.c, a.c2), c1: Math.max(a.c, a.c2) }; };
+  const isMany = () => { const b = box(); return b.r0 !== b.r1 || b.c0 !== b.c1; };
+  const refOf = () => { const b = box(); const one = (r, c) => colName(c) + (r + 1); return isMany() ? `${one(b.r0, b.c0)}:${one(b.r1, b.c1)}` : one(b.r0, b.c0); };
+  function markHeads() {
+    const b = box();
+    grid.querySelectorAll('.lt').forEach((d) => { const c = +d.dataset.c; d.classList.toggle('on', c >= b.c0 && c <= b.c1); });
+    grid.querySelectorAll('.no').forEach((d) => { const r = +d.dataset.r; d.classList.toggle('on', r >= b.r0 && r <= b.r1); });
+  }
+
+  // ---- the selection, drawn over the table. Its place is worked out from the table's own measures: a frozen cell stays where it sticks ----
+  let picking = false, movingT = 0;
+  function rectOf(r, c) {
+    const s = sheet();
+    return { x: c === 0 ? s.nw * Z : (s.nw + s.cx[c]) * Z - scroll.scrollLeft, y: r === 0 ? 28 * Z : (28 + 30 * r) * Z - scroll.scrollTop, w: s.w[c] * Z, h: 30 * Z };
+  }
+  function placeSel() {
+    if (!book) return;
+    const s = sheet(), b = box(), A = rectOf(b.r0, b.c0), B = rectOf(b.r1, b.c1);
+    const x = A.x, y = A.y, w = B.x + B.w - A.x, h = B.y + B.h - A.y;
+    frame.style.transform = rng.style.transform = `translate(${x}px, ${y}px)`;
+    frame.style.width = rng.style.width = Math.max(4, w) + 'px'; frame.style.height = rng.style.height = Math.max(4, h) + 'px';
+    knobs[0].style.transform = `translate(${x}px, ${y}px)`; knobs[1].style.transform = `translate(${x + w}px, ${y + h}px)`;
+    rng.classList.toggle('on', isMany());
+    knobs.forEach((kb) => kb.classList.toggle('on', picking));
+    // what scrolls passes under the letters, the numbers and the frozen row and column: so does its frame
+    const t = (b.r0 > 0 ? 58 : 28) * Z, l = (b.c0 > 0 ? s.nw + s.w[0] : s.nw) * Z;
+    layer.style.clipPath = `inset(${Math.max(0, t - 1)}px 0 0 ${Math.max(0, l - 1)}px)`;
+    markHeads();
+    if (selBar.classList.contains('on')) placeBar();
+  }
+  // while the table moves under the finger, the frame moves with it at once
+  function moving() { paint(); layer.classList.add('moving'); placeSel(); clearTimeout(movingT); movingT = setTimeout(() => layer.classList.remove('moving'), 120); }
+
+  // ---- what the cell's line and the dock say ----
+  let lastVal = '', lastStats = '';
+  function fillBar(quiet) {
+    if (!book) return;
+    const b = box(), x = cellOf(b.r0, b.c0);
+    refEl.textContent = refOf();
+    const raw = rawOf(x);
+    if (raw !== lastVal || !quiet) {
+      valEl.textContent = raw; valEl.classList.toggle('num', x.fx == null && typeof x.v === 'number');
+      if (!quiet && raw !== lastVal) { valEl.classList.remove('swap'); void valEl.offsetWidth; valEl.classList.add('swap'); }
+      lastVal = raw;
+    }
+    // an empty cell offers to be written in only where it can be
+    valEl.dataset.ph = canEdit(b.r0, b.c0) ? NEW.typeHere : '';
+    requestAnimationFrame(() => cbar.classList.toggle('more', valEl.scrollWidth > valEl.clientWidth + 1));
+  }
+  // the family's three numbers: a sum and an average when there are numbers, and always how many cells are filled
+  function statsOf() {
+    const b = box(), s = sheet(); let n = 0, sum = 0, filled = 0, ints = true; const fs = new Set();
+    for (let r = b.r0; r <= Math.min(b.r1, s.nR - 1); r++) {
+      const row = s.rows[r];
+      if (!row) continue;
+      for (let c = b.c0; c <= Math.min(b.c1, row.length - 1); c++) {
+        const x = row[c];
+        if (x == null) continue;
+        const y = typeof x === 'string' ? csvCell(x) : x;
+        if (y.t !== '') filled++;
+        if (typeof y.v === 'number') { n++; sum += y.v; if (!Number.isInteger(y.v)) ints = false; fs.add(y.f && y.f.k === 'pct' ? 'pct' : 'n'); }
+      }
+    }
+    const isPct = fs.size === 1 && fs.has('pct');
+    const show = (v) => isPct ? pct(v) : ints && Number.isInteger(v) ? whole(v) : money(v);
+    const out = [];
+    if (n) out.push(['sum', show(sum)], ['avg', show(sum / n)]);
+    out.push(['count', whole(filled)]);
+    return out;
+  }
+  function fillStats(quiet) {
+    const w0 = dock.getBoundingClientRect().width;
+    fillStatsNow(quiet);
+    const w1 = dock.getBoundingClientRect().width;
+    if (Math.abs(w1 - w0) > 0.5 && !reduce) dock.animate([{ width: w0 + 'px' }, { width: w1 + 'px' }], { duration: 240, easing: EASE });
+  }
+  function fillStatsNow(quiet) {
+    const many = isMany();
+    phone.classList.toggle('many', many);
+    if (!many) return;
+    const st = statsOf(), sig = st.map((x) => x.join(':')).join('|');
+    if (sig === lastStats) return;
+    lastStats = sig;
+    statsEl.replaceChildren(...st.map(([k, v]) => {
+      const b = btn('tb stat', `<i>${SUM_W[k]}</i><b>${v}</b>`);
+      b.addEventListener('click', async () => { const ok = await copy(v); toast(ok ? `${NEW.copied} ${SUM_W[k]} ${v}` : '当前位置无法复制'); });
+      return b;
+    }));
+    // a change you made fades in; dragging a handle does not flash the numbers on every cell it passes
+    if (!quiet) { statsEl.classList.remove('swap'); void statsEl.offsetWidth; statsEl.classList.add('swap'); }
+  }
+  function update(quiet) { placeSel(); fillBar(quiet); fillStats(quiet); }
+  function select(r, c, r2 = r, c2 = c, quiet) { sheet().sel = { r, c, r2, c2 }; update(quiet); }
+
+  // ---- the family's bar over a picked range: copy ----
+  const selBar = el('div', 'sel-bar'); selBar.setAttribute('role', 'toolbar');
+  phone.appendChild(selBar);
+  selBar.addEventListener('pointerdown', (e) => e.preventDefault());
+  const copyB = btn('tb kind', '<span>复制</span>');
+  selBar.appendChild(copyB);
+  function placeBar() {
+    const r = frame.getBoundingClientRect(), pr = phone.getBoundingClientRect(), w = selBar.offsetWidth, h = selBar.offsetHeight, pw = phone.offsetWidth;
+    const lr = layer.getBoundingClientRect();
+    const topMin = lr.top - pr.top + 40, botMax = phone.offsetHeight - parseFloat(getComputedStyle(phone).getPropertyValue('--safe-b')) - dock.offsetHeight - h - 12;
+    let below = false, y = r.top - pr.top - h - 14;
+    if (y < topMin) { below = true; y = r.bottom - pr.top + 14; }
+    y = Math.max(topMin, Math.min(botMax, y));
+    const vis = [Math.max(r.left, lr.left), Math.min(r.right, lr.right)];
+    const x = Math.max(8, Math.min(pw - 8 - w, (vis[0] + vis[1]) / 2 - pr.left - w / 2));
+    selBar.classList.toggle('below', below);
+    selBar.style.setProperty('--x', x + 'px'); selBar.style.setProperty('--y', y + 'px');
+  }
+  function showBar() {
+    const was = selBar.classList.contains('on');
+    if (!was) selBar.classList.add('jump');
+    placeBar();
+    if (!was) { void selBar.offsetWidth; selBar.classList.remove('jump'); }
+    selBar.classList.add('on');
+  }
+  function hideBar() { selBar.classList.remove('on'); }
+  const copy = (t) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => true, () => false);
+  copyB.addEventListener('click', async () => {
+    const b = box(), s = sheet(), lines = [], r1 = Math.min(b.r1, s.nR - 1), c1 = Math.min(b.c1, s.nC - 1);
+    for (let r = b.r0; r <= r1; r++) { const l = []; for (let c = b.c0; c <= c1; c++) l.push(cellOf(r, c).t); lines.push(l.join('\t')); }
+    const ok = await copy(lines.join('\n')), n = (r1 - b.r0 + 1) * (c1 - b.c0 + 1);
+    hideBar(); toast(ok ? (n > 1 ? NEW.copiedN(n) : NEW.copied) : '当前位置无法复制');
+  });
+
+  // ---- a tap on the table picks a cell and puts the two knobs on its corners, as Excel's phone app does (a tap on a letter or a
+  //      number picks the column or the row); a second tap on it offers Copy, two quick taps write in it ----
+  let press = null, lastTap = { at: 0, key: '' };
+  const cellAt = (x, y) => { for (const n of document.elementsFromPoint(x, y)) { if (grid.contains(n) && n.matches('.c[data-r][data-c]')) return n; } return null; };
+  scroll.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || pinch || !book) return;
+    // while a cell is being written the caret stays in the cell's line
+    if (editing) e.preventDefault();
+    const t = e.target.closest('.c'); if (!t) return;
+    press = { t, x: e.clientX, y: e.clientY };
+  });
+  // a finger that moves is moving the table, not tapping
+  scroll.addEventListener('pointermove', (e) => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) press = null; });
+  scroll.addEventListener('pointerup', () => { const q = press; press = null; if (q && q.t.isConnected) tap(q.t); });
+  scroll.addEventListener('pointercancel', () => { press = null; });
+  scroll.addEventListener('contextmenu', (e) => e.preventDefault());
+  function tap(t) {
+    playTik();
+    if (editing) {
+      if (t.matches('[data-r][data-c]') && wantsRef()) { putRef(+t.dataset.r, +t.dataset.c); return; }
+      endEdit(true);
+    }
+    const s = sheet(), last = s.nR - 1, lastC = s.nC - 1;
+    if (t.classList.contains('lt')) { picking = true; select(0, +t.dataset.c, last, +t.dataset.c); showBar(); return; }
+    if (t.classList.contains('no')) { picking = true; select(+t.dataset.r, 0, +t.dataset.r, lastC); showBar(); return; }
+    if (!t.matches('[data-r][data-c]')) return;
+    const r = +t.dataset.r, c = +t.dataset.c, key = `${at}:${r}:${c}`, now = performance.now();
+    const same = !isMany() && s.sel.r === r && s.sel.c === c;
+    if (same && key === lastTap.key && now - lastTap.at < 320) { lastTap = { at: 0, key: '' }; startEdit(); return; }
+    lastTap = { at: now, key };
+    if (same && picking) { if (selBar.classList.contains('on')) hideBar(); else showBar(); return; }
+    picking = true; hideBar();
+    select(r, c);
+  }
+  // the knobs: drag one and the far corner stays where it is
+  let dragK = null;
+  knobs.forEach((kb, i) => {
+    kb.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const b = box(), fixed = i === 0 ? [b.r1, b.c1] : [b.r0, b.c0];
+      sheet().sel = { r: fixed[0], c: fixed[1], r2: i === 0 ? b.r0 : b.r1, c2: i === 0 ? b.c0 : b.c1 };
+      dragK = { i }; hideBar();
+      try { kb.setPointerCapture(e.pointerId); } catch { /* the drag still works while the finger stays on the knob */ }
+    });
+    kb.addEventListener('pointermove', (e) => {
+      if (!dragK) return;
+      // the knob sits on the corner, so look a little inside it
+      const d = (i === 0 ? 1 : -1) * 6, n = cellAt(e.clientX + d, e.clientY + d);
+      if (!n) return;
+      const a = sheet().sel;
+      if (a.r2 !== +n.dataset.r || a.c2 !== +n.dataset.c) select(a.r, a.c, +n.dataset.r, +n.dataset.c, true);
+    });
+    const up = () => { if (!dragK) return; dragK = null; fillBar(); fillStats(); showBar(); };
+    kb.addEventListener('pointerup', up);
+    kb.addEventListener('pointercancel', up);
+  });
+
+  // ---- two fingers zoom about the point between them; on a computer, a trackpad's pinch arrives as a wheel with the control key ----
+  let pinch = null;
+  function zoomTo(z, cx, cy) {
+    z = Math.max(.5, Math.min(2.5, z));
+    const sr = scroll.getBoundingClientRect();
+    const px = cx - sr.left, py = cy - sr.top, gx = (scroll.scrollLeft + px) / Z, gy = (scroll.scrollTop + py) / Z;
+    Z = z; grid.style.zoom = String(z);
+    scroll.scrollLeft = gx * Z - px; scroll.scrollTop = gy * Z - py;
+    moving();
+  }
+  const span = (ts) => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
+  const midOf = (ts) => [(ts[0].clientX + ts[1].clientX) / 2, (ts[0].clientY + ts[1].clientY) / 2];
+  scroll.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { pinch = { d: span(e.touches), z: Z, m: midOf(e.touches) }; press = null; hideBar(); } }, { passive: true });
+  scroll.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2 || !book) return;
+    e.preventDefault();
+    const m = midOf(e.touches);
+    zoomTo(pinch.z * span(e.touches) / pinch.d, m[0], m[1]);
+    scroll.scrollLeft -= m[0] - pinch.m[0]; scroll.scrollTop -= m[1] - pinch.m[1]; pinch.m = m;
+  }, { passive: false });
+  scroll.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinch = null; });
+  scroll.addEventListener('wheel', (e) => { if (!e.ctrlKey || !book) return; e.preventDefault(); zoomTo(Z * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); }, { passive: false });
+  scroll.addEventListener('scroll', () => { if (book) moving(); });
+
+  // ---- the sheets along the bottom ----
+  let tabBtns = [];
+  function fillTabs() {
+    tabs.querySelectorAll('.tab').forEach((b) => b.remove());
+    tabBtns = book.sheets.map((s, i) => {
+      const b = btn('tb tab', esc(s.name)); b.setAttribute('role', 'tab');
+      b.addEventListener('click', () => switchSheet(i));
+      tabs.appendChild(b); return b;
+    });
+  }
+  function placeTabs() {
+    tabBtns.forEach((b, i) => { b.setAttribute('aria-current', String(i === at)); b.setAttribute('aria-selected', String(i === at)); });
+    const on = tabBtns[at], pl = tabs.querySelector('.pl');
+    if (!on) return;
+    pl.style.transform = `translateX(${on.offsetLeft}px)`; pl.style.width = on.offsetWidth + 'px';
+    if (on.offsetLeft < tabs.scrollLeft || on.offsetLeft + on.offsetWidth > tabs.scrollLeft + tabs.clientWidth) tabs.scrollTo({ left: on.offsetLeft - 20, behavior: motion() });
+  }
+  // each sheet keeps where you were in it and what you had picked, as Excel's do
+  function switchSheet(i, quiet) {
+    if (i === at && !quiet) return;
+    if (book.sheets[at]) { const s = sheet(); s.top = scroll.scrollTop; s.left = scroll.scrollLeft; }
+    at = i; picking = false; hideBar(); lastStats = '';
+    const n = sheet();
+    if (mode === 'find') runFind(findIn.value, true);
+    // the table at its full size first, so the place it was left at can be scrolled to
+    render({ r0: 1, r1: 0, c0: 1, c1: 0 });
+    scroll.scrollTop = n.top || 0; scroll.scrollLeft = n.left || 0;
+    paint(true); placeTabs();
+    if (!quiet && !reduce) { grid.classList.remove('fade'); void grid.offsetWidth; grid.classList.add('fade'); }
+    layer.classList.add('moving'); update(quiet); requestAnimationFrame(() => layer.classList.remove('moving'));
+    if (mode === 'find' && hits.length) showHit(0);
+  }
+
+  // ---- finding: the search field takes the top bar, with up, down and Done; the frame follows the cell you are on ----
+  const findIn = fi.querySelector('input');
+  inkfall(findIn);
+  let hits = [], hitAt = 0, hitSet = new Set(), hitNow = -1;
+  findB.addEventListener('click', () => { if (!book) return; closeAll(); hideBar(); picking = false; setMode('find'); findIn.value = ''; fCount.textContent = ''; setTimeout(() => findIn.focus({ preventScroll: true }), 0); });
+  function clearFind() { hits = []; hitSet = new Set(); hitNow = -1; grid.querySelectorAll('.hit').forEach((d) => d.classList.remove('hit', 'now')); fCount.textContent = ''; }
+  function runFind(q, quiet) {
+    clearFind(); if (!q || !book) return;
+    const ql = q.toLowerCase();
+    sheet().rows.forEach((row, r) => row && row.forEach((x, c) => { const t = x == null ? '' : typeof x === 'string' ? x : x.t; if (t && t.toLowerCase().includes(ql)) hits.push([r, c]); }));
+    hits.forEach(([r, c]) => { const k = K(r, c); hitSet.add(k); const d = cellMap.get(k); if (d) d.classList.add('hit'); });
+    if (!hits.length) { fCount.textContent = '0'; return; }
+    if (!quiet) showHit(0);
+  }
+  function showHit(i) {
+    hitAt = i; fCount.textContent = `${i + 1}/${hits.length}`;
+    grid.querySelectorAll('.hit.now').forEach((d) => d.classList.remove('now'));
+    const [r, c] = hits[i]; hitNow = K(r, c);
+    const d = cellEl(r, c); if (d) d.classList.add('now');
+    reveal(r, c);
+    select(r, c);
+  }
+  // bring a cell into the part of the table that moves: clear of the frozen row and column, and of the dock or the keyboard
+  function reveal(r, c) {
+    const s = sheet();
+    const fy = (28 + 30) * Z, fx = (s.nw + s.w[0]) * Z;
+    const y = (28 + 30 * r) * Z, x = (s.nw + s.cx[c]) * Z, h = 30 * Z, w = s.w[c] * Z;
+    const under = phone.classList.contains('typing') ? (parseFloat(getComputedStyle(phone).getPropertyValue('--kbd-h')) || 0) + 8 : dock.offsetHeight + 40;
+    const bottom = scroll.clientHeight - under;
+    let top = scroll.scrollTop, left = scroll.scrollLeft;
+    if (r > 0) { if (y - top < fy) top = y - fy - 30 * Z; else if (y + h - top > bottom) top = y + h - bottom + 30 * Z; }
+    if (c > 0) { if (x - left < fx) left = x - fx; else if (x + w - left > scroll.clientWidth) left = x + w - scroll.clientWidth + 8; }
+    // a far jump lands at once: a smooth scroll over thousands of rows would only blur past them
+    const far = Math.abs(top - scroll.scrollTop) > scroll.clientHeight * 3;
+    scroll.scrollTo({ top: Math.max(0, top), left: Math.max(0, left), behavior: far ? 'auto' : motion() });
+  }
+  findIn.addEventListener('input', () => runFind(findIn.value));
+  findIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && hits.length) { e.preventDefault(); showHit((hitAt + 1) % hits.length); } });
+  fDown.addEventListener('click', () => { if (hits.length) showHit((hitAt + 1) % hits.length); });
+  fUp.addEventListener('click', () => { if (hits.length) showHit((hitAt - 1 + hits.length) % hits.length); });
+  findDone.addEventListener('click', () => { findIn.blur(); setMode('doc'); });
+
+  // ---- writing in a cell, in the cell's line (Excel's formula bar): a tap on the line, or two quick taps on the cell. The keyboard
+  //      comes up and the line grows with the words; × leaves the cell as it was, ✓ or the return key keeps what was written.
+  //      Leaving the line any other way keeps it too. What is kept stays on the screen until the file is saved on the way out ----
+  let editing = null;
+  inkfall(ta);
+  const fitTa = () => {
+    ta.style.height = '0px';
+    const lh = parseFloat(getComputedStyle(ta).lineHeight), h = Math.max(40, Math.min(ta.scrollHeight, lh * 5 + 22));
+    ta.style.height = h + 'px'; cbar.style.height = h + 'px';
+  };
+  function startEdit(focus = true) {
+    if (editing || !book) return;
+    const b = box();
+    if (!canEdit(b.r0, b.c0)) return;
+    if (mode !== 'doc') { findIn.blur(); setMode('doc'); }
+    closeAll(); hideBar();
+    if (isMany()) select(b.r0, b.c0);
+    editing = { r: b.r0, c: b.c0 };
+    ta.value = rawOf(cellOf(b.r0, b.c0));
+    phone.classList.add('editing', 'typing'); cbar.classList.add('editing');
+    cbar.removeAttribute('role'); cbar.removeAttribute('aria-label'); cbar.tabIndex = -1;
+    fitTa(); ta.scrollTop = ta.scrollHeight;
+    if (focus) { ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    reveal(b.r0, b.c0);
+  }
+  function endEdit(keep) {
+    if (!editing) return;
+    const e = editing; editing = null;
+    phone.classList.remove('editing', 'typing'); cbar.classList.remove('editing');
+    cbar.setAttribute('role', 'button'); cbar.setAttribute('aria-label', NEW.edit); cbar.tabIndex = 0; cbar.style.height = '';
+    if (document.activeElement === ta) ta.blur();
+    const old = cellOf(e.r, e.c), typed = ta.value.replace(/\n/g, ' ').trim();
+    if (keep && typed !== rawOf(old).trim()) setCell(e.r, e.c, book.kind === 'csv' ? typed : fromTyped(ta.value, old));
+    fillBar();
+  }
+  cbar.addEventListener('click', (e) => { if (!editing && !e.target.closest('.tb')) { playTik(); startEdit(); } });
+  // only the line itself, focused: the return key that ends the writing comes up from the field inside and must not start it again
+  cbar.addEventListener('keydown', (e) => { if (e.target === cbar && !editing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); startEdit(); } });
+  ta.addEventListener('input', fitTa);
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); endEdit(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); endEdit(false); }
+  });
+  ta.addEventListener('blur', () => endEdit(true));
+  // × and ✓ answer without taking the caret out of the line first
+  [edX, edOk].forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault()));
+  edX.addEventListener('click', () => endEdit(false));
+  edOk.addEventListener('click', () => endEdit(true));
+  // while a formula is being written, a tap on a cell puts its address where the caret is, as in Excel
+  const wantsRef = () => book.kind !== 'csv' && /^\s*[=＝]/.test(ta.value) && /[=＝(（,，+\-*/^&<>:：]\s*$/.test(ta.value.slice(0, ta.selectionStart));
+  function putRef(r, c) {
+    const ref = colName(c) + (r + 1);
+    ta.setRangeText(ref, ta.selectionStart, ta.selectionEnd, 'end');
+    ta.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: ref }));
+  }
+
+  // ---- a cell written: the book is worked out again and what changed on screen settles in. Each change can be undone; what the
+  //      file held first is kept aside, so a change undone back to it is no change ----
+  function setCell(r, c, x, quiet) {
+    const s = sheet(), si = book.all.indexOf(s);
+    if (book.kind === 'csv') {
+      if (!book.origRec) book.origRec = new Map();
+      if (!book.origRec.has(r)) book.origRec.set(r, (s.rows[r] || []).slice());
+    } else {
+      if (!book.orig) { book.orig = new Map(); book.base = calcBook(book.all); }
+      const key = `${si}:${r}:${c}`;
+      if (!book.orig.has(key)) book.orig.set(key, s.rows[r] ? s.rows[r][c] : undefined);
+    }
+    book.undo.push({ at, r, c, was: s.rows[r] ? s.rows[r][c] : undefined });
+    put(s, r, c, x);
+    rework(quiet);
+  }
+  function put(s, r, c, x) {
+    const row = s.rows[r] || (s.rows[r] = []);
+    if (book.kind === 'csv') { while (row.length < c) row.push(''); }
+    row[c] = x;
+  }
+  // formulas worked out again: one whose value moved because of an edit shows the new value; the rest keep what the file saved
+  function recalc() {
+    if (book.kind !== 'xlsx' || !book.base) return;
+    const now = calcBook(book.all);
+    for (const [key, v] of now) {
+      const [si, r, c] = key.split(':').map(Number), x = book.all[si].rows[r][c], b = book.base.get(key);
+      if (b !== undefined && sameVal(b, v) && x.ct !== undefined) { if (x.calc) { x.v = x.cnum; x.t = x.ct; x.calc = false; delete x.ev; } }
+      else showCalc(x, v);
+    }
+  }
+  function rework(quiet) {
+    recalc();
+    cellMap.forEach((d, k) => {
+      const r = Math.floor(k / 16384), c = k % 16384, x = cellOf(r, c);
+      d.classList.toggle('num', typeof x.v === 'number');
+      if (d.textContent === x.t) return;
+      d.textContent = x.t;
+      if (!quiet) { d.classList.remove('swap'); void d.offsetWidth; d.classList.add('swap'); }
+    });
+    undoB.classList.toggle('gone', !book.undo.length);
+    lastStats = ''; update(quiet);
+    if (mode === 'find') runFind(findIn.value, true);
+  }
+  undoB.addEventListener('click', () => {
+    const u = book.undo.pop();
+    if (!u) return;
+    if (u.at !== at) switchSheet(u.at);
+    put(sheet(), u.r, u.c, u.was);
+    picking = true; select(u.r, u.c); reveal(u.r, u.c);
+    rework();
+  });
+  function unsaved() {
+    if (!book) return false;
+    if (book.kind === 'csv') {
+      const s = book.sheets[0];
+      for (const [r, o] of book.origRec || []) { const row = s.rows[r] || [], n = Math.max(row.length, o.length); for (let c = 0; c < n; c++) if ((row[c] || '') !== (o[c] || '')) return true; }
+      return false;
+    }
+    for (const [key, o] of book.orig || []) { const [si, r, c] = key.split(':').map(Number), row = book.all[si].rows[r]; if ((row ? row[c] : undefined) !== o) return true; }
+    return false;
+  }
+  // the bytes of the book as it stands, in its own format; null when they can't be written safely
+  const bookBytes = () => book.kind === 'csv' ? csvBytes(book) : book.kind === 'xlsx' ? xlsxBytes(book) : book.bytes;
+
+  // ---- the file's card: grows down out of the name (Text's). The name renames it; then how many sheets and the folder; save as, share ----
+  const fs = el('div', 'sheet top-s file'); fs.setAttribute('role', 'dialog'); fs.setAttribute('aria-label', '文件');
+  fs.innerHTML = `<div class="fs-name"><label class="field"><span class="field-in"><input type="text" aria-label="文件名" spellcheck="false" autocomplete="off" enterkeyhint="done"></span><span class="ext"></span></label></div><p class="fs-state"></p><div class="rows"></div>`;
+  phone.appendChild(fs);
+  const fsRows = fs.querySelector('.rows');
+  const fRow = (ic, t, f) => { const b = btn('row-b', ic + `<span>${t}</span>`); b.addEventListener('click', f); fsRows.appendChild(b); return b; };
+  const saveAsRow = fRow(ICON.saveAs, '另存为…', () => openSaveAs());
+  fRow(ICON.share, NEW.share, () => { closeAll(); D.share(); });
+  const folder = () => (D.file && /[\\/]Inbox[\\/]/.test(D.file.path) ? '下载' : 'DotAny');
+  function fillFile() {
+    const m = D.file.name.match(/^(.*?)(\.[^.]+)?$/);
+    fsIn.value = m[1]; fs.querySelector('.fs-name .ext').textContent = m[2] || ''; fitName();
+    fs.querySelector('.fs-state').textContent = book ? (book.sheets.length > 1 ? NEW.sheets(book.sheets.length) : NEW.rowsOf(Math.max(0, book.sheets[0].nR - 1))) + ' · ' + folder() : folder();
+    saveAsRow.hidden = !book;
+  }
+  // renaming: the new name is the file's name as soon as the field is left; an empty name keeps the old one
+  const fsIn = fs.querySelector('.fs-name input');
+  const fitName = () => { const c = fitName.c || (fitName.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(fsIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; fsIn.style.width = Math.min(260, Math.ceil(c.measureText(fsIn.value).width) + 3) + 'px'; };
+  fsIn.addEventListener('input', fitName);
+  fsIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') fsIn.blur(); });
+  fsIn.addEventListener('blur', async () => {
+    const v = fsIn.value.trim(), ext = (D.file.name.match(/\.[^.]+$/) || [''])[0];
+    if (v && v + ext !== D.file.name) { await D.rename(v + ext); nameEl.textContent = D.file.name; }
+    fsIn.value = D.file.name.replace(/\.[^.]+$/, ''); fitName();
+  });
+  inkfall(fsIn);
+  fchip.addEventListener('click', () => { if (!D.file) return; hideBar(); fillFile(); grow(fs, 44); });
+
+  // ---- save as: the family's card; its last step sends the copy somewhere ----
+  const dlg = el('div', 'sheet dlg top-s'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-label', '另存为');
+  dlg.innerHTML = `<label class="field"><span class="field-in"><input type="text" aria-label="文件名" spellcheck="false" autocomplete="off"></span><span class="ext"></span></label>
+    <div class="fmts" role="radiogroup" aria-label="格式"><i class="fmt-pl"></i></div><div class="dlg-foot"></div>`;
+  phone.appendChild(dlg);
+  const dlgIn = dlg.querySelector('input'), extEl = dlg.querySelector('.ext'), fmtList = dlg.querySelector('.fmts'), fmtPl = fmtList.firstChild;
+  let fmts = [], fmt = 0, fmtBtns = [];
+  function fillFormats() {
+    const own = { key: 'own', ext: '.' + D.file.ext, label: D.file.ext.toUpperCase(), warn: '保持当前文件格式。' };
+    fmts = book.kind === 'csv' ? [own, { key: 'xlsx', ...FORMATS.xlsx }] : [own, { key: 'csv', ...FORMATS.csv }];
+    fmtBtns.forEach((b) => b.remove());
+    fmtBtns = fmts.map((f, i) => {
+      const b = btn('fmt', `<span class="fmt-h"><span>${f.label}</span><span class="fmt-x">${f.ext}</span></span><span class="fmt-d"><span>${f.warn}</span></span>`);
+      b.setAttribute('role', 'radio'); b.addEventListener('click', () => pickFormat(i)); fmtList.appendChild(b); return b;
+    });
+  }
+  const sendB = btn('btn soft', ICON.share + `<span>${NEW.send}</span>`), toB = btn('btn primary', NEW.saveTo);
+  dlg.querySelector('.dlg-foot').append(sendB, toB);
+  // the copy is written beside the open file, then handed to the system's share sheet or its folder picker
+  async function writeCopy() {
+    const f = fmts[fmt], name = (dlgIn.value.trim() || D.file.name.replace(/\.[^.]+$/, '')) + f.ext, path = D.sibling(name);
+    const same = path === D.file.path, dirty = unsaved();
+    const bytes = f.key === 'csv' ? csvOf(sheet()) : f.key === 'xlsx' ? xlsxOf(sheet()) : dirty ? bookBytes() : book.bytes;
+    if (!bytes) { toast(UNSUPPORTED); return null; }
+    if (!same || dirty) await D.writeBytes(bytes, path);
+    // the open file itself written over: what is on the screen is now what the file holds
+    if (same && dirty) reload(bytes);
+    return { path, name };
+  }
+  sendB.addEventListener('click', async () => { const w = await writeCopy(); closeAll(); if (w) D.share(w.path); });
+  toB.addEventListener('click', async () => { const w = await writeCopy(); closeAll(); if (w) await D.saveTo(w.path, w.name); });
+  const fitIn = () => { const c = fitIn.c || (fitIn.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(dlgIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; dlgIn.style.width = Math.ceil(c.measureText(dlgIn.value).width) + 3 + 'px'; };
+  dlgIn.addEventListener('input', fitIn);
+  inkfall(dlgIn);
+  function pickFormat(i, quiet) {
+    const changed = i !== fmt; fmt = i;
+    fmtBtns.forEach((b, j) => b.setAttribute('aria-checked', String(j === i)));
+    // rows above the chosen one are all closed, so its place is known before their notes finish closing
+    fmtPl.style.transform = `translateY(${i * 42}px)`;
+    extEl.textContent = fmts[i].ext;
+    if (changed && !quiet) { extEl.classList.remove('swap'); void extEl.offsetWidth; extEl.classList.add('swap'); }
+  }
+  function openSaveAs() {
+    const from = sheetOn ? sheetOn.offsetHeight : 44;
+    fillFormats();
+    dlgIn.value = D.file.name.replace(/\.[^.]+$/, '');
+    fitIn(); pickFormat(Math.min(fmt, fmts.length - 1), true); grow(dlg, from);
+  }
+
+  // ---- what is open over the table ----
+  phone.addEventListener('click', (e) => { if (e.target.closest('button')) playTik(); });
+  phone.addEventListener('pointerdown', (e) => {
+    // a press anywhere but the cell's line and the table ends the writing, keeping it
+    if (editing && !cbar.contains(e.target) && !scroll.contains(e.target)) endEdit(true);
+    if (!sheetOn) return;
+    if ([fs, dlg, askS].some((s) => s.classList.contains('on') && s.contains(e.target))) return;
+    askThen = null;
+    // a name being typed is kept as it stands when the card is closed
+    playTik(); fsIn.blur(); dlgIn.blur(); closeAll(); e.preventDefault(); e.stopPropagation();
+  }, true);
+  // a sheet grows out of what opened it (down out of the name), or out of the sheet before it, and shrinks back into it
+  let sheetOn = null, fading = [];
+  function grow(sh, fromH) {
+    const prev = sheetOn; sheetOn = sh;
+    sh.classList.add('on'); phone.classList.add('grown-top');
+    if (prev && prev !== sh) prev.classList.remove('on');
+    if (reduce || phone.classList.contains('still')) return;
+    const to = sh.offsetHeight;
+    sh.animate([{ height: fromH + 'px', borderRadius: '14px' }, { height: to + 'px', borderRadius: '14px' }], { duration: 420, easing: EASE });
+    [...sh.children].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 80, easing: EASE, fill: 'backwards' }));
+  }
+  function shrink(then) {
+    const sh = sheetOn; sheetOn = null;
+    if (!sh) { if (then) then(); return; }
+    const done = () => {
+      fading.forEach((a) => a.cancel()); fading = [];
+      sh.classList.remove('on');
+      // the row it came from is back in the same frame; only what is on it fades in
+      phone.classList.add('swapping'); phone.classList.remove('grown-top'); void top.offsetWidth; phone.classList.remove('swapping');
+      if (!reduce) [top, cbar].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE }));
+      if (then) then();
+    };
+    if (reduce) { done(); return; }
+    fading = [...sh.children].map((c) => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }));
+    // finish on the animation's end, or on a timer if the page is not painting and the end never arrives
+    let ended = false; const end = () => { if (!ended) { ended = true; done(); } };
+    sh.animate([{ height: sh.offsetHeight + 'px', borderRadius: '14px' }, { height: '44px', borderRadius: '16px' }], { duration: 420, easing: EASE }).onfinish = end;
+    setTimeout(end, 480);
+  }
+  function closeAll(then) { shrink(then); }
+
+  // ---- changes stay on the screen until they are saved: back asks first when there are any (PDF's way). The family's question
+  //      and its three answers, on a card grown down out of the top bar ----
+  let askThen = null;
+  const askS = el('div', 'sheet top-s ask'); askS.setAttribute('role', 'alertdialog');
+  askS.innerHTML = `<p class="ask-title"><span>是否保存对「</span><span class="ask-name"></span><span>」的更改？</span></p><div class="ask-row"></div>`;
+  phone.appendChild(askS);
+  const askDrop = btn('ask-drop', '不保存'), askCancel = btn('btn soft', '取消'), askSaveB = btn('btn primary', '保存');
+  askS.querySelector('.ask-row').append(askDrop, el('i', 'ask-gap'), askCancel, askSaveB);
+  function askSave(then) {
+    askThen = then; askS.querySelector('.ask-name').textContent = D.file.name;
+    askS.setAttribute('aria-label', askS.querySelector('.ask-title').textContent);
+    grow(askS, sheetOn ? sheetOn.offsetHeight : 44);
+  }
+  const answered = () => { const then = askThen; askThen = null; closeAll(then); };
+  // save: the file takes the changes. If they can't be written safely the file is left as it is and the page stays
+  askSaveB.addEventListener('click', async () => {
+    const bytes = bookBytes();
+    if (!bytes) { askThen = null; closeAll(); toast(UNSUPPORTED); return; }
+    await D.writeBytes(bytes);
+    answered();
+  });
+  // don't save: the file stays as it was
+  askDrop.addEventListener('click', () => answered());
+  askCancel.addEventListener('click', () => { askThen = null; closeAll(); });
+  const leave = () => D.back();
+  backB.addEventListener('click', () => { hideBar(); if (editing) endEdit(true); closeAll(() => { if (unsaved()) askSave(leave); else leave(); }); });
+  // the system's back closes what is open first, then asks about changes, then goes back to Recent
+  D.setBack(() => {
+    if (editing) { endEdit(false); return true; }
+    if (sheetOn) { askThen = null; fsIn.blur(); dlgIn.blur(); closeAll(); return true; }
+    if (mode === 'find') { findIn.blur(); setMode('doc'); return true; }
+    if (selBar.classList.contains('on')) { hideBar(); return true; }
+    if (unsaved()) { askSave(leave); return true; }
+    return false;
+  });
+
+  let toastT = 0;
+  function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1800); }
+
+  // on its side or upright: the same table, laid out again
+  phone.setLand = (v) => { phone.classList.toggle('land', v); seatCbar(); requestAnimationFrame(() => { if (!book) return; placeTabs(); fillBar(true); moving(); }); };
+
+  // ---- the file: its sheets in the table, or the family's words when it can't be shown ----
+  function show(b) {
+    book = b;
+    nameEl.textContent = D.file ? D.file.name : '';
+    setMode('doc');
+    if (!book) {
+      noneEl.hidden = false; noneEl.textContent = UNSUPPORTED;
+      grid.hidden = true; cbar.hidden = true; dock.hidden = true; layer.hidden = true; findB.hidden = true;
+      phone.classList.remove('still');
+      return;
+    }
+    at = 0; picking = false; lastStats = ''; lastVal = '';
+    undoB.classList.add('gone');
+    fillTabs();
+    scroll.scrollTop = 0; scroll.scrollLeft = 0;
+    paint(true); placeTabs();
+    select(0, 0, 0, 0, true);
+    setTimeout(() => { placeTabs(); update(true); phone.classList.remove('still'); }, 60);
+  }
+  // after the open file was written over from here: read it again, keeping the sheet, the place and the pick
+  function reload(bytes) {
+    const keep = book.sheets.map((s) => ({ sel: s.sel, top: s.top, left: s.left }));
+    keep[at].top = scroll.scrollTop; keep[at].left = scroll.scrollLeft;
+    let nb = null;
+    try { nb = readBook(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), D.file); } catch { nb = null; }
+    if (!nb) return;
+    nb.sheets.forEach((s, i) => { if (keep[i]) Object.assign(s, keep[i]); });
+    const a = Math.min(at, nb.sheets.length - 1);
+    book = nb; fillTabs(); win = null;
+    undoB.classList.add('gone');
+    at = a; switchSheet(a, true);
+  }
+  phone.show = show;
+  return phone;
+}
+
+// ===== the page: one phone, the whole screen, held the way the real screen is =====
+const phone = makePhone(innerWidth > innerHeight);
+document.body.appendChild(phone);
+if (window.visualViewport) {
+  // the keyboard is the real one: its height is what the visual viewport loses at the bottom
+  const vv = window.visualViewport;
+  const fit = () => phone.style.setProperty('--kbd-h', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px');
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+}
+addEventListener('resize', () => phone.setLand(innerWidth > innerHeight));
+(async () => {
+  // the columns are measured in the family's face, so it is loaded first (a slow network gets a second and a half)
+  const faces = Promise.all(['400 13px "Stack Sans Text"', '500 13px "Stack Sans Text"', '400 13px "HarmonyOS Sans SC"'].map((f) => document.fonts.load(f, 'A中1').catch(() => null)));
+  await Promise.race([faces, new Promise((r) => setTimeout(r, 1500))]);
+  let book = null;
+  try { if (D.file) book = readBook(await D.readBytes(), D.file); } catch { book = null; }
+  phone.show(book);
+})();
+</script>
+</body>
+</html>

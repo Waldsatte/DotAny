@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>DotAny</title>
+<script src="lib/app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<style>
+/* the family's Chinese face, the same file the desktop tools carry (shared/fonts), served next to the board */
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+/* ===== the family's variables, exactly as the desktop tools have them ===== */
+:root {
+  --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-blur: blur(22px) saturate(1.5);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+  --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+html, body { margin: 0; }
+body { background: var(--tool); color: var(--text); font-family: var(--font-text); transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+button { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes blink { 0%, 44% { opacity: 1; } 54%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fresh { from { opacity: .06; } }
+.still, .still * { transition: none !important; }
+
+/* ===== the board: this page only ===== */
+.board-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; padding: 56px 56px 20px; }
+.board-title { margin: 0; font-family: var(--font-display); font-size: 32px; font-weight: 600; line-height: 1.2; }
+.board-sub { max-width: 720px; margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.essence { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 40px; max-width: 1240px; padding: 16px 56px 48px; }
+.essence div { display: grid; gap: 6px; align-content: start; padding-top: 14px; border-top: 1px solid var(--glass-edge); }
+.essence b { font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1.3; }
+.essence small { font-size: 12px; line-height: 1.6; color: var(--muted); text-wrap: pretty; }
+.essence small em { font-style: normal; color: var(--body); }
+.frames { display: flex; flex-wrap: wrap; gap: 56px 48px; padding: 8px 56px 64px; }
+.shot { margin: 0; width: 390px; display: grid; gap: 22px; align-content: start; }
+.shot figcaption { display: grid; gap: 6px; padding: 0 6px; }
+.shot figcaption b { font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.shot figcaption small { font-size: 12px; line-height: 1.6; color: var(--muted); text-wrap: pretty; }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 40px; max-width: 1240px; padding: 8px 56px 96px; }
+.notes h2 { margin: 0 0 14px; font-family: var(--font-display); font-size: 15px; font-weight: 600; }
+.notes ol { margin: 0; padding: 0 0 0 1.4em; display: grid; gap: 10px; font-size: 13px; line-height: 1.6; color: var(--body); }
+.notes li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes b { font-weight: 500; color: var(--text); }
+.seg { position: relative; flex: none; display: flex; padding: 3px; border-radius: 999px; background: var(--glass-hover); }
+.seg .pl { position: absolute; left: 0; top: 3px; bottom: 3px; width: 0; border-radius: 999px; background: var(--text); transition: transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); }
+.seg .sg { position: relative; z-index: 1; min-width: 38px; height: 24px; padding: 0 10px; display: flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 1; color: var(--body); white-space: nowrap; transition: color var(--t-2) var(--e-out); }
+.seg .sg[aria-pressed="true"] { color: var(--bg); }
+
+/* ===== the phone ===== */
+.phone {
+  --safe-t: 50px; --safe-b: 34px; --kbd-h: 336px;
+  position: relative; width: 390px; height: 844px; overflow: hidden; isolation: isolate; border-radius: 48px;
+  background: var(--bg); color: var(--text); box-shadow: 0 0 0 9px #000, var(--glass-shadow);
+  -webkit-touch-callout: none; transition: background-color var(--t-2) var(--e-out);
+}
+.island { position: absolute; z-index: 30; top: 11px; left: 50%; width: 124px; height: 36px; margin-left: -62px; border-radius: 20px; background: #000; pointer-events: none; }
+.sys { position: absolute; z-index: 29; inset: 0 0 auto; height: var(--safe-t); display: flex; align-items: center; justify-content: space-between; padding: 2px 30px 0 46px; box-sizing: border-box; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.sys span { display: flex; gap: 5px; }
+.sys svg.i { width: 16px; height: 16px; stroke-width: 2; }
+.home-bar { position: absolute; z-index: 31; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: var(--text); pointer-events: none; }
+.menu { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+
+/* a page: the home page, or settings pushed over it */
+.pg { position: absolute; inset: 0; background: var(--bg); transition: background-color var(--t-2) var(--e-out); }
+.pg.off { visibility: hidden; }
+.scroll { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.scroll::-webkit-scrollbar { display: none; }
+.stage { box-sizing: border-box; min-height: 100%; padding: calc(var(--safe-t) + 44px) 20px calc(var(--safe-b) + 40px); transition: padding var(--t-2) var(--e-out); }
+.typing .stage { padding-bottom: calc(var(--kbd-h) + 40px); }
+.searching .stage { padding-top: calc(var(--safe-t) + 8px); }
+/* the row of buttons at the top, as iPhone has it over a large title; the title moves up into it once the page passes under */
+.nav { position: absolute; z-index: 10; left: 8px; right: 8px; top: var(--safe-t); height: 44px; display: flex; align-items: center; justify-content: space-between; }
+.nav .mini { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1; white-space: nowrap; opacity: 0; transition: opacity var(--t-2) var(--e-out); pointer-events: none; }
+.under .nav .mini { opacity: 1; }
+.veil { position: absolute; z-index: 9; inset: 0 0 auto; height: calc(var(--safe-t) + 44px); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-bottom: 1px solid var(--glass-edge); opacity: 0; transition: opacity var(--t-2) var(--e-out); pointer-events: none; }
+.under .veil { opacity: 1; }
+.tb { position: relative; flex: none; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border-radius: 10px; color: var(--body); font-size: 13px; font-weight: 400; line-height: 1; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.tb:active { background: var(--glass-hover); transform: scale(.92); }
+.tb.lab { padding: 0 10px; }
+.big { margin: 4px 0 18px; font-family: var(--font-display); font-size: 32px; font-weight: 600; line-height: 1.2; }
+/* the title and the two buttons fold away while searching, and the search box moves up to the top */
+.head { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+.head > div { min-width: 0; min-height: 0; overflow: visible clip; }
+.searching .head { grid-template-rows: 0fr; opacity: 0; pointer-events: none; }
+.searching .nav { opacity: 0; pointer-events: none; }
+.nav { transition: opacity var(--t-2) var(--e-out); }
+.acts { display: flex; gap: 8px; padding-bottom: 18px; }
+.acts .btn { flex: 1 1 0; }
+.btn { flex: none; height: 40px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 7px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--text); white-space: nowrap; transition: background-color var(--t-1) var(--e-out), color var(--t-2) var(--e-out), transform var(--t-1) var(--e-out); }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.btn.soft { background: var(--glass-hover); }
+/* search: the family's underlined field, with 落墨; 取消 opens beside it while it is in use */
+.sf { display: flex; align-items: center; }
+.fi { position: relative; flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; color: var(--muted); cursor: text; }
+.fi::before, .fi::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--glass-edge); }
+.fi::after { background: var(--text); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--t-3) var(--e-out); }
+.fi:focus-within::after { transform: scaleX(1); }
+.fi input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; caret-color: var(--accent); }
+.fi input::placeholder { color: var(--muted); }
+.fi input::-webkit-search-cancel-button { display: none; }
+.cancel { width: 0; min-width: 0; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; transition: width var(--t-2) var(--e-out), opacity var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.searching .cancel { width: 56px; margin-left: 4px; opacity: 1; pointer-events: auto; }
+.label { margin: 22px 0 6px; font-size: 12px; line-height: 1.3; color: var(--muted); }
+
+/* the list: the family's file rows (the archive board's), a swipe to the left uncovers 移除 */
+.list { display: grid; gap: 2px; margin: 0 -10px; }
+.fr { position: relative; overflow: hidden; border-radius: 7px; display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+.fr.leaving { grid-template-rows: 0fr; opacity: 0; }
+.fr.new { animation: fade-in var(--t-3) var(--e-out) both; }
+.fr-x { position: absolute; right: 0; top: 0; bottom: 0; width: 88px; display: flex; align-items: center; justify-content: center; background: var(--sel); color: var(--text); font-size: 13px; font-weight: 500; line-height: 1; opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.fr.open .fr-x, .fr.dragging .fr-x { opacity: 1; }
+.row { position: relative; z-index: 1; min-height: 0; overflow: hidden; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; background: var(--bg); color: var(--text); touch-action: pan-y; user-select: none; -webkit-user-select: none; transition: transform var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out); }
+.row > .in { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.row:active, .fr.held .row { background: linear-gradient(var(--glass-hover), var(--glass-hover)) var(--bg); }
+.fr.open .row { transform: translateX(-88px); }
+.fr.dragging .row { transition: none; }
+.ic { flex: none; width: 32px; height: 32px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--tool); color: var(--muted); transition: background-color var(--t-2) var(--e-out); }
+.ic svg.th { display: block; width: 32px; height: 32px; border-radius: 6px; }
+.nm { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.nm b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 400; line-height: 1.35; }
+.nm small { font-size: 12px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nm mark { background: var(--sel); color: inherit; border-radius: 3px; }
+.gone .nm b { color: var(--muted); }
+.none { margin: 18px 10px; font-size: 13px; line-height: 1.6; color: var(--muted); animation: fade-in var(--t-2) var(--e-out); }
+/* the first time: nothing opened yet, no folder chosen */
+.empty .sf, .empty .label { display: none; }
+.first { display: grid; justify-items: start; gap: 12px; padding: 10px 0 0; animation: fade-in var(--t-2) var(--e-out); }
+.first p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--body); text-wrap: pretty; }
+.first small { font-size: 12px; line-height: 1.6; color: var(--muted); text-wrap: pretty; }
+
+/* a long press: the family's menu, glass, under the file it belongs to */
+.scrim { position: absolute; z-index: 12; inset: 0; display: none; }
+.menu-on .scrim { display: block; }
+.menu { position: absolute; z-index: 13; left: 0; top: 0; width: 220px; box-sizing: border-box; padding: 6px; border-radius: 14px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); opacity: 0; pointer-events: none; transform: translate(var(--x, 0px), calc(var(--y, 0px) - 6px)) scale(.96); transform-origin: 20% 0; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.menu.up { transform-origin: 20% 100%; transform: translate(var(--x, 0px), calc(var(--y, 0px) + 6px)) scale(.96); }
+.menu.on { opacity: 1; pointer-events: auto; transform: translate(var(--x, 0px), var(--y, 0px)); }
+.menu.jump { transition: none; }
+.rows { display: grid; gap: 2px; }
+.row-b { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); transition: background-color var(--t-1) var(--e-out); }
+.row-b svg.i { color: var(--muted); }
+.row-b:active { background: var(--glass-hover); }
+.rows .rule { height: 1px; margin: 4px 10px; background: var(--glass-edge); }
+
+/* settings: one page for the whole app, pushed in from the right as iPhone pushes a page */
+.set .nav .mini { opacity: 0; }
+.set.under .nav .mini { opacity: 1; }
+.grp .label { margin-top: 26px; padding: 0 10px; }
+.grp:first-child .label { margin-top: 0; }
+.grp.bare { margin-top: 26px; }
+.grp .note { margin: 6px 10px 0; font-size: 12px; line-height: 1.6; color: var(--muted); text-wrap: pretty; }
+.srow { position: relative; z-index: 1; width: 100%; box-sizing: border-box; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 7px; font-size: 15px; line-height: 1.35; color: var(--text); transition: background-color var(--t-1) var(--e-out), color var(--t-2) var(--e-out); }
+.srow:active { background: var(--glass-hover); }
+.srow .nm small { white-space: normal; }
+.srow .v { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.srow > svg.i { color: var(--muted); }
+.srow.static { cursor: default; }
+.srow.static:active { background: none; }
+.opts { position: relative; display: grid; }
+.opts .srow > svg.i { color: var(--text); opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.opts .srow[aria-checked="true"] > svg.i { opacity: 1; }
+.tog { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--glass-hover); transition: background-color var(--t-2) var(--e-out); }
+.tog::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
+.srow[aria-checked="true"] .tog { background: var(--text); }
+.srow[aria-checked="true"] .tog::after { transform: translateX(14px); background: var(--bg); }
+.fold-row { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+.fold-row > * { min-height: 0; overflow: hidden; }
+.fold-row.leaving { grid-template-rows: 0fr; opacity: 0; }
+
+/* the system's keyboard: only a stand-in */
+.kbd { position: absolute; z-index: 8; inset: auto 0 0; height: var(--kbd-h); box-sizing: border-box; padding: 0 3px var(--safe-b); background: var(--tool); transform: translateY(100%); transition: transform var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
+.typing .kbd { transform: none; }
+.kbd-sug { display: flex; justify-content: center; align-items: center; height: 44px; font-size: 12px; color: var(--muted); }
+.kbd-rows { display: grid; gap: 11px; padding-top: 6px; }
+.kbd-row { display: flex; justify-content: center; gap: 6px; }
+.kbd-row i { flex: 0 0 32px; height: 42px; border-radius: 6px; background: var(--bg); box-shadow: 0 1px 0 var(--glass-edge); }
+.kbd-row i.w { flex-basis: 44px; background: var(--glass-hover); }
+.kbd-row i.sp { flex-basis: 186px; }
+.kbd-row i.rt { flex-basis: 88px; background: var(--glass-hover); }
+/* 落墨 for fields, as in Text's sample: while focused the words are drawn by a layer, so letters can settle in */
+.is-inkfall > input { position: relative; z-index: 1; color: transparent !important; caret-color: transparent !important; }
+.is-inkfall > input::selection { color: transparent; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.inkfall-layer, .inkfall-caret { display: none; }
+.is-inkfall > .inkfall-layer { display: block; position: absolute; z-index: 0; overflow: hidden; white-space: pre; pointer-events: none; }
+.is-inkfall > .inkfall-layer > span { display: inline-block; white-space: pre; will-change: transform; }
+.is-inkfall > .inkfall-caret { display: block; position: absolute; left: 0; top: 0; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; will-change: transform; }
+.is-inkfall > .inkfall-caret.on { opacity: 1; }
+.is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite; }
+.inkfall-fresh { position: relative; animation: fresh 240ms var(--e-out) both; }
+
+.toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 8px); padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* ===== the home page and settings on one column, 20 from each side, and one short scale of lengths (4 8 12 16 20 24 32).
+   The title row is the open file's top bar: 44 high, 2 under the status bar; the name at 24 (the desktop Hub's page title) on
+   the left, the buttons on the right with their 20px icons on the column's edge ===== */
+.nav { top: calc(var(--safe-t) + 2px); left: 10px; right: 10px; }
+.nav .ttl { margin: 0 0 0 10px; font-family: var(--font-display); font-size: 24px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.nav .tb svg.i { width: 20px; height: 20px; }
+.set .nav { justify-content: flex-start; }
+.set .nav .tb svg.i { width: 22px; height: 22px; }
+.set .nav .ttl { margin-left: 2px; }
+.veil { height: calc(var(--safe-t) + 46px); }
+.stage { padding-top: calc(var(--safe-t) + 62px); }
+.searching .stage { padding-top: calc(var(--safe-t) + 54px); }
+/* the three things to do, as three equal tiles across the column: search first, the screen's one dark block */
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tile { height: 96px; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; padding: 14px; border-radius: 16px; background: var(--tool); color: var(--text); transition: transform var(--t-1) var(--e-out), background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+.tile:active { transform: scale(.96); }
+.tile svg.i { width: 20px; height: 20px; }
+.tile b { margin-top: auto; font-size: 15px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+.tile small { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+.tile.solid { background: var(--text); color: var(--bg); }
+.tile.solid small { color: color-mix(in srgb, var(--bg) 56%, var(--text)); }
+/* searching: the field takes the title row, a block of the tool colour as the Sheets draft's cell line; 取消 beside it */
+.sbar { position: absolute; z-index: 11; left: 20px; right: 10px; top: calc(var(--safe-t) + 2px); height: 44px; display: flex; align-items: center; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.searching .sbar { opacity: 1; pointer-events: auto; }
+.sbar .fi { height: 40px; box-sizing: border-box; padding: 0 12px; gap: 8px; border-radius: 10px; background: var(--tool); }
+.sbar .fi::before, .sbar .fi::after { display: none; }
+.sbar .fi input { font-size: 15px; }
+/* the files: grouped by day; a row 64 high, the file itself 44 round 10, its name 15 over its kind and size, the time on the
+   right; the hairline between rows starts where the words start */
+.list { gap: 0; }
+.list .label { margin: 24px 0 8px; padding: 0 10px; font-weight: 500; line-height: 16px; }
+.searching .list .label { display: none; }
+.fr, .row { border-radius: 10px; }
+.fr + .fr::before { content: ""; position: absolute; z-index: 2; left: 68px; right: 10px; top: 0; height: 1px; background: var(--glass-edge); pointer-events: none; }
+.row > .in { min-height: 44px; gap: 14px; padding: 10px 0; }
+.ic { position: relative; width: 44px; height: 44px; border-radius: 10px; }
+.ic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--glass-edge); pointer-events: none; }
+.ic svg.th, .ic svg.pic { display: block; width: 44px; height: 44px; border-radius: 0; }
+.list .nm b { font-weight: 500; line-height: 20px; }
+.list .nm small { line-height: 16px; }
+/* the first time: where the files will be, drawn as three empty rows of the list's own shape that fade out; under them one line
+   and the one thing to do */
+.first { padding-top: 16px; gap: 0; }
+.ghost { width: 100%; -webkit-mask-image: linear-gradient(#000 20%, transparent); mask-image: linear-gradient(#000 20%, transparent); }
+.gr { position: relative; height: 64px; display: flex; align-items: center; gap: 14px; }
+.gr + .gr::before { content: ""; position: absolute; left: 58px; right: 0; top: 0; height: 1px; background: var(--glass-edge); }
+.gt { flex: none; width: 44px; height: 44px; border-radius: 10px; background: var(--tool); }
+.gr span { display: grid; gap: 8px; }
+.gb { display: block; height: 12px; border-radius: 6px; background: var(--tool); }
+.gb.s { height: 8px; border-radius: 4px; }
+.first p { margin: 16px 0 0; font-size: 15px; line-height: 20px; color: var(--muted); }
+.first .btn { margin-top: 16px; height: 44px; padding: 0 16px; gap: 8px; border-radius: 12px; background: var(--tool); font-size: 15px; }
+.when { flex: none; align-self: flex-start; margin-top: 5px; font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* settings: each group in a card round 16 of the tool colour; a row 52 high with 16 inside, its words at the regular weight;
+   the group's name over the card and its note under it, both 16 in, where the rows' words start */
+.grp .label { margin: 24px 0 8px; padding: 0 16px; font-weight: 500; line-height: 16px; }
+.grp:first-child .label { margin-top: 0; }
+.grp.bare { margin-top: 24px; }
+.gcard { border-radius: 16px; background: var(--tool); overflow: hidden; }
+.gcard .srow { min-height: 52px; padding: 0 16px; border-radius: 0; }
+.gcard .srow::before { content: ""; position: absolute; left: 16px; right: 0; top: 0; height: 1px; background: var(--glass-edge); }
+.gcard .srow.lead::before { left: 46px; }
+.lic { flex: none; display: grid; color: var(--muted); }
+.srow[aria-checked="true"] .lic { color: var(--text); }
+.gcard > .srow:first-child::before, .gcard > :first-child > .srow:first-child::before, .gcard > .fold-row:first-child .srow::before { display: none; }
+.gcard .nm { padding: 12px 0; }
+.srow .nm b { font-weight: 400; line-height: 20px; }
+.srow .v { font-size: 15px; }
+.srow .tb { margin-right: -10px; }
+.grp .note { margin: 8px 16px 0; line-height: 18px; }
+
+/* the kinds under the tiles: one row that slides sideways from edge to edge, only the kinds the list has. The chosen one carries
+   a light tint that slides to it (the family's moving block, light here, as the screen's one dark block is the search tile) */
+.kinds { position: relative; display: flex; gap: 4px; margin: 16px -20px 0; padding: 0 20px; overflow-x: auto; scrollbar-width: none; }
+.kinds::-webkit-scrollbar { display: none; }
+.kinds .pl { position: absolute; left: 0; top: 0; height: 32px; width: 0; border-radius: 16px; background: var(--glass-hover); transition: transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out); }
+.kind { position: relative; z-index: 1; flex: none; height: 32px; padding: 0 12px 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 16px; font-size: 15px; line-height: 32px; color: var(--muted); white-space: nowrap; transition: color var(--t-2) var(--e-out); }
+.kind[aria-selected="true"] { color: var(--text); font-weight: 500; }
+.kind svg.i { width: 18px; height: 18px; }
+.empty .kinds { display: none; }
+
+@media (max-width: 560px) {
+  .board-head, .essence, .frames, .notes { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .essence, .notes { grid-template-columns: minmax(0, 1fr); }
+  .shot { width: auto; justify-items: start; }
+  .phone { zoom: .78; margin: 8px; }
+}
+/* #phone: the page is the phone. The real status bar, home bar and keyboard take the place of the drawn ones */
+html:has(body.live), body.live { height: 100%; overflow: hidden; }
+body.live { background: var(--bg); }
+body.live .frames { display: block; height: 100%; padding: 0; }
+body.live .phone { --safe-t: 0px; --safe-b: 8px; --kbd-h: 0px; zoom: 1; width: 100%; max-width: 430px; height: 100%; margin: 0 auto; border-radius: 0; box-shadow: none; }
+body.live .island, body.live .sys, body.live .home-bar, body.live .kbd { display: none; }
+/* the board's way onto a phone: a code to scan, and a button for when the board is already on one */
+.try { display: flex; align-items: center; gap: 14px; }
+.try-code { flex: none; width: 88px; height: 88px; padding: 6px; border-radius: 8px; background: #ECEBE7; box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.try-code img, .try-code canvas { display: block; width: 100% !important; height: 100% !important; }
+.try-t { display: grid; gap: 8px; justify-items: start; max-width: 200px; }
+.try-t small { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.board-side { display: grid; gap: 16px; justify-items: end; }
+@media (max-width: 560px) { .try-code { display: none; } .board-side { justify-items: start; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite !important; }
+}
+</style>
+</head>
+<body class="live">
+
+
+<section class="frames" id="frames"></section>
+
+
+<script>
+// 落墨 Inkfall: the family's typing feel (its core and its input fields), kept apart from the page's own names
+window.Inkfall = (() => {
+// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
+
+const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
+const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
+const REST = 520;    // ms: still this long before the caret starts to blink
+const FRESH = 240;   // ms: how long a typed letter takes to settle
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
+function glideStep(cur, target, dt) {
+  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
+  let moving = false;
+  for (const key of Object.keys(target)) {
+    const v = cur[key] + (target[key] - cur[key]) * k;
+    if (Math.abs(target[key] - v) > 0.3) moving = true;
+    next[key] = v;
+  }
+  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
+}
+
+// a jump to another line or far along one lands at once: the glide is for writing and stepping
+const farJump = (cur, target, lineH) =>
+  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
+
+// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
+function changeOf(before, after) {
+  let s = 0;
+  const n = Math.min(before.length, after.length);
+  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
+  let e = 0;
+  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
+  return { from: s, oldTo: before.length - e, newTo: after.length - e };
+}
+
+// what typing added, or null
+function insertedRange(before, after) {
+  if (after.length <= before.length) return null;
+  const c = changeOf(before, after);
+  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
+}
+
+// a settling range carried across a later edit; null once the edit eats into it
+function mapRange(r, c) {
+  const d = (c.newTo - c.from) - (c.oldTo - c.from);
+  if (r.to <= c.from) return r;
+  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
+  return null;
+}
+
+// 落墨 Inkfall for native <input> fields — framework-free.
+// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
+// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
+// again, so a value changed from code while unfocused is never shown stale.
+//
+// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
+//    or:   inkfall(inputElement);                                                       // one field
+// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
+// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
+// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
+// root (Books' top bar) would otherwise go round forever
+const recolors = new Set();
+let shade = '';
+const recolorAll = () => {
+  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
+  if (s === shade) return;
+  shade = s; recolors.forEach((f) => f());
+};
+new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
+
+function inkfall(input) {
+  if (input._inkfall) return input._inkfall;
+  const wrap = input.parentElement;
+  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
+  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
+  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
+  ink.appendChild(tx); wrap.append(ink, caret);
+
+  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
+
+  function place() {
+    const cs = getComputedStyle(input);
+    for (const k of COPY) ink.style[k] = cs[k];
+    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
+    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
+  }
+  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
+  function draw() {
+    const now = performance.now();
+    fresh = fresh.filter(f => now - f.t < FRESH);
+    tx.textContent = '';
+    let at = 0;
+    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
+      if (f.from < at) continue;
+      if (f.from > at) tx.append(value.slice(at, f.from));
+      const s = document.createElement('span');
+      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
+      tx.appendChild(s); at = f.to;
+    }
+    if (at < value.length) tx.append(value.slice(at));
+    clearTimeout(settle);
+    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
+  }
+  function target() {
+    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
+    let off = input.selectionStart ?? value.length, x = 0, node;
+    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    while ((node = walker.nextNode())) {
+      if (off <= node.length) {
+        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
+        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
+        break;
+      }
+      off -= node.length;
+    }
+    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
+    const h = Math.min(box.h, box.fs * 1.25);
+    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
+  }
+  function frame(now) {
+    raf = 0;
+    if (!wrap.classList.contains('is-inkfall')) return;
+    const dt = Math.min(64, now - last); last = now;
+    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
+    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
+    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
+    const t = target();
+    caret.classList.toggle('on', !!t);
+    if (t) {
+      const was = cur;
+      let moving = false;
+      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
+      else ({ pos: cur, moving } = glideStep(cur, t, dt));
+      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
+      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
+      caret.style.height = cur.h + 'px';
+      caret.classList.toggle('is-blink', now - movedAt > REST);
+    } else cur = null;
+    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
+  }
+  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+
+  input.addEventListener('input', (e) => {
+    const c = changeOf(value, input.value);
+    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
+    // typed letters settle in; pastes, deletions and text still being composed do not
+    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
+      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
+    }
+    value = input.value; draw(); kick();
+  });
+  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
+  input.addEventListener('compositionend', () => {
+    const from = compFrom; compFrom = -1;
+    setTimeout(() => {
+      value = input.value;
+      const to = input.selectionStart;
+      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
+      draw(); kick();
+    }, 0);
+  });
+  input.addEventListener('keydown', kick);
+  input.addEventListener('pointerdown', kick);
+  input.addEventListener('focus', on);
+  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
+  function on() {
+    if (input.readOnly || input.disabled) return;
+    value = input.value; fresh = []; sig = ''; cur = null;
+    color();
+    place(); draw();
+    wrap.classList.add('is-inkfall');
+    kick();
+  }
+  // the field's own color, read while it is still showing it, where any transition will land
+  function color() {
+    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
+    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
+    ink.style.color = getComputedStyle(input).color;
+    input.style.transition = tr;
+    if (was) wrap.classList.add('is-inkfall');
+  }
+  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
+  input._inkfall = on;
+  if (document.activeElement === input) on();
+  return on;
+}
+
+// attach lazily to every matching text field the first time it is focused, including ones added later
+function inkfallAuto(selector = 'input') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
+  });
+}
+
+return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
+})();
+</script>
+<script>
+const { inkfall } = window.Inkfall;
+// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything
+let soundOn = DotAny.soundOn();
+const playTik = (() => {
+  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
+  let ctx = null, lastAt = -1;
+  return () => {
+    DotAny.haptic();
+    if (!soundOn) return;
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
+      lastAt = ctx.currentTime;
+      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
+      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
+    } catch { /* no sound is always acceptable */ }
+  };
+})();
+const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
+const FILE_P = 'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z';
+// each kind of file wears the icon its DotAny tool wears on the desktop
+const ICON = {
+  doc: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'M10 9H8', 'M16 13H8', 'M16 17H8')),
+  pdf: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'M11 18h2', 'M12 12v6', 'M9 13v-.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5v.5')),
+  sheet: icon(p('M3 9h18', 'M9 3v18') + '<rect x="3" y="3" width="18" height="18" rx="2"/>'),
+  slide: icon(p('M2 3h20', 'M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3', 'm7 21 5-5 5 5')),
+  image: icon('<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>'),
+  film: icon('<rect width="18" height="18" x="3" y="3" rx="2"/>' + p('M7 3v18', 'M3 7.5h4', 'M3 12h18', 'M3 16.5h4', 'M17 3v18', 'M17 7.5h4', 'M17 16.5h4')),
+  music: icon(p('M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19') + '<circle cx="18" cy="16" r="3"/><circle cx="6" cy="19" r="3"/>'),
+  archive: icon(p('M13.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v11.5', 'M14 2v5a1 1 0 0 0 1 1h5', 'M8 12v-1', 'M8 18v-2', 'M8 7V6') + '<circle cx="8" cy="20" r="2"/>'),
+  box: icon(p('M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z', 'm3.3 7 8.7 5 8.7-5', 'M12 22V12')),
+  book: icon(p('M12 5v16', 'M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z')),
+  gone: icon(p(FILE_P, 'M12 17h.01', 'M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3')),
+  settings: icon('<path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>'),
+  search: icon(p('m21 21-4.34-4.34') + '<circle cx="11" cy="11" r="8"/>'),
+  plus: icon(p('M5 12h14', 'M12 5v14')),
+  open: icon(p('m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2')),
+  folder: icon(p('M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z')),
+  // the share icon follows the platform: iPhone's box and arrow here; on Android it is Lucide share-2 (three dots)
+  share: icon(p('M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8')),
+  saveTo: icon(p('M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1', 'M2 13h10', 'm9 16 3-3-3-3')),
+  x: icon(p('M18 6 6 18', 'm6 6 12 12')),
+  monitor: icon('<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>'),
+  sun: icon('<circle cx="12" cy="12" r="4"/>' + p('M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41')),
+  moon: icon(p('M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401')),
+  volume: icon(p('M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z', 'M16 9a5 5 0 0 1 0 6', 'M19.364 18.364a9 9 0 0 0 0-12.728')),
+  languages: icon(p('m5 8 6 6', 'm4 14 6-6 2-3', 'M2 5h12', 'M7 2h1', 'm22 22-5-10-5 10', 'M14 18h6')),
+  info: icon('<circle cx="12" cy="12" r="10"/>' + p('M12 16v-4', 'M12 8h.01')),
+  scroll: icon(p('M15 12h-5', 'M15 8h-5', 'M19 17V5a2 2 0 0 0-2-2H4', 'M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3')),
+  mail: icon(p('m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7') + '<rect x="2" y="4" width="20" height="16" rx="2"/>'),
+  all: icon('<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>'),
+  check: icon(p('M20 6 9 17l-5-5')),
+  back: icon(p('m15 18-6-6 6-6')),
+  next: icon(p('m9 18 6-6-6-6')),
+  signal: icon(p('M2 20h.01', 'M7 20v-4', 'M12 20v-8', 'M17 20V8', 'M22 4v16')),
+  wifi: icon(p('M12 20h.01', 'M2 8.82a15 15 0 0 1 20 0', 'M5 12.859a10 10 0 0 1 14 0', 'M8.5 16.429a5 5 0 0 1 7 0')),
+  battery: icon(p('M10 10v4', 'M14 10v4', 'M22 14v-4', 'M6 10v4') + '<rect x="2" y="6" width="16" height="12" rx="2"/>'),
+};
+// two pictures in the list are shown as themselves, the way 「文件」 shows a picture or a video
+const THUMB = {
+  sea: '<svg class="th" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="#E8B07A"/><rect y="14" width="32" height="18" fill="#3E5C72"/><circle cx="16" cy="15" r="5" fill="#F6D9A8"/><rect y="15" width="32" height="2" fill="#D98B5A" opacity=".7"/><path d="M0 24h32v8H0z" fill="#2B4255"/></svg>',
+  hill: '<svg class="th" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="#BFD3D9"/><path d="M0 22 9 12l7 7 5-5 11 10v8H0z" fill="#5E7A5A"/><path d="M0 27 10 20l9 5 6-3 7 4v6H0z" fill="#3F5A3F"/><circle cx="24" cy="8" r="3" fill="#F4F1E6"/></svg>',
+};
+// the other kinds with a face are shown as one too: a page, a sheet, a slide (drawn small; a real app shows the file's own)
+const face = (body, vb, fit = 'xMidYMid slice') => `<svg class="pic" viewBox="${vb}" preserveAspectRatio="${fit}" aria-hidden="true">${body}</svg>`;
+const FACE = {
+  pdf: face('<rect width="120" height="160" fill="#FBFAF7"/><rect x="14" y="16" width="52" height="7" rx="1" fill="#2A2826"/><g fill="#C2BEB6"><rect x="14" y="32" width="92" height="3"/><rect x="14" y="40" width="88" height="3"/><rect x="14" y="48" width="92" height="3"/><rect x="14" y="56" width="70" height="3"/><rect x="14" y="70" width="92" height="3"/><rect x="14" y="78" width="84" height="3"/></g>', '0 0 120 160', 'xMidYMin slice'),
+  doc: face('<rect width="120" height="90" fill="#FBFAF7"/><rect x="16" y="14" width="40" height="6" rx="1" fill="#2A2826"/><g fill="#C8C4BC"><rect x="16" y="28" width="88" height="3"/><rect x="16" y="35" width="84" height="3"/><rect x="16" y="42" width="88" height="3"/><rect x="16" y="49" width="56" height="3"/></g><g fill="#2A2826"><circle cx="18" cy="62" r="1.6"/><circle cx="18" cy="70" r="1.6"/></g><g fill="#C8C4BC"><rect x="24" y="61" width="60" height="3"/><rect x="24" y="69" width="48" height="3"/></g>', '0 0 120 90'),
+  sheet: face('<rect width="120" height="90" fill="#FFFFFF"/><rect width="120" height="16" fill="#2C6E49" opacity=".14"/><g stroke="#DDDAD3" stroke-width="1"><path d="M0 16h120M0 28h120M0 40h120M0 52h120M0 64h120M0 76h120M28 0v90M60 0v90M92 0v90"/></g><g fill="#6B675F"><rect x="6" y="20" width="16" height="4"/><rect x="6" y="32" width="12" height="4"/><rect x="6" y="44" width="18" height="4"/><rect x="38" y="20" width="16" height="4"/><rect x="42" y="32" width="12" height="4"/><rect x="70" y="20" width="16" height="4"/></g>', '0 0 120 90'),
+  slide: face('<rect width="120" height="90" fill="#1D2340"/><circle cx="98" cy="14" r="36" fill="#2B3F8F" opacity=".8"/><rect x="14" y="36" width="10" height="2" fill="#E8A33D"/><rect x="14" y="42" width="62" height="7" rx="1" fill="#fff"/><rect x="14" y="53" width="36" height="3" rx="1" fill="#9FA8D6"/>', '0 0 120 90'),
+};
+const KIND = { PDF: 'pdf', DOCX: 'doc', TXT: 'doc', MD: 'doc', XLSX: 'sheet', PPTX: 'slide', JPG: 'image', MP4: 'film', MP3: 'music', ZIP: 'archive', GLB: 'box', EPUB: 'book' };
+// the kinds of the app (lib/app.js) as this page names them
+const KIND_OF = { text: 'doc', pdf: 'pdf', sheets: 'sheet', slides: 'slide', image: 'image', video: 'film', audio: 'music', books: 'book', archive: 'archive', model: 'box' };
+const two = (n) => String(n).padStart(2, '0');
+const sizeOf = (b) => !b ? '' : b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+function whenText(t) {
+  const d = new Date(t), now = new Date(), day = 86400000;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const hm = two(d.getHours()) + ':' + two(d.getMinutes());
+  if (t >= start) return (Date.now() - t < 60000 ? '刚刚' : '今天 ' + hm);
+  if (t >= start - day) return '昨天 ' + hm;
+  return d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1} 月 ${d.getDate()} 日` : `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+}
+// files of the chosen folders, as the Android side last listed them; files taken off this page by 移除 stay off
+let folderFiles = [];
+const hidden = () => { try { return new Set(JSON.parse(localStorage.getItem('dotany.hidden') || '[]')); } catch { return new Set(); } };
+const hide = (uri) => { const h = hidden(); h.add(uri); try { localStorage.setItem('dotany.hidden', JSON.stringify([...h].slice(-2000))); } catch { /* full */ } };
+const row = (e, time) => ({
+  n: e.name.replace(/\.[^.]+$/, '') || e.name, x: DotAny.extOf(e.name).toUpperCase(), w: whenText(time || Date.now()), s: sizeOf(e.size),
+  path: e.path, uri: e.uri, folder: e.folder, name: e.name, k: KIND_OF[DotAny.kindOf(e.name)] || 'doc', t: time || 0,
+});
+// the list: files opened in DotAny, and the files of the chosen folders not opened yet, newest first
+function realFiles() {
+  const opened = DotAny.recent();
+  const seen = new Set(opened.map((e) => e.uri).filter(Boolean)), off = hidden();
+  const known = new Set(Object.values(DotAny.KINDS).flat());
+  const listed = folderFiles.filter((f) => !seen.has(f.uri) && !off.has(f.uri) && known.has(DotAny.extOf(f.name)));
+  return [...opened.map((e) => row(e, e.time)), ...listed.map((f) => row(f, f.modified))].sort((a, b) => b.t - a.t);
+}
+async function refreshFolders() { folderFiles = await DotAny.listFolders(); }
+// a row's file as a plain path: a folder's file is copied in first
+async function localOf(f) {
+  if (f.path) return f.path;
+  const c = await DotAny.copyOf(f.uri, f.name);
+  return c && c.path;
+}
+const NEW = {
+  title: 'DotAny', recent: '最近', search: '搜索', make: '新建文档', open: '打开…', cancel: '取消',
+  kAll: '全部', kDoc: '文档', kSheet: '表格', kSlide: '演示', kImage: '图片', kFilm: '视频', kMusic: '音频', kBook: '书', kArchive: '压缩包',
+  searchSub: '最近文件', openSub: '本机文件', makeSub: '文字', today: '今天', yesterday: '昨天', earlier: '更早',
+  none: '暂无最近打开的文件。', noMatch: '未找到匹配的文件。', gone: '未找到文件', remove: '移除',
+  share: '分享…', saveTo: '保存至…', shareSys: '交给系统的分享面板', folderPick: '选一个文件夹', picker: '系统的文件选择器',
+  chooseFolder: '选择文件夹…', folderSys: '系统的文件夹选择器',
+  opened: (n) => `正在打开「${n}」`,
+  settings: '设置', back: '返回', look: '外观', sound: '声音', tik: '交互音效', tikNote: '触发按钮操作时播放提示音。',
+  folders: '文件夹', lang: '语言', langSys: '打开系统设置里的 DotAny',
+  about: '关于', version: '版本', licences: '开源许可与字体协议', contact: '联系我们',
+};
+const LOOKS = [{ v: 'system', t: '跟随系统', ic: 'monitor' }, { v: 'light', t: '浅色', ic: 'sun' }, { v: 'dark', t: '深色', ic: 'moon' }];
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const root = document.documentElement;
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const lookers = new Set(); // every phone's settings follows the one appearance
+
+function makePhone(start) {
+  const phone = el('div', 'phone still');
+  phone.innerHTML = `
+    <div class="island"></div>
+    <div class="sys"><span>9:41</span><span>${ICON.signal}${ICON.wifi}${ICON.battery}</span></div>
+    <section class="pg home">
+      <div class="scroll"><div class="stage">
+        <div class="head"><div><div class="tiles"></div><div class="kinds" role="tablist"></div></div></div>
+        <div class="list" role="list" aria-label="${NEW.recent}"></div>
+      </div></div>
+      <div class="veil"></div>
+      <div class="nav"><h1 class="ttl">${NEW.title}</h1></div>
+      <div class="sf sbar"><label class="fi">${ICON.search}<input type="search" placeholder="${NEW.search}" aria-label="${NEW.search}" spellcheck="false" autocomplete="off" enterkeyhint="search"></label></div>
+    </section>
+    <section class="pg set off" aria-label="${NEW.settings}">
+      <div class="scroll"><div class="stage"><div class="grps"></div></div></div>
+      <div class="veil"></div>
+      <div class="nav"><i></i><h1 class="ttl">${NEW.settings}</h1></div>
+    </section>
+    <div class="scrim"></div>
+    <div class="menu" role="menu"><div class="rows"></div></div>
+    <div class="kbd" aria-hidden="true">
+      <div class="kbd-sug">系统键盘</div>
+      <div class="kbd-rows">
+        <div class="kbd-row">${'<i></i>'.repeat(10)}</div>
+        <div class="kbd-row">${'<i></i>'.repeat(9)}</div>
+        <div class="kbd-row"><i class="w"></i>${'<i></i>'.repeat(7)}<i class="w"></i></div>
+        <div class="kbd-row"><i class="w"></i><i class="w"></i><i class="sp"></i><i class="rt"></i></div>
+      </div>
+    </div>
+    <div class="toast" role="status"></div>
+    <div class="home-bar"></div>`;
+  const $ = (s) => phone.querySelector(s);
+  const scaleOf = () => document.body.classList.contains('live') ? 1 : (phone.getBoundingClientRect().width / 390 || 1);
+  const home = $('.home'), set = $('.set'), list = $('.list'), input = $('.fi input'), toastEl = $('.toast'), menu = $('.menu');
+  const homeScroll = home.querySelector('.scroll'), setScroll = set.querySelector('.scroll');
+  let files = [], folders = [], query = '', openRow = null, toastT = 0;
+  const tap = (b, fn) => b.addEventListener('click', (e) => { playTik(); fn(e); });
+  function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1800); }
+
+  // ---- the top: the name and settings in one row; under it search, open and new, as three tiles ----
+  const setBtn = btn('tb', ICON.settings, NEW.settings);
+  home.querySelector('.nav').appendChild(setBtn);
+  tap(setBtn, () => openSet());
+  const tile = (cls, ic, t, sub) => btn('tile' + cls, `${ic}<b>${t}</b><small>${sub}</small>`);
+  const findB = tile(' solid', ICON.search, NEW.search, NEW.searchSub), openB = tile('', ICON.open, NEW.open, NEW.openSub), makeB = tile('', ICON.plus, NEW.make, NEW.makeSub);
+  $('.tiles').append(findB, openB, makeB);
+  tap(findB, () => input.focus());
+
+  // ---- the kinds: all, then each kind the list has, in the family's order; a tap shows only that kind ----
+  const KINDS = [['all', NEW.kAll], ['doc', NEW.kDoc], ['pdf', 'PDF'], ['sheet', NEW.kSheet], ['slide', NEW.kSlide], ['image', NEW.kImage], ['film', NEW.kFilm], ['music', NEW.kMusic], ['book', NEW.kBook], ['archive', NEW.kArchive], ['box', '3D']];
+  const kindsEl = $('.kinds');
+  let kind = 'all';
+  const kindOf = (f) => f.k;
+  function placeKind(jump) {
+    const on = kindsEl.querySelector('[aria-selected="true"]'), pl = kindsEl.querySelector('.pl');
+    if (!on || !pl) return;
+    if (jump) pl.style.transition = 'none';
+    pl.style.transform = `translateX(${on.offsetLeft}px)`; pl.style.width = on.offsetWidth + 'px';
+    if (jump) { void pl.offsetWidth; pl.style.transition = ''; }
+    // the chosen kind is brought to the middle of the row, so it is never off the edge
+    const left = Math.max(0, on.offsetLeft - (kindsEl.clientWidth - on.offsetWidth) / 2);
+    kindsEl.scrollTo({ left, behavior: jump || reduce ? 'auto' : 'smooth' });
+  }
+  function drawKinds() {
+    const have = new Set(files.map(kindOf));
+    const shown = KINDS.filter(([k]) => k === 'all' || have.has(k));
+    if (!shown.some(([k]) => k === kind)) kind = 'all';
+    kindsEl.replaceChildren(el('i', 'pl'));
+    shown.forEach(([k, t]) => {
+      const b = btn('kind', ICON[k] + `<span>${t}</span>`); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === kind));
+      tap(b, () => { if (k === kind) return; kind = k; kindsEl.querySelectorAll('.kind').forEach((x) => x.setAttribute('aria-selected', String(x === b))); placeKind(); draw(true); });
+      kindsEl.appendChild(b);
+    });
+    placeKind(true);
+  }
+  tap(makeB, async () => {
+    const path = await DotAny.newDocument();
+    if (path) DotAny.open(path, path.split(/[\\/]/).pop());
+  });
+  tap(openB, async () => {
+    const f = await DotAny.pickFile();
+    if (f) DotAny.open(f.path, f.name, { size: f.size, folder: '下载' });
+  });
+
+  // ---- the list ----
+  const metaOf = (f) => f.gone ? NEW.gone : [f.x, f.s].join(' · ');
+  // the day it falls under, and the time shown on its right
+  const dayOf = (f) => (f.gone ? NEW.earlier : /^(刚刚|今天)/.test(f.w) ? NEW.today : /^昨天/.test(f.w) ? NEW.yesterday : NEW.earlier);
+  const whenOf = (f) => f.w.replace(/^(今天|昨天) /, '');
+  // the file itself where it has a face: a page, a sheet, a slide, a picture; an icon where it has none
+  const leadOf = (f) => f.gone ? ICON.gone : f.k === 'image' && f.path ?`<img class="pic" src="${esc(DotAny.url(f.path))}" alt="" loading="lazy" style="width:44px;height:44px;object-fit:cover;display:block">` : ICON[f.k] || ICON.doc;
+  function mark(name) {
+    if (!query) return esc(name);
+    const at = name.toLowerCase().indexOf(query.toLowerCase());
+    if (at < 0) return esc(name);
+    return esc(name.slice(0, at)) + '<mark>' + esc(name.slice(at, at + query.length)) + '</mark>' + esc(name.slice(at + query.length));
+  }
+  function draw(keepKinds) {
+    if (!keepKinds) drawKinds();
+    list.textContent = '';
+    phone.querySelectorAll('.first, .none').forEach((e) => e.remove());
+    phone.classList.toggle('empty', !files.length);
+    if (!files.length) { list.after(firstBlock()); return; }
+    const shown = files.filter((f) => (!query || f.n.toLowerCase().includes(query.toLowerCase())) && (query || kind === 'all' || kindOf(f) === kind));
+    if (!shown.length) { list.after(el('p', 'none', NEW.noMatch)); return; }
+    let day = '';
+    shown.forEach((f) => {
+      if (!query && dayOf(f) !== day) { day = dayOf(f); list.appendChild(el('p', 'label', day)); }
+      list.appendChild(rowOf(f));
+    });
+  }
+  function rowOf(f) {
+    const fr = el('div', 'fr' + (f.gone ? ' gone' : '') + (f.fresh ? ' new' : ''));
+    fr.setAttribute('role', 'listitem'); f.fresh = false;
+    const x = btn('fr-x', NEW.remove);
+    const row = el('div', 'row');
+    const when = f.gone || !f.w ? '' : `<span class="when">${whenOf(f)}</span>`;
+    const inner = el('div', 'in', `<span class="ic">${leadOf(f)}</span><span class="nm"><b>${mark(f.n)}</b><small>${metaOf(f)}</small></span>${when}`);
+    inner.setAttribute('role', 'button'); inner.tabIndex = 0;
+    inner.setAttribute('aria-label', `${f.n}，${f.gone ? NEW.gone : [f.x, f.w, f.s].join(' · ')}`);
+    row.appendChild(inner);
+    if (f.gone) { const rm = btn('tb lab', NEW.remove); tap(rm, () => removeFile(f, fr)); row.appendChild(rm); }
+    fr.append(x, row);
+    tap(x, () => removeFile(f, fr));
+    // a tap opens; a long press is the menu; a drag to the left uncovers 移除
+    let t0 = null, held = false, dx = 0, swiping = false, base = 0, pid = 0, timer = 0;
+    row.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.tb')) return;
+      t0 = { x: e.clientX, y: e.clientY }; held = false; swiping = false; dx = 0; pid = e.pointerId;
+      base = fr.classList.contains('open') ? -88 : 0;
+      clearTimeout(timer); timer = setTimeout(() => { if (t0 && !swiping) { held = true; showMenu(f, fr); } }, 480);
+    });
+    row.addEventListener('pointermove', (e) => {
+      if (!t0 || e.pointerId !== pid) return;
+      const mx = (e.clientX - t0.x) / scaleOf(), my = (e.clientY - t0.y) / scaleOf();
+      if (!swiping && Math.abs(my) > 8) { clearTimeout(timer); t0 = null; return; }
+      if (!swiping && Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) {
+        swiping = true; clearTimeout(timer); fr.classList.add('dragging'); try { row.setPointerCapture(pid); } catch { /* a pointer that already left keeps working without capture */ }
+        if (openRow && openRow !== fr) closeRow();
+      }
+      if (swiping) { dx = Math.max(-120, Math.min(0, base + mx)); row.style.transform = `translateX(${dx}px)`; }
+    });
+    const end = () => {
+      clearTimeout(timer);
+      if (!t0) return;
+      t0 = null;
+      if (swiping) {
+        fr.classList.remove('dragging'); row.style.transform = '';
+        const open = dx < -44;
+        fr.classList.toggle('open', open); openRow = open ? fr : (openRow === fr ? null : openRow);
+        if (open) playTik();
+        swiping = false; row.dataset.swiped = '1';
+      }
+    };
+    row.addEventListener('pointerup', end);
+    row.addEventListener('pointercancel', end);
+    row.addEventListener('contextmenu', (e) => e.preventDefault());
+    inner.addEventListener('click', () => {
+      if (row.dataset.swiped) { delete row.dataset.swiped; return; }
+      if (held) { held = false; return; }
+      if (openRow) { closeRow(); return; }
+      if (f.gone) return;
+      playTik(); if (f.path) DotAny.open(f.path, f.name); else DotAny.openUri(f.uri, f.name, f.folder);
+    });
+    inner.addEventListener('keydown', (e) => { if (e.key === 'Enter') inner.click(); });
+    return fr;
+  }
+  function closeRow() { if (openRow) openRow.classList.remove('open'); openRow = null; }
+  function removeFile(f, fr) {
+    closeMenu(); openRow = null;
+    files = files.filter((g) => g !== f);
+    if (f.path) DotAny.forget(f.path);
+    if (f.uri) hide(f.uri);
+    const after = () => { if (fr.isConnected) fr.remove(); if (!files.length || !list.children.length) draw(); };
+    if (reduce) { after(); return; }
+    fr.classList.remove('open'); fr.classList.add('leaving');
+    setTimeout(after, 260);
+  }
+  function firstBlock() {
+    const b = el('div', 'first');
+    const choose = btn('btn soft', ICON.folder + NEW.chooseFolder);
+    const ghost = el('div', 'ghost', [[148, 72], [116, 96], [132, 60]].map(([a, c]) => `<div class="gr"><i class="gt"></i><span><i class="gb" style="width:${a}px"></i><i class="gb s" style="width:${c}px"></i></span></div>`).join(''));
+    ghost.setAttribute('aria-hidden', 'true');
+    b.append(ghost, el('p', '', NEW.none), choose);
+    tap(choose, () => chooseDownloads());
+    return b;
+  }
+  async function chooseDownloads() {
+    const f = await DotAny.pickFolder();
+    if (!f) return;
+    await refreshFolders();
+    files = realFiles(); draw(); fillSet();
+  }
+
+
+  // ---- the long press: share, save to, remove ----
+  function showMenu(f, fr) {
+    closeRow();
+    const rows = menu.querySelector('.rows');
+    rows.textContent = '';
+    const item = (ic, t, fn) => { const b = btn('row-b', ic + t); b.setAttribute('role', 'menuitem'); tap(b, fn); rows.appendChild(b); };
+    if (!f.gone) {
+      item(ICON.share, NEW.share, async () => { closeMenu(); const p = await localOf(f); if (p) DotAny.share(p); });
+      item(ICON.saveTo, NEW.saveTo, async () => { closeMenu(); const p = await localOf(f); if (p) DotAny.saveTo(p, f.name); });
+      rows.appendChild(el('i', 'rule'));
+    }
+    item(ICON.x, NEW.remove, () => removeFile(f, fr));
+    fr.classList.add('held'); menu.held = fr;
+    const k = scaleOf(), pr = phone.getBoundingClientRect(), rr = fr.getBoundingClientRect();
+    const h = menu.offsetHeight, top = (rr.bottom - pr.top) / k + 6, up = top + h > 844 - 60;
+    menu.classList.add('jump'); menu.classList.toggle('up', up);
+    menu.style.setProperty('--x', ((rr.left - pr.left) / k + 10) + 'px');
+    menu.style.setProperty('--y', (up ? (rr.top - pr.top) / k - h - 6 : top) + 'px');
+    void menu.offsetWidth; menu.classList.remove('jump');
+    menu.classList.add('on'); phone.classList.add('menu-on');
+    playTik();
+  }
+  function closeMenu() {
+    menu.classList.remove('on'); phone.classList.remove('menu-on');
+    if (menu.held) { menu.held.classList.remove('held'); menu.held = null; }
+  }
+  $('.scrim').addEventListener('pointerdown', (e) => { e.preventDefault(); closeMenu(); });
+
+  // ---- search ----
+  inkfall(input);
+  const cancel = btn('tb lab cancel', NEW.cancel);
+  $('.sf').appendChild(cancel);
+  input.addEventListener('focus', () => { closeRow(); phone.classList.add('searching', 'typing'); homeScroll.scrollTop = 0; });
+  input.addEventListener('blur', () => phone.classList.remove('typing'));
+  input.addEventListener('input', () => { query = input.value.trim(); draw(); });
+  tap(cancel, () => { input.value = ''; query = ''; input.blur(); phone.classList.remove('searching', 'typing'); draw(); });
+  homeScroll.addEventListener('scroll', () => { home.classList.toggle('under', homeScroll.scrollTop > 8); if (openRow) closeRow(); if (menu.classList.contains('on')) closeMenu(); }, { passive: true });
+  setScroll.addEventListener('scroll', () => set.classList.toggle('under', setScroll.scrollTop > 8), { passive: true });
+  homeScroll.addEventListener('pointerdown', (e) => { if (openRow && !e.target.closest('.fr.open')) closeRow(); });
+
+  // ---- settings: one page, pushed in from the right (motion.md: the old page fades out in 160ms, the new comes in over 320ms) ----
+  const backB = btn('tb', ICON.back, NEW.back);
+  set.querySelector('.nav i').replaceWith(backB);
+  tap(backB, () => closeSet());
+  function openSet() {
+    closeMenu(); closeRow(); fillSet();
+    set.classList.remove('off'); setScroll.scrollTop = 0; set.classList.remove('under');
+    if (reduce || phone.classList.contains('still')) { home.classList.add('off'); return; }
+    home.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: EASE, fill: 'forwards' }).onfinish = (e) => { home.classList.add('off'); e.target.cancel(); };
+    set.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 320, easing: EASE });
+  }
+  function closeSet() {
+    home.classList.remove('off');
+    if (reduce) { set.classList.add('off'); return; }
+    set.animate([{ transform: 'none' }, { transform: 'translateX(100%)' }], { duration: 320, easing: EASE }).onfinish = () => set.classList.add('off');
+    home.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, delay: 80, easing: EASE, fill: 'backwards' });
+  }
+  const grps = set.querySelector('.grps');
+  let lookRows = [];
+  function fillSet() {
+    grps.textContent = '';
+    // a group: its name, then its rows in a card
+    const grp = (t) => { const g = el('div', 'grp' + (t ? '' : ' bare')); if (t) g.appendChild(el('p', 'label', t)); const c = el('div', 'gcard'); g.appendChild(c); grps.appendChild(g); return c; };
+    const srow = (html, fn, cls) => { const b = fn ? btn('srow' + (cls ? ' ' + cls : ''), html) : el('div', 'srow static' + (cls ? ' ' + cls : ''), html); if (fn) tap(b, fn); return b; };
+    // appearance: the three ways down the page, the chosen one carries the dark block
+    const g1 = grp(NEW.look), opts = el('div', 'opts');
+    opts.setAttribute('role', 'radiogroup'); opts.setAttribute('aria-label', NEW.look);
+        lookRows = LOOKS.map((o) => { const b = srow(`<span class="lic">${ICON[o.ic]}</span><span class="nm"><b>${o.t}</b></span>${ICON.check}`, () => setTheme(o.v), 'lead'); b.setAttribute('role', 'radio'); b.dataset.v = o.v; opts.appendChild(b); return b; });
+    g1.appendChild(opts); markLook();
+    const g2 = grp(NEW.sound);
+    const tik = srow(`<span class="lic">${ICON.volume}</span><span class="nm"><b>${NEW.tik}</b><small>${NEW.tikNote}</small></span><i class="tog"></i>`, () => { soundOn = !soundOn; try { localStorage.setItem('dotany.tik', soundOn ? 'on' : 'off'); } catch { /* not remembered */ } tik.setAttribute('aria-checked', String(soundOn)); if (soundOn) playTik(); }, 'lead');
+    tik.setAttribute('role', 'switch'); tik.setAttribute('aria-checked', String(soundOn));
+    g2.appendChild(tik);
+    const g3 = grp(NEW.folders);
+    DotAny.folders().forEach((fo) => {
+      const wrap = el('div', 'fold-row'), r = el('div', 'srow static lead', `${ICON.folder}<span class="nm"><b>${esc(fo.name)}</b></span>`);
+      const rm = btn('tb', ICON.x, `${NEW.remove}「${fo.name}」`);
+      tap(rm, async () => {
+        DotAny.removeFolder(fo.uri);
+        await refreshFolders();
+        files = realFiles();
+        wrap.classList.add('leaving'); setTimeout(() => { wrap.remove(); draw(); }, reduce ? 0 : 260);
+      });
+      r.appendChild(rm); wrap.appendChild(r); g3.appendChild(wrap);
+    });
+    g3.appendChild(srow(`${ICON.plus}<span class="nm"><b>${NEW.chooseFolder}</b></span>`, () => chooseDownloads(), 'lead'));
+    const g5 = grp(NEW.about);
+    g5.append(srow(`<span class="lic">${ICON.info}</span><span class="nm"><b>${NEW.version}</b></span><span class="v">0.1</span>`, null, 'lead'));
+  }
+  function markLook() {
+    const v = root.dataset.theme || 'system';
+    lookRows.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === v)));
+  }
+  lookers.add(markLook);
+
+  // ---- each picture starts somewhere ----
+  if (window.ResizeObserver) new ResizeObserver(() => placeKind(true)).observe(kindsEl);
+  phone.start = () => {
+    phone.classList.add('still');
+    files = realFiles();
+    draw();
+    setTimeout(() => phone.classList.remove('still'), 60);
+    refreshFolders().then(() => { files = realFiles(); draw(); });
+  };
+  // back from a file, or a file that came in while this page was open: draw the list again
+  phone.refresh = () => { files = realFiles(); draw(); refreshFolders().then(() => { files = realFiles(); draw(); }); };
+  // the system's back: close what is open here first; on the list itself it leaves the app
+  DotAny.setBack(() => {
+    if (menu.classList.contains('on')) { closeMenu(); return true; }
+    if (!set.classList.contains('off')) { closeSet(); return true; }
+    if (phone.classList.contains('searching')) { cancel.click(); return true; }
+    return false;
+  });
+  return phone;
+}
+
+const frames = document.getElementById('frames');
+const phone = makePhone('home');
+frames.appendChild(phone);
+function setTheme(v) {
+  if (v === 'system') delete root.dataset.theme; else root.dataset.theme = v;
+  try { localStorage.setItem('dotany.look', v); } catch { /* not remembered */ }
+  lookers.forEach((f) => f());
+  DotAny.bars();
+}
+// a file opened with DotAny from another app, or shared to it: it goes to the top of Recent and opens
+async function incoming() {
+  const list = await DotAny.takeIncoming();
+  if (!list.length) return false;
+  list.forEach((f) => DotAny.remember({ path: f.path, name: f.name, size: f.size, folder: '下载' }));
+  const last = list[list.length - 1];
+  DotAny.open(last.path, last.name, { size: last.size, folder: '下载' });
+  return true;
+}
+window.__dotanyIncoming = incoming;
+addEventListener('pageshow', async () => { if (!(await incoming())) phone.refresh && phone.refresh(); });
+document.fonts.ready.then(async () => { lookers.forEach((f) => f()); if (!(await incoming())) phone.start(); });
+</script>
+</body>
+</html>

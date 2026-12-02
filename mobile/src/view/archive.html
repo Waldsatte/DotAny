@@ -1,0 +1,1096 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>DotAny · 压缩包</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<style>
+/* the family's Chinese face, the same file the desktop tools carry */
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+/* ===== the family's variables ===== */
+:root {
+  --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
+  --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-blur: blur(22px) saturate(1.5);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+  --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+html, body { margin: 0; }
+body { background: var(--tool); color: var(--text); font-family: var(--font-text); transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+button { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes blink { 0%, 44% { opacity: 1; } 54%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fresh { from { opacity: .06; } }
+.still, .still * { transition: none !important; }
+
+/* ===== the phone ===== */
+.phone {
+  --safe-t: 50px; --safe-b: 34px; --kbd-h: 336px;
+  position: relative; width: 390px; height: 844px; overflow: hidden; isolation: isolate; border-radius: 48px;
+  background: var(--bg); color: var(--text); box-shadow: 0 0 0 9px #000, var(--glass-shadow);
+  transition: background-color var(--t-2) var(--e-out);
+}
+.dock, .sheet { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+
+/* the glass behind the top row appears only once the list passes under it */
+.veil { position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--safe-t) + 48px); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-bottom: 1px solid var(--glass-edge); opacity: 0; transition: opacity var(--t-2) var(--e-out), height var(--t-2) var(--e-out); pointer-events: none; }
+.under .veil { opacity: 1; }
+.scroll { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.scroll::-webkit-scrollbar { display: none; }
+
+/* ===== inside the archive: Files' way of showing a folder. The list starts under the top row ===== */
+.stage { position: relative; box-sizing: border-box; min-height: 100%; padding: calc(var(--safe-t) + 52px) 12px calc(var(--safe-b) + 96px); transition: padding var(--t-2) var(--e-out); }
+.typing .stage { padding-bottom: calc(var(--kbd-h) + 40px); }
+.phone [hidden] { display: none !important; }
+.pane { display: grid; }
+/* the list: the family's file list (selected rows solid and joined into one block, a 2px line beside the size), at a finger's height:
+   the name and under it when, as Files lays a row out */
+.list { display: grid; }
+.row { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 10px; border-radius: 7px; color: var(--text); -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
+.row:active { background: var(--glass-hover); }
+.row.on, .row.on:active { background: var(--text); color: var(--bg); }
+.row.on + .row.on { border-top-left-radius: 0; border-top-right-radius: 0; }
+.row.on:has(+ .row.on) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.ic { flex: none; width: 32px; height: 32px; display: grid; place-items: center; color: var(--muted); transition: color var(--t-1) var(--e-out); }
+.ic img { display: block; width: 32px; height: 32px; object-fit: cover; border-radius: 6px; }
+.nm { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.nm b { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 15px; font-weight: 400; line-height: 1.35; }
+.nm b span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nm small { font-size: 12px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transition: color var(--t-1) var(--e-out); }
+.lk svg.i { width: 14px; height: 14px; color: var(--muted); }
+.sz { flex: none; display: grid; justify-items: end; gap: 6px; font-size: 12px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out); }
+.ar-bar { position: relative; width: 56px; height: 2px; border-radius: 1px; background: var(--glass-edge); }
+.ar-bar i { position: absolute; left: 0; top: 0; bottom: 0; min-width: 1px; border-radius: 1px; background: color-mix(in srgb, var(--text) 54%, transparent); }
+.row.on .ic, .row.on small, .row.on .sz, .row.on .lk svg.i { color: inherit; }
+.row.on .ar-bar { background: color-mix(in srgb, var(--bg) 26%, transparent); }
+.row.on .ar-bar i { background: var(--bg); }
+.row.hit { animation: fade-in var(--t-3) var(--e-out); }
+/* how much is here, at the foot of the list, where Files says how many items a folder holds */
+.foot { margin: 22px 0 0; text-align: center; font-size: 12px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.none { margin: 56px 0 0; text-align: center; font-size: 13px; line-height: 1.4; color: var(--muted); }
+
+/* ===== the tools: the family's bottom pill (Image's .pill), as wide as what is in it. Unpacking everything is the one thing in it,
+   at the bottom where Files by Google keeps Extract; picking, it holds share and unpack to ===== */
+.dock { position: absolute; z-index: 10; left: 8px; right: 8px; bottom: var(--safe-b); width: fit-content; height: 54px; margin: 0 auto; box-sizing: border-box; padding: 6px; display: flex; align-items: center; gap: 2px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
+.typing .dock.main, .finding .dock.main { transform: translateY(calc(100% + var(--safe-b))); opacity: 0; pointer-events: none; }
+/* while a card stands where the dock was, the dock is simply not there: the two swap in the same frame */
+.grown .dock, .swapping .dock { transition: none; }
+.grown .dock { opacity: 0; pointer-events: none; }
+.layers { position: relative; flex: 1; min-width: 0; height: 40px; display: grid; }
+.layer { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transform: translateX(-8px); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.layer.on { opacity: 1; pointer-events: auto; transform: none; }
+.layer:not(.on) { position: absolute; inset: 0; }
+.act { flex: none; height: 40px; min-width: 40px; padding: 0 12px; display: inline-flex; overflow: hidden; align-items: center; justify-content: center; gap: 6px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; transition: width var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out), transform var(--t-1) var(--e-out); }
+.act:active { transform: scale(.96); }
+.act:disabled { background: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
+.tb { position: relative; flex: none; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border-radius: 10px; color: var(--body); font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.tb:active { background: var(--glass-hover); transform: scale(.92); }
+.tb.lab { padding: 0 12px 0 10px; }
+.tb:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
+.sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--glass-edge); }
+.layer .sep { margin: 0 8px; }
+
+/* the top row, the same in every kind: back, the name (a tap grows the file's card down out of it), and this kind's own buttons.
+   Inside a folder of the archive the name is the folder's, where Files puts the folder's name. Picking, it holds select all, how many
+   are picked, and done */
+.top { position: absolute; z-index: 10; left: 8px; right: 8px; top: calc(var(--safe-t) + 2px); height: 44px; display: grid; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.tlay { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.tlay.on { opacity: 1; pointer-events: auto; }
+.top-l { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
+.top-r { flex: none; display: flex; align-items: center; gap: 2px; }
+.fchip { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 13px; line-height: 1; transition: background-color var(--t-1) var(--e-out); }
+.fchip:active { background: var(--glass-hover); }
+.fchip .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
+.fchip svg.i { width: 14px; height: 14px; color: var(--muted); margin-left: -6px; }
+.top .fchip { flex: 0 1 auto; }
+.ttl { position: absolute; left: 50%; top: 50%; max-width: 172px; transform: translate(-50%, -50%); font-size: 13px; font-weight: 500; line-height: 1.4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; font-variant-numeric: tabular-nums; }
+.ttl.swap { animation: fresh 240ms var(--e-out) both; }
+.grown-top .top { opacity: 0; pointer-events: none; }
+.swapping .top { transition: none; }
+
+/* sheets: the glass grows out of what opened it */
+.sheet { position: absolute; z-index: 12; left: 8px; right: 8px; bottom: var(--safe-b); box-sizing: border-box; padding: 18px 16px 12px; border-radius: 14px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); overflow: hidden; opacity: 0; pointer-events: none; }
+.sheet.on { opacity: 1; pointer-events: auto; }
+.sheet.top-s { bottom: auto; top: calc(var(--safe-t) + 2px); }
+/* the file's card, out of the name: Text's. The name first (a tap renames the archive), one line of what matters, then share */
+.fs-name { display: flex; align-items: center; gap: 10px; margin: 0 4px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
+.fs-name span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fs-name .field { flex: 1; min-width: 0; height: 40px; margin: 0; font: inherit; }
+.fs-name .field .field-in { flex: 0 1 auto; min-width: 3px; }
+.fs-name .field input { flex: 0 1 auto; min-width: 3px; max-width: 100%; }
+.fs-name .ext { flex: none; color: var(--muted); font-weight: 400; }
+.fs-state { margin: 6px 4px 14px; font-size: 12px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rows { display: grid; gap: 2px; }
+.row-b { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); transition: background-color var(--t-1) var(--e-out); }
+.row-b svg.i { color: var(--muted); }
+.row-b:active { background: var(--glass-hover); }
+/* unpacking: the dock grows up and carries a 2px line; orange marks only where it is now (Archive's progress) */
+.prog { padding: 12px 12px 10px 14px; }
+.pg-top { display: flex; align-items: center; gap: 12px; min-height: 40px; font-size: 13px; line-height: 1; }
+.pg-name { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.pg-name b { font-weight: 400; line-height: 1.4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pg-name small { font-size: 12px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pg-name.swap { animation: fresh 240ms var(--e-out) both; }
+.pg-pct { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pg-line { position: relative; height: 16px; margin: 6px 4px 0 0; }
+.pg-line::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 2px; border-radius: 1px; background: var(--glass-edge); }
+.pg-fill { position: absolute; left: 0; right: 0; top: 7px; height: 2px; border-radius: 1px; background: var(--text); transform: scaleX(0); transform-origin: 0 50%; }
+.pg-now { position: absolute; left: 0; top: 0; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--accent); transition: opacity var(--t-2) var(--e-out); }
+.prog.done .pg-now, .prog.done .pg-pct { opacity: 0; }
+/* the name field: the family's underline with 落墨 */
+.field { position: relative; display: flex; align-items: center; height: 44px; margin: 12px 0 0; font-size: 15px; line-height: 1; cursor: text; }
+.field::before, .field::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--glass-edge); }
+.field::after { background: var(--text); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--t-3) var(--e-out); }
+.field:focus-within::after { transform: scaleX(1); }
+.field .field-in { position: relative; flex: 1; min-width: 0; height: 100%; }
+.field input { box-sizing: border-box; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); letter-spacing: 0; }
+.field input::placeholder { color: var(--muted); }
+.field-in { position: relative; }
+/* 落墨 for fields, as in Text: while focused the words are drawn by a layer, so letters can settle in */
+.is-inkfall > input { position: relative; z-index: 1; color: transparent !important; caret-color: transparent !important; }
+.is-inkfall > input::selection { color: transparent; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.inkfall-layer, .inkfall-caret { display: none; }
+.is-inkfall > .inkfall-layer { display: block; position: absolute; z-index: 0; overflow: hidden; white-space: pre; pointer-events: none; }
+.is-inkfall > .inkfall-layer > span { display: inline-block; white-space: pre; will-change: transform; }
+.is-inkfall > .inkfall-caret { display: block; position: absolute; left: 0; top: 0; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; will-change: transform; }
+.is-inkfall > .inkfall-caret.on { opacity: 1; }
+.is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite; }
+.inkfall-fresh { position: relative; animation: fresh 240ms var(--e-out) both; }
+.btn { flex: none; height: 40px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 7px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--text); white-space: nowrap; transition: background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.btn.soft { background: var(--glass-hover); }
+
+/* finding: Text's way, from the find button in the top row. The dock is the search box, as wide as the screen, riding on the keyboard;
+   it finds names across the whole archive */
+.dock.find { width: auto; margin: 0; transform: translateY(calc(100% + var(--safe-b))); opacity: 0; pointer-events: none; }
+.finding .phone-find { transform: none; opacity: 1; pointer-events: auto; }
+.typing.finding .phone-find { transform: translateY(calc(var(--safe-b) - var(--kbd-h) - 8px)); }
+.fi { position: relative; flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding-left: 12px; color: var(--muted); }
+.fi input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; caret-color: var(--accent); }
+.fi input::placeholder { color: var(--muted); }
+
+.toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 8px); padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* the page is the phone: the system's status bar, home bar and keyboard are real, so nothing is drawn for them */
+html:has(body.live), body.live { height: 100%; overflow: hidden; }
+body.live { background: var(--bg); }
+body.live .frames { display: block; height: 100%; padding: 0; }
+body.live .phone { --safe-t: 0px; --safe-b: 8px; --kbd-h: 0px; zoom: 1; width: 100%; max-width: 430px; height: 100%; margin: 0 auto; border-radius: 0; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite !important; }
+}
+/* the top bar is larger than the tool rows: the name at 17, its buttons at 20, the back arrow at 22 because its narrow stroke reads lighter; the name sits right after the back button and both pressed blocks keep even sides */
+.top .fchip { padding: 0 8px; font-size: 17px; }
+.top .fchip svg.i { margin-left: -4px; }
+.top .tb svg.i { width: 20px; height: 20px; }
+.top .tb:has(+ .fchip) { margin-right: -2px; }
+.top .tb:has(+ .fchip) svg.i { width: 22px; height: 22px; }
+/* 20 in a 40 box sits 10 in, 22 sits 9 in: one pixel less on the right puts the icons on both sides 17 from the edge */
+.top { right: 7px; }
+</style>
+</head>
+<body class="live">
+<section class="frames" id="frames"></section>
+<script src="../lib/app.js"></script>
+<script>
+// 落墨 Inkfall: the family's typing feel for single-line fields (the shared core and its input binding), kept apart from the page's own names
+window.Inkfall = (() => {
+// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
+
+const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
+const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
+const REST = 520;    // ms: still this long before the caret starts to blink
+const FRESH = 240;   // ms: how long a typed letter takes to settle
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
+function glideStep(cur, target, dt) {
+  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
+  let moving = false;
+  for (const key of Object.keys(target)) {
+    const v = cur[key] + (target[key] - cur[key]) * k;
+    if (Math.abs(target[key] - v) > 0.3) moving = true;
+    next[key] = v;
+  }
+  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
+}
+
+// a jump to another line or far along one lands at once: the glide is for writing and stepping
+const farJump = (cur, target, lineH) =>
+  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
+
+// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
+function changeOf(before, after) {
+  let s = 0;
+  const n = Math.min(before.length, after.length);
+  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
+  let e = 0;
+  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
+  return { from: s, oldTo: before.length - e, newTo: after.length - e };
+}
+
+// what typing added, or null
+function insertedRange(before, after) {
+  if (after.length <= before.length) return null;
+  const c = changeOf(before, after);
+  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
+}
+
+// a settling range carried across a later edit; null once the edit eats into it
+function mapRange(r, c) {
+  const d = (c.newTo - c.from) - (c.oldTo - c.from);
+  if (r.to <= c.from) return r;
+  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
+  return null;
+}
+
+// 落墨 Inkfall for native <input> fields — framework-free.
+// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
+// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
+// again, so a value changed from code while unfocused is never shown stale.
+//
+// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
+//    or:   inkfall(inputElement);                                                       // one field
+// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
+// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
+// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
+// root (Books' top bar) would otherwise go round forever
+const recolors = new Set();
+let shade = '';
+const recolorAll = () => {
+  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
+  if (s === shade) return;
+  shade = s; recolors.forEach((f) => f());
+};
+new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
+
+function inkfall(input) {
+  if (input._inkfall) return input._inkfall;
+  const wrap = input.parentElement;
+  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
+  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
+  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
+  ink.appendChild(tx); wrap.append(ink, caret);
+
+  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
+
+  function place() {
+    const cs = getComputedStyle(input);
+    for (const k of COPY) ink.style[k] = cs[k];
+    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
+    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
+  }
+  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
+  function draw() {
+    const now = performance.now();
+    fresh = fresh.filter(f => now - f.t < FRESH);
+    tx.textContent = '';
+    let at = 0;
+    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
+      if (f.from < at) continue;
+      if (f.from > at) tx.append(value.slice(at, f.from));
+      const s = document.createElement('span');
+      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
+      tx.appendChild(s); at = f.to;
+    }
+    if (at < value.length) tx.append(value.slice(at));
+    clearTimeout(settle);
+    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
+  }
+  function target() {
+    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
+    let off = input.selectionStart ?? value.length, x = 0, node;
+    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    while ((node = walker.nextNode())) {
+      if (off <= node.length) {
+        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
+        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
+        break;
+      }
+      off -= node.length;
+    }
+    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
+    const h = Math.min(box.h, box.fs * 1.25);
+    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
+  }
+  function frame(now) {
+    raf = 0;
+    if (!wrap.classList.contains('is-inkfall')) return;
+    const dt = Math.min(64, now - last); last = now;
+    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
+    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
+    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
+    const t = target();
+    caret.classList.toggle('on', !!t);
+    if (t) {
+      const was = cur;
+      let moving = false;
+      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
+      else ({ pos: cur, moving } = glideStep(cur, t, dt));
+      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
+      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
+      caret.style.height = cur.h + 'px';
+      caret.classList.toggle('is-blink', now - movedAt > REST);
+    } else cur = null;
+    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
+  }
+  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+
+  input.addEventListener('input', (e) => {
+    const c = changeOf(value, input.value);
+    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
+    // typed letters settle in; pastes, deletions and text still being composed do not
+    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
+      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
+    }
+    value = input.value; draw(); kick();
+  });
+  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
+  input.addEventListener('compositionend', () => {
+    const from = compFrom; compFrom = -1;
+    setTimeout(() => {
+      value = input.value;
+      const to = input.selectionStart;
+      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
+      draw(); kick();
+    }, 0);
+  });
+  input.addEventListener('keydown', kick);
+  input.addEventListener('pointerdown', kick);
+  input.addEventListener('focus', on);
+  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
+  function on() {
+    if (input.readOnly || input.disabled) return;
+    value = input.value; fresh = []; sig = ''; cur = null;
+    color();
+    place(); draw();
+    wrap.classList.add('is-inkfall');
+    kick();
+  }
+  // the field's own color, read while it is still showing it, where any transition will land
+  function color() {
+    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
+    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
+    ink.style.color = getComputedStyle(input).color;
+    input.style.transition = tr;
+    if (was) wrap.classList.add('is-inkfall');
+  }
+  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
+  input._inkfall = on;
+  if (document.activeElement === input) on();
+  return on;
+}
+
+// attach lazily to every matching text field the first time it is focused, including ones added later
+function inkfallAuto(selector = 'input') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
+  });
+}
+
+return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
+})();
+</script>
+<script type="module">
+// The archive page: lists what is inside a ZIP, TAR, TAR.GZ / TGZ or GZ without unpacking it, opens one entry in the page of its
+// own kind, and unpacks some or all of it into a folder named after the archive, next to the files the phone hands to DotAny.
+// LIMIT: 7z, RAR, .bz2 and .xz have no reader here: the page says 暂不支持该文件格式。 and only back, renaming and sharing the archive work.
+// LIMIT: encrypted ZIP entries (ZipCrypto and WinZip AES) cannot be decrypted, so no password is asked: they carry the lock, opening one says 此压缩包受密码保护, and unpacking leaves them out.
+// LIMIT: ZIP entries packed with anything but store or deflate (deflate64, bzip2, LZMA, zstd …) cannot be read: opening one says 暂不支持该文件格式。 and unpacking leaves them out.
+// LIMIT: 解压至… has no folder to choose (there is no folder picker): like 解压全部 it unpacks into 下载 › <the archive's name>, keeping the folders inside.
+// LIMIT: 分享… hands one file to the system at a time: with several files or a folder picked it stays dimmed.
+// LIMIT: unpacking writes files only; a folder that is empty inside the archive is listed but not made.
+// LIMIT: names without the ZIP's UTF-8 mark are read as UTF-8 when all of them are valid UTF-8, else as Shift_JIS when that reads as Japanese, else as GBK; Big5 and old Western code pages are not told apart.
+// LIMIT: a .tar.gz, .tgz or .gz is unpacked whole in memory to be listed (gzip keeps no index), and only its first gzip member is read; a ZIP is read in pieces when the system serves byte ranges, else whole.
+// LIMIT: links inside a tar (symbolic and hard) and special files are left out.
+import { inflateSync, gunzipSync } from '../lib/fflate.js';
+
+const { inkfall } = window.Inkfall;
+// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything
+const playTik = (() => {
+  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
+  let ctx = null, lastAt = -1;
+  return () => {
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
+      lastAt = ctx.currentTime;
+      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
+      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
+    } catch { /* no sound is always acceptable */ }
+  };
+})();
+// the tik and, on the phone, a light tap of the motor
+const tik = () => { playTik(); DotAny.haptic(); };
+const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
+const FILE_P = 'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z';
+const FOLDER_P = 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z';
+// Lucide (ISC): the file icons, and chevron-left, chevron-down, x, share, search, square-check-big, package-open and lock
+const ICON = {
+  back: icon(p('m15 18-6-6 6-6')),
+  chevron: icon(p('m6 9 6 6 6-6')),
+  x: icon(p('M18 6 6 18', 'm6 6 12 12')),
+  share: icon(p('M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8')),
+  search: icon(p('m21 21-4.34-4.34') + '<circle cx="11" cy="11" r="8"/>'),
+  select: icon(p('M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344', 'm9 11 3 3L22 4')),
+  unpack: icon(p('M12 22v-9', 'M15.17 2.21a1.67 1.67 0 0 1 1.63 0L21 4.57a1.93 1.93 0 0 1 0 3.36L8.82 14.79a1.655 1.655 0 0 1-1.64 0L3 12.43a1.93 1.93 0 0 1 0-3.36z', 'M20 13v3.87a2.06 2.06 0 0 1-1.11 1.83l-6 3.08a1.93 1.93 0 0 1-1.78 0l-6-3.08A2.06 2.06 0 0 1 4 16.87V13', 'M21 12.43a1.93 1.93 0 0 0 0-3.36L8.83 2.2a1.64 1.64 0 0 0-1.63 0L3 4.57a1.93 1.93 0 0 0 0 3.36l12.18 6.86a1.636 1.636 0 0 0 1.63 0z')),
+  lock: icon('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>' + p('M7 11V7a5 5 0 0 1 10 0v4')),
+  folder: icon(p(FOLDER_P)),
+  file: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5')),
+  image: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'm20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22') + '<circle cx="10" cy="12" r="2"/>'),
+  text: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'M10 9H8', 'M16 13H8', 'M16 17H8')),
+  sheet: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'M8 13h2', 'M14 13h2', 'M8 17h2', 'M14 17h2')),
+  video: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'M15.033 13.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56v-4.704a.645.645 0 0 1 .967-.56z')),
+  pack: icon(p('M13.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v11.5', 'M14 2v5a1 1 0 0 0 1 1h5', 'M8 12v-1', 'M8 18v-2', 'M8 7V6') + '<circle cx="8" cy="20" r="2"/>'),
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// ---- sizes, dates and names, in the family's words ----
+const KB = 1024, MB = 1048576, GB = 1073741824;
+const money = (b) => (b >= GB ? (b / GB).toFixed(1) + ' GB' : b >= MB ? (b / MB).toFixed(b >= 10 * MB ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / KB)) + ' KB');
+// 「11 月 19 日」 this year, 「2011 年 5 月 3 日」 any other
+const dateOf = (ms) => {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const md = `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()} 年 ${md}`;
+};
+// an archive's name without what makes it an archive: 笔记.tar.gz is 笔记
+const stem = (s) => s.replace(/\.tar\.(gz|bz2|xz)$/i, '').replace(/\.[^.]+$/, '');
+const sum = (list, k) => list.reduce((a, n) => a + (n[k] || 0), 0);
+const collate = new Intl.Collator('zh-CN', { numeric: true }).compare;
+const sorted = (list) => [...list].sort((x, y) => (!!y.dir - !!x.dir) || collate(x.name, y.name));
+const filesIn = (n) => (n.dir ? n.kids.flatMap(filesIn) : [n]);
+const counted = (files, dirs) => `${files} 个文件` + (dirs ? ` · ${dirs} 个文件夹` : '');
+// which look a file inside has in the list, by the kind of page that would open it
+const KIND_ICON = { image: 'image', pdf: 'text', text: 'text', sheets: 'sheet', video: 'video', archive: 'pack' };
+const kindKey = (name) => {
+  const e = DotAny.extOf(name);
+  return e ? Object.keys(DotAny.KINDS).find((k) => DotAny.KINDS[k].includes(e)) || null : 'text';
+};
+const iconOf = (n) => (n.dir ? 'folder' : KIND_ICON[kindKey(n.name)] || 'file');
+// what the WebView can show as a small picture in the row
+const THUMB = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', ico: 'image/x-icon', svg: 'image/svg+xml' };
+
+// ---- reading the archive ----
+const u16 = (b, o) => b[o] | (b[o + 1] << 8);
+const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16)) + b[o + 3] * 16777216;
+const u64 = (b, o) => u32(b, o) + u32(b, o + 4) * 4294967296;
+const dosTime = (t, d) => (d ? new Date(1980 + (d >> 9), ((d >> 5) & 15) - 1, d & 31, t >> 11, (t >> 5) & 63, (t & 31) * 2).getTime() : 0);
+
+// the file as something to read pieces of. A big ZIP is read by byte ranges when the system serves them, so only its index and
+// the entries that are opened travel; anything else (and any server without ranges) is read whole once
+async function openSource(path, size) {
+  const u = DotAny.url(path);
+  if (size > 8 * MB) {
+    const range = async (o, n) => {
+      const r = await fetch(u, { headers: { Range: `bytes=${o}-${o + n - 1}` } });
+      // a server without ranges answers with the whole file: stop it rather than download it twice
+      if (r.status !== 206) { try { await r.body?.cancel(); } catch { /* already done */ } throw new Error('no byte ranges'); }
+      const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length !== n) throw new Error('short range');
+      return b;
+    };
+    try { await range(size - 1, 1); return { size, read: (o, n) => (n ? range(o, n) : Promise.resolve(new Uint8Array(0))) }; } catch { /* read it whole */ }
+  }
+  const all = new Uint8Array(await DotAny.readBytes(path));
+  return { size: all.length, all, read: async (o, n) => all.subarray(o, o + n) };
+}
+
+// a ZIP's central directory: every entry's name bytes, flags, method, sizes, date and where its data starts
+async function readZip(src) {
+  const tailLen = Math.min(src.size, 65557 + 20);
+  const tail = await src.read(src.size - tailLen, tailLen);
+  let e = -1;
+  for (let i = tail.length - 22; i >= 0; i--) if (u32(tail, i) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('not a zip');
+  let count = u16(tail, e + 10), cdSize = u32(tail, e + 12), cdOff = u32(tail, e + 16), cdEnd = src.size - tailLen + e;
+  // ZIP64: the real numbers are in a record the locator just before the end points to
+  if (e >= 20 && u32(tail, e - 20) === 0x07064b50) {
+    const at = u64(tail, e - 12), z = await src.read(at, 56);
+    if (u32(z, 0) === 0x06064b50) { count = u64(z, 32); cdSize = u64(z, 40); cdOff = u64(z, 48); cdEnd = at; }
+  }
+  // bytes in front of the archive (a self-extracting stub) shift every offset it records
+  const shift = Math.max(0, cdEnd - cdSize - cdOff);
+  const cd = await src.read(cdOff + shift, cdSize);
+  const out = [];
+  for (let o = 0, i = 0; i < count && o + 46 <= cd.length && u32(cd, o) === 0x02014b50; i++) {
+    const flags = u16(cd, o + 8), nl = u16(cd, o + 28), el = u16(cd, o + 30), cl = u16(cd, o + 32);
+    let csize = u32(cd, o + 20), size = u32(cd, o + 24), off = u32(cd, o + 42), mtime = dosTime(u16(cd, o + 12), u16(cd, o + 14)), name = null;
+    const raw = cd.subarray(o + 46, o + 46 + nl);
+    for (let x = o + 46 + nl, xe = x + el; x + 4 <= xe;) {
+      const id = u16(cd, x), len = u16(cd, x + 2), d = x + 4;
+      if (id === 0x0001) {
+        let q = d;
+        if (size === 0xffffffff) { size = u64(cd, q); q += 8; }
+        if (csize === 0xffffffff) { csize = u64(cd, q); q += 8; }
+        if (off === 0xffffffff) off = u64(cd, q);
+      } else if (id === 0x5455 && len >= 5 && (cd[d] & 1)) mtime = u32(cd, d + 1) * 1000; // the exact time, in UTC
+      else if (id === 0x7075 && len > 5 && cd[d] === 1) name = new TextDecoder().decode(cd.subarray(d + 5, d + len)); // Info-ZIP's UTF-8 name
+      x = d + len;
+    }
+    const last = raw[raw.length - 1];
+    out.push({ raw, utf8: !!(flags & 0x800), name: name ?? ((flags & 0x800) ? new TextDecoder().decode(raw) : null), dir: last === 47 || last === 92,
+      lock: !!(flags & 1), method: u16(cd, o + 10), csize, size, off: off + shift, mtime });
+    o += 46 + nl + el + cl;
+  }
+  return out;
+}
+async function readZipEntry(src, n) {
+  const h = await src.read(n.off, 30);
+  if (u32(h, 0) !== 0x04034b50) throw new Error('damaged');
+  const data = await src.read(n.off + 30 + u16(h, 26) + u16(h, 28), n.csize);
+  if (n.method === 0) return data;
+  if (n.method === 8) return n.size ? inflateSync(data, { out: new Uint8Array(n.size) }) : new Uint8Array(0);
+  throw new Error('method');
+}
+
+// a tar: 512-byte headers, each followed by its data. POSIX (pax) records and GNU long names carry what the header cannot
+function looksTar(b) {
+  if (b.length < 512) return false;
+  let s = 0;
+  for (let i = 0; i < 512; i++) s += i >= 148 && i < 156 ? 32 : b[i];
+  return s === octal(b, 148, 8);
+}
+function octal(b, at, len) {
+  if (b[at] & 0x80) { let v = 0; for (let i = at + 1; i < at + len; i++) v = v * 256 + b[i]; return v; } // base-256 for big numbers
+  let s = '';
+  for (let i = at; i < at + len && b[i]; i++) s += String.fromCharCode(b[i]);
+  return parseInt(s.trim(), 8) || 0;
+}
+const cstr = (a) => { const z = a.indexOf(0); return z < 0 ? a : a.subarray(0, z); };
+function paxOf(b) {
+  const rec = {}, td = new TextDecoder();
+  for (let o = 0; o < b.length;) {
+    let sp = o; while (sp < b.length && b[sp] !== 32) sp++;
+    const len = parseInt(td.decode(b.subarray(o, sp)), 10);
+    if (!len) break;
+    const kv = td.decode(b.subarray(sp + 1, o + len - 1)), eq = kv.indexOf('=');
+    if (eq > 0) rec[kv.slice(0, eq)] = kv.slice(eq + 1);
+    o += len;
+  }
+  return rec;
+}
+function readTar(b) {
+  if (!looksTar(b)) throw new Error('not a tar');
+  const out = [];
+  let o = 0, long = null, pax = {}, gpax = {};
+  while (o + 512 <= b.length) {
+    const h = b.subarray(o, o + 512);
+    if (!h.some((x) => x) || !looksTar(h)) break;
+    const type = h[156] ? String.fromCharCode(h[156]) : '0', hsize = octal(h, 124, 12), at = o + 512;
+    o = at + Math.ceil(hsize / 512) * 512;
+    if (type === 'x' || type === 'g') { Object.assign(type === 'x' ? pax : gpax, paxOf(b.subarray(at, at + hsize))); continue; }
+    if (type === 'L') { long = cstr(b.subarray(at, at + hsize)); continue; }
+    if (type === 'K') continue;
+    const px = { ...gpax, ...pax }; pax = {};
+    const size = px.size != null ? +px.size : hsize;
+    if (px.size != null) o = at + Math.ceil(size / 512) * 512;
+    let raw = null;
+    if (px.path == null) {
+      if (long) raw = long;
+      else {
+        const nm = cstr(h.subarray(0, 100)), pre = h[262] === 0 && h[257] === 117 ? cstr(h.subarray(345, 500)) : new Uint8Array(0); // POSIX ustar keeps a prefix
+        raw = pre.length ? Uint8Array.from([...pre, 47, ...nm]) : nm;
+      }
+    }
+    long = null;
+    const name = px.path ?? null, mtime = (px.mtime != null ? +px.mtime : octal(h, 136, 12)) * 1000;
+    const ends = name != null ? name.endsWith('/') : raw[raw.length - 1] === 47;
+    if (type === '5' || ((type === '0' || type === '7') && ends)) out.push({ raw, utf8: name != null, name, dir: true, size: 0, mtime });
+    else if (type === '0' || type === '7') out.push({ raw, utf8: name != null, name, dir: false, size, csize: size, at, mtime });
+  }
+  return out;
+}
+
+// names the archive did not mark as UTF-8: one guess for the whole archive, since one archive comes from one machine
+function nameReader(raws) {
+  const high = raws.filter((r) => r.some((x) => x > 127));
+  const all = (enc) => { try { const d = new TextDecoder(enc, { fatal: true }); return high.map((r) => d.decode(r)); } catch { return null; } };
+  let enc = 'utf-8';
+  if (high.length && !all('utf-8')) {
+    // Japanese bytes mostly read as GBK too, as nonsense; real Japanese shows kana, GBK read as Shift_JIS shows half-width katakana
+    const sj = all('shift_jis');
+    enc = sj && sj.some((s) => /[぀-ヿ]/.test(s)) && !sj.some((s) => /[｡-ﾟ]/.test(s)) ? 'shift_jis' : 'gbk';
+  }
+  const d = new TextDecoder(enc);
+  return (r) => d.decode(r);
+}
+
+// the entries as folders and files. Folders an archive only implies (a/b.txt without a/) are made too; a path is cleaned so
+// nothing written from it can leave the folder it is unpacked into
+function build(entries) {
+  const dec = nameReader(entries.filter((e) => e.name == null).map((e) => e.raw));
+  const top = { dir: true, kids: [], path: '' };
+  const dirs = new Map([['', top]]);
+  const folder = (path) => {
+    if (dirs.has(path)) return dirs.get(path);
+    const i = path.lastIndexOf('/'), up = folder(i < 0 ? '' : path.slice(0, i));
+    const d = { name: path.slice(i + 1), dir: true, kids: [], path, parent: up === top ? null : up, mtime: 0 };
+    up.kids.push(d); dirs.set(path, d);
+    return d;
+  };
+  for (const e of entries) {
+    const parts = (e.name != null ? e.name : dec(e.raw)).replace(/\\/g, '/').split('/').filter((s) => s && s !== '.' && s !== '..');
+    if (!parts.length) continue;
+    const path = parts.join('/');
+    if (e.dir) { const d = folder(path); d.mtime = e.mtime || d.mtime; continue; }
+    const i = path.lastIndexOf('/'), up = folder(i < 0 ? '' : path.slice(0, i));
+    const { raw, ...rest } = e;
+    up.kids.push({ ...rest, name: parts[parts.length - 1], path, parent: up === top ? null : up });
+  }
+  const all = [];
+  // a folder's size is what it holds; its date, when the archive gives none, is its newest file's
+  const fill = (d) => {
+    let size = 0, newest = 0;
+    for (const k of d.kids) { all.push(k); if (k.dir) fill(k); size += k.size; newest = Math.max(newest, k.mtime || 0); }
+    d.size = size; if (!d.mtime) d.mtime = newest;
+  };
+  fill(top);
+  return { tree: top.kids, all, files: all.filter((n) => !n.dir) };
+}
+
+// what this page can read, from the name first and then the bytes
+async function load(file) {
+  const ext = file.ext, name = file.name;
+  const size = (await DotAny.info(file.path).catch(() => null))?.size || 0;
+  if (ext === 'zip') {
+    const src = await openSource(file.path, size);
+    const entries = await readZip(src);
+    return { type: 'zip', size: src.size, entries, read: (n) => readZipEntry(src, n) };
+  }
+  if (ext === 'tar' || ext === 'tgz' || ext === 'gz') {
+    let b = new Uint8Array(await DotAny.readBytes(file.path));
+    const whole = b.length;
+    let gzTime = 0;
+    if (b[0] === 0x1f && b[1] === 0x8b) { gzTime = u32(b, 4) * 1000; b = gunzipSync(b); }
+    else if (ext !== 'tar') throw new Error('not gzip');
+    const read = async (n) => b.subarray(n.at, n.at + n.size);
+    if (looksTar(b)) return { type: 'tar', size: whole, entries: readTar(b), read };
+    // a lone gzipped file: one entry, named as the archive without .gz
+    if (ext === 'gz' && !/\.tar\.gz$/i.test(name)) {
+      return { type: 'gz', size: whole, entries: [{ name: name.replace(/\.gz$/i, ''), dir: false, size: b.length, csize: whole, at: 0, mtime: gzTime }], read };
+    }
+  }
+  throw new Error('unsupported');
+}
+
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const LONG = 450;     // ms: a press held this long without moving is a long press, a little before the system's own
+const NEW = { select: '选择', all: '全选', unpack: '解压全部', send: '分享…', saveTo: '解压至…' };
+const UNSUPPORTED = '暂不支持该文件格式。', LOCKED = '此压缩包受密码保护';
+
+function makePhone() {
+  const phone = el('div', 'phone still');
+  phone.innerHTML = `
+    <div class="scroll"><div class="stage">
+      <div class="pane"></div>
+    </div></div>
+    <div class="veil"></div>
+    <div class="dock main"><div class="layers"></div></div>
+    <div class="toast" role="status"></div>`;
+  const $ = (s) => phone.querySelector(s);
+  const scroll = $('.scroll'), pane = $('.pane'), dock = $('.dock'), layers = $('.layers'), toastEl = $('.toast');
+  const file = DotAny.file;
+  // the open archive; until it is read (or if it cannot be) it holds nothing
+  const A = { name: file ? file.name : '', where: file && /[\\/]Inbox[\\/]/.test(file.path) ? '下载' : 'DotAny', size: 0, tree: [], all: [], files: [], ok: false, type: '' };
+  let cwd = null, mode = 'browse', picked = new Set(), rowOf = new Map(), busy = false;
+  const here = () => (cwd ? cwd.kids : A.tree);
+  const readable = (n) => !n.lock && (A.type !== 'zip' || n.method === 0 || n.method === 8);
+  // where a file from inside is written: a folder named after the archive, beside the files the phone hands to DotAny
+  const outDir = () => `${DotAny.inbox()}/${stem(A.name)}`;
+  const outPath = (n) => `${outDir()}/${n.path}`;
+  const outLabel = () => `下载 › ${stem(A.name)}`;
+
+  // ---- the top row: back, the name, find and select; picking: select all, how many, done ----
+  const top = el('div', 'top');
+  const tB = el('div', 'tlay b'), tS = el('div', 'tlay s');
+  const bBack = btn('tb', ICON.back, '返回'), fchip = btn('fchip', `<span class="name"></span>${ICON.chevron}`, '文件');
+  const bFind = btn('tb', ICON.search, '查找'), bSelect = btn('tb', ICON.select, NEW.select);
+  const nameEl = fchip.querySelector('.name'), ttlS = el('span', 'ttl');
+  const topL = el('div', 'top-l'), topR = el('div', 'top-r');
+  topL.append(bBack, fchip); topR.append(bFind, bSelect);
+  tB.append(topL, topR);
+  const bAll = btn('tb lab', NEW.all), bDone = btn('tb lab', '完成');
+  tS.append(bAll, bDone, ttlS);
+  top.append(tB, tS);
+  phone.insertBefore(top, dock);
+  // finding: Text's search box in a dock of its own, with × to put it away
+  const fDock = el('div', 'dock find phone-find'), fi = el('label', 'fi', ICON.search + '<input type="text" placeholder="查找" aria-label="查找" spellcheck="false" autocomplete="off">');
+  const fClose = btn('tb', ICON.x, '关闭查找');
+  fDock.append(fi, fClose);
+  phone.insertBefore(fDock, dock);
+  const findIn = fi.querySelector('input');
+
+  // ---- the dock: unpack everything; picking, share and unpack to ----
+  const L = {};
+  L.main = el('div', 'layer');
+  const aUnpack = btn('tb lab', ICON.unpack + `<span>${NEW.unpack}</span>`);
+  L.main.append(aUnpack);
+  L.sel = el('div', 'layer');
+  const sShare = btn('tb lab', ICON.share + `<span>${NEW.send}</span>`), sSave = btn('act', ICON.unpack + `<span>${NEW.saveTo}</span>`);
+  L.sel.append(sShare, el('i', 'sep'), sSave);
+  Object.values(L).forEach((l) => layers.appendChild(l));
+
+  // ---- small pictures for the pictures inside: taken out one at a time, only for rows that come into view ----
+  const thumbs = new Map(), queue = [];
+  let pumping = false;
+  const canThumb = (n) => !n.dir && THUMB[DotAny.extOf(n.name)] && readable(n) && n.size <= 16 * MB;
+  const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { seen.unobserve(e.target); queue.push(e.target); pump(); } }), { root: scroll, rootMargin: '200px' });
+  async function pump() {
+    if (pumping) return; pumping = true;
+    while (queue.length) {
+      const ic = queue.shift(), n = ic._n;
+      if (!thumbs.has(n)) {
+        try { thumbs.set(n, URL.createObjectURL(new Blob([await A.read(n)], { type: THUMB[DotAny.extOf(n.name)] }))); } catch { thumbs.set(n, null); }
+      }
+      const u = thumbs.get(n);
+      if (u && ic.isConnected) {
+        const img = new Image(); img.alt = '';
+        img.onload = () => ic.replaceChildren(img);
+        img.src = u;
+      }
+    }
+    pumping = false;
+  }
+
+  // ---- the list ----
+  const shareOf = (n, list) => { const t = sum(list, 'size') || 1; return Math.max(1, Math.round(n.size / t * 100)); };
+  const lockMark = (n) => (n.lock ? `<i class="lk" aria-label="已加密">${ICON.lock}</i>` : '');
+  function rowEl(n, list, meta) {
+    const u = thumbs.get(n);
+    const sub = meta != null ? meta : n.dir ? [`${n.kids.length} 项`, dateOf(n.mtime)].filter(Boolean).join(' · ') : dateOf(n.mtime);
+    const r = btn('row', `<span class="ic">${u ? `<img src="${u}" alt="">` : ICON[iconOf(n)]}</span><span class="nm"><b><span>${esc(n.name)}</span>${lockMark(n)}</b><small>${esc(sub)}</small></span><span class="sz"><span>${money(n.size)}</span><i class="ar-bar"><i style="width:${shareOf(n, list)}%"></i></i></span>`);
+    if (!u && canThumb(n)) { const ic = r.querySelector('.ic'); ic._n = n; seen.observe(ic); }
+    pressable(r, n); rowOf.set(n, r);
+    return r;
+  }
+  // a tap opens it, or picks it while picking; a long press starts picking with it (Files by Google, ZArchiver)
+  function pressable(e, n) {
+    let t = 0, long = false, x0 = 0, y0 = 0;
+    e.addEventListener('pointerdown', (ev) => {
+      long = false; x0 = ev.clientX; y0 = ev.clientY; clearTimeout(t);
+      t = setTimeout(() => {
+        long = true;
+        if (mode === 'browse') enterSelect(n); else if (mode === 'select' && !picked.has(n)) togglePick(n); else return;
+        tik();
+      }, LONG);
+    });
+    e.addEventListener('pointermove', (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) clearTimeout(t); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((v) => e.addEventListener(v, () => clearTimeout(t)));
+    e.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    e.addEventListener('click', () => { if (long) { long = false; return; } if (mode === 'select') togglePick(n); else openNode(n); });
+  }
+  function render(step) {
+    rowOf = new Map();
+    // where you are: the archive's name at its top, the folder's name inside a folder
+    nameEl.textContent = cwd ? cwd.name : A.name;
+    const q = findIn.value.trim().toLowerCase();
+    const out = [];
+    if (!A.ok) {
+      if (A.failed) out.push(el('p', 'none', UNSUPPORTED));
+    } else if (mode === 'find' && q) {
+      const hits = A.all.filter((n) => n.name.toLowerCase().includes(q));
+      if (!hits.length) out.push(el('p', 'none', '无匹配结果'));
+      else {
+        const list = el('div', 'list');
+        hits.forEach((n) => { const at = []; for (let x = n.parent; x; x = x.parent) at.unshift(x.name); list.appendChild(rowEl(n, hits, [A.name, ...at].join(' › '))); });
+        out.push(list);
+      }
+    } else {
+      const items = sorted(here());
+      const box = el('div', 'list');
+      items.forEach((n) => box.appendChild(rowEl(n, items)));
+      out.push(box);
+      if (!items.length) out.push(el('p', 'none', '此文件夹为空。'));
+      const fs = items.filter((n) => !n.dir).length, ds = items.length - fs;
+      out.push(el('p', 'foot', `${counted(fs, ds)} · 原始大小 ${money(sum(items, 'size'))}`));
+    }
+    pane.replaceChildren(...out);
+    refreshPicks();
+    if (step && !reduce && !phone.classList.contains('still')) {
+      [nameEl, pane].forEach((x) => x.animate([{ opacity: 0, transform: `translateX(${step * 12}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: EASE }));
+    }
+  }
+  function onScroll() { phone.classList.toggle('under', scroll.scrollTop > 4); }
+  scroll.addEventListener('scroll', onScroll);
+
+  // ---- going in and out of folders ----
+  function go(folder, step) { cwd = folder; scroll.scrollTop = 0; onScroll(); render(step); }
+  function openNode(n) {
+    if (mode === 'find') endFind();
+    if (n.dir) { go(n, 1); return; }
+    if (n.parent !== cwd) go(n.parent, 0);
+    openFile(n);
+  }
+  // back is a step up while inside a folder; at the top of the archive it is back to the recent files
+  function up() { if (mode === 'find') endFind(); if (cwd) go(cwd.parent, -1); else { closeAll(); DotAny.back(); } }
+  bBack.addEventListener('click', up);
+  bSelect.addEventListener('click', () => { if (mode === 'find') endFind(); enterSelect(null); });
+
+  // ---- picking ----
+  function enterSelect(n) { if (mode === 'find' || !A.ok) return; mode = 'select'; picked = new Set(n ? [n] : []); sync(); }
+  function exitSelect() { mode = 'browse'; picked.clear(); sync(); }
+  function togglePick(n) { if (picked.has(n)) picked.delete(n); else picked.add(n); refreshPicks(); }
+  const pickedFiles = () => [...picked].flatMap(filesIn);
+  function refreshPicks() {
+    rowOf.forEach((r, n) => r.classList.toggle('on', mode === 'select' && picked.has(n)));
+    const s = sum([...picked], 'size');
+    const t = picked.size ? `已选 ${picked.size} 项 · ${money(s)}` : `已选 0 项`;
+    if (ttlS.textContent !== t) { ttlS.textContent = t; if (mode === 'select' && !phone.classList.contains('still')) { ttlS.classList.remove('swap'); void ttlS.offsetWidth; ttlS.classList.add('swap'); } }
+    const files = pickedFiles();
+    sSave.disabled = !files.length;
+    sShare.disabled = files.length !== 1;
+  }
+  bAll.addEventListener('click', () => { const all = here(); picked = picked.size === all.length ? new Set() : new Set(all); refreshPicks(); });
+  bDone.addEventListener('click', exitSelect);
+  // one file to the system's share sheet: taken out first, since the system shares files, not entries
+  sShare.addEventListener('click', async () => {
+    const [n] = pickedFiles();
+    if (!n || busy) return;
+    if (n.lock) { toast(LOCKED); return; }
+    if (!readable(n)) { toast(UNSUPPORTED); return; }
+    busy = true;
+    try { const path = outPath(n); await DotAny.writeBytes(await A.read(n), path); exitSelect(); DotAny.share(path); } catch { toast(UNSUPPORTED); }
+    busy = false;
+  });
+  sSave.addEventListener('click', () => { const list = pickedFiles(); exitSelect(); unpack(list); });
+  aUnpack.addEventListener('click', () => unpack(A.files));
+
+  function sync() {
+    tB.classList.toggle('on', mode !== 'select');
+    tS.classList.toggle('on', mode === 'select');
+    const lay = mode === 'select' ? 'sel' : 'main';
+    Object.entries(L).forEach(([k, l]) => l.classList.toggle('on', k === lay));
+    phone.classList.toggle('typing', mode === 'find' && document.activeElement === findIn);
+    // nothing to find, pick or unpack in an archive this page cannot read
+    bFind.hidden = bSelect.hidden = !A.ok;
+    dock.hidden = !A.ok || !A.files.length;
+    refreshPicks();
+  }
+
+  // ---- finding: across the whole archive, as Files searches the folder it is in and everything under it ----
+  inkfall(findIn);
+  function startFind() {
+    if (mode === 'select') exitSelect();
+    mode = 'find'; findIn.value = ''; phone.classList.add('finding'); sync(); render();
+    setTimeout(() => findIn.focus({ preventScroll: true }), 0);
+  }
+  bFind.addEventListener('click', () => startFind());
+  findIn.addEventListener('focus', () => sync());
+  findIn.addEventListener('blur', () => { phone.classList.remove('typing'); });
+  findIn.addEventListener('input', () => render());
+  function endFind() { findIn.value = ''; if (document.activeElement === findIn) findIn.blur(); phone.classList.remove('finding'); mode = 'browse'; sync(); render(); }
+  fClose.addEventListener('click', endFind);
+  // a drag on the list puts the keyboard away, as Files does
+  scroll.addEventListener('touchmove', () => { if (document.activeElement === findIn) findIn.blur(); }, { passive: true });
+
+  // ---- sheets grow out of what opened them (Text's cards), and shrink back into it ----
+  let sheetOn = null, fading = [];
+  function grow(sh, fromH) {
+    const prev = sheetOn; sheetOn = sh;
+    sh.classList.add('on'); phone.classList.remove('grown', 'grown-top'); phone.classList.add(sh.classList.contains('top-s') ? 'grown-top' : 'grown');
+    if (prev && prev !== sh) prev.classList.remove('on');
+    if (reduce || phone.classList.contains('still')) return;
+    const to = sh.offsetHeight;
+    sh.animate([{ height: fromH + 'px', borderRadius: fromH === 54 ? '16px' : '14px' }, { height: to + 'px', borderRadius: '14px' }], { duration: 420, easing: EASE });
+    [...sh.children].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 80, easing: EASE, fill: 'backwards' }));
+  }
+  function shrink(then) {
+    const sh = sheetOn; sheetOn = null;
+    if (!sh) { if (then) then(); return; }
+    if (sh.contains(document.activeElement)) document.activeElement.blur();
+    const done = () => {
+      fading.forEach((a) => a.cancel()); fading = [];
+      sh.classList.remove('on');
+      // the glass it came from is back in the same frame; only what is on it fades in
+      phone.classList.add('swapping'); phone.classList.remove('grown', 'grown-top'); void phone.offsetWidth; phone.classList.remove('swapping');
+      if (!reduce) phone.querySelectorAll('.top, .layers').forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE }));
+      if (then) then();
+    };
+    if (reduce || phone.classList.contains('still')) { done(); return; }
+    fading = [...sh.children].map((c) => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }));
+    // finish on the animation's end, or on a timer if the page is not painting and the end never arrives
+    let ended = false; const end = () => { if (!ended) { ended = true; done(); } };
+    sh.animate([{ height: sh.offsetHeight + 'px', borderRadius: '14px' }, { height: (sh.classList.contains('top-s') ? 44 : 54) + 'px', borderRadius: '16px' }], { duration: 420, easing: EASE }).onfinish = end;
+    setTimeout(end, 480);
+  }
+  function closeAll(then) { shrink(then); }
+
+  // ---- the archive's card, out of its name (Text's): the name to rename, how many files, how big, where; share ----
+  const fs = el('div', 'sheet top-s'); fs.setAttribute('role', 'dialog'); fs.setAttribute('aria-label', '文件');
+  fs.innerHTML = `<div class="fs-name"><label class="field"><span class="field-in"><input type="text" aria-label="文件名" spellcheck="false" autocomplete="off" enterkeyhint="done"></span><span class="ext"></span></label></div><p class="fs-state"></p><div class="rows"></div>`;
+  phone.appendChild(fs);
+  const fRow = (sh, ic, t, fn) => { const b = btn('row-b', ic + `<span>${t}</span>`); b.addEventListener('click', fn); sh.querySelector('.rows').appendChild(b); return b; };
+  fRow(fs, ICON.share, NEW.send, () => { closeAll(); DotAny.share(); });
+  const fsIn = fs.querySelector('input');
+  const extOfA = () => A.name.slice(stem(A.name).length);
+  function fillFile() {
+    fsIn.value = stem(A.name); fs.querySelector('.fs-name .ext').textContent = extOfA(); fitName();
+    fs.querySelector('.fs-state').textContent = (A.ok ? `${A.files.length} 个文件 · ` : '') + `${money(A.size)} · ${A.where}`;
+  }
+  // renaming: the archive gets the new name as soon as the field is left, its extension kept; an empty name keeps the old one
+  const fitName = () => { const c = fitName.c || (fitName.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(fsIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; fsIn.style.width = Math.min(260, Math.ceil(c.measureText(fsIn.value).width) + 3) + 'px'; };
+  fsIn.addEventListener('input', fitName);
+  fsIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') fsIn.blur(); });
+  fsIn.addEventListener('blur', async () => {
+    const v = fsIn.value.trim(), ext = extOfA();
+    if (v && v + ext !== A.name) {
+      try { await DotAny.rename(v + ext); } catch { /* the name stays */ }
+      if (DotAny.file) A.name = DotAny.file.name;
+      if (!cwd) nameEl.textContent = A.name;
+    }
+    fsIn.value = stem(A.name); fitName();
+  });
+  inkfall(fsIn);
+  fchip.addEventListener('click', () => { fillFile(); grow(fs, 44); });
+
+  // ---- unpacking: into the folder named after the archive; the dock grows into the progress ----
+  const prog = el('div', 'sheet prog'); prog.setAttribute('role', 'status');
+  prog.innerHTML = `<div class="pg-top"><span class="pg-name"><b></b><small></small></span><span class="pg-pct"></span></div><div class="pg-line"><i class="pg-fill"></i><i class="pg-now"></i></div>`;
+  phone.appendChild(prog);
+  const pgB = prog.querySelector('b'), pgS = prog.querySelector('small'), pgPct = prog.querySelector('.pg-pct'), pgFill = prog.querySelector('.pg-fill'), pgNow = prog.querySelector('.pg-now'), pgName = prog.querySelector('.pg-name');
+  const pgBtn = btn('btn soft', '取消');
+  prog.querySelector('.pg-top').appendChild(pgBtn);
+  let job = 0;
+  function setProgress(n, i, count, at) {
+    pgB.textContent = n.name; pgS.textContent = `正在解压 · ${i + 1} / ${count}`;
+    pgPct.textContent = Math.floor(at * 100) + '%';
+    pgFill.style.transform = `scaleX(${at})`; pgNow.style.left = at * 100 + '%';
+  }
+  function finish(written) {
+    prog.classList.add('done');
+    pgFill.style.transform = 'scaleX(1)'; pgNow.style.left = '100%';
+    pgB.textContent = `已解压至 ${outLabel()}`; pgS.textContent = `${written.length} 个文件 · ${money(sum(written, 'size'))}`;
+    if (!reduce) { pgName.classList.remove('swap'); void pgName.offsetWidth; pgName.classList.add('swap'); }
+    pgBtn.className = 'btn primary'; pgBtn.textContent = '完成';
+  }
+  // a pause between files so the line moves (a timer, not a frame: it keeps going while the page is not painted)
+  const paint = () => new Promise((r) => setTimeout(r, 16));
+  // every file in turn, read out of the archive and written; what cannot be read (locked, packed in a way this page cannot
+  // undo, or damaged) is left out and not counted
+  async function unpack(all) {
+    const files = all.filter(readable);
+    if (!files.length) { if (all.length) toast(all.some((n) => n.lock) ? LOCKED : UNSUPPORTED); return; }
+    const my = ++job, total = sum(files, 'size') || 1, written = [];
+    prog.classList.remove('done'); pgBtn.className = 'btn soft'; pgBtn.textContent = '取消';
+    setProgress(files[0], 0, files.length, 0); grow(prog, 54);
+    let done = 0;
+    for (let i = 0; i < files.length; i++) {
+      const n = files[i];
+      setProgress(n, i, files.length, done / total);
+      await paint();
+      if (my !== job) return;
+      try { await DotAny.writeBytes(await A.read(n), outPath(n)); written.push(n); } catch { /* left out */ }
+      if (my !== job) return;
+      done += n.size;
+    }
+    finish(written);
+  }
+  pgBtn.addEventListener('click', () => { job++; closeAll(); });
+
+  // ---- a file from inside: written out, then opened in the page of its own kind ----
+  async function openFile(n) {
+    if (busy) return;
+    if (n.lock) { toast(LOCKED); return; }
+    if (!readable(n) || !kindKey(n.name)) { toast(UNSUPPORTED); return; }
+    busy = true;
+    try {
+      const path = outPath(n);
+      await DotAny.writeBytes(await A.read(n), path);
+      DotAny.open(path, n.name, { size: n.size });
+    } catch { toast(UNSUPPORTED); }
+    busy = false;
+  }
+
+  // ---- what is open over the list ----
+  phone.addEventListener('click', (e) => { if (e.target.closest('button')) tik(); });
+  phone.addEventListener('pointerdown', (e) => {
+    if (!sheetOn) return;
+    if (sheetOn.contains(e.target)) return;
+    tik(); closeAll(); e.preventDefault();
+  });
+  // the system's back closes what is open first, then steps out of folders, then leaves
+  DotAny.setBack(() => {
+    if (sheetOn) { if (sheetOn === prog) job++; closeAll(); return true; }
+    if (mode === 'select') { exitSelect(); return true; }
+    if (mode === 'find') { endFind(); return true; }
+    if (cwd) { go(cwd.parent, -1); return true; }
+    return false;
+  });
+
+  let toastT = 0;
+  function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1800); }
+
+  phone.start = async () => {
+    sync(); render();
+    setTimeout(() => phone.classList.remove('still'), 60);
+    if (!file) { A.failed = true; render(); return; }
+    try {
+      const got = await load(file);
+      Object.assign(A, build(got.entries), { type: got.type, size: got.size, read: got.read, ok: true });
+    } catch { A.failed = true; }
+    if (!A.size) A.size = (await DotAny.info().catch(() => null))?.size || 0;
+    sync(); render();
+  };
+  return phone;
+}
+
+const frames = document.getElementById('frames');
+const ph = makePhone();
+frames.appendChild(ph);
+if (window.visualViewport) {
+  // what rides on the keyboard follows the real one: its height is what the visual viewport loses at the bottom
+  const vv = window.visualViewport;
+  const fit = () => ph.style.setProperty('--kbd-h', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px');
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+}
+ph.start();
+</script>
+</body>
+</html>

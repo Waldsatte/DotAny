@@ -1,0 +1,115 @@
+# Builds the phone app (mobile/) for iPhone on GitHub's Apple-silicon Mac.
+#
+#   check     every push that changes mobile/: the app's Rust and the Swift plugin (mobile/ios-bridge) compiled for
+#             iPhone. Nothing is signed, so it needs no Apple account.
+#   testflight  only when the App Store Connect secrets below are set: the Xcode project made with `tauri ios init`,
+#             the additions of mobile/src-tauri/Info.ios.plist merged in, the app signed through the App Store Connect
+#             API and uploaded to TestFlight. Each upload's build number is the run number.
+#
+# Secrets (Settings > Secrets and variables > Actions), all from App Store Connect > Users and Access > Integrations:
+#   APPLE_API_KEY_ID      the key's ID
+#   APPLE_API_ISSUER      the issuer ID shown above the keys
+#   APPLE_API_KEY_P8      the whole text of the downloaded AuthKey_<ID>.p8
+#   APPLE_TEAM_ID         the team ID (Membership details in the Apple Developer account)
+# The app's record (bundle ID com.dotany.app) must exist in App Store Connect before the first upload.
+name: iPhone
+
+on:
+  push:
+    branches: [mobile]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/iphone.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: '1.97.1'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  check:
+    name: Compile for iPhone
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target aarch64-apple-ios
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile/src-tauri
+      - name: Build (app and plugin, release)
+        run: cargo build --target aarch64-apple-ios --release --features tauri/custom-protocol
+
+  testflight:
+    name: Sign and upload to TestFlight
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Are the secrets set?
+        id: secrets
+        working-directory: .
+        run: |
+          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_DEVELOPMENT_TEAM" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The App Store Connect secrets are not set: nothing is signed or uploaded."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.set == 'true'
+      - name: Rust, XcodeGen and the Tauri CLI
+        if: steps.secrets.outputs.set == 'true'
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target aarch64-apple-ios
+          rustup default "$RUST_TOOLCHAIN"
+          brew install xcodegen
+          cargo install tauri-cli --version '^2' --locked
+      - name: The key, where Tauri and altool look for it
+        if: steps.secrets.outputs.set == 'true'
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          key=~/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Xcode project
+        if: steps.secrets.outputs.set == 'true'
+        run: |
+          cargo tauri ios init --ci
+          info=$(ls src-tauri/gen/apple/*_iOS/Info.plist | head -n 1)
+          python3 - "$info" src-tauri/Info.ios.plist <<'PY'
+          import plistlib, sys
+          target, extra = sys.argv[1], sys.argv[2]
+          with open(target, 'rb') as f: info = plistlib.load(f)
+          with open(extra, 'rb') as f: info.update(plistlib.load(f))
+          with open(target, 'wb') as f: plistlib.dump(info, f)
+          PY
+      - name: Build and sign
+        if: steps.secrets.outputs.set == 'true'
+        run: cargo tauri ios build --export-method app-store-connect --build-number ${{ github.run_number }}
+      - name: Upload to TestFlight
+        if: steps.secrets.outputs.set == 'true'
+        run: |
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -n 1)
+          xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"

@@ -1,0 +1,1815 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>DotAny · 书</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@400;600;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<style>
+/* the family's Chinese face, the same file the desktop tools carry */
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+/* ===== the family's variables ===== */
+:root {
+  --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
+  --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-blur: blur(22px) saturate(1.5);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+  --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+/* the reader's own background, picked in Aa: the family's day card, its night card, or paper. A mix declared on the root
+   keeps the root's colours, so every mix is made again here from the colours this phone now has */
+.phone.t-day {
+  color-scheme: light; --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413;
+  --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+}
+/* paper: the day card warmed with a little of the family's own orange; no colour from outside the family */
+.phone.t-paper {
+  color-scheme: light; --bg: color-mix(in srgb, var(--accent) 6%, #ECEBE7); --tool: color-mix(in srgb, var(--accent) 6%, #E2E0DA); --text: #151413;
+  --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+}
+.phone.t-night {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+.phone.t-day, .phone.t-paper, .phone.t-night {
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+}
+html, body { margin: 0; }
+body { background: var(--tool); color: var(--text); font-family: var(--font-text); transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+button { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes blink { 0%, 44% { opacity: 1; } 54%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fresh { from { opacity: .06; } }
+.still, .still * { transition: none !important; }
+/* finding, as Books' find draws it: every hit in the words' grey, the one you are on in orange */
+::highlight(find) { background: color-mix(in srgb, var(--text) 13%, transparent); }
+::highlight(find-now) { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+
+.seg { position: relative; flex: none; display: flex; padding: 3px; border-radius: 999px; background: var(--glass-hover); }
+.seg .pl { position: absolute; left: 0; top: 3px; bottom: 3px; width: 0; border-radius: 999px; background: var(--text); transition: transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); }
+.seg .sg { position: relative; z-index: 1; min-width: 38px; height: 24px; padding: 0 10px; display: flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 1; color: var(--body); white-space: nowrap; transition: color var(--t-2) var(--e-out); }
+.seg .sg[aria-pressed="true"] { color: var(--bg); }
+/* ===== the phone ===== */
+.phone {
+  --safe-t: 50px; --safe-b: 34px; --safe-x: 0px; --kbd-h: 336px;
+  /* the book's own words: Books' reading face and its steps (Aa changes them) */
+  --read-size: 19px; --read-lh: 1.85; --page-h: 600px;
+  --read-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+  --read-sans: var(--font-text);
+  --read-ink: color-mix(in srgb, var(--text) 92%, var(--bg));
+  position: relative; width: 390px; height: 844px; overflow: hidden; isolation: isolate; border-radius: 48px;
+  background: var(--bg); color: var(--text); box-shadow: 0 0 0 9px #000, var(--glass-shadow);
+  transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out);
+}
+/* on its side: two pages side by side */
+.phone.land { --safe-t: 8px; --safe-b: 21px; --safe-x: 59px; }
+.top, .dock, .player, .toc, .sheet, .sel-bar, .toast { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+/* ===== the book: a sheet the size of the screen. Going forward lays the next one on top; going back draws the top one away ===== */
+.reader { position: absolute; inset: 0; overflow: hidden; touch-action: none; -webkit-touch-callout: none; }
+.leaf { position: absolute; inset: 0; background: var(--bg); transition: background-color var(--t-2) var(--e-out); }
+.leaf.lift { box-shadow: 0 0 56px color-mix(in srgb, #000 12%, transparent); }
+.turn-ghost { pointer-events: none; }
+.clip { position: absolute; overflow: hidden; }
+.page { font-family: var(--read-serif); font-size: var(--read-size); line-height: var(--read-lh); color: var(--read-ink); text-align: justify; text-spacing-trim: normal; text-autospace: normal; line-break: strict; hanging-punctuation: allow-end; font-kerning: normal; column-fill: auto; overflow-wrap: anywhere; }
+.sans .page { font-family: var(--read-sans); }
+.page ::selection { background: var(--sel); }
+.page .ch { break-before: column; }
+.page p { margin: 0; text-indent: 2em; orphans: 2; widows: 2; }
+.page h2 { margin: .4em 0 1.1em; font-size: 1.55em; font-weight: 700; line-height: 1.35; text-align: left; text-indent: 0; text-wrap: balance; break-after: avoid; color: var(--text); }
+.page .by { text-align: right; text-indent: 0; }
+/* the cover is the book's first page, a picture as tall as the page */
+.page .cover { height: var(--page-h); display: flex; align-items: center; justify-content: center; }
+.page .cover img { display: block; box-shadow: 0 2px 18px color-mix(in srgb, #000 16%, transparent); }
+/* listening: the sentence being read wears the selection's grey; it moves on sentence by sentence */
+::highlight(listen) { background: var(--sel); }
+/* a real book's own parts, in the same reading style: a heading inside a chapter, preformatted lines, a picture of its own,
+   a picture the size of a letter among the words, a link to another place in the book */
+.page p.sub { text-indent: 0; font-weight: 700; break-after: avoid; }
+.page p.pre { white-space: pre-wrap; text-indent: 0; text-align: left; }
+.page p.pic { text-indent: 0; break-inside: avoid; }
+.page p.pic img { display: block; max-width: 100%; max-height: var(--page-h); width: auto; height: auto; margin: 0 auto; }
+.page p:not(.pic) img { max-height: 1em; width: auto; vertical-align: -.1em; }
+.page img { -webkit-user-drag: none; }
+.page a[data-go] { color: inherit; text-decoration: underline; text-decoration-color: var(--glass-edge); text-underline-offset: .2em; }
+/* the second sheet a turn shows: under the page going forward, over it going back; out of sight between turns */
+.leaf.main { z-index: 1; }
+.leaf.turn-ghost { z-index: 0; }
+.leaf.turn-ghost.over { z-index: 2; }
+.leaf.idle { opacity: 0; }
+/* the quiet line under the book: the chapter on the left, the page on the right (Books) */
+.foot { position: absolute; z-index: 2; left: 0; right: 0; bottom: var(--safe-b); display: flex; justify-content: space-between; gap: 24px; height: 44px; align-items: center; padding: 0 calc(var(--safe-x) + 24px); font-size: 12px; line-height: 1; color: var(--muted); pointer-events: none; font-variant-numeric: tabular-nums; transition: opacity var(--t-2) var(--e-out); }
+.foot-l { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.foot-r { flex: none; }
+.foot-r i, .clock i { font-style: normal; color: var(--muted); }
+.chrome .leaf:not(.turn-ghost) .foot, .listening .leaf:not(.turn-ghost) .foot { opacity: 0; }
+/* a bookmark hangs at the page's top right, where both reading apps put it; a tap on it takes it away */
+.ribbon { position: absolute; z-index: 2; top: calc(var(--safe-t) + 4px); right: calc(var(--safe-x) + 20px); color: var(--text); opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.ribbon svg.i { fill: currentColor; }
+.marked .ribbon { opacity: 1; transform: none; }
+/* pull the page down to put a bookmark in (微信读书): the words under it say what letting go will do */
+.pull { position: absolute; left: 0; right: 0; top: calc(var(--safe-t) + 8px); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; line-height: 1; color: var(--muted); }
+.pull svg.i { width: 14px; height: 14px; }
+.pull.ready { color: var(--text); }
+.pull.ready svg.i { fill: currentColor; }
+.pull span { animation: fade-in var(--t-2) var(--e-out); }
+
+/* comics: one page at a time, as large as the screen allows; two taps or two fingers bring it closer */
+.plate { position: absolute; transform-origin: 0 0; }
+.plate img { display: block; width: 100%; height: 100%; box-shadow: 0 1px 2px color-mix(in srgb, #000 12%, transparent), 0 2px 18px color-mix(in srgb, #000 10%, transparent); }
+.plate.ease { transition: transform var(--t-3) var(--e-out); }
+.comic .clip, .phone:not(.comic) .plate { display: none; }
+
+/* a selection: the family's grey, with the handles in the family's orange */
+.grip { position: absolute; z-index: 11; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.grip::after { content: ""; position: absolute; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.grip.a::after { top: -9px; }
+.grip.z::after { bottom: -9px; }
+.grip.live { display: none; pointer-events: auto; touch-action: none; cursor: grab; }
+.grip.live.on { display: block; }
+.grip.live::before { content: ""; position: absolute; left: -19px; width: 40px; height: 40px; }
+.grip.live.a::before { top: -34px; }
+.grip.live.z::before { bottom: -34px; }
+/* the family's bar over what is picked (PDF's .sel-bar): the one or two things you can do right now */
+.sel-bar { position: absolute; z-index: 13; left: 0; top: 0; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(var(--x, 0px), calc(var(--y, 0px) + 6px)) scale(.96); transform-origin: 50% 100%; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.sel-bar.below { transform-origin: 50% 0; transform: translate(var(--x, 0px), calc(var(--y, 0px) - 6px)) scale(.96); }
+.sel-bar.on { opacity: 1; pointer-events: auto; transform: translate(var(--x, 0px), var(--y, 0px)); }
+.sel-bar.jump { transition: none; }
+.sel-bar > * { animation: fade-in var(--t-2) var(--e-out); }
+.sel-bar .sep { height: 20px; margin: 0 4px; }
+
+/* ===== the controls a tap in the middle calls up, as the reading apps place them ===== */
+/* the top: the family's top-bar glass, edge to edge, behind the clock and the buttons; only while something lies under it */
+.veil { position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--safe-t) + 48px); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-bottom: 1px solid var(--glass-edge); opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.chrome .veil, .finding:not(.listing) .veil, .listing.under .veil { opacity: 1; }
+/* the list of what was found lies over the book, so the glass goes over the list */
+.listing .veil { z-index: 7; }
+/* the family's one top bar: back and the file's name on the left, this kind's own one or two buttons on the right.
+   While finding, the field takes it; it steps away while you read and comes back with a tap in the middle */
+.top { position: absolute; z-index: 10; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); top: calc(var(--safe-t) + 2px); height: 44px; display: grid; opacity: 0; pointer-events: none; transform: translateY(-8px); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.chrome .top, .finding .top, .is-refuse .top { opacity: 1; pointer-events: auto; transform: none; }
+.tlay { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.tlay.on { opacity: 1; pointer-events: auto; }
+.tlay .gap { flex: 1; }
+.top-l { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
+.fchip { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 13px; line-height: 1; transition: background-color var(--t-1) var(--e-out); }
+.fchip:active { background: var(--glass-hover); }
+.fchip .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
+.fchip svg.i { width: 14px; height: 14px; color: var(--muted); margin-left: -6px; }
+.top .fchip { flex: 0 1 auto; }
+.tb { position: relative; flex: none; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border-radius: 10px; color: var(--body); font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.tb:active { background: var(--glass-hover); transform: scale(.92); }
+.tb[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.tb.lab { padding: 0 12px 0 10px; }
+.tb.done { padding: 0 12px; font-weight: 500; color: var(--text); }
+.tb.kind { padding: 0 12px; }
+.tb.gone { display: none; }
+/* a step that cannot go further: the family's 34% */
+.tb:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
+.sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--glass-edge); }
+.top .fi { position: relative; flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding-left: 10px; color: var(--muted); }
+.top .fi input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; caret-color: var(--accent); }
+.top .fi input::placeholder { color: var(--muted); }
+.f-count { flex: none; padding: 0 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* the bottom: Books' dock (Video's bar): contents, the page, the bar with chapters and bookmarks on it, Aa */
+.dock { position: absolute; z-index: 10; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); bottom: var(--safe-b); height: 54px; box-sizing: border-box; padding: 6px; display: flex; align-items: center; gap: 2px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); opacity: 0; pointer-events: none; transform: translateY(10px); transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+.chrome:not(.grown) .dock { opacity: 1; pointer-events: auto; transform: none; }
+.grown .dock, .swapping .dock { transition: none; }
+.layers { position: relative; flex: 1; min-width: 0; height: 40px; display: grid; }
+.layer { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.layer.on { opacity: 1; pointer-events: auto; }
+.layer:not(.on) { position: absolute; inset: 0; }
+.clock { flex: none; min-width: 64px; height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; text-align: center; font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
+.bar { position: relative; flex: 1; min-width: 60px; height: 40px; margin: 0 10px; cursor: pointer; touch-action: none; }
+.bar::before { content: ""; position: absolute; left: 0; right: 0; top: 19px; height: 2px; border-radius: 1px; background: var(--glass-edge); }
+.bar-fill { position: absolute; left: 0; top: 19px; height: 2px; border-radius: 1px; background: var(--text); }
+.bar-now { position: absolute; top: 12px; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+.bar-tip { position: absolute; bottom: 100%; margin-bottom: 8px; padding: 4px 8px; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); pointer-events: none; opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.bar.drag .bar-tip { opacity: 1; }
+.bar-ticks { position: absolute; inset: 0; pointer-events: none; }
+.bar-ch { position: absolute; top: 16px; width: 1px; height: 8px; background: var(--glass-edge); }
+.bar-mark { position: absolute; top: 9px; width: 2px; height: 7px; margin-left: -1px; border-radius: 1px; background: var(--text); }
+
+/* listening: the system reads the book aloud; its controls are the family's bottom pill, above the dock when that is up */
+.player { position: absolute; z-index: 10; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); bottom: var(--safe-b); width: fit-content; margin: 0 auto; height: 54px; box-sizing: border-box; padding: 6px; display: flex; align-items: center; gap: 2px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); opacity: 0; pointer-events: none; transform: translateY(10px); transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+.listening .player { opacity: 1; pointer-events: auto; transform: none; }
+.listening.chrome .player { transform: translateY(-62px); }
+.grown .player { opacity: 0; pointer-events: none; transition: none; }
+.player .sep { margin: 0 8px; }
+
+/* contents and bookmarks: Books' panel from the left edge, its two pages under Slides' two tabs */
+.toc { position: absolute; z-index: 12; left: calc(var(--safe-x) + 8px); top: calc(var(--safe-t) + 4px); bottom: var(--safe-b); width: 264px; box-sizing: border-box; padding: 16px 8px 8px; display: flex; flex-direction: column; border-radius: 14px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); opacity: 0; pointer-events: none; transform: translateX(-16px); transition: opacity var(--t-2) var(--e-out), transform var(--t-3) var(--e-out); }
+.toc.on { opacity: 1; pointer-events: auto; transform: none; }
+.toc h3 { flex: none; margin: 0 8px 4px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.side-label { flex: none; display: block; margin: 0 8px 14px; font-size: 12px; line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc > .seg { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 4px 12px; }
+.toc > .seg .sg { min-width: 0; padding: 0 2px; }
+/* finding in the book starts at the head of the contents, where 微信读书 keeps it */
+.toc > .row-b { flex: none; margin: 0 0 8px; }
+.toc-list, .mark-list { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px; }
+.toc-list::-webkit-scrollbar, .mark-list::-webkit-scrollbar { display: none; }
+.show-marks .toc-list, .toc:not(.show-marks) .mark-list { display: none; }
+.show-marks .mark-list, .toc:not(.show-marks) .toc-list { animation: fade-in var(--t-2) var(--e-out); }
+.toc-pl { position: absolute; left: 0; right: 0; top: 0; border-radius: 7px; background: var(--text); transition: transform var(--t-3) var(--e-out), height var(--t-3) var(--e-out); }
+.toc-row { position: relative; z-index: 1; flex: none; box-sizing: border-box; width: 100%; min-height: 40px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 7px; font-size: 13px; line-height: 1.4; color: var(--body); transition: color var(--t-2) var(--e-out); }
+.toc-row[aria-current="true"] { color: var(--bg); }
+.fmt-x { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color var(--t-2) var(--e-out); }
+.toc-row[aria-current="true"] .fmt-x { color: color-mix(in srgb, var(--bg) 72%, var(--text)); }
+/* a bookmark: the contents' row in two lines, the words where it was put, then chapter and page; this page's is dark */
+.mark-row { position: relative; flex: none; display: flex; align-items: center; border-radius: 7px; transition: background-color var(--t-1) var(--e-out); -webkit-touch-callout: none; user-select: none; }
+.mark-row:active { background: var(--glass-hover); }
+.mark-row[aria-current] { background: var(--text); }
+.mark-row[aria-current] .mark-t { color: var(--bg); }
+.mark-row[aria-current] .mark-s { color: color-mix(in srgb, var(--bg) 72%, var(--text)); }
+.mark-row.on { box-shadow: inset 0 0 0 2px var(--text); }
+.mark-go { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 8px 12px; text-align: left; }
+.mark-t { font-family: var(--read-serif); font-size: 13px; line-height: 1.4; color: var(--body); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sans .mark-t { font-family: var(--read-sans); }
+.mark-s { display: flex; gap: 8px; font-size: 12px; line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mark-ch { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mark-p { flex: none; margin-left: auto; }
+.mark-none { margin: 4px 8px 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+/* sheets: the glass grows out of what opened it (up out of the dock or the player, down out of the top) and shrinks back into it */
+.sheet { position: absolute; z-index: 12; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); bottom: var(--safe-b); box-sizing: border-box; padding: 18px 16px 12px; border-radius: 14px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); overflow: hidden; opacity: 0; pointer-events: none; }
+.sheet.on { opacity: 1; pointer-events: auto; }
+.sheet.top-s { bottom: auto; top: calc(var(--safe-t) + 2px); }
+.grown-top .top { opacity: 0; pointer-events: none; }
+.swapping .top { transition: none; }
+/* the file's card, grown down out of its name: the name to rename, one quiet line, and what can be done with the file */
+.fs-name { display: flex; align-items: center; gap: 10px; margin: 0 4px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
+.fs-name span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fs-name .field { flex: 1; min-width: 0; height: 40px; margin: 0; }
+.fs-name .field .ext { margin-left: 0; }
+.fs-state { margin: 6px 4px 14px; font-size: 12px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.field { position: relative; display: flex; align-items: center; height: 46px; margin-bottom: 16px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1; cursor: text; }
+.field::before, .field::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--glass-edge); }
+.field::after { background: var(--text); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--t-3) var(--e-out); }
+.field:focus-within::after { transform: scaleX(1); }
+.field input { box-sizing: border-box; flex: 0 1 auto; min-width: 3px; max-width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); }
+.field .ext { flex: none; color: var(--muted); font-weight: 400; }
+.field-in { position: relative; flex: 0 1 auto; min-width: 3px; height: 100%; }
+.rows { display: grid; gap: 2px; }
+.row-b { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); transition: background-color var(--t-1) var(--e-out); }
+.row-b svg.i { color: var(--muted); }
+.row-b:active { background: var(--glass-hover); }
+.row-b .ck { margin-left: auto; color: var(--text); opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.row-b[aria-checked="true"] .ck { opacity: 1; }
+.rows .rule { height: 1px; margin: 4px 10px; background: var(--glass-edge); }
+/* a card with a title and rows down it (Video's speed card) */
+.sheet.list { padding: 14px 20px 18px; }
+.list-t { margin: 0 0 10px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.sheet.list .rows { margin: 0 -10px; }
+.sheet.speed { left: 0; right: 0; width: 264px; margin: 0 auto; }
+.fmts { position: relative; display: grid; gap: 2px; margin: 0 -10px; }
+.fmt-pl { position: absolute; left: 0; right: 0; top: 0; height: 40px; border-radius: 7px; background: var(--text); transition: transform var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); }
+.fmt { position: relative; z-index: 1; display: grid; grid-template-rows: 40px; }
+.fmt-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px; font-size: 13px; line-height: 1; color: var(--body); transition: color var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] .fmt-h { color: var(--bg); font-weight: 500; }
+/* Aa: Books' steps, one row each, run down the card; nothing is lit, the chosen face and paper carry a tick */
+.step { height: 40px; display: flex; align-items: center; gap: 2px; padding-left: 10px; font-size: 13px; line-height: 1; color: var(--text); }
+.step > span:first-child { flex: 1; }
+.step-v { min-width: 48px; text-align: center; font-size: 12px; color: var(--muted); }
+.row-b .face { font-size: 13px; }
+.row-b .face.serif { font-family: var(--read-serif); }
+.sw { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+
+/* finding in the book: the field takes the top; what it finds runs down the screen under it, a line of words each */
+.results { position: absolute; z-index: 6; inset: 0; overflow: auto; scrollbar-width: none; box-sizing: border-box; padding: calc(var(--safe-t) + 52px) calc(var(--safe-x) + 12px) calc(var(--kbd-h) + 24px); background: var(--bg); opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.results::-webkit-scrollbar { display: none; }
+.listing .results { opacity: 1; pointer-events: auto; }
+.hit { box-sizing: border-box; width: 100%; display: grid; gap: 4px; padding: 12px 8px; border-top: 1px solid var(--glass-edge); transition: background-color var(--t-1) var(--e-out); }
+.hit:active { background: var(--glass-hover); }
+.hit .mark-s { display: flex; }
+.hit .mark-t { -webkit-line-clamp: 3; }
+.hit .mark-t b { font-weight: 400; color: var(--text); background: color-mix(in srgb, var(--text) 13%, transparent); border-radius: 2px; }
+.res-none { margin: 4px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+/* a book that is locked: there is nothing to show but why */
+.refuse { display: none; position: absolute; inset: 0; box-sizing: border-box; padding: 0 32px; flex-direction: column; justify-content: center; align-items: flex-start; }
+.is-refuse .refuse { display: flex; animation: fade-in var(--t-3) var(--e-out); }
+.refuse p { margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: var(--body); text-wrap: pretty; }
+.is-refuse .reader { display: none; }
+
+.btn { flex: none; height: 40px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 7px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--text); white-space: nowrap; transition: background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.btn:active { transform: scale(.96); }
+.btn.soft { background: var(--glass-hover); }
+
+.btn.primary { background: var(--text); color: var(--bg); }
+
+/* under the top bar, so it never covers the name */
+.toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 64px); max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* the page is the phone, held the way the real screen is; the system keeps it inside its bars and above its keyboard */
+html:has(body.live), body.live { height: 100%; overflow: hidden; }
+body.live { background: var(--bg); }
+body.live .frames { display: block; height: 100%; padding: 0; }
+body.live .phone { --safe-t: 0px; --safe-b: 8px; --safe-x: 0px; --kbd-h: 0px; zoom: 1; width: 100%; max-width: 430px; height: 100%; margin: 0 auto; border-radius: 0; box-shadow: none; }
+body.live .phone.land { max-width: none; }
+/* the inkfall field */
+.is-inkfall > input { position: relative; z-index: 1; color: transparent !important; caret-color: transparent !important; }
+.is-inkfall > input::selection { color: transparent; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.inkfall-layer, .inkfall-caret { display: none; }
+.is-inkfall > .inkfall-layer { display: block; position: absolute; z-index: 0; overflow: hidden; white-space: pre; pointer-events: none; }
+.is-inkfall > .inkfall-layer > span { display: inline-block; white-space: pre; will-change: transform; }
+.is-inkfall > .inkfall-caret { display: block; position: absolute; left: 0; top: 0; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; will-change: transform; }
+.is-inkfall > .inkfall-caret.on { opacity: 1; }
+.is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite; }
+.inkfall-fresh { position: relative; animation: fresh 240ms var(--e-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite !important; }
+}
+/* the top bar is larger than the tool rows: the name at 17, its buttons at 20, the back arrow at 22 because its narrow stroke reads lighter; the name sits right after the back button and both pressed blocks keep even sides */
+:is(.top, .vtop) .fchip { padding: 0 8px; font-size: 17px; }
+:is(.top, .vtop) .fchip svg.i { margin-left: -4px; }
+:is(.top, .vtop) .tb svg.i { width: 20px; height: 20px; }
+:is(.top, .vtop) .tb:has(+ .fchip) { margin-right: -2px; }
+:is(.top, .vtop) .tb:has(+ .fchip) svg.i { width: 22px; height: 22px; }
+/* 20 in a 40 box sits 10 in, 22 sits 9 in: one pixel less on the right puts the icons on both sides 17 from the edge */
+.top { right: calc(var(--safe-x) + 7px); }
+</style>
+</head>
+<body class="live">
+<section class="frames" id="frames"></section>
+<script src="../lib/app.js"></script>
+<script>
+// 落墨 Inkfall: the family's typing feel for text fields, kept apart from the page's own names
+window.Inkfall = (() => {
+// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
+
+const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
+const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
+const REST = 520;    // ms: still this long before the caret starts to blink
+const FRESH = 240;   // ms: how long a typed letter takes to settle
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
+function glideStep(cur, target, dt) {
+  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
+  let moving = false;
+  for (const key of Object.keys(target)) {
+    const v = cur[key] + (target[key] - cur[key]) * k;
+    if (Math.abs(target[key] - v) > 0.3) moving = true;
+    next[key] = v;
+  }
+  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
+}
+
+// a jump to another line or far along one lands at once: the glide is for writing and stepping
+const farJump = (cur, target, lineH) =>
+  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
+
+// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
+function changeOf(before, after) {
+  let s = 0;
+  const n = Math.min(before.length, after.length);
+  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
+  let e = 0;
+  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
+  return { from: s, oldTo: before.length - e, newTo: after.length - e };
+}
+
+// what typing added, or null
+function insertedRange(before, after) {
+  if (after.length <= before.length) return null;
+  const c = changeOf(before, after);
+  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
+}
+
+// a settling range carried across a later edit; null once the edit eats into it
+function mapRange(r, c) {
+  const d = (c.newTo - c.from) - (c.oldTo - c.from);
+  if (r.to <= c.from) return r;
+  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
+  return null;
+}
+
+// 落墨 Inkfall for native <input> fields — framework-free.
+// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
+// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
+// again, so a value changed from code while unfocused is never shown stale.
+//
+// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
+//    or:   inkfall(inputElement);                                                       // one field
+// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
+// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
+// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
+// root (Books' top bar) would otherwise go round forever
+const recolors = new Set();
+let shade = '';
+const recolorAll = () => {
+  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
+  if (s === shade) return;
+  shade = s; recolors.forEach((f) => f());
+};
+new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
+
+function inkfall(input) {
+  if (input._inkfall) return input._inkfall;
+  const wrap = input.parentElement;
+  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
+  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
+  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
+  ink.appendChild(tx); wrap.append(ink, caret);
+
+  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
+
+  function place() {
+    const cs = getComputedStyle(input);
+    for (const k of COPY) ink.style[k] = cs[k];
+    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
+    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
+  }
+  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
+  function draw() {
+    const now = performance.now();
+    fresh = fresh.filter(f => now - f.t < FRESH);
+    tx.textContent = '';
+    let at = 0;
+    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
+      if (f.from < at) continue;
+      if (f.from > at) tx.append(value.slice(at, f.from));
+      const s = document.createElement('span');
+      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
+      tx.appendChild(s); at = f.to;
+    }
+    if (at < value.length) tx.append(value.slice(at));
+    clearTimeout(settle);
+    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
+  }
+  function target() {
+    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
+    let off = input.selectionStart ?? value.length, x = 0, node;
+    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    while ((node = walker.nextNode())) {
+      if (off <= node.length) {
+        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
+        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
+        break;
+      }
+      off -= node.length;
+    }
+    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
+    const h = Math.min(box.h, box.fs * 1.25);
+    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
+  }
+  function frame(now) {
+    raf = 0;
+    if (!wrap.classList.contains('is-inkfall')) return;
+    const dt = Math.min(64, now - last); last = now;
+    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
+    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
+    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
+    const t = target();
+    caret.classList.toggle('on', !!t);
+    if (t) {
+      const was = cur;
+      let moving = false;
+      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
+      else ({ pos: cur, moving } = glideStep(cur, t, dt));
+      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
+      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
+      caret.style.height = cur.h + 'px';
+      caret.classList.toggle('is-blink', now - movedAt > REST);
+    } else cur = null;
+    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
+  }
+  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+
+  input.addEventListener('input', (e) => {
+    const c = changeOf(value, input.value);
+    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
+    // typed letters settle in; pastes, deletions and text still being composed do not
+    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
+      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
+    }
+    value = input.value; draw(); kick();
+  });
+  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
+  input.addEventListener('compositionend', () => {
+    const from = compFrom; compFrom = -1;
+    setTimeout(() => {
+      value = input.value;
+      const to = input.selectionStart;
+      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
+      draw(); kick();
+    }, 0);
+  });
+  input.addEventListener('keydown', kick);
+  input.addEventListener('pointerdown', kick);
+  input.addEventListener('focus', on);
+  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
+  function on() {
+    if (input.readOnly || input.disabled) return;
+    value = input.value; fresh = []; sig = ''; cur = null;
+    color();
+    place(); draw();
+    wrap.classList.add('is-inkfall');
+    kick();
+  }
+  // the field's own color, read while it is still showing it, where any transition will land
+  function color() {
+    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
+    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
+    ink.style.color = getComputedStyle(input).color;
+    input.style.transition = tr;
+    if (was) wrap.classList.add('is-inkfall');
+  }
+  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
+  input._inkfall = on;
+  if (document.activeElement === input) on();
+  return on;
+}
+
+// attach lazily to every matching text field the first time it is focused, including ones added later
+function inkfallAuto(selector = 'input') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
+  });
+}
+
+return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
+})();
+</script>
+<script type="module">
+// The reading page: one book on the whole screen, read the way the phone's reading apps read one. EPUB, FB2 and MOBI are
+// laid out as Books' paged columns; CBZ is shown a picture at a time.
+// LIMIT: DJVU is not read here (the app carries no decoder for it); it says 暂不支持该文件格式。 and back works.
+// LIMIT: listening (听书) uses the engine's speechSynthesis and is shown only when the engine has a voice for the book's language; Android's WebView usually has none, so the headphones and 朗读 are hidden there.
+// LIMIT: nothing is written into the book: the place, bookmarks, type and paper are kept on the phone (localStorage), per file.
+// LIMIT: the book's own CSS is dropped for the reading style here, so its alignment, colours, fonts, tables and floats are not kept.
+// LIMIT: footnotes are links to where the note is in the book, not a pop-up over the page; MOBI's own links (filepos) are plain words.
+// LIMIT: the whole book is laid out at once, so a very long one (millions of letters) takes seconds to open and to set again after a change in Aa.
+// LIMIT: a picture inside a paragraph that is not letter-sized is set as a picture of its own, between the words before and after it.
+import { readEpub, readFb2, readMobi, readCbz, Refused } from '../lib/books/readers.js';
+
+const { inkfall } = window.Inkfall;
+const D = window.DotAny;
+// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything
+const playTik = (() => {
+  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
+  let ctx = null, lastAt = -1;
+  return () => {
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
+      lastAt = ctx.currentTime;
+      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
+      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
+    } catch { /* no sound is always acceptable */ }
+  };
+})();
+// the sound and, on the phone, a light tap of the motor with it
+const tik = () => { playTik(); D.haptic(); };
+const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
+// Lucide (ISC), 18px, stroke 1.75
+const ICON = {
+  back: icon(p('m15 18-6-6 6-6')),
+  share: icon(p('M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8')),
+  search: icon(p('m21 21-4.34-4.34') + '<circle cx="11" cy="11" r="8"/>'),
+  toc: icon(p('M16 5H3', 'M16 12H3', 'M16 19H3', 'M21 5h.01', 'M21 12h.01', 'M21 19h.01')),
+  aa: icon(p('m15 16 2.536-7.328a1.02 1.02 1 0 1 1.928 0L22 16', 'M15.697 14h5.606', 'm2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16', 'M3.304 13h6.392')),
+  aDown: icon(p('m14 12 4 4 4-4', 'M18 16V7', 'm2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16', 'M3.304 13h6.392')),
+  aUp: icon(p('m14 11 4-4 4 4', 'M18 16V7', 'm2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16', 'M3.304 13h6.392')),
+  minus: icon(p('M5 12h14')),
+  plus: icon(p('M5 12h14', 'M12 5v14')),
+  check: icon(p('M20 6 9 17l-5-5')),
+  headphones: icon(p('M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3')),
+  bookmark: icon(p('M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z')),
+  play: icon(p('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z')),
+  pause: icon('<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>'),
+  skipBack: icon(p('M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z', 'M3 20V4')),
+  skipFwd: icon(p('M21 4v16', 'M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z')),
+  gauge: icon(p('m12 14 4-4', 'M3.34 19a10 10 0 1 1 17.32 0')),
+  x: icon(p('M18 6 6 18', 'm6 6 12 12')),
+  up: icon(p('m18 15-6-6-6 6')),
+  down: icon(p('m6 9 6 6 6-6')),
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const root = document.documentElement;
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* a convenience only */ } } };
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// a light tap back on a long press
+const buzz = () => D.haptic();
+
+// Books' steps: five sizes, three line spacings, two faces
+const SIZES = [15, 17, 19, 22, 25], SIZE_N = ['极小', '较小', '适中', '较大', '极大'];
+const LHS = [1.6, 1.85, 2.1], LH_N = ['紧凑', '适中', '舒展'];
+const RATES = [0.5, 1, 1.25, 1.5, 2];
+const GAP = 72; // Books' gap between two columns
+const LONG = 450; // ms: a press held this long without moving is a long press
+
+const NEW = {
+  listen: '听书', speed: '语速', rate: (v) => `${v} 倍`, speak: '朗读',
+  day: '日间', paper: '纸色', night: '夜间',
+  pullAdd: '下拉添加书签', letAdd: '松开添加书签', pullDel: '下拉移除书签', letDel: '松开移除书签',
+  noMarks: '暂无书签。轻点右上角书签图标，或下拉页面即可添加。',
+  readTo: (n, pc) => `第 ${n} 页 · ${pc}%`,
+  fileLine: (fmt, pc, folder) => `${fmt} · ${pc == null ? '' : `已读 ${pc}% · `}${folder}`,
+  send: '分享…', prevS: '上一句', nextS: '下一句', noHit: '无匹配结果',
+};
+// a line that names a chapter: 第三回, 第十二章, 序, Chapter IV …
+const CHAPTER = /^(第\s*[0-9一二三四五六七八九十百千万萬零〇两兩]+\s*[章节節回卷集部篇]|序[章言]?$|楔子|引子|前言|后记|後記|尾声|尾聲|chapter\s+[\divxlc]+\b)/i;
+const LOCKED = '该电子书受数字版权管理（DRM）保护，无法在此打开。', NO_FORMAT = '暂不支持该文件格式。';
+
+// what is kept on this phone for each book: where it was left, its bookmarks, its paper. Type is one choice for every book
+const keyOf = (path) => 'dotany.books.' + path;
+const stateOf = (path) => { try { return JSON.parse(store.get(keyOf(path)) || '{}') || {}; } catch { return {}; } };
+const TYPE_KEY = 'dotany.books.type';
+const stem = (f) => f.replace(/\.[^.]+$/, '');
+const folderOf = (path) => (/[\\/]Inbox[\\/]/.test(path) ? '下载' : 'DotAny');
+
+// ---- a chapter of clean HTML set as the page's own blocks: headings (h2), paragraphs (p), pictures (p.pic). Containers
+//      melt away, so every block is one run of words whose letters can be counted, the way bookmarks and finding need ----
+const INLINE = new Set('em i strong b u s sub sup span a ruby rt rp code cite small br img'.split(' '));
+const SAME = new Set('em i strong b u s sub sup ruby rt rp'.split(' '));
+const LEAF = new Set('p li dt dd figcaption caption'.split(' '));
+function flatten(html, sizes) {
+  const src = document.createElement('template');
+  src.innerHTML = html; // a template's pictures do not load and nothing in it runs
+  const out = el('section', 'ch');
+  const ids = []; // [id, block, letter]
+  let cur = null, stack = [], pending = [], fresh = false;
+  const sink = () => stack[stack.length - 1] || cur;
+  function end() {
+    if (!cur) return;
+    const empty = !cur.textContent.trim();
+    if (empty && !cur.querySelector('img')) {
+      for (let i = ids.length - 1; i >= 0; i--) if (ids[i][1] === cur) { pending.push(ids[i][0]); ids.splice(i, 1); }
+      cur.remove();
+    } else if (empty) cur.classList.add('pic');
+    cur = null; stack = [];
+  }
+  function begin(tag, cls) {
+    end();
+    cur = document.createElement(tag); if (cls) cur.className = cls;
+    out.appendChild(cur); stack = []; fresh = true;
+    pending.forEach((id) => ids.push([id, cur, 0])); pending = [];
+  }
+  const mark = (id) => { if (!id) return; if (cur) ids.push([id, cur, cur.textContent.length]); else pending.push(id); };
+  function text(t) {
+    if (!cur) { if (!t.trim()) return; begin('p'); }
+    // the reading style indents every paragraph itself; spaces a book types at the start would indent it twice
+    if (fresh) { t = t.replace(/^[\s　]+/, ''); if (!t) return; fresh = false; }
+    sink().append(t);
+  }
+  function image(n) {
+    const s = sizes.get(n.getAttribute('src'));
+    if (!s) return;
+    const img = document.createElement('img');
+    img.src = n.getAttribute('src'); img.alt = n.getAttribute('alt') || ''; img.width = s.w; img.height = s.h; img.draggable = false;
+    // a picture the size of a letter stays among the words; any other is a picture of its own
+    if (s.w <= 48 && s.h <= 48) { if (!cur) begin('p'); fresh = false; sink().appendChild(img); return; }
+    begin('p', 'pic'); cur.appendChild(img); end();
+  }
+  function walk(node) {
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) { text(n.data); continue; }
+      if (n.nodeType !== 1) continue;
+      const t = n.localName, id = n.getAttribute('id');
+      if (t === 'img') { mark(id); image(n); continue; }
+      if (t === 'br') { if (cur && !fresh) sink().appendChild(document.createElement('br')); continue; }
+      if (t === 'hr') { end(); continue; }
+      if (INLINE.has(t)) {
+        if (!cur && !n.textContent.trim() && !n.querySelector('img')) { mark(id); continue; }
+        if (!cur) begin('p');
+        mark(id);
+        let w;
+        if (t === 'a' && n.dataset.go) { w = document.createElement('a'); w.dataset.go = n.dataset.go; }
+        else w = document.createElement(SAME.has(t) ? t : 'span');
+        sink().appendChild(w); stack.push(w);
+        walk(n);
+        const i = stack.indexOf(w); if (i >= 0) stack.length = i;
+        continue;
+      }
+      end();
+      if (/^h[12]$/.test(t)) begin('h2');
+      else if (/^h[3-6]$/.test(t)) begin('p', 'sub');
+      else if (t === 'pre') begin('p', 'pre');
+      else if (LEAF.has(t)) begin('p');
+      else if (t === 'tr') {
+        // a table's row reads as one line, its cells apart
+        begin('p'); mark(id);
+        [...n.children].forEach((c, i) => { if (i && cur) sink().append('　'); walk(c); });
+        end(); continue;
+      }
+      mark(id);
+      walk(n);
+      end();
+    }
+  }
+  walk(src.content);
+  end();
+  return { section: out, ids, pending };
+}
+
+// ---- the phone: the reader and everything over it ----
+function makePhone(land0) {
+  const phone = el('div', 'phone still' + (land0 ? ' land' : ''));
+  phone.innerHTML = `
+    <div class="reader">
+      <div class="pull" aria-hidden="true">${ICON.bookmark}<span></span></div>
+      <div class="leaf turn-ghost idle" aria-hidden="true">
+        <div class="clip"><article class="page"></article></div>
+        <div class="plate"></div>
+        <i class="ribbon">${ICON.bookmark}</i>
+        <div class="foot"><span class="foot-l"></span><span class="foot-r"></span></div>
+      </div>
+      <div class="leaf main">
+        <div class="clip"><article class="page"></article></div>
+        <div class="plate"></div>
+        <i class="ribbon" aria-hidden="true">${ICON.bookmark}</i>
+        <div class="foot"><span class="foot-l"></span><span class="foot-r"></span></div>
+      </div>
+    </div>
+    <div class="results" role="list"></div>
+    <section class="refuse"><p></p></section>
+    <div class="veil"></div>
+    <div class="dock"><div class="layers"></div></div>
+    <div class="player" role="toolbar" aria-label="${NEW.listen}"></div>
+    <div class="toast" role="status"></div>`;
+  const $ = (s) => phone.querySelector(s);
+  const reader = $('.reader'), leaf = $('.leaf.main'), clip = leaf.querySelector('.clip'), page = leaf.querySelector('.page'), plate = leaf.querySelector('.plate'), pull = $('.pull');
+  const ghost = $('.turn-ghost'), gClip = ghost.querySelector('.clip'), gPlate = ghost.querySelector('.plate');
+  let gPage = ghost.querySelector('.page'), ghostKey = '', ghostCol = 0, secCol = [];
+  const footL = leaf.querySelector('.foot-l'), footR = leaf.querySelector('.foot-r'), toastEl = $('.toast'), dock = $('.dock'), layers = $('.layers'), player = $('.player');
+  const cssPx = (n) => parseFloat(getComputedStyle(phone).getPropertyValue(n)) || 0;
+  const dims = () => ({ w: phone.clientWidth, h: phone.clientHeight });
+  let kind = 'text', view = 'book';           // what is open: a text book or a comic; the book, or a file that cannot be shown
+  let book = null, state = {};                // the book as read from the file; what this phone keeps for it
+  let blocks = [], texts = [], idPos = new Map(), toc = [], tocPos = [], tickAt = [];
+  let at = 0, cols = 1, col = 342, step = 0, nCols = 1, screens = 1, starts = [], lineH = 35, laid = { w: 0, h: 0 };
+  let sizeI = 2, lhI = 1, sans = false, theme = null;
+  let marks = [], cAt = 0, cMarks = [];        // bookmarks: in a book by the words where they were put; in a comic by page
+  let pages = [], pageSize = [];
+  const nPages = () => pages.length;
+
+  // ---- laying the book out: Books' columns, one to a screen standing up, two lying down ----
+  function layout(keep = true) {
+    if (kind !== 'text' || view !== 'book') { if (kind === 'comic') layoutPlate(); return; }
+    endTurn();
+    const anchor = keep && step ? anchorAt(at) : null;
+    const { w, h } = dims(), st = cssPx('--safe-t'), sb = cssPx('--safe-b'), sx = cssPx('--safe-x');
+    laid = { w, h };
+    cols = w > h ? 2 : 1;
+    const side = Math.max(24, sx);
+    col = Math.floor((w - 2 * side - (cols - 1) * GAP) / cols);
+    phone.style.setProperty('--read-size', SIZES[sizeI] + 'px');
+    phone.style.setProperty('--read-lh', LHS[lhI]);
+    lineH = SIZES[sizeI] * LHS[lhI];
+    const top = st + 24, avail = h - top - sb - 44, height = Math.max(lineH * 3, Math.floor(avail / lineH) * lineH);
+    const cw = cols * col + (cols - 1) * GAP;
+    for (const [c, pg] of [[clip, page], [gClip, gPage]]) {
+      Object.assign(c.style, { left: side + 'px', top: top + 'px', width: cw + 'px', height: height + 'px' });
+      Object.assign(pg.style, { width: cw + 'px', height: height + 'px', columnWidth: col + 'px', columnGap: GAP + 'px' });
+    }
+    phone.style.setProperty('--page-h', height + 'px');
+    // the cover fills the page as far as its own shape allows
+    for (const pg of [page, gPage]) pg.querySelectorAll('.cover img').forEach((im) => {
+      const k = Math.min(col / im.width, height / im.height);
+      im.style.width = Math.floor(im.width * k) + 'px'; im.style.height = Math.floor(im.height * k) + 'px';
+    });
+    step = cw + GAP;
+    nCols = Math.max(1, Math.round((page.scrollWidth + GAP) / (col + GAP)));
+    screens = Math.ceil(nCols / cols);
+    starts = tocPos.map((q) => screenOfPos(q.p, q.o));
+    // the column each chapter starts in; the copy a turn shows is made again for the new type when it is next needed
+    secCol = [...page.children].map((x) => { const r = x.getClientRects()[0]; return r ? colOfRect(r) : 0; });
+    ghostKey = ''; gPage.replaceChildren();
+    marks.forEach((m) => { m.s = screenOfPos(m.p, m.o); });
+    if (anchor) at = anchor.p < 0 ? 0 : screenOfPos(anchor.p, anchor.o);
+    at = clamp(at, 0, screens - 1);
+    if (hits.length) hits.forEach((x) => { x.s = null; });
+    place();
+  }
+  // which column a box falls in, from where it sits against the page's own left edge
+  const colOfRect = (r) => Math.floor((r.left - page.getBoundingClientRect().left + 2) / (col + GAP));
+  // a place in the words: block and letter
+  function posNode(pi, o) {
+    const w = document.createTreeWalker(blocks[pi], NodeFilter.SHOW_TEXT);
+    for (let t; (t = w.nextNode());) { if (o < t.length) return { node: t, off: o }; o -= t.length; }
+    return null;
+  }
+  const charRect = (pi, o) => { const q = posNode(pi, o); if (!q) return null; const r = document.createRange(); r.setStart(q.node, q.off); r.setEnd(q.node, q.off + 1); return r.getClientRects()[0] || r.getBoundingClientRect(); };
+  // a picture has no letters: its own box says where it is
+  const posRect = (pi, o) => charRect(pi, o) || (blocks[pi] && (blocks[pi].getClientRects()[0] || blocks[pi].getBoundingClientRect()));
+  const screenOfPos = (pi, o) => { const r = posRect(pi, o); return r ? Math.floor(colOfRect(r) / cols) : 0; };
+  // the first letter on a screen, so the same words stay in front of you when the type changes. The blocks run in order
+  // through the columns, so the first one that reaches this screen is found by halving
+  function anchorAt(s) {
+    if (s === 0 || !blocks.length) return { p: -1, o: 0 };
+    const c0 = s * cols;
+    const lastCol = (i) => { const rs = blocks[i].getClientRects(); return rs.length ? colOfRect(rs[rs.length - 1]) : -1; };
+    let lo = 0, hi = blocks.length - 1, i = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (lastCol(m) >= c0) { i = m; hi = m - 1; } else lo = m + 1; }
+    if (i < 0) return { p: blocks.length - 1, o: 0 };
+    const rs = blocks[i].getClientRects();
+    if (!rs.length || colOfRect(rs[0]) >= c0 || !texts[i].length) return { p: i, o: 0 };
+    let a = 0, z = texts[i].length - 1;
+    while (a < z) { const m = (a + z) >> 1; const r = charRect(i, m); if (r && colOfRect(r) >= c0) z = m; else a = m + 1; }
+    return { p: i, o: a };
+  }
+  const chapterAt = (s) => { let c = -1; starts.forEach((x, i) => { if (x <= s) c = i; }); return c; };
+  const chapterName = (s) => { const c = chapterAt(s); return c < 0 ? titleOf() : toc[c].title; };
+  const pageNo = () => kind === 'text' ? at * cols + 1 : cAt + 1;
+  const pageCount = () => kind === 'text' ? nCols : nPages();
+  const pct = () => Math.round((kind === 'text' ? at / Math.max(1, screens - 1) : cAt / Math.max(1, nPages() - 1)) * 100);
+  const isMarked = () => kind === 'text' ? marks.some((m) => m.s === at) : cMarks.includes(cAt);
+
+  // ---- comics: the page as large as the screen allows ----
+  let fit = { x: 0, y: 0, w: 0, h: 0 }, Z = 1, tx = 0, ty = 0;
+  function layoutPlate() {
+    const { w, h } = dims(), st = cssPx('--safe-t'), sb = cssPx('--safe-b'), sx = cssPx('--safe-x');
+    laid = { w, h };
+    const ps = pageSize[cAt] || { w: 600, h: 900 };
+    const aw = w - 2 * Math.max(8, sx), top = st + 24, ah = h - top - sb - 44;
+    const s = Math.min(aw / ps.w, ah / ps.h);
+    fit = { w: ps.w * s, h: ps.h * s, x: (w - ps.w * s) / 2, y: top + (ah - ps.h * s) / 2 };
+    Object.assign(plate.style, { left: fit.x + 'px', top: fit.y + 'px', width: fit.w + 'px', height: fit.h + 'px' });
+    setZoom(1, 0, 0, false);
+  }
+  function setZoom(z, x, y, ease) {
+    const { w, h } = dims();
+    Z = z;
+    const pw = fit.w * z, ph = fit.h * z;
+    tx = pw <= w ? (w - pw) / 2 - fit.x : clamp(x, w - pw - fit.x, -fit.x);
+    ty = ph <= h ? (h - ph) / 2 - fit.y : clamp(y, h - ph - fit.y, -fit.y);
+    if (z === 1) { tx = 0; ty = 0; }
+    plate.classList.toggle('ease', !!ease && !reduce);
+    plate.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+  }
+  // zoom about a point on the screen, which stays under the finger
+  function zoomAt(z, px, py, ease) {
+    const ux = (px - fit.x - tx) / Z, uy = (py - fit.y - ty) / Z;
+    setZoom(z, px - fit.x - ux * z, py - fit.y - uy * z, ease);
+  }
+  // a comic page's own size, known once its picture has loaded; the pages either side are loaded ahead
+  function sizeOf(i) {
+    if (i < 0 || i >= nPages() || pageSize[i] !== undefined) return;
+    pageSize[i] = null;
+    const im = new Image();
+    im.onload = () => { pageSize[i] = { w: im.naturalWidth || 600, h: im.naturalHeight || 900 }; if (i === cAt && kind === 'comic') layoutPlate(); };
+    im.onerror = () => { pageSize[i] = { w: 600, h: 900 }; };
+    im.src = pages[i];
+  }
+
+  // ---- putting the page in front: the words' place, the line under the book, the ribbon, the bar ----
+  function place() {
+    if (kind === 'text') page.style.transform = `translateX(${-at * step}px)`;
+    else {
+      plate.innerHTML = `<img src="${esc(pages[cAt])}" alt="第 ${cAt + 1} 页" draggable="false">`;
+      [cAt, cAt + 1, cAt - 1, cAt + 2].forEach(sizeOf);
+      layoutPlate();
+    }
+    footL.textContent = kind === 'text' ? chapterName(at) : titleOf();
+    footR.innerHTML = `${pageNo()}<i> / ${pageCount()}</i>`;
+    leaf.classList.toggle('marked', isMarked());
+    syncChrome();
+  }
+
+  // ---- turning: going forward lays the next sheet on top, going back draws the top one away; the screen never goes blank.
+  //      The sheet under or over holds a copy of only the chapter or two on this screen: every chapter starts a column of its
+  //      own, so the copy lays out exactly as the book does. It is made again only when a turn leaves those chapters ----
+  let turning = null;
+  const endTurn = () => { if (turning) turning(); };
+  function syncGhost() {
+    if (kind === 'text') {
+      const c0 = at * cols, c1 = c0 + cols - 1, secs = [...page.children];
+      const on = secs.filter((_, i) => secCol[i] <= c1 && (i + 1 >= secs.length || secCol[i + 1] > c0));
+      const key = on.map((x) => secs.indexOf(x)).join(' ');
+      if (key !== ghostKey) {
+        const g = page.cloneNode(false);
+        g.append(...on.map((x) => x.cloneNode(true)));
+        gPage.replaceWith(g); gPage = g; ghostKey = key; ghostCol = on.length ? secCol[secs.indexOf(on[0])] : 0;
+      }
+      gPage.style.transform = `translateX(${-(c0 - ghostCol) * (col + GAP)}px)`;
+    } else { gPlate.innerHTML = plate.innerHTML; gPlate.style.cssText = plate.style.cssText; }
+    ghost.querySelector('.foot-l').textContent = footL.textContent;
+    ghost.querySelector('.foot-r').innerHTML = footR.innerHTML;
+    ghost.classList.toggle('marked', leaf.classList.contains('marked'));
+  }
+  // set up a turn: the copy of what is showing, then the change underneath it
+  function beginTurn(d, change) {
+    endTurn();
+    syncGhost(); ghost.classList.remove('idle'); ghost.classList.toggle('over', d < 0);
+    change();
+    const sheet = d > 0 ? leaf : ghost;
+    const t = { d, sheet, x: d > 0 ? dims().w : 0 };
+    const clean = () => { sheet.style.transform = ''; sheet.classList.remove('lift'); ghost.classList.add('idle'); ghost.classList.remove('over'); };
+    const move = (x) => { t.x = x; sheet.style.transform = `translateX(${x}px)`; };
+    sheet.classList.add('lift');
+    move(t.x);
+    t.move = move;
+    t.finish = (keep, ms = 420) => {
+      const to = keep === (d > 0) ? 0 : dims().w;
+      const done = () => { if (turning !== stop) return; turning = null; clean(); if (!keep) t.undo && t.undo(); };
+      const stop = () => { a && a.cancel(); done(); };
+      let a = null;
+      turning = stop;
+      if (reduce || phone.classList.contains('still')) { done(); return; }
+      a = sheet.animate([{ transform: `translateX(${t.x}px)` }, { transform: `translateX(${to}px)` }], { duration: ms, easing: EASE, fill: 'forwards' });
+      a.onfinish = done;
+      setTimeout(() => { if (turning === stop) done(); }, ms + 80);
+    };
+    turning = () => { turning = null; clean(); };
+    return t;
+  }
+  function goTo(s, d) {
+    const max = kind === 'text' ? screens - 1 : nPages() - 1, now = kind === 'text' ? at : cAt;
+    s = clamp(s, 0, max);
+    if (s === now) return false;
+    const t = beginTurn(d || Math.sign(s - now), () => { if (kind === 'text') at = s; else cAt = s; place(); });
+    t.finish(true);
+    afterTurn();
+    return true;
+  }
+  const turn = (d) => { hideChrome(); clearText(); unpick(); goTo((kind === 'text' ? at : cAt) + d, d); };
+  // the place you are reading, kept on the phone so the book opens there again; with how far in, for the recent list
+  let saveT = 0;
+  function save() {
+    if (!book || view !== 'book') return;
+    if (kind === 'text') { state.a = anchorAt(at); state.marks = marks.map(({ p, o, q }) => ({ p, o, q })); }
+    else { state.c = cAt; state.cm = cMarks; }
+    state.pc = pct(); state.theme = theme;
+    store.set(keyOf(D.file.path), JSON.stringify(state));
+  }
+  function afterTurn() { clearTimeout(saveT); saveT = setTimeout(save, 300); }
+  addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+  // ---- the name at the top: the title written in the book; a comic carries none, so its file's name stands for it ----
+  const titleOf = () => (kind === 'text' && view === 'book' && book && book.title) || stem(D.file ? D.file.name : '');
+
+  // ---- the top: back and the book's name on the left, listen and bookmark on the right. While finding: the field.
+  //      A file that cannot be shown: back and its name only ----
+  const top = el('div', 'top');
+  const TL = { view: el('div', 'tlay'), find: el('div', 'tlay') };
+  const backB = btn('tb', ICON.back, '返回'), listenB = btn('tb', ICON.headphones, NEW.listen), markB = btn('tb', ICON.bookmark, '添加书签');
+  const fchip = btn('fchip', `<span class="name"></span>${ICON.down}`, '文件'), nameEl = fchip.querySelector('.name');
+  const topL = el('div', 'top-l');
+  topL.append(backB, fchip);
+  TL.view.append(topL, el('i', 'gap'), listenB, markB);
+  const fi = el('label', 'fi', ICON.search + '<input type="text" placeholder="查找" aria-label="查找" spellcheck="false" autocomplete="off" enterkeyhint="search">');
+  const fCount = el('span', 'f-count'), fUp = btn('tb', ICON.up, '上一个'), fDown = btn('tb', ICON.down, '下一个'), findDone = btn('tb done', '完成');
+  TL.find.append(fi, fCount, fUp, fDown, findDone);
+  Object.values(TL).forEach((l) => top.appendChild(l));
+  phone.insertBefore(top, dock);
+
+  // ---- the bottom: contents, the page, the bar, Aa ----
+  const L = { read: el('div', 'layer') };
+  const tocB = btn('tb', ICON.toc, '目录'), clockEl = el('span', 'clock'), aaB = btn('tb', ICON.aa, '阅读排版');
+  const bar = el('div', 'bar', '<div class="bar-ticks"></div><i class="bar-fill"></i><i class="bar-now"></i><span class="bar-tip"></span>');
+  bar.setAttribute('role', 'slider'); bar.setAttribute('aria-label', '页码');
+  L.read.append(tocB, clockEl, bar, aaB);
+  Object.values(L).forEach((l) => layers.appendChild(l));
+  const barTicks = bar.querySelector('.bar-ticks'), barFill = bar.querySelector('.bar-fill'), barNow = bar.querySelector('.bar-now'), barTip = bar.querySelector('.bar-tip');
+
+  // ---- listening: the phone's own voice reads the book, a sentence at a time ----
+  const prevS = btn('tb', ICON.skipBack, NEW.prevS), playB = btn('tb', ICON.play, '播放'), nextS = btn('tb', ICON.skipFwd, NEW.nextS), rateB = btn('tb', ICON.gauge, NEW.speed), stopB = btn('tb', ICON.x, '关闭');
+  player.append(prevS, playB, nextS, el('i', 'sep'), rateB, stopB);
+
+  function syncChrome() {
+    const text = kind === 'text';
+    nameEl.textContent = titleOf();
+    listenB.classList.toggle('gone', !text || view !== 'book' || !voice);
+    markB.classList.toggle('gone', view !== 'book');
+    tocB.classList.toggle('gone', !text);
+    aaB.classList.toggle('gone', !text);
+    const m = isMarked();
+    markB.setAttribute('aria-pressed', String(m)); markB.setAttribute('aria-label', m ? '移除书签' : '添加书签');
+    listenB.setAttribute('aria-pressed', String(listening));
+    clockEl.innerHTML = `${pageNo()}<i> / ${pageCount()}</i>`;
+    drawBar();
+  }
+  const fracOf = (s) => s / Math.max(1, (kind === 'text' ? screens : nPages()) - 1);
+  function drawBar(s = kind === 'text' ? at : cAt) {
+    const f = fracOf(s) * 100;
+    barFill.style.width = f + '%'; barNow.style.left = f + '%';
+    // the chapters' starts: the contents' outermost entries, so a long contents does not fill the bar
+    const ch = kind === 'text' ? tickAt.map((i) => starts[i]).filter((x) => x > 0).map((x) => `<i class="bar-ch" style="left:${fracOf(x) * 100}%"></i>`).join('') : '';
+    const bm = (kind === 'text' ? marks.map((m) => m.s) : cMarks).map((x) => `<i class="bar-mark" style="left:${fracOf(x) * 100}%"></i>`).join('');
+    barTicks.innerHTML = ch + bm;
+  }
+  // the bar: Video's, with chapter starts and bookmarks marked on it; the tip says where letting go will land
+  let barDrag = null;
+  const barTo = (e) => {
+    const r = bar.getBoundingClientRect(), f = clamp((e.clientX - r.left) / r.width, 0, 1), n = kind === 'text' ? screens : nPages();
+    const s = Math.round(f * (n - 1)); barDrag = s; drawBar(s);
+    const c = kind === 'text' ? chapterAt(s) : -1;
+    barTip.textContent = (c >= 0 ? toc[c].title + ' · ' : '') + `${kind === 'text' ? s * cols + 1 : s + 1} / ${pageCount()}`;
+    barTip.style.left = fracOf(s) * 100 + '%';
+  };
+  bar.addEventListener('pointerdown', (e) => { e.preventDefault(); try { bar.setPointerCapture(e.pointerId); } catch { /* fine */ } bar.classList.add('drag'); barTo(e); });
+  bar.addEventListener('pointermove', (e) => { if (bar.classList.contains('drag')) barTo(e); });
+  const barUp = () => { if (!bar.classList.contains('drag')) return; bar.classList.remove('drag'); const s = barDrag; barDrag = null; if (!goTo(s)) drawBar(); };
+  bar.addEventListener('pointerup', barUp); bar.addEventListener('pointercancel', barUp);
+
+  // ---- the controls come and go with a tap in the middle ----
+  let listening = false;
+  const chromeOn = () => phone.classList.contains('chrome');
+  function showChrome() { if (view !== 'book') return; syncChrome(); phone.classList.add('chrome'); }
+  function hideChrome() { phone.classList.remove('chrome'); bar.classList.remove('drag'); barDrag = null; }
+
+  // ---- what the screen is: the book, or a file that cannot be shown; and whether the field is up ----
+  function setView(v) {
+    view = v;
+    phone.classList.toggle('in-book', v === 'book');
+    phone.classList.toggle('is-refuse', v === 'refuse');
+    phone.classList.toggle('comic', kind === 'comic');
+    TL.view.classList.toggle('on', (v === 'book' && !finding) || v === 'refuse');
+    L.read.classList.toggle('on', v === 'book');
+    if (v !== 'book') { hideChrome(); stopListen(); }
+    syncChrome();
+  }
+
+  // ---- contents and bookmarks: the panel from the left, finding at its head, two tabs under it ----
+  const tocEl = el('div', 'toc'); tocEl.setAttribute('role', 'dialog'); tocEl.setAttribute('aria-label', '目录');
+  tocEl.innerHTML = `<h3></h3><span class="side-label"></span><div class="seg" role="group"><i class="pl"></i></div><div class="toc-list"><i class="toc-pl"></i></div><div class="mark-list"></div>`;
+  phone.appendChild(tocEl);
+  const findRow = btn('row-b', ICON.search + '<span>查找</span>');
+  tocEl.insertBefore(findRow, tocEl.querySelector('.seg'));
+  findRow.addEventListener('click', () => { closeToc(); startFind(); });
+  const seg = tocEl.querySelector('.seg'), segPl = seg.querySelector('.pl'), tocList = tocEl.querySelector('.toc-list'), tocPl = tocList.firstChild, markList = tocEl.querySelector('.mark-list');
+  const segBtns = ['目录', '书签'].map((t, i) => { const b = btn('sg', t); b.addEventListener('click', () => setTab(i)); seg.appendChild(b); return b; });
+  function setTab(i) {
+    segBtns.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+    tocEl.classList.toggle('show-marks', i === 1);
+    const b = segBtns[i]; segPl.style.transform = `translateX(${b.offsetLeft - 3}px)`; segPl.style.width = b.offsetWidth + 'px'; segPl.style.left = '3px';
+    if (i === 1) drawMarks();
+  }
+  let tocRows = [];
+  function fillToc() {
+    tocEl.querySelector('h3').textContent = titleOf();
+    tocRows.forEach((b) => b.remove());
+    // a contents entry inside another sits in by the row's own side space for each step
+    tocRows = toc.map((e, i) => {
+      const b = btn('toc-row', `<span></span><span class="fmt-x"></span>`);
+      b.firstChild.textContent = e.title;
+      if (e.depth) b.style.paddingLeft = 12 + 12 * Math.min(3, e.depth) + 'px';
+      b.addEventListener('click', () => { closeToc(); setTimeout(() => goTo(starts[i]), reduce ? 0 : 120); });
+      tocList.appendChild(b); return b;
+    });
+  }
+  function drawToc() {
+    tocEl.querySelector('.side-label').textContent = (book.author ? `${book.author} · ` : '') + NEW.readTo(pageNo(), pct());
+    tocRows.forEach((b, i) => { b.querySelector('.fmt-x').textContent = starts[i] * cols + 1; });
+    const c = chapterAt(at);
+    tocRows.forEach((b, j) => b.setAttribute('aria-current', String(j === c)));
+    const row = tocRows[c];
+    tocPl.style.display = row ? '' : 'none';
+    if (!row) return;
+    tocPl.style.transition = 'none'; tocPl.style.transform = `translateY(${row.offsetTop}px)`; tocPl.style.height = row.offsetHeight + 'px';
+    void tocPl.offsetWidth; tocPl.style.transition = '';
+    // the chapter being read is in view when the panel opens
+    tocList.scrollTop = Math.max(0, row.offsetTop - tocList.clientHeight / 2 + row.offsetHeight / 2);
+  }
+  function drawMarks() {
+    markList.textContent = '';
+    if (!marks.length) { markList.appendChild(el('p', 'mark-none', NEW.noMarks)); return; }
+    [...marks].sort((a, b) => a.s - b.s || a.p - b.p).forEach((m) => {
+      const row = el('div', 'mark-row'); if (m.s === at) row.setAttribute('aria-current', 'true');
+      const go = btn('mark-go', `<span class="mark-t"></span><span class="mark-s"><span class="mark-ch"></span><span class="mark-p">第 ${m.s * cols + 1} 页</span></span>`);
+      go.querySelector('.mark-t').textContent = m.q; go.querySelector('.mark-ch').textContent = chapterName(m.s);
+      row.appendChild(go); markList.appendChild(row);
+      // a tap goes there; a long press offers to delete it, on the family's bar over it
+      let t = 0, held = false;
+      go.addEventListener('pointerdown', () => { held = false; t = setTimeout(() => { held = true; buzz(); row.classList.add('on'); showBar([word('删除', () => { marks = marks.filter((x) => x !== m); hideSel(); drawMarks(); place(); save(); toast('已移除书签'); })], () => row.getBoundingClientRect(), 8); }, LONG); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => go.addEventListener(n, () => clearTimeout(t)));
+      go.addEventListener('contextmenu', (e) => e.preventDefault());
+      go.addEventListener('click', () => { if (held) return; closeToc(); setTimeout(() => goTo(m.s), reduce ? 0 : 120); });
+    });
+  }
+  function openToc(tab = 0) { hideChrome(); tocEl.classList.add('on'); setTab(tab); drawToc(); }
+  function closeToc() { tocEl.classList.remove('on'); hideSel(); markList.querySelectorAll('.on').forEach((r) => r.classList.remove('on')); }
+  tocB.addEventListener('click', () => openToc(0));
+
+  // ---- bookmarks: the button at the top, the ribbon on the page, or pull the page down ----
+  function toggleMark() {
+    if (kind === 'comic') { if (cMarks.includes(cAt)) cMarks = cMarks.filter((x) => x !== cAt); else cMarks.push(cAt); place(); save(); toast(isMarked() ? '已添加书签' : '已移除书签'); return; }
+    if (isMarked()) { marks = marks.filter((m) => m.s !== at); place(); save(); toast('已移除书签'); return; }
+    const a = anchorAt(at);
+    if (a.p < 0) { a.p = 0; a.o = 0; }
+    marks.push({ p: a.p, o: a.o, q: (texts[a.p] || '').slice(a.o, a.o + 40), s: at });
+    place(); save(); toast('已添加书签');
+  }
+  markB.addEventListener('click', toggleMark);
+
+  // ---- the file card grows down out of the top and shrinks back. Aa and speed are short cards where the dock or the player was:
+  // they only fade in and out, the glass they replace fading out under them; growing them is too slow ----
+  let sheetOn = null, fading = [], leaving = null;
+  const fades = (sh) => sh === aa || sh === speed;
+  function grow(sh, fromH) {
+    const prev = sheetOn; sheetOn = sh;
+    let back = false;
+    if (leaving && leaving.sh === sh) { leaving.stop(); leaving = null; back = true; }
+    const shown = fades(sh) && !back ? [dock, player].filter((c) => getComputedStyle(c).opacity !== '0') : [];
+    sh.classList.add('on'); phone.classList.remove('grown', 'grown-top'); phone.classList.add(sh.classList.contains('top-s') ? 'grown-top' : 'grown');
+    if (prev && prev !== sh) prev.classList.remove('on');
+    if (reduce || phone.classList.contains('still')) return;
+    if (fades(sh)) {
+      if (!back) sh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE });
+      shown.forEach((c) => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE }));
+      return;
+    }
+    const to = sh.offsetHeight;
+    sh.animate([{ height: fromH + 'px', borderRadius: fromH === 54 ? '16px' : '14px' }, { height: to + 'px', borderRadius: '14px' }], { duration: 420, easing: EASE });
+    [...sh.children].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 80, easing: EASE, fill: 'backwards' }));
+  }
+  function shrink(then) {
+    const sh = sheetOn; sheetOn = null;
+    if (!sh) { if (then) then(); return; }
+    // a name being typed is taken as it stands when its card goes
+    if (sh.contains(document.activeElement)) document.activeElement.blur();
+    const done = () => {
+      fading.forEach((a) => a.cancel()); fading = [];
+      if (leaving && leaving.sh === sh) leaving = null;
+      // it was opened again before it had gone: it stays
+      if (sheetOn === sh) return;
+      sh.classList.remove('on');
+      // the glass it came from is back in the same frame; only what is on it fades in
+      phone.classList.add('swapping'); phone.classList.remove('grown', 'grown-top'); void dock.offsetWidth; phone.classList.remove('swapping');
+      if (!reduce) [top, layers].concat(listening ? [player] : []).forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE }));
+      if (then) then();
+    };
+    if (reduce) { done(); return; }
+    let ended = false; const end = () => { if (!ended) { ended = true; done(); } };
+    if (fades(sh)) {
+      const a = sh.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }); a.onfinish = end; fading = [a];
+      const t = setTimeout(end, 200);
+      leaving = { sh, stop: () => { ended = true; clearTimeout(t); a.cancel(); fading = []; } };
+      return;
+    }
+    fading = [...sh.children].map((c) => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }));
+    sh.animate([{ height: sh.offsetHeight + 'px', borderRadius: '14px' }, { height: (sh.classList.contains('top-s') ? 44 : 54) + 'px', borderRadius: '16px' }], { duration: 420, easing: EASE }).onfinish = end;
+    setTimeout(end, 480);
+  }
+  function closeAll(then) { closeToc(); unpick(); clearText(); shrink(then); }
+
+  // ---- Aa: Books' steps run down a card where the dock was; the book reflows behind it as you choose ----
+  const aa = el('div', 'sheet list aa'); aa.setAttribute('role', 'dialog'); aa.setAttribute('aria-label', '阅读排版');
+  aa.innerHTML = `<p class="list-t">阅读排版</p><div class="rows"></div>`;
+  phone.appendChild(aa);
+  const aaRows = aa.querySelector('.rows');
+  const stepRow = (name, dn, upI, get, set, names, n) => {
+    const r = el('div', 'step', `<span>${name}</span>`), minus = btn('tb', dn, name + '减小'), v = el('span', 'step-v'), plus = btn('tb', upI, name + '增大');
+    r.append(minus, v, plus); aaRows.appendChild(r);
+    const sync = (fresh) => { const i = get(); v.textContent = names[i]; minus.disabled = i === 0; plus.disabled = i === n - 1; if (fresh && !reduce) v.animate([{ opacity: .06 }, { opacity: 1 }], { duration: 240, easing: EASE }); };
+    minus.addEventListener('click', () => { set(get() - 1); sync(true); });
+    plus.addEventListener('click', () => { set(get() + 1); sync(true); });
+    return sync;
+  };
+  const saveType = () => store.set(TYPE_KEY, JSON.stringify({ size: sizeI, lh: lhI, sans }));
+  const syncSize = stepRow('字号', ICON.aDown, ICON.aUp, () => sizeI, (i) => { sizeI = i; layout(); saveType(); }, SIZE_N, SIZES.length);
+  const syncLh = stepRow('行距', ICON.minus, ICON.plus, () => lhI, (i) => { lhI = i; layout(); saveType(); }, LH_N, LHS.length);
+  aaRows.appendChild(el('i', 'rule'));
+  const ckRow = (html, f) => { const b = btn('row-b', html + `<span class="ck">${ICON.check}</span>`); b.setAttribute('role', 'menuitemradio'); b.addEventListener('click', f); aaRows.appendChild(b); return b; };
+  const faceRows = [ckRow('<span class="face serif">衬线（宋体）</span>', () => setFace(false)), ckRow('<span class="face">无衬线（黑体）</span>', () => setFace(true))];
+  aaRows.appendChild(el('i', 'rule'));
+  const THEMES = [['day', NEW.day, '#ECEBE7'], ['paper', NEW.paper, 'color-mix(in srgb, #FF6A00 6%, #ECEBE7)'], ['night', NEW.night, '#161616']];
+  const themeRows = THEMES.map(([k, t, c]) => ckRow(`<i class="sw" style="--c:${c}"></i><span>${t}</span>`, () => setPaper(k)));
+  function setFace(v, quiet) { sans = v; phone.classList.toggle('sans', v); if (!quiet) { layout(); saveType(); } syncAa(); }
+  // the reader's own background; until one is picked it follows the phone's light or dark
+  const effTheme = () => theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day');
+  function setPaper(k, quiet) {
+    theme = k; phone.classList.remove('t-day', 't-paper', 't-night'); if (k) phone.classList.add('t-' + k); syncAa();
+    // the page's ground under the phone and the system's bars take the paper too
+    document.body.style.background = k ? getComputedStyle(phone).backgroundColor : '';
+    setTimeout(() => { document.body.style.background = k ? getComputedStyle(phone).backgroundColor : ''; D.bars(); }, 300);
+    if (!quiet) save();
+  }
+  function syncAa() {
+    syncSize(); syncLh();
+    faceRows.forEach((b, i) => b.setAttribute('aria-checked', String(i === (sans ? 1 : 0))));
+    const t = effTheme(); themeRows.forEach((b, i) => b.setAttribute('aria-checked', String(THEMES[i][0] === t)));
+  }
+  aaB.addEventListener('click', () => { syncAa(); grow(aa, 54); });
+
+  // ---- the file's card, grown down out of its name: the name to rename, a quiet line, share ----
+  const fs = el('div', 'sheet top-s'); fs.setAttribute('role', 'dialog'); fs.setAttribute('aria-label', '文件');
+  fs.innerHTML = `<div class="fs-name"><label class="field"><span class="field-in"><input type="text" aria-label="文件名" spellcheck="false" autocomplete="off" enterkeyhint="done"></span><span class="ext"></span></label></div><p class="fs-state"></p><div class="rows"></div>`;
+  phone.appendChild(fs);
+  const fsRows = fs.querySelector('.rows');
+  const fRow = (ic, t, f) => { const b = btn('row-b', ic + `<span>${t}</span>`); b.addEventListener('click', f); fsRows.appendChild(b); return b; };
+  fRow(ICON.share, NEW.send, () => closeAll(() => D.share()));
+  function fillFile() {
+    const m = D.file.name.match(/^(.*?)(\.[^.]+)?$/);
+    fsIn.value = m[1]; fs.querySelector('.fs-name .ext').textContent = m[2] || ''; fitName();
+    // the kind of book, how far into it, and the folder it is in
+    fs.querySelector('.fs-state').textContent = NEW.fileLine((m[2] || '').slice(1).toUpperCase(), view === 'book' && book ? pct() : null, folderOf(D.file.path));
+  }
+  // renaming: the new name is the file's name as soon as the field is left; an empty name keeps the old one
+  const fsIn = fs.querySelector('.fs-name input');
+  const fitName = () => { const c = fitName.c || (fitName.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(fsIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; fsIn.style.width = Math.min(260, Math.ceil(c.measureText(fsIn.value).width) + 3) + 'px'; };
+  fsIn.addEventListener('input', fitName);
+  fsIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') fsIn.blur(); });
+  fsIn.addEventListener('blur', async () => {
+    const name = D.file.name, v = fsIn.value.trim(), ext = (name.match(/\.[^.]+$/) || [''])[0];
+    if (v && v + ext !== name) {
+      const was = D.file.path;
+      await D.rename(v + ext);
+      // what this phone keeps for the book follows it to its new name
+      if (D.file.path !== was) { save(); const s = store.get(keyOf(was)); if (s) { store.set(keyOf(D.file.path), s); store.set(keyOf(was), null); } }
+      nameEl.textContent = titleOf(); if (kind === 'comic') footL.textContent = titleOf();
+    }
+    fsIn.value = stem(D.file.name);
+    fitName();
+  });
+  inkfall(fsIn);
+  fchip.addEventListener('click', () => { fillFile(); grow(fs, 44); });
+
+  // ---- speed: Video's card, a choice down it, where the player was ----
+  const speed = el('div', 'sheet list speed'); speed.setAttribute('role', 'dialog'); speed.setAttribute('aria-label', NEW.speed);
+  speed.innerHTML = `<p class="list-t">${NEW.speed}</p><div class="fmts" role="radiogroup"><i class="fmt-pl"></i></div>`;
+  phone.appendChild(speed);
+  const fmts = speed.querySelector('.fmts'), fmtPl = fmts.firstChild;
+  const rateBtns = RATES.map((v, i) => { const b = btn('fmt', `<span class="fmt-h"><span>${NEW.rate(v)}</span></span>`); b.setAttribute('role', 'radio'); b.addEventListener('click', () => { setRate(v); setTimeout(() => { if (sheetOn === speed) shrink(); }, 420); }); fmts.appendChild(b); return b; });
+  let rate = 1;
+  function setRate(v) {
+    rate = v;
+    const i = RATES.indexOf(v);
+    rateBtns.forEach((b, j) => b.setAttribute('aria-checked', String(i === j))); fmtPl.style.transform = `translateY(${i * 42}px)`;
+    // at 1× it is the icon; any other step shows its number, as Video's speed button does
+    rateB.innerHTML = v === 1 ? ICON.gauge : `<span>${NEW.rate(v)}</span>`; rateB.classList.toggle('kind', v !== 1);
+    if (playing) speak();
+  }
+  rateB.addEventListener('click', () => { setRate(rate); grow(speed, 54); });
+
+  // ---- listening: only with a voice for the book's language. The sentence being read wears the selection's grey ----
+  let voice = null;
+  function pickVoice() {
+    if (!('speechSynthesis' in window) || kind !== 'text' || !book) return null;
+    const want = (book.lang || root.lang || 'zh').toLowerCase().split(/[-_]/)[0];
+    return speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().replace('_', '-').split('-')[0] === want) || null;
+  }
+  if ('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged', () => { voice = pickVoice(); syncChrome(); });
+  // sentences: cut where the sentence ends, its closing quote kept with it
+  const SENT = /[^。！？!?…]+(?:[。！？!?]+|…+)[”’」』）)"']*\s*|[^。！？!?…]+$/g;
+  const sentCache = new Map();
+  const sentsOf = (pi) => {
+    if (!sentCache.has(pi)) { const out = []; let m; SENT.lastIndex = 0; while ((m = SENT.exec(texts[pi]))) { if (m[0].trim()) out.push([m.index, m[0].length]); if (!m[0].length) SENT.lastIndex++; } sentCache.set(pi, out); }
+    return sentCache.get(pi);
+  };
+  let si = { p: 0, k: 0 }, playing = false, ttsTok = 0;
+  const sentAt = (pi, o) => { const ss = sentsOf(pi); let k = 0; ss.forEach(([a], j) => { if (a <= o) k = j; }); return { p: pi, k }; };
+  function stepSent(d) {
+    let { p: pi, k } = si; k += d;
+    while (pi >= 0 && pi < blocks.length && (k < 0 || k >= sentsOf(pi).length)) {
+      pi += d; if (pi < 0 || pi >= blocks.length) return false;
+      k = d > 0 ? 0 : sentsOf(pi).length - 1;
+    }
+    si = { p: pi, k }; return true;
+  }
+  // the sentence's own letters, without the space after it
+  const sentRange = () => { const s = sentsOf(si.p)[si.k]; if (!s) return null; return rangeOf({ p: si.p, o: s[0] }, Math.max(1, texts[si.p].substr(s[0], s[1]).trimEnd().length)); };
+  function markSentence() {
+    if (!(window.CSS && CSS.highlights)) return;
+    if (!listening) { CSS.highlights.delete('listen'); return; }
+    const r = sentRange(); if (!r) return;
+    CSS.highlights.set('listen', new Highlight(r));
+    const s = Math.floor(colOfRect(r.getClientRects()[0] || r.getBoundingClientRect()) / cols);
+    if (s !== at) goTo(s);
+  }
+  function speak() {
+    const tok = ++ttsTok;
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    if (!playing || !voice) return;
+    const s = sentsOf(si.p)[si.k];
+    const next = () => { if (tok !== ttsTok || !playing) return; if (stepSent(1)) { markSentence(); speak(); } else stopListen(); };
+    const u = new SpeechSynthesisUtterance(texts[si.p].substr(s[0], s[1]));
+    u.voice = voice; u.lang = voice.lang; u.rate = rate; u.onend = next;
+    speechSynthesis.speak(u);
+  }
+  function setPlaying(v) {
+    playing = v; playB.innerHTML = v ? ICON.pause : ICON.play; playB.setAttribute('aria-label', v ? '暂停' : '播放');
+    speak();
+  }
+  function startListen(from) {
+    if (!voice) return;
+    listening = true; phone.classList.add('listening'); hideChrome();
+    // from the first sentence that starts on this page, or from the one asked for
+    const a = anchorAt(at);
+    si = from || sentAt(Math.max(0, a.p), a.o);
+    const s0 = sentsOf(si.p)[si.k];
+    if (((!from && s0 && s0[0] < a.o) || !s0) && !stepSent(1)) { stopListen(); return; }
+    markSentence(); setPlaying(true); syncChrome();
+  }
+  function stopListen() {
+    if (!listening) return;
+    listening = false; playing = false; ttsTok++;
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    phone.classList.remove('listening'); markSentence(); syncChrome();
+  }
+  listenB.addEventListener('click', () => { if (listening) stopListen(); else startListen(); });
+  playB.addEventListener('click', () => setPlaying(!playing));
+  prevS.addEventListener('click', () => { if (stepSent(-1)) { markSentence(); speak(); } });
+  nextS.addEventListener('click', () => { if (stepSent(1)) { markSentence(); speak(); } });
+  stopB.addEventListener('click', stopListen);
+
+  // ---- finding in the book: the field takes the top bar; what it finds runs down the screen, a line of words each ----
+  const results = $('.results'), findIn = fi.querySelector('input');
+  inkfall(findIn);
+  let finding = false, hits = [], hitAt = -1, shownHits = 0, lower = null;
+  const BATCH = 100; // rows are made as the list is scrolled to them; a common letter can be found thousands of times
+  function startFind() {
+    hideChrome(); finding = true;
+    phone.classList.add('finding', 'listing', 'typing');
+    TL.view.classList.remove('on'); TL.find.classList.add('on');
+    findIn.value = ''; fCount.textContent = ''; results.textContent = ''; results.scrollTop = 0; phone.classList.remove('under');
+    setTimeout(() => findIn.focus({ preventScroll: true }), 0);
+  }
+  function endFind() {
+    finding = false; clearHl();
+    phone.classList.remove('finding', 'listing', 'typing', 'under');
+    TL.find.classList.remove('on'); TL.view.classList.add('on'); findIn.blur();
+  }
+  const clearHl = () => { if (window.CSS && CSS.highlights) { CSS.highlights.delete('find'); CSS.highlights.delete('find-now'); } };
+  const hitScreen = (h) => (h.s == null ? (h.s = screenOfPos(h.p, h.o)) : h.s);
+  function runFind(q) {
+    hits = []; hitAt = -1; shownHits = 0; results.textContent = ''; results.scrollTop = 0;
+    if (!q) { fCount.textContent = ''; return; }
+    if (!lower) lower = texts.map((t) => t.toLowerCase());
+    const lq = q.toLowerCase();
+    lower.forEach((t, pi) => { let i = 0; while ((i = t.indexOf(lq, i)) >= 0) { hits.push({ p: pi, o: i, s: null }); i += lq.length; } });
+    fCount.textContent = String(hits.length);
+    if (!hits.length) { results.appendChild(el('p', 'res-none', NEW.noHit)); return; }
+    moreHits();
+  }
+  function moreHits() {
+    const q = findIn.value;
+    hits.slice(shownHits, shownHits + BATCH).forEach((h, j) => {
+      const i = shownHits + j, t = texts[h.p], a = Math.max(0, h.o - 14), s = hitScreen(h);
+      const b = btn('hit', `<span class="mark-s"><span class="mark-ch"></span><span class="mark-p">第 ${s * cols + 1} 页</span></span><span class="mark-t"></span>`);
+      b.querySelector('.mark-ch').textContent = chapterName(s);
+      const mt = b.querySelector('.mark-t');
+      mt.append((a > 0 ? '…' : '') + t.slice(a, h.o)); mt.appendChild(el('b', '', '')).textContent = t.substr(h.o, q.length); mt.append(t.slice(h.o + q.length, h.o + q.length + 40));
+      b.addEventListener('click', () => showHit(i));
+      results.appendChild(b);
+    });
+    shownHits = Math.min(hits.length, shownHits + BATCH);
+  }
+  const rangeOf = (h, n) => { const a = posNode(h.p, h.o), z = posNode(h.p, h.o + n - 1); const r = new Range(); if (!a || !z) return r; r.setStart(a.node, a.off); r.setEnd(z.node, z.off + 1); return r; };
+  function showHit(i) {
+    if (!hits.length) return;
+    hitAt = i; const n = findIn.value.length;
+    phone.classList.remove('listing', 'typing'); findIn.blur();
+    fCount.textContent = `${i + 1}/${hits.length}`;
+    goTo(hitScreen(hits[i]));
+    if (window.CSS && CSS.highlights) {
+      // the others in grey, near this one; a whole book of them would only slow the page
+      const near = hits.slice(Math.max(0, i - 300), i + 300).filter((h) => h !== hits[i]);
+      CSS.highlights.set('find', new Highlight(...near.map((h) => rangeOf(h, n))));
+      CSS.highlights.set('find-now', new Highlight(rangeOf(hits[i], n)));
+    }
+  }
+  findIn.addEventListener('input', () => runFind(findIn.value));
+  // the top bar's glass comes in once the list has gone under it; more rows come as the list nears its end
+  results.addEventListener('scroll', () => {
+    phone.classList.toggle('under', results.scrollTop > 0);
+    if (shownHits < hits.length && results.scrollTop + results.clientHeight > results.scrollHeight - 400) moreHits();
+  });
+  findIn.addEventListener('focus', () => { if (finding) phone.classList.add('listing', 'typing'); });
+  findIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && hits.length) { e.preventDefault(); showHit((hitAt + 1) % hits.length); } });
+  fDown.addEventListener('click', () => { if (hits.length) showHit((hitAt + 1) % hits.length); });
+  fUp.addEventListener('click', () => { if (hits.length) showHit((hitAt - 1 + hits.length) % hits.length); });
+  findDone.addEventListener('click', endFind);
+
+  // ---- the family's bar over what is picked: words, or a bookmark in the list ----
+  const selBar = el('div', 'sel-bar'); selBar.setAttribute('role', 'toolbar');
+  phone.appendChild(selBar);
+  selBar.addEventListener('pointerdown', (e) => e.preventDefault());
+  const word = (t, f) => { const b = btn('tb kind', `<span>${t}</span>`); b.addEventListener('click', f); return b; };
+  function placeBar(r, gap) {
+    const pr = phone.getBoundingClientRect(), w = selBar.offsetWidth, h = selBar.offsetHeight, pw = phone.offsetWidth;
+    let below = false, y = r.top - pr.top - h - gap;
+    if (y < 56) { below = true; y = r.bottom - pr.top + gap + 10; }
+    const x = Math.max(8, Math.min(pw - 8 - w, (r.left + r.right) / 2 - pr.left - w / 2));
+    selBar.classList.toggle('below', below);
+    selBar.style.setProperty('--x', x + 'px'); selBar.style.setProperty('--y', y + 'px');
+  }
+  function showBar(items, rectOf, gap = 12) {
+    const was = selBar.classList.contains('on');
+    selBar.replaceChildren(...items);
+    if (!was) selBar.classList.add('jump');
+    placeBar(rectOf(), gap);
+    if (!was) { void selBar.offsetWidth; selBar.classList.remove('jump'); }
+    selBar.classList.add('on');
+  }
+  function hideSel() { selBar.classList.remove('on'); }
+  function unpick() { hideSel(); markList.querySelectorAll('.on').forEach((r) => r.classList.remove('on')); }
+
+  // ---- a selection of words: a long press picks the letter under the finger; its two handles stretch it ----
+  const grips = [el('i', 'grip a live'), el('i', 'grip z live')];
+  phone.append(...grips);
+  let liveSel = false;
+  const inWords = (n) => n && page.contains(n) && n.parentElement && n.parentElement.closest('[data-p]');
+  function drawGrips() {
+    const sel = getSelection();
+    const on = !!(sel.rangeCount && !sel.isCollapsed && inWords(sel.anchorNode) && inWords(sel.focusNode));
+    grips.forEach((g) => g.classList.toggle('on', on));
+    if (!on) return;
+    const rects = [...sel.getRangeAt(0).getClientRects()].filter((r) => r.width > 0);
+    if (!rects.length) return;
+    const a = rects[0], z = rects[rects.length - 1], pr = phone.getBoundingClientRect();
+    grips[0].style.cssText = `left:${a.left - pr.left}px;top:${a.top - pr.top}px;height:${a.height}px`;
+    grips[1].style.cssText = `left:${z.right - pr.left}px;top:${z.top - pr.top}px;height:${z.height}px`;
+  }
+  function pointAt(x, y) {
+    let node = null, off = 0;
+    if (document.caretPositionFromPoint) { const q = document.caretPositionFromPoint(x, y); if (q) { node = q.offsetNode; off = q.offset; } }
+    else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (r) { node = r.startContainer; off = r.startOffset; } }
+    return node && node.nodeType === 3 && inWords(node) ? { node, off } : null;
+  }
+  function letterAt(x, y) {
+    const q = pointAt(x, y);
+    if (!q || !q.node.data.length) return null;
+    for (const i of [q.off, q.off - 1]) {
+      if (i < 0 || i >= q.node.data.length || /\s/.test(q.node.data[i])) continue;
+      const r = document.createRange(); r.setStart(q.node, i); r.setEnd(q.node, i + 1);
+      const b = r.getBoundingClientRect();
+      if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return r;
+    }
+    return null;
+  }
+  // the clipboard: the engine's own, or the older way through a selection when that one is refused
+  async function copy(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch { /* try the older way */ }
+    try {
+      const ta = el('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;left:0;top:0';
+      document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch { return false; }
+  }
+  // where a selection starts, as block and letter
+  const posOf = (node, off) => {
+    const b = node.parentElement.closest('[data-p]'), r = document.createRange();
+    r.setStart(b, 0); r.setEnd(node, off);
+    return { p: +b.dataset.p, o: r.toString().length };
+  };
+  // the bar over words: copy, and read aloud from here
+  function textBar() {
+    const sel = getSelection();
+    if (!sel.rangeCount) return;
+    const r = sel.getRangeAt(0).cloneRange();
+    const items = [word('复制', async () => { const ok = await copy(r.toString()); clearText(); toast(ok ? '已复制' : '当前位置无法复制'); })];
+    if (voice) items.push(el('i', 'sep'), word(NEW.speak, () => { const q = posOf(r.startContainer, r.startOffset); clearText(); startListen(sentAt(q.p, q.o)); }));
+    showBar(items, () => {
+      const s = getSelection(); const rs = s.rangeCount ? s.getRangeAt(0).getClientRects() : []; return rs.length ? rs[0] : r.getBoundingClientRect();
+    }, 18);
+  }
+  function clearText() { const s = getSelection(); if (s.rangeCount && inWords(s.anchorNode)) s.removeAllRanges(); liveSel = false; grips.forEach((g) => g.classList.remove('on')); hideSel(); }
+  let selT = 0, dragGrip = null;
+  document.addEventListener('selectionchange', () => {
+    if (phone.classList.contains('still')) return;
+    drawGrips();
+    if (dragGrip) return;
+    const sel = getSelection();
+    const on = sel.rangeCount && !sel.isCollapsed && inWords(sel.anchorNode) && inWords(sel.focusNode) && sel.toString().trim();
+    clearTimeout(selT);
+    if (!on) { if (liveSel) { liveSel = false; hideSel(); } return; }
+    liveSel = true;
+    selT = setTimeout(textBar, 220);
+  });
+  grips.forEach((g, gi) => {
+    g.addEventListener('pointerdown', (e) => {
+      const sel = getSelection(); if (!sel.rangeCount) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = sel.getRangeAt(0);
+      dragGrip = { gi, fixed: gi === 0 ? { node: r.endContainer, off: r.endOffset } : { node: r.startContainer, off: r.startOffset } };
+      try { g.setPointerCapture(e.pointerId); } catch { /* fine */ }
+      hideSel();
+    });
+    g.addEventListener('pointermove', (e) => {
+      if (!dragGrip) return;
+      const q = pointAt(e.clientX, e.clientY + (dragGrip.gi === 0 ? 1 : -1) * 16);
+      if (!q) return;
+      const f = dragGrip.fixed, r = document.createRange();
+      r.setStart(f.node, f.off); r.setEnd(q.node, q.off);
+      if (r.collapsed) { r.setStart(q.node, q.off); r.setEnd(f.node, f.off); }
+      if (r.collapsed) return;
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    });
+    const up = () => { if (!dragGrip) return; dragGrip = null; textBar(); };
+    g.addEventListener('pointerup', up);
+    g.addEventListener('pointercancel', up);
+  });
+
+  // ---- a link to another place in the book: the page it points at ----
+  function follow(key) {
+    let q = idPos.get(key);
+    if (!q) q = idPos.get(key.split('#')[0]);
+    if (q) goTo(screenOfPos(q.p, q.o));
+  }
+
+  // ---- the hand on the page: tap the sides to turn, the middle for the controls; drag sideways to turn, down for a bookmark;
+  //      a long press picks words; on a comic two taps or two fingers zoom, and a zoomed page moves under one finger ----
+  const pts = new Map();
+  let g = null, pinch = null, lastTap = null, tapT = 0;
+  const local = (e) => { const r = phone.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX, cy: e.clientY }; };
+  reader.addEventListener('mousedown', (e) => e.preventDefault()); // a mouse drag turns the page; it never selects words
+  reader.addEventListener('contextmenu', (e) => e.preventDefault());
+  reader.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || view !== 'book') return;
+    endTurn(); settlePull();
+    pts.set(e.pointerId, local(e));
+    try { reader.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    if (pts.size === 2 && kind === 'comic') {
+      if (g) clearTimeout(g.timer); g = null;
+      const [a, b] = [...pts.values()];
+      pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y), z0: Z, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      return;
+    }
+    if (pts.size > 1) return;
+    const q = local(e);
+    g = { x0: q.x, y0: q.y, t: performance.now(), vx: 0, lx: q.x, lt: performance.now(), mode: null, moved: false, done: false, tx0: tx, ty0: ty };
+    if (kind === 'text' && !chromeOn()) { const cx = e.clientX, cy = e.clientY; g.timer = setTimeout(() => { if (g && !g.moved) longPress(cx, cy); }, LONG); }
+  });
+  reader.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    const q = local(e); pts.set(e.pointerId, q);
+    if (pinch) {
+      const [a, b] = [...pts.values()]; if (!b) return;
+      const z = clamp(pinch.z0 * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0, 1, 4);
+      zoomAt(z, pinch.mx, pinch.my, false); return;
+    }
+    if (!g) return;
+    const dx = q.x - g.x0, dy = q.y - g.y0, now = performance.now();
+    if (now > g.lt) { g.vx = (q.x - g.lx) / (now - g.lt); g.lx = q.x; g.lt = now; }
+    if (!g.moved && Math.hypot(dx, dy) > 8) {
+      g.moved = true; clearTimeout(g.timer);
+      if (kind === 'comic' && Z > 1) g.mode = 'pan';
+      else if (Math.abs(dx) > Math.abs(dy)) g.mode = 'turn';
+      else if (dy > 0 && kind === 'text' && !chromeOn() && !finding) g.mode = 'pull';
+      else g.mode = 'none';
+      if (g.mode === 'turn') startDrag(dx < 0 ? 1 : -1);
+    }
+    if (g.mode === 'turn' && g.turn) g.turn.move(g.turn.d > 0 ? clamp(dims().w + dx, 0, dims().w) : clamp(dx, 0, dims().w));
+    else if (g.mode === 'pull') pullTo(dy);
+    else if (g.mode === 'pan') setZoom(Z, g.tx0 + dx, g.ty0 + dy, false);
+  });
+  const lift = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pinch) { if (pts.size < 2) { pinch = null; if (Z < 1.05) setZoom(1, 0, 0, true); } g = null; return; }
+    const q = g; g = null; if (!q) return; clearTimeout(q.timer);
+    if (q.done) return;
+    if (!q.moved) { tap(local(e)); return; }
+    if (q.mode === 'turn' && q.turn) { const w = dims().w, d = q.turn.d, gone = d > 0 ? (w - q.turn.x) / w : q.turn.x / w; q.turn.finish(gone > .25 || d * -q.vx > .35, 240); if (gone > .25 || d * -q.vx > .35) afterTurn(); }
+    else if (q.mode === 'pull') endPull();
+  };
+  reader.addEventListener('pointerup', lift);
+  reader.addEventListener('pointercancel', lift);
+  // a drag that turns: the sheet follows the finger and goes on or back when it lets go
+  function startDrag(d) {
+    const max = kind === 'text' ? screens - 1 : nPages() - 1, now = kind === 'text' ? at : cAt, to = now + d;
+    hideChrome(); clearText(); unpick();
+    if (to < 0 || to > max) { g.mode = 'none'; return; }
+    g.turn = beginTurn(d, () => { if (kind === 'text') at = to; else cAt = to; place(); });
+    g.turn.undo = () => { if (kind === 'text') at = now; else cAt = now; place(); };
+  }
+  // pulling down for a bookmark: the page comes down after the finger, half as far; the words above say what letting go does.
+  // The page may come down as far as below a phone's status bar, so there is room to pull past the point on any screen
+  let pulled = 0;
+  const PULL = 56;
+  function pullTo(dy) {
+    pulled = clamp(dy * .5, 0, Math.max(cssPx('--safe-t'), 50) + 40);
+    leaf.style.transition = 'none'; leaf.style.transform = `translateY(${pulled}px)`;
+    const has = isMarked(), ready = pulled >= PULL, t = ready ? (has ? NEW.letDel : NEW.letAdd) : (has ? NEW.pullDel : NEW.pullAdd);
+    const sp = pull.querySelector('span'); if (sp.textContent !== t) { const n = el('span', '', t); sp.replaceWith(n); }
+    pull.classList.toggle('ready', ready !== has);
+  }
+  function endPull() { const ready = pulled >= PULL; settlePull(); if (ready) toggleMark(); }
+  function settlePull() { if (!leaf.style.transform.includes('translateY')) return; pulled = 0; leaf.style.transition = `transform var(--t-2) var(--e-out)`; leaf.style.transform = ''; }
+  function longPress(cx, cy) {
+    if (!g) return; g.done = true;
+    const r = letterAt(cx, cy);
+    if (r) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); buzz(); }
+  }
+  function tap(q) {
+    if (selBar.classList.contains('on') || liveSel) { clearText(); unpick(); return; }
+    if (chromeOn()) { hideChrome(); return; }
+    const { w } = dims(), sx = cssPx('--safe-x');
+    // the ribbon on the page: a tap takes the bookmark away
+    if (isMarked() && q.x > w - sx - 64 && q.y < cssPx('--safe-t') + 40) { toggleMark(); return; }
+    if (kind === 'comic') {
+      const now = performance.now();
+      if (lastTap && now - lastTap.t < 300 && Math.hypot(q.x - lastTap.x, q.y - lastTap.y) < 30) { clearTimeout(tapT); lastTap = null; zoomAt(Z > 1 ? 1 : 2.5, q.x, q.y, true); return; }
+      lastTap = { t: now, x: q.x, y: q.y };
+      clearTimeout(tapT); tapT = setTimeout(() => zone(q.x, w), 300);
+      return;
+    }
+    // a link in the words goes where it points
+    const a = document.elementFromPoint(q.cx, q.cy);
+    const link = a && a.closest && a.closest('.page a[data-go]');
+    if (link && page.contains(link)) { follow(link.dataset.go); return; }
+    zone(q.x, w);
+  }
+  function zone(x, w) {
+    const f = x / w;
+    if (kind === 'comic' && Z > 1) { showChrome(); return; }
+    if (f < .3) turn(-1); else if (f > .7) turn(1); else showChrome();
+  }
+
+  // ---- anything open over the page closes with a tap outside it ----
+  phone.addEventListener('click', (e) => { if (e.target.closest('button')) tik(); });
+  phone.addEventListener('pointerdown', (e) => {
+    if (tocEl.classList.contains('on') && !tocEl.contains(e.target) && !selBar.contains(e.target)) { tik(); closeToc(); e.preventDefault(); e.stopPropagation(); return; }
+    if (!sheetOn) return;
+    if (sheetOn.contains(e.target)) return;
+    tik(); shrink(); e.preventDefault(); e.stopPropagation();
+  }, true);
+
+  let toastT = 0;
+  function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1800); }
+
+  // ---- the ways out: back to Recent; the phone's own back closes what is open first ----
+  const okB = btn('btn soft', '知道了');
+  $('.refuse').appendChild(okB);
+  okB.addEventListener('click', () => D.back());
+  backB.addEventListener('click', () => { save(); D.back(); });
+  D.setBack(() => {
+    if (selBar.classList.contains('on') || liveSel) { clearText(); unpick(); return true; }
+    if (sheetOn) { shrink(); return true; }
+    if (tocEl.classList.contains('on')) { closeToc(); return true; }
+    if (finding) { endFind(); return true; }
+    if (listening) { stopListen(); return true; }
+    if (chromeOn()) { hideChrome(); return true; }
+    save();
+    return false;
+  });
+
+  // ---- a file that cannot be shown: why, and the way back ----
+  phone.refuse = (why) => {
+    book = null; kind = 'text';
+    $('.refuse p').textContent = why;
+    setView('refuse');
+    setTimeout(() => phone.classList.remove('still'), 60);
+  };
+
+  // ---- opening the book: its blocks laid out, its contents found in them, then where it was left ----
+  phone.open = async (b) => {
+    book = b;
+    state = stateOf(D.file.path);
+    try { const t = JSON.parse(store.get(TYPE_KEY) || 'null'); if (t) { sizeI = clamp(t.size | 0, 0, SIZES.length - 1); lhI = clamp(t.lh | 0, 0, LHS.length - 1); sans = !!t.sans; } } catch { /* a convenience only */ }
+    phone.classList.toggle('sans', sans);
+    if (state.theme) setPaper(state.theme, true);
+    if (b.type === 'pages') {
+      kind = 'comic'; pages = b.pages; pageSize = [];
+      cMarks = (state.cm || []).filter((x) => x >= 0 && x < pages.length);
+      cAt = clamp(state.c | 0, 0, pages.length - 1);
+      setView('book'); place();
+      setTimeout(() => phone.classList.remove('still'), 60);
+      return;
+    }
+    kind = 'text';
+    // every picture's size first, so the columns are laid out once with room for each
+    const sizes = new Map();
+    const urls = [...new Set(b.chapters.flatMap((c) => [...c.html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'))))];
+    await Promise.all(urls.map((u) => new Promise((ok) => { const im = new Image(); im.onload = () => { if (im.naturalWidth) sizes.set(u, { w: im.naturalWidth, h: im.naturalHeight }); ok(); }; im.onerror = ok; im.src = u; })));
+    const frag = document.createDocumentFragment(), chapterIds = [];
+    b.chapters.forEach((c, i) => {
+      const f = flatten(c.html, sizes);
+      // a first chapter that is only a picture is the cover: a page of its own, as tall as the page
+      const only = f.section.children.length === 1 && f.section.firstElementChild.classList.contains('pic') && f.section.querySelectorAll('img').length === 1;
+      if (i === 0 && only) { const img = f.section.querySelector('img'); img.alt = '封面'; f.section.className = 'cover'; f.section.replaceChildren(img); f.ids = []; }
+      if (!f.section.children.length) return;
+      frag.appendChild(f.section);
+      chapterIds.push({ c, f });
+    });
+    page.lang = b.lang || 'zh-CN';
+    page.replaceChildren(frag);
+    blocks = [...page.querySelectorAll('h2, p')];
+    blocks.forEach((x, i) => { x.dataset.p = i; });
+    texts = blocks.map((x) => x.textContent);
+    // where each chapter and each named place inside it is, as block and letter
+    for (const { c, f } of chapterIds) {
+      const first = f.section.querySelector('[data-p]');
+      if (first && !idPos.has(c.path)) idPos.set(c.path, { p: +first.dataset.p, o: 0 });
+      for (const [id, blk, o] of f.ids) if (blk.dataset.p != null) idPos.set(`${c.path}#${id}`, { p: +blk.dataset.p, o });
+      const last = f.section.lastElementChild;
+      if (last && last.dataset.p != null) for (const id of f.pending) idPos.set(`${c.path}#${id}`, { p: +last.dataset.p, o: Math.max(0, texts[+last.dataset.p].length - 1) });
+    }
+    toc = []; tocPos = [];
+    for (const e of b.toc) {
+      const q = idPos.get(e.id ? `${e.path}#${e.id}` : e.path) || idPos.get(e.path);
+      if (q && e.title) { toc.push(e); tocPos.push(q); }
+    }
+    // a book whose contents name too little: the chapter headings in its own words stand in for them
+    if (toc.length < 3) {
+      const found = [];
+      blocks.forEach((x, i) => { const t = texts[i].trim(); if (t && t.length <= 40 && (x.tagName === 'H2' || CHAPTER.test(t))) found.push(i); });
+      if (found.length >= 3) { toc = found.map((i) => ({ title: texts[i].trim().replace(/\s+/g, ' '), depth: 0 })); tocPos = found.map((i) => ({ p: i, o: 0 })); }
+    }
+    const top0 = Math.min(...toc.map((e) => e.depth), 9);
+    tickAt = toc.map((e, i) => (e.depth === top0 ? i : -1)).filter((i) => i >= 0);
+    marks = (state.marks || []).filter((m) => m.p >= 0 && m.p < blocks.length).map((m) => ({ ...m, s: 0 }));
+    voice = pickVoice();
+    fillToc();
+    setView('book');
+    layout(false);
+    const a = state.a;
+    at = a && a.p >= 0 && a.p < blocks.length ? screenOfPos(a.p, a.o) : 0;
+    place();
+    setTimeout(() => phone.classList.remove('still'), 60);
+    // the type's own faces may still be coming: the columns are laid out again when they are here, keeping the place
+    await document.fonts.ready;
+    layout();
+    let fontT = 0;
+    document.fonts.addEventListener('loadingdone', () => { clearTimeout(fontT); fontT = setTimeout(() => layout(), 200); });
+  };
+
+  // the phone turns with the real one. A keyboard coming up only shortens the screen: the book stays laid out as it was
+  let resizeT = 0;
+  addEventListener('resize', () => {
+    clearTimeout(resizeT);
+    resizeT = setTimeout(() => {
+      const { w, h } = dims();
+      if (w === laid.w && h === laid.h) return;
+      if (w === laid.w && document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      phone.classList.toggle('land', innerWidth > innerHeight);
+      layout();
+    }, 120);
+  });
+  return phone;
+}
+
+// ---- the file: read it, then show it, or say why it can't be shown ----
+const frames = document.getElementById('frames');
+const phone = makePhone(innerWidth > innerHeight);
+frames.appendChild(phone);
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const fitK = () => phone.style.setProperty('--kbd-h', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px');
+  vv.addEventListener('resize', fitK); vv.addEventListener('scroll', fitK); fitK();
+}
+async function start() {
+  const f = D.file;
+  if (!f) { phone.refuse(NO_FORMAT); return; }
+  let b = null;
+  try {
+    const bytes = await D.readBytes();
+    if (f.ext === 'epub') b = readEpub(bytes);
+    else if (f.ext === 'fb2') b = readFb2(bytes);
+    else if (f.ext === 'mobi') b = readMobi(bytes);
+    else if (f.ext === 'cbz') b = readCbz(bytes);
+    if (b && b.type === 'text' && !b.chapters.length) b = null;
+  } catch (e) {
+    if (e instanceof Refused && e.kind === 'drm') { phone.refuse(LOCKED); return; }
+    b = null;
+  }
+  if (!b) { phone.refuse(NO_FORMAT); return; }
+  await phone.open(b);
+}
+start();
+</script>
+</body>
+</html>

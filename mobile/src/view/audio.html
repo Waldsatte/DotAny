@@ -1,0 +1,1263 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>DotAny · 音频</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<style>
+/* the family's Chinese face, carried with the app */
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+/* ===== the family's colours, type and motion, shared by every DotAny tool ===== */
+:root {
+  --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
+  --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-blur: blur(22px) saturate(1.5);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+  --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+html, body { margin: 0; }
+body { background: var(--tool); color: var(--text); font-family: var(--font-text); transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+button { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes blink { 0%, 44% { opacity: 1; } 54%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fresh { from { opacity: .06; } }
+.still, .still * { transition: none !important; }
+
+
+/* ===== the page is one phone screen ===== */
+.phone {
+  --safe-t: 50px; --safe-b: 34px;
+  position: relative; width: 390px; height: 844px; overflow: hidden; isolation: isolate; border-radius: 48px;
+  background: var(--bg); color: var(--text); box-shadow: 0 0 0 9px #000, var(--glass-shadow);
+  transition: background-color var(--t-2) var(--e-out);
+}
+/* now playing stays on the family's dark values whatever the phone's theme, with the cover's colours washed over it (below), so
+   the ground changes with each cover but never turns light */
+.player, .phone:not(.is-home) .toast {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.sheet, .player { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+
+/* ===== now playing: the family's top row (back, the file's name, speed); the cover in the middle as Apple Music's and NetEase's;
+   the title, the timeline and its two times; one row of controls at the bottom ===== */
+.player { position: absolute; z-index: 10; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: calc(var(--safe-t) + 2px) 0 calc(var(--safe-b) + 20px); background: var(--bg); color: var(--text); overflow: hidden; transition: transform var(--t-3) var(--e-out); }
+.is-home .player { transform: translateY(100%); pointer-events: none; }
+.player.drag { transition: none; }
+/* the cover's own colours under everything, as music apps lay them: the cover itself, blurred with the glass's blur and veiled with
+   the floating glass's colour. A song with no cover has the plain dark ground */
+.wash { position: absolute; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; }
+.wash img { position: absolute; left: -20%; top: -20%; width: 140%; height: 140%; object-fit: cover; filter: var(--glass-blur); opacity: 0; transition: opacity var(--t-3) var(--e-out); }
+.wash img.on { opacity: 1; }
+.wash::after { content: ""; position: absolute; inset: 0; background: var(--glass-float); }
+/* the top row, as Text's: back and the file's name at the left, speed at the right. It sits in the player's flow, 2 under the
+   status bar and 8 in from each side, the same place as Text's. Nothing scrolls under it here, so it never needs its glass */
+.top { position: relative; z-index: 2; flex: none; height: 44px; margin: 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.top-l { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
+.top .fchip { flex: 0 1 auto; }
+.grown-top .top { opacity: 0; pointer-events: none; }
+.swapping .top { transition: none; }
+.fchip { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 13px; line-height: 1; transition: background-color var(--t-1) var(--e-out); }
+.fchip:active { background: var(--glass-hover); }
+.fchip .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
+.fchip svg.i { width: 14px; height: 14px; color: var(--muted); margin-left: -6px; }
+.tb { position: relative; flex: none; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border-radius: 10px; color: var(--body); font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.tb:active { background: var(--glass-hover); transform: scale(.92); }
+.tb[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.tb.lab { padding: 0 12px 0 10px; }
+.tb[hidden] { display: none; }
+/* the cover: as big as the screen allows, square, the family's 10 corner; it steps back a little while paused (Apple Music) */
+.art-zone { position: relative; z-index: 1; flex: 1; min-height: 0; display: grid; place-items: center; padding: 20px; container-type: size; touch-action: none; }
+.slide { display: grid; place-items: center; transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+.slide.hold { transition: none; }
+.art { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; border-radius: 10px; transition: transform var(--t-3) var(--e-out); }
+.art img { display: block; width: 100%; height: 100%; border-radius: 10px; box-shadow: var(--glass-shadow); }
+.paused .art:not(.wave) { transform: scale(.92); }
+/* no cover: Apple Music's plain square with a note */
+.art.none { display: grid; place-items: center; background: var(--glass-hover); color: var(--muted); }
+/* a recording: the whole recording's wave stands where a cover would (Voice Memos), drawn as the family's wave */
+.art.wave { width: 100cqw; height: 100cqh; aspect-ratio: auto; border-radius: 0; cursor: pointer; }
+.art.wave canvas { display: block; width: 100%; height: 100%; }
+.low { position: relative; z-index: 2; flex: none; padding: 0 20px; }
+.meta { display: grid; gap: 4px; }
+.meta b { font-family: var(--font-display); font-size: 17px; font-weight: 600; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta small { font-size: 13px; line-height: 1.4; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta.swap > * { animation: fresh 240ms var(--e-out) both; }
+/* Video's line; the orange mark is now */
+.bar { position: relative; height: 40px; margin-top: 8px; cursor: pointer; touch-action: none; }
+.bar::before { content: ""; position: absolute; left: 0; right: 0; top: 19px; height: 2px; border-radius: 1px; background: var(--glass-edge); }
+.bar-fill { position: absolute; left: 0; top: 19px; height: 2px; border-radius: 1px; background: var(--text); }
+.bar-now { position: absolute; top: 12px; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+.bar-tip { position: absolute; bottom: 100%; margin-bottom: 8px; padding: 4px 8px; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); pointer-events: none; opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.bar.drag .bar-tip { opacity: 1; }
+/* the time gone at the left, the whole length at the right; a changed speed sits between them, where Apple Music shows the quality */
+.times { position: relative; display: flex; justify-content: space-between; height: 20px; margin-top: -8px; font-size: 12px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.t-mid { position: absolute; left: 50%; top: -10px; transform: translateX(-50%); }
+.t-mid .tb { animation: fade-in var(--t-2) var(--e-out); }
+/* the one row. Speed at its left, as Podcasts keeps it; then previous, play, next, and up next at the right, as Apple Music keeps
+   it (repeat and shuffle are inside up next, as in Apple Music). A lone file: speed, back 15, play, on 15, repeat */
+.ctrls { display: flex; align-items: center; justify-content: center; gap: 20px; margin-top: 16px; }
+/* playing is Recorder's one round button, the 52 outlined circle */
+.ctrls .big { position: relative; flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--text); box-sizing: border-box; color: var(--text); transition: background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.ctrls .big:active { background: var(--glass-hover); transform: scale(.96); }
+
+/* sheets: the glass grows out of what opened it */
+.sheet { position: absolute; z-index: 12; left: auto; right: 8px; bottom: var(--safe-b); width: 264px; box-sizing: border-box; padding: 18px 16px 12px; border-radius: 14px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); overflow: hidden; opacity: 0; pointer-events: none; }
+.sheet.on { opacity: 1; pointer-events: auto; }
+/* a sheet opened from the top row grows down out of it: the file card across the row from the name, speed out of its button */
+.sheet.top-s { top: calc(var(--safe-t) + 2px); bottom: auto !important; }
+.sheet.queue, .sheet.file { left: 8px; width: auto; }
+/* speed grows up out of its button at the left of the row */
+.sheet.speed { left: 8px; right: auto; }
+/* the file card, as Text's: the name is the field that renames it, then one line about the file, then share */
+.fs-name { display: flex; align-items: center; gap: 10px; margin: 0 4px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
+.fs-name span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fs-name .field { flex: 1; min-width: 0; height: 40px; margin: 0; }
+.fs-name .field .ext { margin-left: 0; }
+.fs-state { margin: 6px 4px 14px; font-size: 12px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rows { display: grid; gap: 2px; }
+.row-b { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); transition: background-color var(--t-1) var(--e-out); }
+.row-b svg.i { color: var(--muted); }
+.row-b:active { background: var(--glass-hover); }
+.field { position: relative; display: flex; align-items: center; height: 46px; margin-bottom: 16px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1; cursor: text; }
+.field::before, .field::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--glass-edge); }
+.field::after { background: var(--text); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--t-3) var(--e-out); }
+.field:focus-within::after { transform: scaleX(1); }
+.field input { box-sizing: border-box; flex: 0 1 auto; min-width: 3px; max-width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); }
+.field .ext { flex: none; color: var(--muted); font-weight: 400; }
+.field-in { position: relative; flex: 0 1 auto; min-width: 3px; height: 100%; }
+/* 落墨 for fields, as in Text: while focused the words are drawn by a layer, so letters can settle in */
+.is-inkfall > input { position: relative; z-index: 1; color: transparent !important; caret-color: transparent !important; }
+.is-inkfall > input::selection { color: transparent; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.inkfall-layer, .inkfall-caret { display: none; }
+.is-inkfall > .inkfall-layer { display: block; position: absolute; z-index: 0; overflow: hidden; white-space: pre; pointer-events: none; }
+.is-inkfall > .inkfall-layer > span { display: inline-block; white-space: pre; will-change: transform; }
+.is-inkfall > .inkfall-caret { display: block; position: absolute; left: 0; top: 0; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; will-change: transform; }
+.is-inkfall > .inkfall-caret.on { opacity: 1; }
+.is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite; }
+.inkfall-fresh { position: relative; animation: fresh 240ms var(--e-out) both; }
+/* a choice of one runs down the card: the chosen one carries the dark block (Text's save-as formats) */
+.sheet.list { padding: 14px 20px 18px; }
+.list-t { margin: 0 0 14px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.fmts { position: relative; display: grid; gap: 2px; margin: 0 -10px; }
+.fmt-pl { position: absolute; left: 0; right: 0; top: 0; height: 40px; border-radius: 7px; background: var(--text); transition: transform var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); }
+.fmt { position: relative; z-index: 1; display: grid; grid-template-rows: 40px; }
+.fmt-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 0 10px; font-size: 13px; line-height: 1; color: var(--body); transition: color var(--t-2) var(--e-out); }
+.fmt-h > span:first-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
+.fmt-x { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] .fmt-h { color: var(--bg); font-weight: 500; }
+.fmt[aria-checked="true"] .fmt-x { color: color-mix(in srgb, var(--bg) 72%, var(--text)); }
+/* up next: its name and where the songs come from, and shuffle at the right, where Apple Music keeps it */
+.q-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: -4px 0 12px; }
+.q-head .list-t { margin: 4px 0 0; }
+.q-btns { flex: none; display: flex; gap: 2px; }
+.q-from { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+/* under the top row, so it never covers back or the file's name */
+.toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 64px); padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* the page fills the screen; the system keeps it inside its own bars and above the keyboard */
+html:has(body.live), body.live { height: 100%; overflow: hidden; }
+body.live { background: var(--bg); }
+body.live .frames { display: block; height: 100%; padding: 0; }
+body.live .phone { --safe-t: 0px; --safe-b: 8px; zoom: 1; width: 100%; max-width: 430px; height: 100%; margin: 0 auto; border-radius: 0; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite !important; }
+}
+/* the top bar is larger than the tool rows: the name at 17, its buttons at 20, the back arrow at 22 because its narrow stroke reads lighter; the name sits right after the back button and both pressed blocks keep even sides */
+:is(.top, .vtop) .fchip { padding: 0 8px; font-size: 17px; }
+:is(.top, .vtop) .fchip svg.i { margin-left: -4px; }
+:is(.top, .vtop) .tb svg.i { width: 20px; height: 20px; }
+:is(.top, .vtop) .tb:has(+ .fchip) { margin-right: -2px; }
+:is(.top, .vtop) .tb:has(+ .fchip) svg.i { width: 22px; height: 22px; }
+/* 20 in a 40 box sits 10 in, 22 sits 9 in: one pixel less on the right puts the icons on both sides 17 from the edge */
+.top { margin-right: 7px; }
+</style>
+</head>
+<body class="live">
+<section class="frames" id="frames"></section>
+<script src="../lib/app.js"></script>
+<script>
+// 落墨 Inkfall: the family's caret and typing feel for text fields, kept apart from the page's own names
+window.Inkfall = (() => {
+// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
+
+const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
+const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
+const REST = 520;    // ms: still this long before the caret starts to blink
+const FRESH = 240;   // ms: how long a typed letter takes to settle
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
+function glideStep(cur, target, dt) {
+  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
+  let moving = false;
+  for (const key of Object.keys(target)) {
+    const v = cur[key] + (target[key] - cur[key]) * k;
+    if (Math.abs(target[key] - v) > 0.3) moving = true;
+    next[key] = v;
+  }
+  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
+}
+
+// a jump to another line or far along one lands at once: the glide is for writing and stepping
+const farJump = (cur, target, lineH) =>
+  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
+
+// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
+function changeOf(before, after) {
+  let s = 0;
+  const n = Math.min(before.length, after.length);
+  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
+  let e = 0;
+  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
+  return { from: s, oldTo: before.length - e, newTo: after.length - e };
+}
+
+// what typing added, or null
+function insertedRange(before, after) {
+  if (after.length <= before.length) return null;
+  const c = changeOf(before, after);
+  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
+}
+
+// a settling range carried across a later edit; null once the edit eats into it
+function mapRange(r, c) {
+  const d = (c.newTo - c.from) - (c.oldTo - c.from);
+  if (r.to <= c.from) return r;
+  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
+  return null;
+}
+
+// 落墨 Inkfall for native <input> fields — framework-free.
+// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
+// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
+// again, so a value changed from code while unfocused is never shown stale.
+//
+// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
+//    or:   inkfall(inputElement);                                                       // one field
+// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
+// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
+// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
+// root (Books' top bar) would otherwise go round forever
+const recolors = new Set();
+let shade = '';
+const recolorAll = () => {
+  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
+  if (s === shade) return;
+  shade = s; recolors.forEach((f) => f());
+};
+new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
+
+function inkfall(input) {
+  if (input._inkfall) return input._inkfall;
+  const wrap = input.parentElement;
+  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
+  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
+  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
+  ink.appendChild(tx); wrap.append(ink, caret);
+
+  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
+
+  function place() {
+    const cs = getComputedStyle(input);
+    for (const k of COPY) ink.style[k] = cs[k];
+    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
+    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
+  }
+  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
+  function draw() {
+    const now = performance.now();
+    fresh = fresh.filter(f => now - f.t < FRESH);
+    tx.textContent = '';
+    let at = 0;
+    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
+      if (f.from < at) continue;
+      if (f.from > at) tx.append(value.slice(at, f.from));
+      const s = document.createElement('span');
+      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
+      tx.appendChild(s); at = f.to;
+    }
+    if (at < value.length) tx.append(value.slice(at));
+    clearTimeout(settle);
+    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
+  }
+  function target() {
+    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
+    let off = input.selectionStart ?? value.length, x = 0, node;
+    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    while ((node = walker.nextNode())) {
+      if (off <= node.length) {
+        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
+        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
+        break;
+      }
+      off -= node.length;
+    }
+    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
+    const h = Math.min(box.h, box.fs * 1.25);
+    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
+  }
+  function frame(now) {
+    raf = 0;
+    if (!wrap.classList.contains('is-inkfall')) return;
+    const dt = Math.min(64, now - last); last = now;
+    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
+    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
+    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
+    const t = target();
+    caret.classList.toggle('on', !!t);
+    if (t) {
+      const was = cur;
+      let moving = false;
+      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
+      else ({ pos: cur, moving } = glideStep(cur, t, dt));
+      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
+      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
+      caret.style.height = cur.h + 'px';
+      caret.classList.toggle('is-blink', now - movedAt > REST);
+    } else cur = null;
+    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
+  }
+  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+
+  input.addEventListener('input', (e) => {
+    const c = changeOf(value, input.value);
+    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
+    // typed letters settle in; pastes, deletions and text still being composed do not
+    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
+      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
+    }
+    value = input.value; draw(); kick();
+  });
+  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
+  input.addEventListener('compositionend', () => {
+    const from = compFrom; compFrom = -1;
+    setTimeout(() => {
+      value = input.value;
+      const to = input.selectionStart;
+      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
+      draw(); kick();
+    }, 0);
+  });
+  input.addEventListener('keydown', kick);
+  input.addEventListener('pointerdown', kick);
+  input.addEventListener('focus', on);
+  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
+  function on() {
+    if (input.readOnly || input.disabled) return;
+    value = input.value; fresh = []; sig = ''; cur = null;
+    color();
+    place(); draw();
+    wrap.classList.add('is-inkfall');
+    kick();
+  }
+  // the field's own color, read while it is still showing it, where any transition will land
+  function color() {
+    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
+    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
+    ink.style.color = getComputedStyle(input).color;
+    input.style.transition = tr;
+    if (was) wrap.classList.add('is-inkfall');
+  }
+  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
+  input._inkfall = on;
+  if (document.activeElement === input) on();
+  return on;
+}
+
+// attach lazily to every matching text field the first time it is focused, including ones added later
+function inkfallAuto(selector = 'input') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
+  });
+}
+
+return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
+})();
+</script>
+<script>
+// The audio page: the open file plays in a real <audio> on the now-playing screen. Title, artist and cover come from the file's own
+// tags where they can be read here; previous and next are the other sounds in the recent list.
+// LIMIT: the small player at the foot of Recent is left out: each page is its own document, so leaving this page stops the sound.
+// LIMIT: previous, next and 接下来播放 are the other audio files in the recent list (newest first), not the rest of the file's folder, which a page cannot list.
+// LIMIT: lock screen, notification and Bluetooth controls go through navigator.mediaSession; Android's WebView does not pass it on to the system, so they appear only once the Android side runs a media session of its own.
+// LIMIT: playing on with the app in the background or the screen off is up to the Android side (a foreground media service); the page cannot keep itself running.
+// LIMIT: tags are read from ID3v2 and ID3v1 (MP3), FLAC's Vorbis comments and pictures, MP4's ilst (M4A) and Ogg's comments (no Ogg cover); WAV and AIFF show the file name and the no-cover square.
+// LIMIT: a recording's wave is worked out only for files up to 60 MB (decodeAudioData holds the whole sound in memory); a larger one shows the no-cover square.
+// LIMIT: a recording's date line is the file's modified time; the page does not read a recorded-at tag.
+// LIMIT: what plays is up to the WebView's decoders (MP3, AAC, FLAC, WAV, Ogg, Opus; usually not AIFF or ALAC); anything else says 暂不支持该文件格式。
+const { inkfall } = window.Inkfall;
+const D = window.DotAny;
+const aud = new Audio();
+aud.preload = 'auto'; aud.preservesPitch = true; aud.webkitPreservesPitch = true;
+// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything. It stays quiet while the music plays
+// out loud; the motor's light tap goes with it either way
+const playTik = (() => {
+  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
+  let ctx = null, lastAt = -1;
+  return () => {
+    if (!aud.paused) return;
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
+      lastAt = ctx.currentTime;
+      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
+      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
+    } catch { /* no sound is always acceptable */ }
+  };
+})();
+const tik = () => { playTik(); D.haptic(); };
+const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
+// Lucide (ISC licence), from lucide-static
+const ICON = {
+  play: icon(p('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z')),
+  pause: icon('<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>'),
+  prev: icon(p('M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z', 'M3 20V4')),
+  next: icon(p('M21 4v16', 'M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z')),
+  rew: icon(p('M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5')),
+  fwd: icon(p('M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8', 'M21 3v5h-5')),
+  repeat: icon(p('m17 2 4 4-4 4', 'M3 11v-1a4 4 0 0 1 4-4h14', 'm7 22-4-4 4-4', 'M21 13v1a4 4 0 0 1-4 4H3')),
+  repeat1: icon(p('m17 2 4 4-4 4', 'M3 11v-1a4 4 0 0 1 4-4h14', 'm7 22-4-4 4-4', 'M21 13v1a4 4 0 0 1-4 4H3', 'M11 10h1v4')),
+  // straight through: the list's lines, and an arrow that comes to rest at the end of the last one
+  listEnd: icon(p('M16 5H3', 'M16 12H3', 'M9 19H3', 'm16 16-3 3 3 3', 'M21 5v12a2 2 0 0 1-2 2h-6')),
+  shuffle: icon(p('m18 14 4 4-4 4', 'm18 2 4 4-4 4', 'M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22', 'M2 6h1.972a4 4 0 0 1 3.6 2.2', 'M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45')),
+  queue: icon(p('M16 5H3', 'M11 12H3', 'M11 19H3', 'M21 16V5') + '<circle cx="18" cy="16" r="3"/>'),
+  music: icon(p('M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19') + '<circle cx="18" cy="16" r="3"/><circle cx="6" cy="19" r="3"/>'),
+  gauge: icon(p('m12 14 4-4', 'M3.34 19a10 10 0 1 1 17.32 0')),
+  back: icon(p('m15 18-6-6 6-6')),
+  chevron: icon(p('m6 9 6 6 6-6')),
+  // the share icon follows the platform: iPhone's box and arrow here; on Android it is Lucide share-2 (three dots)
+  share: icon(p('M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8')),
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// m:ss, and h:mm:ss past an hour
+const clock = (t) => { t = Math.max(0, t || 0); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = Math.floor(t % 60), ss = String(s).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const NEW = {
+  back: '返回', file: '文件', fileName: '文件名', send: '分享…', prev: '上一首', next: '下一首', upNext: '接下来播放', shuffle: '随机播放',
+  rew: '后退 15 秒', fwd: '前进 15 秒', speed: '倍速', progress: '进度', nowPlaying: '正在播放',
+  loopOff: '顺序播放', loopAll: '列表循环', loopOne: '单曲循环', mode: (m) => `播放模式：${m}`,
+  from: (folder, n) => `来自「${folder}」文件夹 · ${n} 首`, rate: (v) => `${v} 倍`,
+  when: (d) => `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+  unsupported: '暂不支持该文件格式。',
+};
+const PREV_RESTART = 3;  // s: past this far into a song, previous goes back to its start first (Apple Music, NetEase)
+const SWIPE = 64;        // px: a sideways slide of the cover this far changes the song
+const PULL = 120;        // px: a pull down this far puts now playing away
+const WAVE_MAX = 60 * 1024 * 1024; // bytes: past this a recording's wave is not worked out (the whole sound would sit in memory)
+const TAG_MAX = 48 * 1024 * 1024;  // bytes: the most read for a file's tags and cover
+
+// ---- reading part of a file: a byte range where the server gives one, else the stream from the start, stopped once enough came ----
+async function readRange(path, start, len) {
+  const res = await fetch(D.url(path), { headers: { Range: `bytes=${start}-${start + len - 1}` } });
+  if (!res.ok) throw new Error('unreadable');
+  if (res.status === 206) return new Uint8Array(await res.arrayBuffer());
+  const rd = res.body.getReader(), out = new Uint8Array(len);
+  let pos = 0, got = 0;
+  while (got < len) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    const a = Math.max(0, start - pos), b = Math.min(value.length, start + len - pos);
+    if (b > a) { out.set(value.subarray(a, b), got); got += b - a; }
+    pos += value.length;
+  }
+  rd.cancel().catch(() => { /* already done */ });
+  return out.subarray(0, got);
+}
+// the last bytes of a file, only where the server can give a range (ID3v1 sits in the last 128)
+async function readTail(path, len) {
+  const res = await fetch(D.url(path), { headers: { Range: `bytes=-${len}` } });
+  if (res.status !== 206) { res.body && res.body.cancel().catch(() => {}); return null; }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+// ---- tags ----
+const be32 = (b, i) => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+const le32 = (b, i) => b[i] + (b[i + 1] << 8) + (b[i + 2] << 16) + ((b[i + 3] << 24) >>> 0);
+const syncsafe = (b, i) => (b[i] & 127) * 2097152 + (b[i + 1] & 127) * 16384 + (b[i + 2] & 127) * 128 + (b[i + 3] & 127);
+const ascii = (b, a, z) => { let s = ''; for (let i = a; i < z && i < b.length; i++) s += String.fromCharCode(b[i]); return s; };
+// ID3's "unsynchronisation": every FF 00 was written for a plain FF
+function unsync(b) { const o = []; for (let i = 0; i < b.length; i++) { o.push(b[i]); if (b[i] === 0xff && b[i + 1] === 0) i++; } return new Uint8Array(o); }
+// "Latin-1" in tags is often the writer's own code page; Chinese files carry GBK there, so bytes that are not plain ASCII and not
+// UTF-8 are read as GB18030
+const local = (b) => (b.every((c) => c < 0x80) ? new TextDecoder().decode(b) : D.decode(b));
+const clean = (s) => s.replace(/\0[\s\S]*$/, '').trim();
+function id3Text(b, enc) {
+  if (enc === 1 || enc === 2) {
+    let le = enc === 1, i = 0;
+    if (b[0] === 0xff && b[1] === 0xfe) { le = true; i = 2; } else if (b[0] === 0xfe && b[1] === 0xff) { le = false; i = 2; }
+    return clean(new TextDecoder(le ? 'utf-16le' : 'utf-16be').decode(b.subarray(i, i + ((b.length - i) & ~1))));
+  }
+  return clean(enc === 3 ? new TextDecoder().decode(b) : local(b));
+}
+// where a text in the given encoding ends: one zero byte, or two on a 2-byte boundary for UTF-16
+function textEnd(b, i, enc) {
+  if (enc === 1 || enc === 2) { for (let j = i; j + 1 < b.length; j += 2) if (!b[j] && !b[j + 1]) return [j, j + 2]; return [b.length, b.length]; }
+  const j = b.indexOf(0, i); return j < 0 ? [b.length, b.length] : [j, j + 1];
+}
+const sniff = (d, mime) => (d[0] === 0xff && d[1] === 0xd8 ? 'image/jpeg' : d[0] === 0x89 && d[1] === 0x50 ? 'image/png' : d[0] === 0x47 && d[1] === 0x49 ? 'image/gif' : /\//.test(mime || '') ? mime.toLowerCase() : 'image/' + (mime || 'jpeg').toLowerCase());
+// ID3v2.2, 2.3 and 2.4: title, artist, album and the front cover (or the first picture). Returns the tag's length too
+function id3v2(b, out) {
+  const ver = b[3], flags = b[5], size = syncsafe(b, 6);
+  if (10 + size > b.length) return { more: 10 + size + 64 * 1024 };
+  let tag = b.subarray(10, 10 + size);
+  if (flags & 0x80 && ver < 4) tag = unsync(tag);
+  let q = 0;
+  if (flags & 0x40) q = ver === 3 ? 4 + be32(tag, 0) : ver === 4 ? syncsafe(tag, 0) : 0;
+  const v2 = ver === 2, hl = v2 ? 6 : 10;
+  let pic = null;
+  while (q + hl <= tag.length) {
+    const id = ascii(tag, q, q + (v2 ? 3 : 4));
+    if (!/^[A-Z0-9]{3,4}$/.test(id)) break;
+    const n = v2 ? (tag[q + 3] << 16) + (tag[q + 4] << 8) + tag[q + 5] : ver === 4 ? syncsafe(tag, q + 4) : be32(tag, q + 4);
+    const f = v2 ? 0 : tag[q + 9];
+    let d = tag.subarray(q + hl, q + hl + n);
+    q += hl + n;
+    if (!n) continue;
+    if (ver === 4) { if (f & 0x0c) continue; if (f & 0x02) d = unsync(d); if (f & 0x01) d = d.subarray(4); } // compressed or encrypted frames are skipped
+    else if (ver === 3 && f & 0xc0) continue;
+    const key = { TIT2: 'title', TT2: 'title', TPE1: 'artist', TP1: 'artist', TPE2: 'band', TP2: 'band', TALB: 'album', TAL: 'album' }[id];
+    if (key) { if (!out[key]) out[key] = id3Text(d.subarray(1), d[0]); continue; }
+    if (id === 'APIC' || id === 'PIC') {
+      const enc = d[0];
+      let i = 1, mime;
+      if (id === 'PIC') { mime = ascii(d, 1, 4); i = 4; } else { const j = d.indexOf(0, 1); mime = ascii(d, 1, j); i = j + 1; }
+      if (mime === '-->') continue; // a link to a picture elsewhere
+      const type = d[i], [, after] = textEnd(d, i + 1, enc), data = d.subarray(after);
+      if (data.length && (!pic || (type === 3 && pic.type !== 3))) pic = { type, data, mime };
+    }
+  }
+  if (pic && !out.cover) out.cover = { data: pic.data.slice(), type: sniff(pic.data, pic.mime) };
+  return { end: 10 + size + (flags & 0x10 ? 10 : 0) };
+}
+// Vorbis comments, as FLAC, Ogg Vorbis and Opus carry them: the vendor, then a count of KEY=value lines (lengths little-endian)
+function comments(d, i, out) {
+  i += 4 + le32(d, i);
+  const n = le32(d, i); i += 4;
+  for (let k = 0; k < n && i + 4 <= d.length; k++) {
+    const l = le32(d, i), s = new TextDecoder().decode(d.subarray(i + 4, Math.min(d.length, i + 4 + l))); i += 4 + l;
+    const m = /^([^=]+)=([\s\S]*)$/.exec(s); if (!m) continue;
+    const key = { TITLE: 'title', ARTIST: 'artist', ALBUMARTIST: 'band', ALBUM: 'album' }[m[1].toUpperCase()];
+    if (key && !out[key] && m[2].trim()) out[key] = m[2].trim();
+  }
+}
+// Ogg: the comment packet follows the byte 3 and "vorbis", or "OpusTags" in the first pages. Read as one run of bytes, which holds while the
+// packet fits its page (a picture in it would not, and is not looked for)
+function ogg(b, out) {
+  const find = (sig) => { for (let i = 0; i + sig.length <= b.length; i++) { let j = 0; while (j < sig.length && b[i + j] === sig[j]) j++; if (j === sig.length) return i + sig.length; } return -1; };
+  let at = find([3, 118, 111, 114, 98, 105, 115]);
+  if (at < 0) at = find([79, 112, 117, 115, 84, 97, 103, 115]);
+  if (at >= 0) comments(b, at, out);
+}
+// FLAC's metadata blocks: the Vorbis comment (TITLE=, ARTIST=, ALBUM=) and the PICTURE block
+function flac(b, at, out) {
+  let q = at + 4, pic = null;
+  for (;;) {
+    if (q + 4 > b.length) return { more: q + 4 + 1024 * 1024 };
+    const last = b[q] & 0x80, type = b[q] & 0x7f, len = (b[q + 1] << 16) + (b[q + 2] << 8) + b[q + 3];
+    if (q + 4 + len > b.length) {
+      // a block past what came: worth reading more only for the two blocks wanted here
+      if (type === 4 || type === 6) return { more: q + 4 + len + 1024 };
+      if (last) break;
+      q += 4 + len; continue;
+    }
+    const d = b.subarray(q + 4, q + 4 + len);
+    if (type === 4) comments(d, 0, out);
+    else if (type === 6) {
+      const pt = be32(d, 0), ml = be32(d, 4), mime = ascii(d, 8, 8 + ml), dl = be32(d, 8 + ml), at2 = 8 + ml + 4 + dl + 16, n = be32(d, at2);
+      const data = d.subarray(at2 + 4, at2 + 4 + n);
+      if (data.length && (!pic || (pt === 3 && pic.pt !== 3))) pic = { pt, data, mime };
+    }
+    q += 4 + len;
+    if (last) break;
+  }
+  if (pic && !out.cover) out.cover = { data: pic.data.slice(), type: sniff(pic.data, pic.mime) };
+  return {};
+}
+// MP4 boxes between a and z: their types and where their insides are
+function boxes(b, a, z) {
+  const out = [];
+  while (a + 8 <= z) {
+    let size = be32(b, a), h = 8;
+    const type = ascii(b, a + 4, a + 8);
+    if (size === 1) { size = be32(b, a + 8) * 4294967296 + be32(b, a + 12); h = 16; } else if (size === 0) size = z - a;
+    if (size < h || a + size > z) break;
+    out.push({ type, a: a + h, z: a + size });
+    a += size;
+  }
+  return out;
+}
+// M4A: moov › udta › meta (a full box, except in older QuickTime files) › ilst, with ©nam, ©ART, aART, ©alb and covr, each holding a 'data' box (type, locale, value)
+async function mp4(path, out) {
+  let at = 0;
+  for (let k = 0; k < 64; k++) {
+    const h = await readRange(path, at, 16);
+    if (h.length < 8) return;
+    let size = be32(h, 0); const type = ascii(h, 4, 8);
+    if (size === 1) size = be32(h, 8) * 4294967296 + be32(h, 12);
+    if (type === 'moov') {
+      if (!size || size > TAG_MAX) return;
+      const m = await readRange(path, at, size);
+      const find = (list, t) => list.find((x) => x.type === t);
+      const udta = find(boxes(m, 8, m.length), 'udta'); if (!udta) return;
+      const meta = find(boxes(m, udta.a, udta.z), 'meta'); if (!meta) return;
+      const ilst = find(boxes(m, meta.a + (ascii(m, meta.a + 4, meta.a + 8) === 'hdlr' ? 0 : 4), meta.z), 'ilst'); if (!ilst) return;
+      for (const it of boxes(m, ilst.a, ilst.z)) {
+        const data = find(boxes(m, it.a, it.z), 'data'); if (!data || data.z - data.a < 8) continue;
+        const kind = be32(m, data.a) & 0xffffff, v = m.subarray(data.a + 8, data.z);
+        const key = { '©nam': 'title', '©ART': 'artist', aART: 'band', '©alb': 'album' }[it.type];
+        if (key && !out[key]) out[key] = clean(new TextDecoder(kind === 2 ? 'utf-16be' : 'utf-8').decode(v));
+        if (it.type === 'covr' && !out.cover && v.length) out.cover = { data: v.slice(), type: sniff(v, kind === 14 ? 'image/png' : 'image/jpeg') };
+      }
+      return;
+    }
+    if (!size) return;
+    at += size;
+  }
+}
+// what the file says about itself: { title, artist, album, cover: { data, type } }, any of them missing
+async function readTags(path, ext) {
+  const out = {};
+  let n = 256 * 1024;
+  for (let tries = 0; tries < 4; tries++) {
+    const b = await readRange(path, 0, n);
+    const short = b.length < n;
+    let r = {}, at = 0;
+    if (ascii(b, 0, 3) === 'ID3') { r = id3v2(b, out); at = r.end || 0; }
+    if (!r.more && ascii(b, at, at + 4) === 'fLaC') r = flac(b, at, out);
+    if (r.more && !short && r.more <= TAG_MAX) { n = r.more; continue; }
+    if (ascii(b, 0, 4) === 'OggS') ogg(b, out);
+    if (ascii(b, 4, 8) === 'ftyp') await mp4(path, out);
+    break;
+  }
+  if (!out.title && ext === 'mp3') {
+    const t = await readTail(path, 128).catch(() => null);
+    if (t && t.length === 128 && ascii(t, 0, 3) === 'TAG') {
+      const f = (a, z) => clean(local(t.subarray(a, z)));
+      out.title = f(3, 33); out.artist = out.artist || f(33, 63); out.album = out.album || f(63, 93);
+    }
+  }
+  if (!out.artist && out.band) out.artist = out.band;
+  return out;
+}
+
+// ---- a recording's wave: how loud each stretch of it is, from the sound itself ----
+async function wavePeaks(path) {
+  const res = await fetch(D.url(path));
+  if (!res.ok) return null;
+  if (Number(res.headers.get('content-length')) > WAVE_MAX) { res.body.cancel().catch(() => {}); return null; }
+  const rd = res.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.length;
+    if (n > WAVE_MAX) { rd.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(n); let o = 0;
+  for (const part of parts) { bytes.set(part, o); o += part.length; }
+  // decoded at 8 kHz: plenty for the outline of the sound, and an eighth of the memory a full-rate decode would hold
+  const ab = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(bytes.buffer);
+  const N = 600, out = new Float32Array(N), L = ab.length, chs = [];
+  for (let c = 0; c < ab.numberOfChannels; c++) chs.push(ab.getChannelData(c));
+  let top = 0;
+  for (let i = 0; i < N; i++) {
+    const a = Math.floor(i * L / N), z = Math.min(L, Math.max(a + 1, Math.floor((i + 1) * L / N)));
+    let pk = 0;
+    for (const ch of chs) for (let j = a; j < z; j++) { const v = Math.abs(ch[j]); if (v > pk) pk = v; }
+    out[i] = pk; if (pk > top) top = pk;
+  }
+  for (let i = 0; i < N; i++) out[i] = top ? out[i] / top * .95 : 0;
+  return out;
+}
+
+// ---- the sounds: the open file, and the other sounds in the recent list beside it ----
+const folderOf = (path, given) => given || (/[\\/]Inbox[\\/]/.test(path) ? '下载' : 'DotAny');
+const dirOf = (path) => path.replace(/[^\\/]+$/, '');
+const plain = (name) => name.replace(/\.[^.]+$/, '');
+function trackList() {
+  const f = D.file;
+  if (!f) return { tracks: [], idx: -1 };
+  const list = D.recent().filter((e) => e.kind === 'audio' && e.path).map((e) => ({ path: e.path, name: e.name, size: e.size, folder: e.folder }));
+  let idx = list.findIndex((t) => t.path === f.path);
+  if (idx < 0) { list.unshift({ path: f.path, name: f.name }); idx = 0; }
+  list[idx].name = f.name;
+  return { tracks: list, idx };
+}
+// everything about one sound that takes reading: its tags and cover, its date, and how long it is
+function ensure(t) {
+  if (t.ready) return t.ready;
+  t.ready = (async () => {
+    const tags = await readTags(t.path, D.extOf(t.name)).catch(() => ({}));
+    t.title = tags.title || ''; t.artist = tags.artist || ''; t.album = tags.album || '';
+    if (tags.cover) {
+      const url = URL.createObjectURL(new Blob([tags.cover.data], { type: tags.cover.type }));
+      const img = new Image();
+      const ok = await new Promise((res) => { img.onload = () => res(true); img.onerror = () => res(false); img.src = url; });
+      if (ok) { t.cover = url; t.coverType = tags.cover.type; t.coverSize = `${img.naturalWidth}x${img.naturalHeight}`; } else URL.revokeObjectURL(url);
+    }
+    // a sound with no cover and no artist is taken for a recording: its wave stands where the cover would
+    t.wave = !t.cover && !t.artist;
+    const info = await D.info(t.path).catch(() => null);
+    t.modified = (info && info.modified) || 0;
+    if (!t.size && info) t.size = info.size;
+    t.done = true;
+  })();
+  return t.ready;
+}
+// how long the other sounds are, for up next: asked of a second element so the one playing is left alone
+function lengthOf(t) {
+  if (t.dur || t.lengthAsked) return Promise.resolve();
+  t.lengthAsked = true;
+  return new Promise((res) => {
+    const a = new Audio(); a.preload = 'metadata';
+    const done = () => { a.removeAttribute('src'); a.load(); res(); };
+    a.onloadedmetadata = () => { if (isFinite(a.duration)) t.dur = a.duration; done(); };
+    a.onerror = () => { t.bad = true; done(); };
+    setTimeout(done, 8000);
+    a.src = D.url(t.path);
+  });
+}
+
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+
+function makePhone() {
+  const phone = el('div', 'phone still');
+  phone.innerHTML = `
+    <section class="player" aria-label="${NEW.nowPlaying}">
+      <div class="wash"><img alt=""><img alt=""></div>
+      <div class="top"><div class="top-l"></div></div>
+      <div class="art-zone"><div class="slide"><div class="art"></div></div></div>
+      <div class="low">
+        <div class="meta"><b></b><small></small></div>
+        <div class="bar" role="slider" aria-label="${NEW.progress}"><i class="bar-fill"></i><i class="bar-now"></i><span class="bar-tip"></span></div>
+        <div class="times"><span class="t-at"></span><span class="t-mid"></span><span class="t-dur"></span></div>
+        <div class="ctrls"></div>
+      </div>
+    </section>
+    <div class="toast" role="status"></div>`;
+  const $ = (s) => phone.querySelector(s);
+  const player = $('.player'), zone = $('.art-zone'), slide = $('.slide'), art = $('.art'), meta = $('.meta'), low = $('.low');
+  const washImgs = [...player.querySelectorAll('.wash img')];
+  const bar = player.querySelector('.bar'), tAt = $('.t-at'), tDur = $('.t-dur'), tMid = $('.t-mid'), toastEl = $('.toast');
+  const spot = (e) => { const r = phone.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+  // ---- the family's top row: back and the file's name at the left. Nothing at the right: the music and podcast apps keep
+  // nothing of their own up there ----
+  const backBtn = btn('tb', ICON.back, NEW.back);
+  const fchip = btn('fchip', `<span class="name"></span>${ICON.chevron}`, NEW.file), nameEl = fchip.querySelector('.name');
+  $('.top-l').append(backBtn, fchip);
+  // ---- the row of controls, where the mainstream players keep them; the seconds a skip jumps sit beside its arrow, as iPhone's ----
+  const skip = (ic, back) => (back ? ic + '<span>15</span>' : '<span>15</span>' + ic);
+  const bLoop = btn('tb', ICON.listEnd, NEW.mode(NEW.loopOff)), bPrev = btn('tb', ICON.prev, NEW.prev), bNext = btn('tb', ICON.next, NEW.next);
+  const bRew = btn('tb lab', skip(ICON.rew, true), NEW.rew), bFwd = btn('tb lab', skip(ICON.fwd), NEW.fwd);
+  const bPlay = btn('big', ICON.play, '播放'), bList = btn('tb', ICON.queue, NEW.upNext), bSpeed = btn('tb', ICON.gauge, NEW.speed);
+  $('.ctrls').append(bSpeed, bPrev, bRew, bPlay, bNext, bFwd, bList);
+  const bRate = btn('tb', '', NEW.speed); tMid.appendChild(bRate);
+
+  // ---- the state: the <audio> keeps the time; the page keeps what the player means to do ----
+  const set = trackList();
+  let idx = set.idx, tr = set.tracks[idx] || { name: '', bad: true }, playing = false, rate = 1, rep = 'off', shuffle = false, raf = 0, lastSec = -1;
+  const lone = () => set.tracks.length < 2;
+  const dur = () => (isFinite(aud.duration) && aud.duration > 0 ? aud.duration : tr.dur || 0);
+  const now = () => aud.currentTime || 0;
+  function setTime(t) { if (tr.bad || !dur()) return; aud.currentTime = clamp(t, 0, dur()); paint(); tellPos(); }
+  function setRate(v) { rate = v; aud.playbackRate = aud.defaultPlaybackRate = v; aud.preservesPitch = true; syncRate(); tellPos(); }
+  function play() {
+    if (tr.bad) { toast(NEW.unsupported); return; }
+    if (aud.ended) aud.currentTime = 0;
+    playing = true; syncPlay(); run();
+    aud.play().catch((e) => { if (e && e.name === 'AbortError') return; playing = false; syncPlay(); tellSystem(); });
+    tellSystem();
+  }
+  function pause() { playing = false; aud.pause(); syncPlay(); paint(); tellSystem(); }
+  const toggle = () => (playing ? pause() : play());
+  function run() { if (!raf && playing && !document.hidden) raf = requestAnimationFrame(tick); }
+  function tick() { raf = 0; if (!playing) return; paint(); run(); }
+  // when the song runs out: again (one), on to the next, or stop at the end of the list
+  function ended() {
+    if (rep === 'one' || (lone() && rep !== 'off')) { aud.currentTime = 0; play(); return; }
+    const last = idx === set.tracks.length - 1;
+    if (lone() || (last && rep === 'off' && !shuffle)) { playing = false; syncPlay(); paint(); tellSystem(); return; }
+    go(1, true);
+  }
+  aud.addEventListener('ended', ended);
+  aud.addEventListener('play', () => { if (!playing) { playing = true; syncPlay(); run(); tellSystem(); } });
+  // a pause the page did not ask for (headphones pulled out, another app took the sound); the pause at the very end is ended's
+  aud.addEventListener('pause', () => { if (playing && !aud.ended) { playing = false; syncPlay(); paint(); tellSystem(); } });
+  aud.addEventListener('timeupdate', () => { if (!raf) paint(); });
+  aud.addEventListener('durationchange', () => { if (isFinite(aud.duration)) tr.dur = aud.duration; tDur.textContent = clock(dur()); lastSec = -1; paint(); tellPos(); });
+  aud.addEventListener('ratechange', tellPos);
+  aud.addEventListener('seeked', tellPos);
+  // a file this engine cannot play, or cannot read at all
+  aud.addEventListener('error', () => {
+    if (!aud.error || aud.dataset.path !== tr.path) return;
+    tr.bad = true; playing = false; render(); syncPlay(); tellSystem();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { paint(); run(); } });
+  function paint() {
+    const t = now(), d = dur(), f = d ? clamp(t / d, 0, 1) * 100 : 0, s = Math.floor(t);
+    bar.querySelector('.bar-fill').style.width = f + '%'; bar.querySelector('.bar-now').style.left = f + '%'; bar.setAttribute('aria-valuenow', Math.round(f));
+    if (s !== lastSec) { lastSec = s; tAt.textContent = clock(t); }
+    if (tr.wave && !tr.bad) drawWave();
+  }
+
+  // what the system shows on the lock screen and in its media controls, and the buttons it hands back
+  const ms = 'mediaSession' in navigator ? navigator.mediaSession : null;
+  const on = (a, f) => { try { ms.setActionHandler(a, f); } catch { /* not every system has every button */ } };
+  function tellMeta() {
+    if (!ms || !window.MediaMetadata) return;
+    try {
+      const md = { title: tr.title || plain(tr.name), artist: tr.artist || '', album: tr.album || '' };
+      if (tr.cover) md.artwork = [{ src: tr.cover, sizes: tr.coverSize, type: tr.coverType }];
+      ms.metadata = new MediaMetadata(md);
+    } catch { /* the system's card is a bonus */ }
+  }
+  function tellSystem() {
+    if (!ms) return;
+    try {
+      ms.playbackState = playing ? 'playing' : 'paused';
+      on('play', play); on('pause', pause);
+      on('previoustrack', lone() ? null : () => go(-1)); on('nexttrack', lone() ? null : () => go(1));
+      on('seekbackward', lone() ? () => setTime(now() - 15) : null); on('seekforward', lone() ? () => setTime(now() + 15) : null);
+      on('seekto', (d) => setTime(d.seekTime));
+      tellPos();
+    } catch { /* the system's card is a bonus */ }
+  }
+  function tellPos() { if (!ms || !dur()) return; try { ms.setPositionState({ duration: dur(), playbackRate: rate, position: clamp(now(), 0, dur()) }); } catch { /* fine */ } }
+
+  // ---- what the screen shows for the song ----
+  function syncPlay() {
+    bPlay.innerHTML = playing ? ICON.pause : ICON.play; bPlay.setAttribute('aria-label', playing ? '暂停' : '播放');
+    player.classList.toggle('paused', !playing);
+  }
+  // the play mode, as NetEase's and QQ Music's button: one button whose icon is the mode it is in, never lit; a reader hears the mode
+  const MODES = { off: [ICON.listEnd, NEW.loopOff], all: [ICON.repeat, NEW.loopAll], one: [ICON.repeat1, NEW.loopOne] };
+  function syncLoop() {
+    const [ic, name] = MODES[rep];
+    bLoop.innerHTML = ic; bLoop.setAttribute('aria-label', NEW.mode(name));
+  }
+  // speed: the button stays the gauge; a changed speed says itself between the two times (the row has no room for the words on
+  // the button, where Podcasts writes them)
+  function syncRate() {
+    bRate.hidden = rate === 1;
+    bRate.textContent = NEW.rate(rate);
+  }
+  const artKind = (t) => (t.bad ? 'none' : t.wave ? 'wave' : t.cover ? 'cover' : 'none');
+  function drawArt(tgt, t) {
+    const k = artKind(t);
+    tgt.innerHTML = k === 'wave' ? '<canvas></canvas>' : k === 'cover' ? `<img alt="" src="${t.cover}">` : ICON.music;
+    tgt.className = 'art ' + k;
+  }
+  let washI = 0;
+  function render() {
+    drawArt(art, tr);
+    nameEl.textContent = tr.name;
+    const sub = tr.bad ? NEW.unsupported : tr.artist || (tr.wave && tr.modified ? NEW.when(new Date(tr.modified)) : '');
+    meta.querySelector('b').textContent = tr.title || plain(tr.name);
+    meta.querySelector('small').textContent = sub || ' ';
+    meta.classList.remove('swap'); void meta.offsetWidth; if (!phone.classList.contains('still')) meta.classList.add('swap');
+    tDur.textContent = clock(dur());
+    lastSec = -1;
+    // the cover's colours under everything, cross-fading from the last song's
+    const cur = washImgs[washI], nxt = washImgs[washI ^= 1];
+    if (tr.cover && !tr.bad) { nxt.src = tr.cover; nxt.classList.add('on'); } else nxt.classList.remove('on');
+    cur.classList.remove('on');
+    waveCv = artKind(tr) === 'wave' ? art.querySelector('canvas') : null;
+    paint(); markQueue();
+  }
+  // previous and next when there are other sounds beside this one, 15 seconds back and on when it is alone (Voice Memos). Repeat
+  // lives in up next beside shuffle (Apple Music); a lone file has no up next, so repeat ends its row
+  function arrange() {
+    const one = lone();
+    if (one) $('.ctrls').appendChild(bLoop); else qBtns.appendChild(bLoop);
+    bPrev.hidden = bNext.hidden = bList.hidden = one; bRew.hidden = bFwd.hidden = !one;
+  }
+
+  // ---- the recording's wave: the family's wave, laid over the whole recording; the orange line is now ----
+  let waveCv = null, waveCol = null;
+  function drawWave() {
+    if (!waveCv || !waveCv.isConnected) return;
+    const r = waveCv.getBoundingClientRect(), W = Math.round(r.width), H = Math.round(r.height);
+    if (!W || !H) return;
+    const dpr = Math.max(2, devicePixelRatio || 1);
+    if (waveCv.width !== W * dpr) { waveCv.width = W * dpr; waveCv.height = H * dpr; }
+    if (!waveCol) {
+      const probe = el('i'); probe.style.display = 'none'; player.appendChild(probe);
+      const get = (c) => { probe.style.color = c; return getComputedStyle(probe).color; };
+      waveCol = { played: get('var(--text)'), rest: get('color-mix(in srgb, var(--text) 34%, var(--bg))'), base: get('var(--glass-edge)'), line: get('var(--accent)') };
+      probe.remove();
+    }
+    const g = waveCv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const d = dur(), cy = H / 2, max = Math.min(H * .5, 160), n = Math.floor((W - 2) / 4) + 1, px = (d ? clamp(now() / d, 0, 1) : 0) * (W - 2) + 1;
+    g.fillStyle = waveCol.base; g.fillRect(0, Math.round(cy), W, 1);
+    const pk = tr.peaks;
+    if (pk) {
+      for (let i = 0; i < n; i++) {
+        // each bar is how loud its stretch of the recording is
+        const a0 = Math.floor(i / n * pk.length), a1 = Math.max(a0 + 1, Math.floor((i + 1) / n * pk.length));
+        let v = 0; for (let j = a0; j < a1; j++) v += pk[j] / (a1 - a0);
+        const x = i * 4, h = Math.max(2, v * max);
+        g.fillStyle = x + 1 <= px ? waveCol.played : waveCol.rest; g.fillRect(x, cy - h / 2, 2, h);
+      }
+    }
+    g.fillStyle = waveCol.line; g.fillRect(px - 1, cy - max / 2 - 8, 2, max + 16);
+  }
+  // the wave is worked out once per recording; one that cannot be (too large, not decodable here) shows the plain square instead
+  function wantWave(t) {
+    if (!t.wave || t.peaks || t.wavePending) return;
+    t.wavePending = true;
+    wavePeaks(t.path).catch(() => null).then((pk) => {
+      t.wavePending = false;
+      if (pk) t.peaks = pk; else t.wave = false;
+      if (t === tr) { if (pk) paint(); else render(); }
+    });
+  }
+
+  // ---- changing songs: the cover slides out the way the finger went and the next slides in (NetEase), the words settle ----
+  let sliding = false;
+  function point(t) {
+    aud.dataset.path = t.path;
+    aud.src = D.url(t.path);
+    aud.defaultPlaybackRate = aud.playbackRate = rate; aud.preservesPitch = true;
+  }
+  // the sound now playing is the page's file: renaming and sharing reach it, and so does a reload
+  function becomeFile(t) {
+    if (!D.file || D.file.path === t.path) return;
+    Object.assign(D.file, { path: t.path, name: t.name, ext: D.extOf(t.name), kind: D.kindOf(t.name) });
+    history.replaceState(null, '', `?p=${encodeURIComponent(t.path)}&n=${encodeURIComponent(t.name)}`);
+    // the sound played goes to the top of the recent list, as one opened there does
+    D.remember({ path: t.path, name: t.name, folder: folderOf(t.path, t.folder), size: t.size || 0 });
+  }
+  function load(i, keep) {
+    idx = i; tr = set.tracks[i];
+    becomeFile(tr);
+    point(tr);
+    render(); tellMeta(); tellSystem();
+    if (keep) play();
+    if (!tr.done) ensure(tr).then(() => { if (set.tracks[idx] === tr) { render(); tellMeta(); wantWave(tr); } });
+    else wantWave(tr);
+  }
+  function slideTo(dir, i, keep) {
+    if (reduce || phone.classList.contains('still') || document.hidden || sliding) { slide.classList.add('hold'); slide.style.transform = ''; slide.style.opacity = ''; load(i, keep); requestAnimationFrame(() => slide.classList.remove('hold')); return; }
+    sliding = true;
+    const w = phone.clientWidth;
+    slide.classList.remove('hold'); slide.style.transform = `translateX(${-dir * w * .6}px)`; slide.style.opacity = '0';
+    // the new sound is asked for at once, so it is ready by the time its cover is in
+    if (!set.tracks[i].done) ensure(set.tracks[i]);
+    setTimeout(() => {
+      load(i, keep);
+      slide.classList.add('hold'); slide.style.transform = `translateX(${dir * w * .6}px)`; void slide.offsetWidth;
+      slide.classList.remove('hold'); slide.style.transform = ''; slide.style.opacity = '';
+      sliding = false;
+    }, 240);
+  }
+  // a swipe always changes the song; the previous button first goes back to the start of this one
+  function go(dir, auto, swiped) {
+    if (lone()) return;
+    if (dir < 0 && !auto && !swiped && now() > PREV_RESTART) { setTime(0); return; }
+    const n = set.tracks.length;
+    let i = idx + dir;
+    if (shuffle && n > 1) { do i = Math.floor(Math.random() * n); while (i === idx); } else i = (i + n) % n;
+    slideTo(dir, i, playing || auto);
+  }
+
+  // ---- the hand on the cover: sideways changes the song, down puts now playing away; on a recording's wave it seeks ----
+  let hand = null;
+  const onWave = () => artKind(tr) === 'wave';
+  const waveFrac = (e) => { const r = art.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); };
+  zone.addEventListener('pointerdown', (e) => {
+    if (sheetOn || e.button > 0) return;
+    hand = { ...spot(e), id: e.pointerId, kind: null, onWave: onWave() && art.contains(e.target) };
+    try { zone.setPointerCapture(e.pointerId); } catch { /* fine */ }
+  });
+  zone.addEventListener('pointermove', (e) => {
+    if (!hand || hand.id !== e.pointerId) return;
+    const q = spot(e), dx = q.x - hand.x, dy = q.y - hand.y;
+    if (!hand.kind) {
+      if (Math.hypot(dx, dy) < 8) return;
+      hand.kind = dy > 0 && Math.abs(dy) > Math.abs(dx) ? 'pull' : hand.onWave ? 'seek' : onWave() || lone() ? 'none' : 'swipe';
+      if (hand.kind === 'pull') player.classList.add('drag');
+      if (hand.kind === 'swipe') slide.classList.add('hold');
+    }
+    if (hand.kind === 'pull') player.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    if (hand.kind === 'swipe') slide.style.transform = `translateX(${dx}px)`;
+    if (hand.kind === 'seek') setTime(waveFrac(e) * dur());
+  });
+  const handUp = (e) => {
+    if (!hand || hand.id !== e.pointerId) return;
+    const q = spot(e), dx = q.x - hand.x, dy = q.y - hand.y, k = hand.kind, wasWave = hand.onWave; hand = null;
+    if (k === 'pull') { player.classList.remove('drag'); player.style.transform = ''; if (dy > PULL) leave(); }
+    else if (k === 'swipe') {
+      slide.classList.remove('hold');
+      if (Math.abs(dx) > SWIPE) { tik(); const dir = dx < 0 ? 1 : -1; slide.style.transform = ''; go(dir, false, true); }
+      else slide.style.transform = '';
+    } else if (!k && wasWave) setTime(waveFrac(e) * dur());
+  };
+  zone.addEventListener('pointerup', handUp);
+  zone.addEventListener('pointercancel', (e) => { if (hand && hand.id === e.pointerId) { hand = null; player.classList.remove('drag'); player.style.transform = ''; slide.classList.remove('hold'); slide.style.transform = ''; } });
+  zone.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // ---- the timeline: press and drag anywhere along it; the time to land on shows over the finger (Video's) ----
+  {
+    const tip = bar.querySelector('.bar-tip');
+    let drag = false;
+    const seek = (e) => { const r = bar.getBoundingClientRect(), f = clamp((e.clientX - r.left) / r.width, 0, 1); setTime(f * dur()); tip.textContent = clock(f * dur()); tip.style.left = f * 100 + '%'; };
+    bar.addEventListener('pointerdown', (e) => { drag = true; try { bar.setPointerCapture(e.pointerId); } catch { /* fine */ } bar.classList.add('drag'); seek(e); });
+    bar.addEventListener('pointermove', (e) => { if (drag) seek(e); });
+    const up = () => { drag = false; bar.classList.remove('drag'); };
+    bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+  }
+
+  // ---- the buttons ----
+  bPlay.addEventListener('click', toggle);
+  bPrev.addEventListener('click', () => go(-1));
+  bNext.addEventListener('click', () => go(1));
+  bRew.addEventListener('click', () => setTime(now() - 15));
+  bFwd.addEventListener('click', () => setTime(now() + 15));
+  // repeat, as Apple Music's and NetEase's: the whole list, this one song, then back to playing straight through; a lone file has two
+  bLoop.addEventListener('click', () => {
+    rep = lone() ? (rep === 'off' ? 'one' : 'off') : rep === 'off' ? 'all' : rep === 'all' ? 'one' : 'off';
+    syncLoop();
+    toast(rep === 'all' ? NEW.loopAll : rep === 'one' ? NEW.loopOne : NEW.loopOff);
+  });
+  // back goes to the recent list: now playing slides down out of the way first, as it does when pulled
+  let gone = false;
+  function leave() {
+    if (gone) return;
+    gone = true; closeAll();
+    phone.classList.add('is-home');
+    if (reduce) D.back(); else setTimeout(() => D.back(), 420);
+  }
+  backBtn.addEventListener('click', leave);
+  // coming back to this page from the browser's own history shows it as it was left
+  addEventListener('pageshow', (e) => { if (e.persisted) { gone = false; phone.classList.remove('is-home'); } });
+
+  // ---- the file card, as Text's: it grows down out of the name. The name renames the file; one line says how long it is, what
+  // kind and which folder it is in; share hands it to the system. Audio has no save-as ----
+  const fs = el('div', 'sheet top-s file'); fs.setAttribute('role', 'dialog'); fs.setAttribute('aria-label', NEW.file);
+  fs.innerHTML = `<div class="fs-name"><label class="field"><span class="field-in"><input type="text" aria-label="${NEW.fileName}" spellcheck="false" autocomplete="off" enterkeyhint="done"></span><span class="ext"></span></label></div><p class="fs-state"></p><div class="rows"></div>`;
+  player.appendChild(fs);
+  const shareRow = btn('row-b', ICON.share + `<span>${NEW.send}</span>`);
+  shareRow.addEventListener('click', () => { const path = tr.path; closeAll(() => D.share(path)); });
+  fs.querySelector('.rows').appendChild(shareRow);
+  function fillFile() {
+    const m = tr.name.match(/^(.*?)(\.[^.]+)?$/);
+    fsIn.value = m[1]; fs.querySelector('.fs-name .ext').textContent = m[2] || ''; fitName();
+    fs.querySelector('.fs-state').textContent = `${clock(dur())} · ${D.extOf(tr.name).toUpperCase()} · ${folderOf(tr.path, tr.folder)}`;
+  }
+  // renaming: the new name is the file's name as soon as the field is left; an empty name keeps the old one
+  const fsIn = fs.querySelector('.fs-name input');
+  const fitName = () => { const c = fitName.c || (fitName.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(fsIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; fsIn.style.width = Math.min(260, Math.ceil(c.measureText(fsIn.value).width) + 3) + 'px'; };
+  fsIn.addEventListener('input', fitName);
+  fsIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') fsIn.blur(); });
+  fsIn.addEventListener('blur', async () => {
+    const t = tr, name = t.name, v = fsIn.value.trim(), ext = (name.match(/\.[^.]+$/) || [''])[0];
+    if (!v || v + ext === name) { fsIn.value = plain(name); fitName(); return; }
+    const from = t.path, to = await D.rename(v + ext).catch(() => from);
+    if (!to || to === from) { if (tr === t && sheetOn !== fs) fsIn.value = plain(name); fitName(); return; }
+    t.path = to; t.name = v + ext;
+    if (tr === t) {
+      nameEl.textContent = t.name;
+      // the old path is gone, so the sound is pointed at the new one, from where it was
+      const at = now(), was = playing;
+      point(t);
+      aud.addEventListener('loadedmetadata', () => { aud.currentTime = at; if (was) play(); }, { once: true });
+    }
+  });
+  inkfall(fsIn);
+  fchip.addEventListener('click', () => { fillFile(); grow(fs, 44); });
+
+  function listCard(cls, title) {
+    const s = el('div', 'sheet list ' + cls); s.setAttribute('role', 'dialog'); s.setAttribute('aria-label', title);
+    s.innerHTML = `<div class="q-head"><div><p class="list-t">${title}</p><p class="q-from"></p></div></div><div class="fmts" role="radiogroup" aria-label="${title}"><i class="fmt-pl"></i></div>`;
+    player.appendChild(s); return s;
+  }
+  function fillList(s, items, cur, pick) {
+    const box = s.querySelector('.fmts'), pl = box.querySelector('.fmt-pl');
+    box.replaceChildren(pl);
+    items.forEach((it, i) => {
+      const b = btn('fmt', `<span class="fmt-h"><span>${esc(it.label)}</span><span class="fmt-x">${esc(it.x || '')}</span></span>`);
+      b.setAttribute('role', 'radio'); b.addEventListener('click', () => { markList(s, i); pick(i); });
+      box.appendChild(b);
+    });
+    markList(s, cur);
+  }
+  // rows are 40 high with 2 between: the block's place is known before it moves
+  function markList(s, i) { s.querySelectorAll('.fmt').forEach((b, j) => b.setAttribute('aria-checked', String(j === i))); s.querySelector('.fmt-pl').style.transform = `translateY(${i * 42}px)`; }
+  // a card that stands above the controls, so they stay in reach under it
+  const above = (elm) => { const pr = phone.getBoundingClientRect(), r = elm.getBoundingClientRect(); return Math.round(pr.bottom - r.top + 8) + 'px'; };
+
+  // speed grows up out of its button and stands above the row, so the row stays in reach; the choice slides the dark block and the
+  // card goes back
+  const speedCard = listCard('speed', NEW.speed);
+  speedCard.querySelector('.q-from').remove();
+  function openSpeed() {
+    fillList(speedCard, RATES.map((v) => ({ label: NEW.rate(v) })), RATES.indexOf(rate), (i) => { setRate(RATES[i]); setTimeout(() => { if (sheetOn === speedCard) closeAll(); }, 420); });
+    speedCard.style.bottom = above($('.ctrls'));
+    grow(speedCard, 40);
+  }
+  for (const b of [bSpeed, bRate]) b.addEventListener('click', () => (sheetOn === speedCard ? closeAll() : openSpeed()));
+
+  // up next, as Apple Music's: the sounds beside this one, the playing one in the dark block; shuffle at its top right
+  const queue = listCard('queue', NEW.upNext);
+  const bShuffle = btn('tb', ICON.shuffle, NEW.shuffle); bShuffle.setAttribute('aria-pressed', 'false');
+  const qBtns = el('div', 'q-btns'); qBtns.appendChild(bShuffle);
+  queue.querySelector('.q-head').appendChild(qBtns);
+  bShuffle.addEventListener('click', () => { shuffle = !shuffle; bShuffle.setAttribute('aria-pressed', String(shuffle)); });
+  function fillQueue() {
+    // where the sounds come from is said only when they are all in one folder
+    const dirs = new Set(set.tracks.map((t) => dirOf(t.path))), from = queue.querySelector('.q-from');
+    from.textContent = dirs.size === 1 ? NEW.from(folderOf(set.tracks[0].path, set.tracks[0].folder), set.tracks.length) : '';
+    from.hidden = dirs.size !== 1;
+    fillList(queue, set.tracks.map((t) => ({ label: t.title || plain(t.name), x: t.dur ? clock(t.dur) : '' })), idx, (i) => { if (i === idx) return; slideTo(i > idx ? 1 : -1, i, true); });
+  }
+  function markQueue() { if (queue.querySelector('.fmt')) markList(queue, idx); }
+  function openQueue() { fillQueue(); queue.style.bottom = above(meta); grow(queue, 40); }
+  bList.addEventListener('click', () => (sheetOn === queue ? closeAll() : openQueue()));
+
+  // the file card grows out of the name and shrinks back into it; it stands over the whole top row, so the row is simply not
+  // there while it is open (Text's way). Speed and up next are short lists over the controls: they only fade in and out, which
+  // is quicker than growing a list to its height
+  const topRow = $('.top');
+  let sheetOn = null, fading = [], grewFrom = 54, leaving = null;
+  const fades = (sh) => sh !== fs;
+  function grow(sh, fromH) {
+    const prev = sheetOn; sheetOn = sh; grewFrom = fromH;
+    // opened again while it was still going away: that going away stops where it is
+    let back = false;
+    if (leaving && leaving.sh === sh) { leaving.stop(); leaving = null; back = true; }
+    sh.classList.add('on'); phone.classList.toggle('grown-top', sh === fs);
+    if (prev && prev !== sh) prev.classList.remove('on');
+    if (reduce || phone.classList.contains('still')) return;
+    if (fades(sh)) { if (!back) sh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE }); return; }
+    const to = sh.offsetHeight;
+    sh.animate([{ height: fromH + 'px', borderRadius: fromH === 54 ? '16px' : '14px' }, { height: to + 'px', borderRadius: '14px' }], { duration: 420, easing: EASE });
+    [...sh.children].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 80, easing: EASE, fill: 'backwards' }));
+  }
+  function shrink(then) {
+    const sh = sheetOn; sheetOn = null;
+    if (!sh) { if (then) then(); return; }
+    // leaving the card leaves the name field too, which is when a new name takes
+    if (sh.contains(document.activeElement)) document.activeElement.blur();
+    const done = () => {
+      fading.forEach((a) => a.cancel()); fading = [];
+      if (leaving && leaving.sh === sh) leaving = null;
+      // it was opened again before it had gone: it stays
+      if (sheetOn === sh) return;
+      sh.classList.remove('on');
+      // the row it came from is back in the same frame; only what is on it fades in
+      if (phone.classList.contains('grown-top')) {
+        phone.classList.add('swapping'); phone.classList.remove('grown-top'); void topRow.offsetWidth; phone.classList.remove('swapping');
+        if (!reduce) topRow.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE });
+      }
+      if (then) then();
+    };
+    if (reduce) { done(); return; }
+    let ended2 = false; const end = () => { if (!ended2) { ended2 = true; done(); } };
+    if (fades(sh)) {
+      const a = sh.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }); a.onfinish = end; fading = [a];
+      const t = setTimeout(end, 200);
+      leaving = { sh, stop: () => { ended2 = true; clearTimeout(t); a.cancel(); fading = []; } };
+      return;
+    }
+    fading = [...sh.children].map((c) => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }));
+    // finish on the animation's end, or on a timer if the page is not painting and the end never arrives
+    sh.animate([{ height: sh.offsetHeight + 'px', borderRadius: '14px' }, { height: grewFrom + 'px', borderRadius: '16px' }], { duration: 420, easing: EASE }).onfinish = end;
+    setTimeout(end, 480);
+  }
+  const closeAll = (then) => shrink(then);
+  const sheets = [fs, speedCard, queue];
+
+  // ---- touches: a touch outside an open card closes it ----
+  phone.addEventListener('click', (e) => { if (e.target.closest('button')) tik(); });
+  phone.addEventListener('pointerdown', (e) => {
+    if (!sheetOn) return;
+    if (sheets.some((s) => s.classList.contains('on') && s.contains(e.target))) return;
+    // the button that opened a list closes it with its own tap; closing here as well would open it again on that tap
+    if (sheetOn === speedCard && (bSpeed.contains(e.target) || bRate.contains(e.target))) return;
+    if (sheetOn === queue && bList.contains(e.target)) return;
+    // up next leaves the controls under it working, as Apple Music's does
+    if (sheetOn === queue && low.contains(e.target)) return;
+    tik(); closeAll(); e.preventDefault();
+  });
+  // the system's back closes an open card first, then puts now playing away
+  D.setBack(() => { if (sheetOn) { closeAll(); return true; } leave(); return true; });
+
+  let toastT = 0;
+  function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1800); }
+
+  // ---- the start: the open file plays as soon as its tags are read; the others are read quietly after ----
+  phone.start = async () => {
+    arrange(); syncLoop(); syncRate(); syncPlay();
+    if (idx < 0) { tr = { name: '', path: '', bad: true }; render(); phone.classList.remove('still'); return; }
+    await Promise.race([ensure(tr), new Promise((r) => setTimeout(r, 2000))]);
+    load(idx, true);
+    setTimeout(() => phone.classList.remove('still'), 60);
+    for (const t of set.tracks) { if (t === tr) continue; await ensure(t); await lengthOf(t); }
+    if (sheetOn === queue) fillQueue();
+  };
+  return phone;
+}
+
+document.body.classList.add('live');
+const phone = makePhone();
+document.getElementById('frames').appendChild(phone);
+document.fonts.ready.then(() => phone.start());
+</script>
+</body>
+</html>

@@ -1,0 +1,1872 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>DotAny · 图片</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<style>
+/* the family's Chinese face, the same file the desktop tools carry (shared/fonts), served with the app */
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+/* ===== the family's variables, the same in every DotAny page ===== */
+:root {
+  --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
+  --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-blur: blur(22px) saturate(1.5);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+  --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+html, body { margin: 0; }
+body { background: var(--tool); color: var(--text); font-family: var(--font-text); transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+button { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes blink { 0%, 44% { opacity: 1; } 54%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fresh { from { opacity: .06; } }
+.still, .still * { transition: none !important; }
+
+
+/* ===== the phone ===== */
+.phone {
+  --safe-t: 50px; --safe-b: 34px;
+  position: relative; width: 390px; height: 844px; overflow: hidden; isolation: isolate; border-radius: 48px;
+  background: var(--bg); color: var(--text); box-shadow: 0 0 0 9px #000, var(--glass-shadow);
+  transition: background-color var(--t-2) var(--e-out);
+}
+.island { position: absolute; z-index: 30; top: 11px; left: 50%; width: 124px; height: 36px; margin-left: -62px; border-radius: 20px; background: #000; pointer-events: none; }
+.sys { position: absolute; z-index: 29; inset: 0 0 auto; height: var(--safe-t); display: flex; align-items: center; justify-content: space-between; padding: 2px 30px 0 46px; box-sizing: border-box; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.sys span { display: flex; gap: 5px; }
+.sys svg.i { width: 16px; height: 16px; stroke-width: 2; }
+.home-bar { position: absolute; z-index: 31; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: var(--text); pointer-events: none; }
+.dock, .sheet, .sel-bar { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+
+/* the glass behind the clock and the name appears only once the picture passes under them */
+.veil { position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--safe-t) + 48px); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-bottom: 1px solid var(--glass-edge); opacity: 0; transition: opacity var(--t-2) var(--e-out), height var(--t-2) var(--e-out); pointer-events: none; }
+.under .veil { opacity: 1; }
+.away .veil { height: var(--safe-t); }
+
+/* ===== the pictures: one per slide, side by side, on the window's own colour (Image's stage) ===== */
+.pics { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.track { position: absolute; inset: 0; }
+.track.glide { transition: transform var(--t-3) var(--e-out); }
+.slide { position: absolute; top: 0; height: 100%; }
+.zoomer { position: absolute; transform-origin: 50% 50%; }
+.zoomer.glide { transition: transform var(--t-2) var(--e-out); }
+.box { position: relative; overflow: hidden; }
+/* a see-through picture stands on Image's checks of the window's two colours */
+.box.alpha { background-color: var(--bg); background-image: conic-gradient(var(--tool) 25%, transparent 0 50%, var(--tool) 0 75%, transparent 0); background-size: calc(20px / var(--z, 1)) calc(20px / var(--z, 1)); }
+.canvas { position: absolute; transform-origin: 50% 50%; }
+/* the picture itself, turned; its marks ride on it, so they turn, mirror and crop with it */
+.layer-p { position: absolute; transform-origin: 50% 50%; }
+.layer-p img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; pointer-events: none; -webkit-user-drag: none; }
+.mk { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.editing .mk text { pointer-events: auto; cursor: move; }
+.fx { position: absolute; width: 0; height: 0; }
+/* a long press picks the one picture: Image's 2px frame round it */
+.box.picked::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--text); pointer-events: none; animation: fade-in var(--t-1) var(--e-out); }
+/* a picture the engine cannot decode: the family's sentence where the picture would be */
+.none { position: absolute; inset: 0; margin: 0; padding: 0 16px; display: grid; place-items: center; text-align: center; font-size: 13px; line-height: 1.6; color: var(--muted); }
+
+/* the crop frame: a clear window in a veil the colour of the window itself (Image's .crop). Photos' editor, crop: the corners and edges are dragged straight on the picture */
+.crop { position: absolute; z-index: 2; box-sizing: border-box; border: 1px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .28), 0 0 0 100vmax color-mix(in srgb, var(--bg) 66%, transparent); opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.cropping .crop { opacity: 1; pointer-events: auto; }
+.crop .third { position: absolute; background: rgb(255 255 255 / .62); opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.crop.moving .third { opacity: 1; }
+.crop .t1 { left: 33.33%; top: 0; bottom: 0; width: 1px; }
+.crop .t2 { left: 66.66%; top: 0; bottom: 0; width: 1px; }
+.crop .t3 { top: 33.33%; left: 0; right: 0; height: 1px; }
+.crop .t4 { top: 66.66%; left: 0; right: 0; height: 1px; }
+.hd { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; touch-action: none; }
+.hd::before { content: ""; position: absolute; left: 7px; top: 7px; width: 14px; height: 14px; box-sizing: border-box; border-color: #fff; border-style: solid; border-width: 0; filter: drop-shadow(0 0 1px rgb(0 0 0 / .5)); }
+/* a finger-sized target round each handle */
+.hd::after { content: ""; position: absolute; inset: -6px; }
+.hd.nw { left: 0; top: 0; } .hd.nw::before { border-width: 3px 0 0 3px; left: 13px; top: 13px; }
+.hd.ne { left: 100%; top: 0; } .hd.ne::before { border-width: 3px 3px 0 0; left: 1px; top: 13px; }
+.hd.sw { left: 0; top: 100%; } .hd.sw::before { border-width: 0 0 3px 3px; left: 13px; top: 1px; }
+.hd.se { left: 100%; top: 100%; } .hd.se::before { border-width: 0 3px 3px 0; left: 1px; top: 1px; }
+.hd.n { left: 50%; top: 0; } .hd.s { left: 50%; top: 100%; }
+.hd.e { left: 100%; top: 50%; } .hd.w { left: 0; top: 50%; }
+.hd.n::before, .hd.s::before { width: 18px; height: 3px; left: 5px; top: 13px; background: #fff; }
+.hd.e::before, .hd.w::before { width: 3px; height: 18px; left: 13px; top: 5px; background: #fff; }
+
+/* the others in the same folder or archive: a row of small pictures over the bottom pill, as Photos has it; Image's strip, smaller, with no glass of its own */
+.strip { position: absolute; z-index: 9; left: 0; right: 0; bottom: calc(var(--safe-b) + 62px); height: 48px; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.strip-track { position: absolute; left: 0; top: 4px; display: flex; gap: 6px; width: max-content; transition: transform var(--t-3) var(--e-out); }
+.strip-pic { position: relative; display: block; flex: none; width: 32px; height: 40px; overflow: hidden; border-radius: 6px; background: var(--tool); }
+/* a small picture shows what is see-through on the strip's own colour, as Image's strip does: checks the size of the big picture's would be two or three blocks here */
+.strip-pic .box.alpha, .fl-pic .box.alpha { background: none; }
+/* the frame's corners share a centre with the picture's: picture radius + gap + line */
+.strip-frame { position: absolute; left: 50%; top: 0; width: 40px; height: 48px; margin-left: -20px; box-sizing: border-box; border: 2px solid var(--text); border-radius: 10px; pointer-events: none; }
+.away .strip, .editing .strip, .single .strip, .grown .strip { opacity: 0; transform: translateY(8px); pointer-events: none; }
+
+/* the family's bar over a selection (PDF's .sel-bar): the one or two things you can do right now. It replaces the system's menu */
+.sel-bar { position: absolute; z-index: 11; left: 0; top: 0; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(var(--x, 0px), calc(var(--y, 0px) + 6px)) scale(.96); transform-origin: 50% 100%; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.sel-bar.below { transform-origin: 50% 0; transform: translate(var(--x, 0px), calc(var(--y, 0px) - 6px)) scale(.96); }
+.sel-bar.on { opacity: 1; pointer-events: auto; transform: translate(var(--x, 0px), var(--y, 0px)); }
+/* placed before it shows, so it fades and rises where it stands instead of flying in from where it last was (Text's .bub.jump) */
+.sel-bar.jump { transition: none; }
+.sel-bar > * { animation: fade-in var(--t-2) var(--e-out); }
+.sel-bar .sep { height: 20px; margin: 0 4px; }
+/* leaving the editor with changes: the one answer that throws them away, in the family's red */
+.sel-bar .drop { color: var(--c-red); }
+
+/* ===== the bottom pill (Image's .pill), as wide as its buttons, where Photos and the phones' own galleries have their bottom bar:
+   edit, share, delete while looking; the three pages while editing ===== */
+.dock { position: absolute; z-index: 10; left: 8px; right: 8px; bottom: var(--safe-b); height: 54px; box-sizing: border-box; padding: 6px; display: flex; align-items: center; gap: 2px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
+/* looking: one tap on the picture sends the top, the strip and the pill away; another brings them back */
+.away .dock { transform: translateY(calc(100% + var(--safe-b))); opacity: 0; pointer-events: none; }
+/* while a card stands where the pill was, the pill is simply not there: the two swap in the same frame (Text's dock) */
+.grown .dock, .swapping .dock { transition: none; }
+.grown .dock { opacity: 0; pointer-events: none; }
+.layers { position: relative; flex: 1; min-width: 0; height: 40px; display: grid; }
+.layer { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transform: translateX(-8px); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.layer.on { opacity: 1; pointer-events: auto; transform: none; }
+.layer:not(.on) { position: absolute; inset: 0; }
+.phone .dock { width: fit-content; margin: 0 auto; }
+/* the family's top bar, the same in every kind of file: back and the file's name (a tap grows the file card out of it); nothing on the right, as Photos.
+   Editing, the same place holds cancel, undo, redo … reset, markup, done, as Photos' editor has them */
+.fchip { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 13px; line-height: 1; transition: background-color var(--t-1) var(--e-out); }
+.fchip:active { background: var(--glass-hover); }
+.fchip .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
+.fchip svg.i { width: 14px; height: 14px; color: var(--muted); margin-left: -6px; }
+.fchip.swap .name { animation: fresh 240ms var(--e-out) both; }
+.top { position: absolute; z-index: 10; left: 8px; right: 8px; top: calc(var(--safe-t) + 2px); height: 44px; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.trow { position: absolute; inset: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.trow.on { opacity: 1; pointer-events: auto; }
+.top-l { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
+.top .fchip { flex: 0 1 auto; }
+.away .top { opacity: 0; transform: translateY(-8px); pointer-events: none; }
+.grown-top .top { opacity: 0; pointer-events: none; }
+.swapping .top { transition: none; }
+/* a sheet opened from the name grows down out of it */
+.sheet.top-s { bottom: auto; top: calc(var(--safe-t) + 2px); }
+.tb { position: relative; flex: none; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border-radius: 10px; color: var(--body); font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.tb:active { background: var(--glass-hover); transform: scale(.92); }
+.tb[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+/* a tool button with its words: icon 18px, words 13px (PDF's "编辑" in its bottom pill) */
+.tb.lab { padding: 0 12px; }
+/* a button that is only there when the picture can take it (an SVG is not edited): it and the line after it close up and fade, and the pill narrows
+   with them from both sides. The pill is as wide as its buttons, which cannot be eased, so the script eases it from the old width to the new one */
+.fold { max-width: 96px; overflow: hidden; }
+.fold.gone { max-width: 0; min-width: 0; padding: 0; margin-right: -2px; opacity: 0; pointer-events: none; }
+.sep.fold.gone { width: 0; margin: 0 0 0 -2px; }
+.sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--glass-edge); }
+/* words in the selection bar */
+.tb.kind { padding: 0 12px; }
+/* the family's button that cannot be pressed: words and icons at 34% of the ink */
+.tb:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
+.btn.dim { opacity: 0; pointer-events: none; }
+.trow .grow { flex: 1; }
+
+/* ===== editing, as in Photos ===== */
+/* the three pages by name at the bottom, the dark block sliding between them (Image's tools). It is the one dark block on the screen:
+   whatever else is chosen while editing (an adjustment, a crop shape, a pen) is shown with a frame or a light tint, and done is a light button */
+.layer.pages.on { position: relative; }
+.page-pl { position: absolute; left: 0; top: 0; height: 40px; width: 0; border-radius: 10px; background: var(--text); opacity: 0; transition: transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out), opacity var(--t-1) var(--e-out), background-color var(--t-2) var(--e-out); }
+.page { position: relative; z-index: 1; height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 10px; font-size: 13px; line-height: 1; color: var(--body); white-space: nowrap; transition: color var(--t-2) var(--e-out), transform var(--t-1) var(--e-out); }
+.page:active { transform: scale(.96); }
+.page[aria-pressed="true"] { color: var(--bg); }
+/* above the pages: the page itself, as Photos lays it out under the picture: a caption, a row that slides sideways, a dial */
+.ed { position: absolute; z-index: 9; left: 0; right: 0; bottom: calc(var(--safe-b) + 62px); height: 160px; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.editing .ed { opacity: 1; pointer-events: auto; transform: none; }
+.ed-p { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.ed-p.on { opacity: 1; pointer-events: auto; }
+.ed-cap { margin: 0; display: flex; justify-content: center; align-items: baseline; gap: 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.ed-cap b { font-size: 13px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
+/* a row never gives up height to fit the page: a squeezed row cuts the 2px frame of what is chosen; the pages are as tall as the filters page needs */
+.ed-row { flex: none; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 4px 16px; }
+.ed-row::-webkit-scrollbar { display: none; }
+.ed-row .sep { margin: 0 4px; }
+.ed-row.tight { gap: 2px; }
+/* an adjustment: a round button; its ring shows how far it has been turned, so a changed one can be seen at a glance */
+.ad { position: relative; flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--body); transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.ad:active { transform: scale(.92); }
+/* the chosen one: the filters' 2px frame, not a dark block */
+.ad[aria-pressed="true"] { color: var(--text); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+.ad svg.i { position: relative; }
+.ad .ring { position: absolute; inset: 0; width: 40px; height: 40px; fill: none; stroke-width: 2; transform: rotate(-90deg); }
+.ad .ring circle { stroke: var(--glass-edge); }
+.ad .ring .arc { stroke: currentColor; transform-origin: 50% 50%; transition: stroke-dasharray var(--t-1) var(--e-out); }
+/* a filter: the picture itself in it, the size of Image's strip pictures; the chosen one in Image's 2px frame */
+.fl { flex: none; display: grid; justify-items: center; gap: 6px; }
+.fl-pic { display: block; width: 48px; height: 60px; overflow: hidden; border-radius: 6px; background: var(--tool); transition: box-shadow var(--t-1) var(--e-out); }
+.fl[aria-pressed="true"] .fl-pic { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+.fl-n { font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; }
+.fl[aria-pressed="true"] .fl-n { color: var(--text); }
+/* crop shapes: Image's chips; the chosen one in a light tint, since the page's own block is already dark */
+.chip { flex: none; height: 30px; padding: 0 10px; display: flex; align-items: center; border-radius: 7px; font-size: 12px; font-weight: 500; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
+.chip[aria-pressed="true"] { background: var(--glass-hover); color: var(--text); }
+/* a chosen pen or the eraser: the same light tint; markup's own dark block is the pen at the top */
+.ed .tb[aria-pressed="true"] { background: var(--glass-hover); color: var(--text); }
+/* a colour for marks: Image's swatch, in a finger-sized button */
+button.sw { flex: none; width: 32px; height: 40px; display: grid; place-items: center; }
+.sw i { position: relative; width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.sw i::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--text); opacity: 0; transform: scale(.86); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.sw[aria-pressed="true"] i::after { opacity: 1; transform: none; }
+/* the dial: Photos' scale of ticks sliding under a fixed mark; the mark is orange because it is the value right now */
+.dial { position: relative; flex: none; height: 32px; margin: 0 16px; overflow: hidden; touch-action: none; cursor: ew-resize; -webkit-mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); transition: opacity var(--t-2) var(--e-out); }
+.dial.off { opacity: 0; pointer-events: none; }
+/* while it is in the hand the scale eases onto each tick instead of standing still between them */
+.dial.held .dial-t { transition: left 90ms var(--e-out); }
+.dial-t { position: absolute; top: 8px; height: 16px; background-image: repeating-linear-gradient(to right, var(--text) 0 1px, transparent 1px 40px), repeating-linear-gradient(to right, var(--muted) 0 1px, transparent 1px 8px); background-size: 100% 16px, 100% 8px; background-position: 0 0, 0 4px; background-repeat: no-repeat; }
+.dial::after { content: ""; position: absolute; left: 50%; top: 4px; width: 2px; height: 24px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+/* words on the picture: typed in the family's underlined field, with 落墨 */
+.field.mk-f { display: none; height: 40px; margin: 0 16px; font-family: var(--font-text); font-size: 14px; font-weight: 400; }
+.ed-p.typing .mk-f { display: flex; }
+
+/* sheets: the glass grows out of what opened it */
+.sheet { position: absolute; z-index: 12; left: 8px; right: 8px; bottom: var(--safe-b); box-sizing: border-box; padding: 18px 16px 12px; border-radius: 14px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); overflow: hidden; opacity: 0; pointer-events: none; }
+.sheet.on { opacity: 1; pointer-events: auto; }
+/* the file card: its name, which is renamed where it stands; one line of what matters about the picture and where it is; save as and share */
+.fs-name { display: flex; align-items: center; gap: 10px; margin: 0 4px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
+.fs-name span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fs-name .field { flex: 1; min-width: 0; height: 40px; margin: 0; }
+.fs-name .field .ext { margin-left: 0; }
+.fs-state { margin: 6px 4px 14px; font-size: 12px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rows { display: grid; gap: 2px; }
+.row-b { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); transition: background-color var(--t-1) var(--e-out); }
+.row-b svg.i { color: var(--muted); }
+.row-b:active { background: var(--glass-hover); }
+.rows .rule { height: 1px; margin: 4px 10px; background: var(--glass-edge); }
+.dlg { padding: 14px 20px 18px; }
+.field { position: relative; display: flex; align-items: center; height: 46px; margin-bottom: 16px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1; cursor: text; }
+.field::before, .field::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--glass-edge); }
+.field::after { background: var(--text); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--t-3) var(--e-out); }
+.field:focus-within::after { transform: scaleX(1); }
+.field input { box-sizing: border-box; flex: 0 1 auto; min-width: 3px; max-width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); }
+.field .ext { flex: none; color: var(--muted); font-weight: 400; }
+.field-in { position: relative; flex: 0 1 auto; min-width: 3px; height: 100%; }
+/* 落墨 for fields, as in Text's sample: while focused the words are drawn by a layer, so letters can settle in */
+.is-inkfall > input { position: relative; z-index: 1; color: transparent !important; caret-color: transparent !important; }
+.is-inkfall > input::selection { color: transparent; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.inkfall-layer, .inkfall-caret { display: none; }
+.is-inkfall > .inkfall-layer { display: block; position: absolute; z-index: 0; overflow: hidden; white-space: pre; pointer-events: none; }
+.is-inkfall > .inkfall-layer > span { display: inline-block; white-space: pre; will-change: transform; }
+.is-inkfall > .inkfall-caret { display: block; position: absolute; left: 0; top: 0; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; will-change: transform; }
+.is-inkfall > .inkfall-caret.on { opacity: 1; }
+.is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite; }
+.inkfall-fresh { position: relative; animation: fresh 240ms var(--e-out) both; }
+.ext.swap { animation: fresh 240ms var(--e-out) both; }
+.dlg-foot { display: flex; gap: 6px; margin-top: 14px; }
+.dlg-foot .btn { flex: 1 1 0; }
+/* formats run down the card: the selected one carries the dark block, and its note opens right under it */
+.fmts { position: relative; display: grid; gap: 2px; margin: 0 -10px; }
+.fmt-pl { position: absolute; left: 0; right: 0; top: 0; height: 40px; border-radius: 7px; background: var(--text); transition: transform var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); }
+.fmt { position: relative; z-index: 1; display: grid; grid-template-rows: 40px 0fr; transition: grid-template-rows var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] { grid-template-rows: 40px 1fr; }
+.fmt-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px; font-size: 13px; line-height: 1; color: var(--body); transition: color var(--t-2) var(--e-out); }
+.fmt-x { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] .fmt-h { color: var(--bg); font-weight: 500; }
+.fmt[aria-checked="true"] .fmt-x { color: color-mix(in srgb, var(--bg) 72%, var(--text)); }
+.fmt-d { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] .fmt-d { opacity: 1; }
+.fmt-d span { display: block; padding: 6px 10px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.btn { flex: none; height: 40px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 7px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--text); white-space: nowrap; transition: background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out), opacity var(--t-1) var(--e-out); }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.btn.soft { background: var(--glass-hover); }
+/* the answer that deletes: the family's red, as the discard answer has it */
+.btn.drop { color: var(--c-red); }
+/* asking before a delete: a small card out of the pill, one sentence and two answers (Text's read-only notice) */
+.ask-del p { margin: 4px 4px 14px; font-size: 13px; line-height: 1.6; color: var(--body); text-wrap: pretty; }
+.ask-del .dlg-foot { margin-top: 0; }
+
+.toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 8px); padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* the page is the phone: the system keeps it inside its own status bar, navigation bar and keyboard */
+html:has(body.live), body.live { height: 100%; overflow: hidden; }
+body.live { background: var(--bg); }
+body.live .frames { display: block; height: 100%; padding: 0; }
+body.live .phone { --safe-t: 0px; --safe-b: 8px; zoom: 1; width: 100%; max-width: 430px; height: 100%; margin: 0 auto; border-radius: 0; box-shadow: none; }
+body.live .island, body.live .sys, body.live .home-bar { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite !important; }
+}
+/* the top bar is larger than the tool rows: the name at 17, its buttons at 20, the back arrow at 22 because its narrow stroke reads lighter; the name sits right after the back button and both pressed blocks keep even sides */
+:is(.top, .vtop) .fchip { padding: 0 8px; font-size: 17px; }
+:is(.top, .vtop) .fchip svg.i { margin-left: -4px; }
+:is(.top, .vtop) .tb svg.i { width: 20px; height: 20px; }
+:is(.top, .vtop) .tb:has(+ .fchip) { margin-right: -2px; }
+:is(.top, .vtop) .tb:has(+ .fchip) svg.i { width: 22px; height: 22px; }
+/* 20 in a 40 box sits 10 in, 22 sits 9 in: one pixel less on the right puts the icons on both sides 17 from the edge */
+.top { right: 7px; }
+</style>
+</head>
+<body class="live">
+<section class="frames" id="frames"></section>
+<script src="../lib/app.js"></script>
+<script>
+// 落墨 Inkfall: the family's caret and settling letters for text fields, kept apart from the page's own names
+window.Inkfall = (() => {
+// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
+
+const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
+const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
+const REST = 520;    // ms: still this long before the caret starts to blink
+const FRESH = 240;   // ms: how long a typed letter takes to settle
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
+function glideStep(cur, target, dt) {
+  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
+  let moving = false;
+  for (const key of Object.keys(target)) {
+    const v = cur[key] + (target[key] - cur[key]) * k;
+    if (Math.abs(target[key] - v) > 0.3) moving = true;
+    next[key] = v;
+  }
+  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
+}
+
+// a jump to another line or far along one lands at once: the glide is for writing and stepping
+const farJump = (cur, target, lineH) =>
+  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
+
+// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
+function changeOf(before, after) {
+  let s = 0;
+  const n = Math.min(before.length, after.length);
+  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
+  let e = 0;
+  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
+  return { from: s, oldTo: before.length - e, newTo: after.length - e };
+}
+
+// what typing added, or null
+function insertedRange(before, after) {
+  if (after.length <= before.length) return null;
+  const c = changeOf(before, after);
+  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
+}
+
+// a settling range carried across a later edit; null once the edit eats into it
+function mapRange(r, c) {
+  const d = (c.newTo - c.from) - (c.oldTo - c.from);
+  if (r.to <= c.from) return r;
+  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
+  return null;
+}
+
+// 落墨 Inkfall for native <input> fields — framework-free.
+// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
+// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
+// again, so a value changed from code while unfocused is never shown stale.
+//
+// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
+//    or:   inkfall(inputElement);                                                       // one field
+// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
+// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
+// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
+// root (Books' top bar) would otherwise go round forever
+const recolors = new Set();
+let shade = '';
+const recolorAll = () => {
+  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
+  if (s === shade) return;
+  shade = s; recolors.forEach((f) => f());
+};
+new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
+
+function inkfall(input) {
+  if (input._inkfall) return input._inkfall;
+  const wrap = input.parentElement;
+  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
+  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
+  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
+  ink.appendChild(tx); wrap.append(ink, caret);
+
+  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
+
+  function place() {
+    const cs = getComputedStyle(input);
+    for (const k of COPY) ink.style[k] = cs[k];
+    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
+    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
+  }
+  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
+  function draw() {
+    const now = performance.now();
+    fresh = fresh.filter(f => now - f.t < FRESH);
+    tx.textContent = '';
+    let at = 0;
+    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
+      if (f.from < at) continue;
+      if (f.from > at) tx.append(value.slice(at, f.from));
+      const s = document.createElement('span');
+      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
+      tx.appendChild(s); at = f.to;
+    }
+    if (at < value.length) tx.append(value.slice(at));
+    clearTimeout(settle);
+    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
+  }
+  function target() {
+    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
+    let off = input.selectionStart ?? value.length, x = 0, node;
+    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    while ((node = walker.nextNode())) {
+      if (off <= node.length) {
+        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
+        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
+        break;
+      }
+      off -= node.length;
+    }
+    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
+    const h = Math.min(box.h, box.fs * 1.25);
+    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
+  }
+  function frame(now) {
+    raf = 0;
+    if (!wrap.classList.contains('is-inkfall')) return;
+    const dt = Math.min(64, now - last); last = now;
+    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
+    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
+    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
+    const t = target();
+    caret.classList.toggle('on', !!t);
+    if (t) {
+      const was = cur;
+      let moving = false;
+      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
+      else ({ pos: cur, moving } = glideStep(cur, t, dt));
+      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
+      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
+      caret.style.height = cur.h + 'px';
+      caret.classList.toggle('is-blink', now - movedAt > REST);
+    } else cur = null;
+    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
+  }
+  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+
+  input.addEventListener('input', (e) => {
+    const c = changeOf(value, input.value);
+    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
+    // typed letters settle in; pastes, deletions and text still being composed do not
+    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
+      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
+    }
+    value = input.value; draw(); kick();
+  });
+  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
+  input.addEventListener('compositionend', () => {
+    const from = compFrom; compFrom = -1;
+    setTimeout(() => {
+      value = input.value;
+      const to = input.selectionStart;
+      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
+      draw(); kick();
+    }, 0);
+  });
+  input.addEventListener('keydown', kick);
+  input.addEventListener('pointerdown', kick);
+  input.addEventListener('focus', on);
+  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
+  function on() {
+    if (input.readOnly || input.disabled) return;
+    value = input.value; fresh = []; sig = ''; cur = null;
+    color();
+    place(); draw();
+    wrap.classList.add('is-inkfall');
+    kick();
+  }
+  // the field's own color, read while it is still showing it, where any transition will land
+  function color() {
+    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
+    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
+    ink.style.color = getComputedStyle(input).color;
+    input.style.transition = tr;
+    if (was) wrap.classList.add('is-inkfall');
+  }
+  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
+  input._inkfall = on;
+  if (document.activeElement === input) on();
+  return on;
+}
+
+// attach lazily to every matching text field the first time it is focused, including ones added later
+function inkfallAuto(selector = 'input') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
+  });
+}
+
+return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
+})();
+</script>
+<script>
+// The image page of the DotAny phone app: one picture from a file, the other pictures opened in DotAny beside it,
+// and Photos' editor working on the real pixels.
+// LIMIT: an edit is drawn with at most 16 million pixels (and 16384 on a side); a larger picture is scaled down to that when 完成, 另存为…, 复制 or the album write it.
+// LIMIT: 完成 writes JPG, PNG and WebP back into their file; GIF, BMP, ICO, HEIC, HEIF and AVIF cannot be written by the engine, so the edit stays on screen only and 另存为… saves it as JPG or PNG.
+// LIMIT: a picture written by 完成 or converted by 另存为… keeps its first frame only (an animated GIF, PNG or WebP), and none of the original's metadata (EXIF, colour profile).
+// LIMIT: HEIC, HEIF, TIFF and any format the engine cannot decode show 「暂不支持该文件格式。」: no editing, no 另存为…, no long press.
+// LIMIT: an edit made to a picture whose format cannot be written lasts only while the page is open.
+// LIMIT: 复制 needs an engine whose clipboard takes images; where it does not, 复制 is hidden, or hides itself the first time the clipboard refuses.
+// LIMIT: 删除 deletes the app's own copy of the file for good; the question still names the system's 「最近删除」, but nothing goes there.
+// LIMIT: on screen the look is an SVG filter over the picture as displayed; the written file gets the same curves, saturation and sharpening on its full-size pixels, so sharpening looks a little finer in the file.
+const { inkfall } = window.Inkfall;
+// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything
+const playTik = (() => {
+  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
+  let ctx = null, lastAt = -1;
+  return () => {
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
+      lastAt = ctx.currentTime;
+      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
+      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
+    } catch { /* no sound is always acceptable */ }
+  };
+})();
+// where the family plays its tik, the phone's motor gives a light tap as well
+const tik = () => { playTik(); DotAny.haptic(); };
+const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
+// Lucide (ISC): chevron-left, chevron-down, share, share-2, file-output, square-pen, trash-2, sliders-horizontal, blend, crop, pen-line, rotate-ccw, flip (as Image has it),
+// undo-2, redo-2, wand-sparkles, aperture, sparkle, moon, contrast, sun, droplet, thermometer, focus, pen, highlighter, eraser, type
+const ICON = {
+  back: icon(p('m15 18-6-6 6-6')),
+  chevron: icon(p('m6 9 6 6 6-6')),
+  // the share icon follows the platform: iPhone's box and arrow; on Android Lucide share-2 (three dots)
+  share: /Android/i.test(navigator.userAgent)
+    ? icon('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>' + p('m8.59 13.51 6.83 3.98', 'm15.41 6.51-6.82 3.98'))
+    : icon(p('M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8')),
+  edit: icon(p('M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z')),
+  trash: icon(p('M10 11v6', 'M14 11v6', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M3 6h18', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2')),
+  adjust: icon(p('M10 5H3', 'M12 19H3', 'M14 3v4', 'M16 17v4', 'M21 12h-9', 'M21 19h-5', 'M21 5h-7', 'M8 10v4', 'M8 12H3')),
+  filters: icon('<circle cx="9" cy="9" r="7"/><circle cx="15" cy="15" r="7"/>'),
+  crop: icon(p('M6 2v14a2 2 0 0 0 2 2h14', 'M18 22V8a2 2 0 0 0-2-2H2')),
+  markup: icon(p('M13 21h8', 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z')),
+  rotate: icon(p('M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5')),
+  flip: icon(p('M12 14v2', 'M12 20v2', 'M12 2v2', 'M12 8v2', 'M20.288 16.703A1 1 0 0022 16V8a1 1 0 00-1.712-.703l-3.99 3.991a1 1 0 00-.001 1.424z', 'M3.712 16.703A1 1 0 012 16V8a1 1 0 011.712-.703l3.99 3.991a1 1 0 01.001 1.424z')),
+  undo: icon(p('M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11')),
+  redo: icon(p('m15 14 5-5-5-5', 'M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13')),
+  auto: icon(p('m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72', 'm14 7 3 3', 'M5 6v4', 'M19 14v4', 'M10 2v2', 'M7 8H3', 'M21 16h-4', 'M11 3H9')),
+  exposure: icon('<circle cx="12" cy="12" r="10"/>' + p('m14.31 8 5.74 9.94', 'M9.69 8h11.48', 'm7.38 12 5.74-9.94', 'M9.69 16 3.95 6.06', 'M14.31 16H2.83', 'm16.62 12-5.74 9.94')),
+  highlights: icon(p('M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z')),
+  shadows: icon(p('M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401')),
+  contrast: icon('<circle cx="12" cy="12" r="10"/>' + p('M12 18a6 6 0 0 0 0-12v12z')),
+  brightness: icon('<circle cx="12" cy="12" r="4"/>' + p('M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41')),
+  saturation: icon(p('M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z')),
+  warmth: icon(p('M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z')),
+  sharpness: icon('<circle cx="12" cy="12" r="3"/>' + p('M3 7V5a2 2 0 0 1 2-2h2', 'M17 3h2a2 2 0 0 1 2 2v2', 'M21 17v2a2 2 0 0 1-2 2h-2', 'M7 21H5a2 2 0 0 1-2-2v-2')),
+  pen: icon(p('M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z')),
+  marker: icon(p('m9 11-6 6v3h9l3-3', 'm22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4')),
+  eraser: icon(p('M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21', 'm5.082 11.09 8.828 8.828')),
+  text: icon(p('M12 4v16', 'M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2', 'M9 20h6')),
+  saveAs: icon(p('M4.226 20.925A2 2 0 0 0 6 22h12a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v3.127', 'M14 2v5a1 1 0 0 0 1 1h5', 'm5 11-3 3', 'm5 17-3-3h10')),
+};
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// ---- the pictures: the open file, and the other pictures opened in DotAny beside it, newest first ----
+// each picture is shown straight from its file; its pixels are read from its bytes, which never taint a canvas
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif' };
+// the formats a browser engine can write: these are written back into their own file on 完成
+const ENC = { jpg: ['image/jpeg', .92], jpeg: ['image/jpeg', .92], png: ['image/png'], webp: ['image/webp', .92] };
+// formats few apps open: their save as starts on PNG, and the album takes them as PNG
+const RARE = { svg: 'SVG', tif: 'TIFF', tiff: 'TIFF', ico: 'ICO' };
+const LABEL = { jpg: ['JPG', '.jpg'], jpeg: ['JPG', '.jpeg'], png: ['PNG', '.png'], webp: ['WebP', '.webp'], gif: ['GIF', '.gif'], svg: ['SVG', '.svg'], tif: ['TIFF', '.tif'], tiff: ['TIFF', '.tiff'], ico: ['ICO', '.ico'], bmp: ['BMP', '.bmp'], heic: ['HEIC', '.heic'], heif: ['HEIF', '.heif'], avif: ['AVIF', '.avif'] };
+// the folder a file is in, as the file card names it: what came from another app lands in Inbox
+const folderOf = (path) => (/[\/]Inbox[\/]/.test(path) ? '下载' : 'DotAny');
+let keys = 0;
+const itemOf = (e) => ({ key: 'k' + (++keys), path: e.path, name: e.name, kind: DotAny.extOf(e.name), src: DotAny.url(e.path), w: 0, h: 0, size: e.size || 0, alpha: false, ok: null, ed: null });
+// a picture from bytes, on an <img> of this page's own origin; free() lets the bytes go
+async function imageOf(blob) {
+  const u = URL.createObjectURL(blob), img = new Image();
+  img.src = u;
+  try { await img.decode(); } catch (e) { URL.revokeObjectURL(u); throw e; }
+  return { img, free: () => URL.revokeObjectURL(u) };
+}
+const bytesOf = async (it) => it.saved || new Blob([await DotAny.readBytes(it.path)], { type: MIME[it.kind] || '' });
+// an SVG may give only a viewBox and no size of its own: it is then drawn 1024 on its longer side
+async function svgSize(blob) {
+  const t = await blob.text(), m = /viewBox\s*=\s*["']\s*[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)/i.exec(t);
+  const w = m ? +m[1] : 4, h = m ? +m[2] : 3, k = 1024 / Math.max(w, h);
+  return { w: Math.round(w * k), h: Math.round(h * k) };
+}
+// a small copy for the strip and the filter previews (a full picture decoded once per small square would fill a phone's
+// memory), and whether anything in it shows through
+const THUMB = 320;
+async function thumbOf(it, src, w, h) {
+  const k = Math.min(1, THUMB / Math.max(w, h)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(src, 0, 0, c.width, c.height);
+  if (!/^jpe?g$/.test(it.kind)) {
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    it.alpha = false;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 255) { it.alpha = true; break; }
+  }
+  const b = await new Promise((r) => c.toBlob(r, 'image/png'));
+  if (it.thumb) URL.revokeObjectURL(it.thumb);
+  it.thumb = b ? URL.createObjectURL(b) : c.toDataURL();
+  c.width = 0;
+}
+// reads a picture once: its size, its file size, a small copy. false when the engine cannot decode it (HEIC, TIFF, a damaged file)
+function load(it) {
+  if (it.ok !== null) return Promise.resolve(it.ok);
+  return it.loading || (it.loading = (async () => {
+    try {
+      const blob = await bytesOf(it);
+      if (!it.size) it.size = blob.size;
+      const { img, free } = await imageOf(blob);
+      let w = img.naturalWidth, h = img.naturalHeight;
+      if (it.kind === 'svg' && (!img.getAttribute('width') && (!w || !h || (w === 300 && h === 150)))) ({ w, h } = await svgSize(blob));
+      if (!w || !h) throw new Error('no size');
+      it.w = w; it.h = h;
+      await thumbOf(it, img, w, h);
+      free();
+      it.ok = true;
+    } catch { it.ok = false; }
+    it.loading = null;
+    return it.ok;
+  })());
+}
+// the words of the page
+const NEW = {
+  keep: '保持当前文件格式。', jpgAlpha: '透明区域将填充为白色。', firstFrame: '仅导出首帧画面。',
+  album: '保存至相册', saved: '已保存至相册', savedAs: '转换为 PNG 并保存至相册', copied: '已复制', send: '分享…', saveTo: '保存至…', saveAs: '另存为…',
+  file: '文件', edit: '编辑', share: '分享', del: '删除', delAsk: '删除此图片？图片将移至系统「最近删除」。', back: '返回', cancel: '取消', done: '完成', reset: '还原', discard: '放弃更改',
+  adjust: '调整', filters: '滤镜', crop: '裁剪', markup: '标注', undo: '撤销', redo: '重做', flip: '翻转', straighten: '拉直', textNew: '文字',
+  unknown: '暂不支持该文件格式。', noSave: (f) => `暂不支持保存为 ${f} 格式。`,
+};
+// the adjustments: Photos' own, in Photos' order, the ones most people reach for
+const ADJ = [['auto', '自动'], ['exposure', '曝光'], ['highlights', '高光'], ['shadows', '阴影'], ['contrast', '对比度'], ['brightness', '亮度'], ['saturation', '饱和度'], ['warmth', '色温'], ['sharpness', '锐度']];
+// auto and sharpness only go one way, as in Photos
+const ONE_WAY = { auto: true, sharpness: true };
+// Photos' filters, by its Chinese names, as changes to the same few dials the adjustments turn
+const FILTERS = [
+  ['原图', {}],
+  ['鲜明', { saturation: .35, contrast: .15, exposure: .05 }],
+  ['鲜暖色', { saturation: .3, contrast: .12, warmth: .35 }],
+  ['鲜冷色', { saturation: .3, contrast: .12, warmth: -.35 }],
+  ['反差色', { contrast: .45, shadows: -.25, highlights: -.2, saturation: -.15 }],
+  ['反差暖色', { contrast: .4, shadows: -.2, highlights: -.15, warmth: .3, saturation: -.1 }],
+  ['反差冷色', { contrast: .4, shadows: -.2, highlights: -.15, warmth: -.3, saturation: -.1 }],
+  ['单色', { saturation: -1 }],
+  ['银色调', { saturation: -1, contrast: -.15, brightness: .12, warmth: .1 }],
+  ['黑白', { saturation: -1, contrast: .5, shadows: -.25 }],
+];
+// crop shapes: free, the picture's own, a square, and the common ones (turned to match the frame)
+const RATIOS = [['自由比例', null], ['原始比例', 'orig'], ['正方形', 1], ['16:9', 16 / 9], ['4:3', 4 / 3], ['3:2', 3 / 2]];
+// Image's colours for marks (its grey left out, so the whole row fits on a phone), each with the name a screen reader says
+const INKS = ['#FFFFFF', '#151413', '#B3261E', '#1F4FA8', '#2C6E49'];
+const INK_NAMES = { '#FFFFFF': '白色', '#151413': '墨黑', '#B3261E': '朱砂红', '#1F4FA8': '群青蓝', '#2C6E49': '森林绿' };
+const money = (b) => (b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+
+const GAP = 16;       // px between one picture and the next while they slide
+const LONG = 450;     // ms: a press held this long without moving is a long press, a little before the system's own
+const TWICE = 280;    // ms: a second tap within this is a double tap, so a single tap waits this long
+
+// ---- how a picture looks: the dials and a filter folded into one SVG filter (tone curves, saturation, sharpening) ----
+const LOOK0 = () => ({ auto: 0, exposure: 0, highlights: 0, shadows: 0, contrast: 0, brightness: 0, saturation: 0, warmth: 0, sharpness: 0 });
+const ED0 = () => ({ rot: 0, flip: false, straight: 0, crop: null, adj: LOOK0(), filter: 0, amt: 100, marks: [] });
+const plain = (ed) => !ed || (Object.values(ed.adj).every((x) => !x) && !ed.filter);
+// the dials in -1…1, with auto and the filter's share added in
+function dials(ed) {
+  const d = {}; Object.keys(LOOK0()).forEach((k) => { d[k] = (ed.adj[k] || 0) / 100; });
+  const a = d.auto; d.exposure += .25 * a; d.contrast += .18 * a; d.shadows += .3 * a; d.highlights -= .2 * a; d.saturation += .12 * a;
+  const fl = FILTERS[ed.filter][1], s = ed.amt / 100;
+  Object.entries(fl).forEach(([k, x]) => { d[k] += x * s; });
+  return d;
+}
+function curve(d, ch) {
+  const out = [];
+  for (let i = 0; i <= 32; i++) {
+    let x = i / 32;
+    x *= Math.pow(2, d.exposure * 1.2);
+    x = Math.pow(clamp(x, 0, 1), Math.pow(2, -d.brightness * .8));
+    x += d.highlights * .3 * Math.pow(clamp((x - .4) / .6, 0, 1), 2);
+    x += d.shadows * .3 * Math.pow(clamp((.6 - x) / .6, 0, 1), 2);
+    x = (x - .5) * (1 + d.contrast * (d.contrast > 0 ? .8 : .6)) + .5;
+    x *= ch === 'R' ? 1 + d.warmth * .2 : ch === 'B' ? 1 - d.warmth * .2 : 1 + d.warmth * .03;
+    out.push(clamp(x, 0, 1).toFixed(3));
+  }
+  return out.join(' ');
+}
+function filterBody(ed) {
+  const d = dials(ed), a = Math.max(0, d.sharpness) * .6;
+  return `<feComponentTransfer>${['R', 'G', 'B'].map((c) => `<feFunc${c} type="table" tableValues="${curve(d, c)}"/>`).join('')}</feComponentTransfer>`
+    + `<feColorMatrix type="saturate" values="${clamp(1 + d.saturation, 0, 2).toFixed(3)}"/>`
+    + (a ? `<feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 ${-a} 0 ${-a} ${1 + 4 * a} ${-a} 0 ${-a} 0"/>` : '');
+}
+
+// nothing has been done to the picture: no look, no turn, no crop, no marks
+const untouched = (ed) => !ed || (plain(ed) && !ed.crop && !ed.rot && !ed.flip && !ed.straight && !ed.marks.length);
+
+// ---- the same look on the real pixels, for writing a file: what the SVG filter above does on screen, step for step ----
+// feFuncX type="table": straight lines between the curve's 33 points
+function lutOf(d, ch) {
+  const t = curve(d, ch).split(' ').map(Number), n = t.length - 1, lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) { const c = i / 255 * n, k = Math.min(n - 1, Math.floor(c)); lut[i] = Math.round((t[k] + (c - k) * (t[k + 1] - t[k])) * 255); }
+  return lut;
+}
+// in bands of rows, so a big picture never needs a second copy of all its pixels at once. Sharpening reads the rows above
+// and below: the row above is kept from the band before (as it was before sharpening), the row below is read ahead
+function lookPixels(ctx, w, h, ed) {
+  if (plain(ed)) return;
+  const d = dials(ed), R = lutOf(d, 'R'), G = lutOf(d, 'G'), B = lutOf(d, 'B'), s = clamp(1 + d.saturation, 0, 2), a = Math.max(0, d.sharpness) * .6;
+  // feColorMatrix type="saturate"
+  const m = [.213 + .787 * s, .715 - .715 * s, .072 - .072 * s, .213 - .213 * s, .715 + .285 * s, .072 - .072 * s, .213 - .213 * s, .715 - .715 * s, .072 + .928 * s];
+  const BAND = 256, W4 = w * 4;
+  let prev = null;
+  for (let y0 = 0; y0 < h; y0 += BAND) {
+    const rows = Math.min(BAND, h - y0), ahead = a && y0 + rows < h ? 1 : 0;
+    const img = ctx.getImageData(0, y0, w, rows + ahead), px = img.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const r = R[px[i]], g = G[px[i + 1]], b = B[px[i + 2]];
+      px[i] = m[0] * r + m[1] * g + m[2] * b; px[i + 1] = m[3] * r + m[4] * g + m[5] * b; px[i + 2] = m[6] * r + m[7] * g + m[8] * b;
+    }
+    if (!a) { ctx.putImageData(img, 0, y0); continue; }
+    // feConvolveMatrix, a 3 × 3 sharpen that leaves alpha alone; past the edges the edge pixels repeat (edgeMode duplicate)
+    const out = new ImageData(w, rows), o = out.data, c = 1 + 4 * a;
+    const row = (r) => (r < 0 ? prev || px.subarray(0, W4) : px.subarray(Math.min(r, rows + ahead - 1) * W4, (Math.min(r, rows + ahead - 1) + 1) * W4));
+    for (let r = 0; r < rows; r++) {
+      const up = row(r - 1), mid = row(r), dn = row(r + 1), base = r * W4;
+      for (let x = 0; x < W4; x += 4) {
+        const l = x ? x - 4 : x, rt = x + 4 < W4 ? x + 4 : x;
+        o[base + x] = c * mid[x] - a * (up[x] + dn[x] + mid[l] + mid[rt]);
+        o[base + x + 1] = c * mid[x + 1] - a * (up[x + 1] + dn[x + 1] + mid[l + 1] + mid[rt + 1]);
+        o[base + x + 2] = c * mid[x + 2] - a * (up[x + 2] + dn[x + 2] + mid[l + 2] + mid[rt + 2]);
+        o[base + x + 3] = mid[x + 3];
+      }
+    }
+    prev = px.slice((rows - 1) * W4, rows * W4);
+    ctx.putImageData(out, 0, y0);
+  }
+}
+// marks drawn on a canvas as the page draws them in SVG: round strokes, a highlighter at 40% as one stroke, words centred
+function drawMarks2d(c, marks) {
+  const face = getComputedStyle(document.body).fontFamily;
+  for (const m of marks) {
+    c.save();
+    if (m.t === 'text') {
+      c.fillStyle = m.c; c.font = `600 ${m.s}px ${face}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(m.text, m.x, m.y);
+    } else {
+      const q = m.pts.map((n) => Math.round(n));
+      c.globalAlpha = m.t === 'hl' ? .4 : 1; c.strokeStyle = m.c; c.lineWidth = m.w; c.lineCap = 'round'; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(q[0], q[1]);
+      for (let i = 2; i < q.length; i += 2) c.lineTo(q[i], q[i + 1]);
+      c.stroke();
+    }
+    c.restore();
+  }
+}
+// a canvas as a file; null when the engine cannot write that format (it then hands back a PNG instead)
+function encode(cv, kind) {
+  const [type, q] = ENC[kind] || [];
+  if (!type) return Promise.resolve(null);
+  return new Promise((r) => cv.toBlob((b) => r(b && b.type === type ? b : null), type, q));
+}
+const turned = (it, ed) => (ed.rot % 2 ? { w: it.h, h: it.w } : { w: it.w, h: it.h });
+const whole = (it, ed) => { const t = turned(it, ed); return { x: 0, y: 0, w: t.w, h: t.h }; };
+// straightening turns the picture inside its own frame; it grows just enough that no corner shows
+function cover(T, deg) {
+  const a = Math.abs(deg) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return Math.max((T.w * c + T.h * s) / T.w, (T.w * s + T.h * c) / T.h);
+}
+// the most pixels an edit is drawn with: a larger picture is scaled down to this, and a canvas side has a limit of its own
+const MAX_PX = 16e6, MAX_SIDE = 16384;
+// the picture as edited, at its full size, on a canvas: what 完成, 另存为, 复制 and the album write. The same steps as the
+// screen: the look on the picture's own pixels, then turned, mirrored, straightened and cropped, with its marks riding on it
+async function renderOut(it, ed, white) {
+  const blob = await bytesOf(it), { img, free } = await imageOf(blob);
+  const k = Math.min(1, Math.sqrt(MAX_PX / (it.w * it.h)), MAX_SIDE / Math.max(it.w, it.h));
+  const pw = Math.max(1, Math.round(it.w * k)), ph = Math.max(1, Math.round(it.h * k));
+  const lay = document.createElement('canvas'); lay.width = pw; lay.height = ph;
+  const lx = lay.getContext('2d', { willReadFrequently: !plain(ed) });
+  lx.imageSmoothingQuality = 'high';
+  // a GIF, APNG or animated WebP decoded just now still stands on its first frame
+  lx.drawImage(img, 0, 0, pw, ph);
+  free();
+  lookPixels(lx, pw, ph, ed);
+  const T = turned(it, ed), r = ed.crop || whole(it, ed);
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(r.w * k)); out.height = Math.max(1, Math.round(r.h * k));
+  const c = out.getContext('2d');
+  c.imageSmoothingQuality = 'high';
+  if (white) { c.fillStyle = '#fff'; c.fillRect(0, 0, out.width, out.height); }
+  c.scale(out.width / r.w, out.height / r.h);
+  c.translate(-r.x + T.w / 2, -r.y + T.h / 2);
+  c.rotate(ed.straight * Math.PI / 180);
+  const sc = cover(T, ed.straight); c.scale(ed.flip ? -sc : sc, sc);
+  c.rotate(-ed.rot * Math.PI / 2);
+  c.translate(-it.w / 2, -it.h / 2);
+  c.drawImage(lay, 0, 0, it.w, it.h);
+  lay.width = 0;
+  drawMarks2d(c, ed.marks);
+  return out;
+}
+
+function makePhone() {
+  const pid = 'p1';
+  const phone = el('div', 'phone still');
+  phone.innerHTML = `
+    <svg class="fx" aria-hidden="true"></svg>
+    <div class="pics"><div class="track"></div></div>
+    <div class="veil"></div>
+    <div class="strip"><div class="strip-track"></div><i class="strip-frame"></i></div>
+    <div class="ed"></div>
+    <div class="dock"><div class="layers"></div></div>
+    <div class="toast" role="status"></div>`;
+  const $ = (s) => phone.querySelector(s);
+  // the phone is the screen: nothing is scaled
+  const scaleOf = () => 1;
+  const pics = $('.pics'), track = $('.track'), layers = $('.layers'), toastEl = $('.toast'), fx = $('.fx'), edEl = $('.ed');
+  const stripTrack = $('.strip-track');
+  let batch = [], at = 0, slides = [], zoomer = null;
+  let PW = 390, PH = 844;
+  const measure = () => { PW = phone.offsetWidth || 390; PH = phone.offsetHeight || 844; };
+  const cssPx = (n) => parseFloat(getComputedStyle(phone).getPropertyValue(n)) || 0;
+  const cur = () => batch[at];
+  // an SVG is not edited, and a picture the engine cannot decode cannot be
+  const editable = (it) => it && it.ok && it.kind !== 'svg';
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+
+  // ---- one SVG filter per look: each picture that has one, the picture being edited, and each filter's preview ----
+  function look(id, ed) {
+    if (plain(ed)) return '';
+    let f = fx.querySelector('#' + id);
+    if (!f) { f = document.createElementNS('http://www.w3.org/2000/svg', 'filter'); f.id = id; f.setAttribute('color-interpolation-filters', 'sRGB'); fx.appendChild(f); }
+    f.innerHTML = filterBody(ed);
+    return `url(#${id})`;
+  }
+
+  // ---- the family's top bar: back and the file's name, nothing on the right (Photos has nothing there either).
+  //      Editing, as in Photos' editor: cancel, undo, redo … reset, markup, done ----
+  const top = el('div', 'top');
+  const rowV = el('div', 'trow on'), rowE = el('div', 'trow');
+  const bBack = btn('tb', ICON.back, NEW.back), fchip = btn('fchip', `<span class="name"></span>${ICON.chevron}`, NEW.file);
+  const topL = el('div', 'top-l'); topL.append(bBack, fchip);
+  rowV.append(topL);
+  const nameEl = fchip.querySelector('.name');
+  const bCancel = btn('btn', NEW.cancel), bUndo = btn('tb', ICON.undo, NEW.undo), bRedo = btn('tb', ICON.redo, NEW.redo);
+  const bReset = btn('btn dim', NEW.reset), bMark = btn('tb', ICON.markup, NEW.markup), bDone = btn('btn soft', NEW.done);
+  rowE.append(bCancel, bUndo, bRedo, el('i', 'grow'), bReset, bMark, bDone);
+  top.append(rowV, rowE);
+  phone.insertBefore(top, $('.dock'));
+
+  // ---- the bottom pill, where Photos and the phones' own galleries have their bottom bar: edit, share, delete while looking;
+  //      the three pages, by name, while editing ----
+  const viewL = el('div', 'layer on'), pagesL = el('div', 'layer pages');
+  const bEdit = btn('tb lab fold', ICON.edit + `<span>${NEW.edit}</span>`), bShare = btn('tb lab', ICON.share + `<span>${NEW.share}</span>`), bDel = btn('tb lab', ICON.trash + `<span>${NEW.del}</span>`);
+  const sepEdit = el('i', 'sep fold');
+  viewL.append(bEdit, sepEdit, bShare, el('i', 'sep'), bDel);
+  const pagePl = el('i', 'page-pl');
+  const PAGES = [['adjust', NEW.adjust], ['filters', NEW.filters], ['crop', NEW.crop]];
+  const pageBtns = PAGES.map(([k, t]) => { const b = btn('page', ICON[k] + `<span>${t}</span>`); b.dataset.k = k; b.addEventListener('click', () => setPage(k)); return b; });
+  pagesL.append(pagePl, ...pageBtns);
+  layers.append(viewL, pagesL);
+  const setLayer = (ed) => { viewL.classList.toggle('on', !ed); pagesL.classList.toggle('on', ed); };
+
+  // ---- the crop frame, laid over the picture on the crop page ----
+  const cropBox = el('div', 'crop');
+  ['t1', 't2', 't3', 't4'].forEach((t) => cropBox.appendChild(el('i', 'third ' + t)));
+  ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach((h) => { const d = el('i', 'hd ' + h); d.dataset.h = h; cropBox.appendChild(d); });
+  pics.appendChild(cropBox);
+
+  // ---- how a picture is drawn: turned and mirrored, straightened, then the part of it that is kept, with its look and its marks ----
+  const marksSvg = (it, ed) => `<svg class="mk" viewBox="0 0 ${it.w} ${it.h}" preserveAspectRatio="none" aria-hidden="true">${ed.marks.map((m, i) => (m.t === 'text'
+    ? `<text data-i="${i}" x="${m.x}" y="${m.y}" fill="${m.c}" font-size="${m.s}" font-weight="600" text-anchor="middle" dominant-baseline="middle">${m.text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
+    : `<path d="M${m.pts.map((n) => Math.round(n)).join(' ').replace(/^(\S+ \S+)/, '$1 L')}" fill="none" stroke="${m.c}" stroke-width="${m.w}" stroke-linecap="round" stroke-linejoin="round"${m.t === 'hl' ? ' opacity=".4"' : ''}/>`)).join('')}</svg>`;
+  // a box bw × bh showing `region` at f screen pixels per picture pixel, centred
+  // (small: drawn from the picture's small copy, for the strip and the filter previews)
+  function picBox(it, ed, region, f, bw, bh, filt, small) {
+    const T = turned(it, ed), box = el('div', 'box' + (it.alpha ? ' alpha' : ''));
+    box.style.width = bw + 'px'; box.style.height = bh + 'px';
+    const cv = el('div', 'canvas');
+    cv.style.cssText = `left:${(bw - region.w * f) / 2 - region.x * f}px;top:${(bh - region.h * f) / 2 - region.y * f}px;width:${T.w * f}px;height:${T.h * f}px;transform:rotate(${ed.straight}deg) scale(${cover(T, ed.straight)}) scaleX(${ed.flip ? -1 : 1})`;
+    const lay = el('div', 'layer-p');
+    lay.style.cssText = `width:${it.w * f}px;height:${it.h * f}px;left:${(T.w - it.w) * f / 2}px;top:${(T.h - it.h) * f / 2}px;transform:rotate(${-90 * ed.rot}deg)`;
+    const img = new Image(); img.alt = ''; img.draggable = false; img.src = (small && it.thumb) || it.src;
+    if (filt) img.style.filter = filt;
+    lay.appendChild(img);
+    if (ed.marks.length || (editing && page === 'markup')) lay.insertAdjacentHTML('beforeend', marksSvg(it, ed));
+    cv.appendChild(lay); box.appendChild(cv);
+    return box;
+  }
+  let editing = false, temp = null, E = null, orig = null, page = 'adjust';
+  const edOf = (i) => (editing && i === at ? { ...E, crop: temp } : batch[i].ed);
+  const regionOf = (it, ed, full) => (!full && ed.crop) || whole(it, ed);
+  // where the picture may stand: the whole screen; above the editing tools, and clear of the edges on the crop page
+  function areaOf(i) {
+    if (editing && i === at) {
+      const t = cssPx('--safe-t') + 56, b = PH - cssPx('--safe-b') - 62 - edEl.offsetHeight - 12;
+      return { aw: PW - (page === 'crop' ? 40 : 0), ah: b - t, cy: (t + b) / 2 };
+    }
+    return { aw: PW, ah: PH, cy: PH / 2 };
+  }
+  const fitOf = (it, i) => {
+    const ed = edOf(i), A = areaOf(i), r = regionOf(it, ed, editing && i === at && page === 'crop'), f = Math.min(A.aw / r.w, A.ah / r.h);
+    return { r, f, bw: r.w * f, bh: r.h * f, cx: PW / 2, cy: A.cy };
+  };
+  const filtOf = (i) => (editing && i === at ? look(`${pid}-w`, E) : look(`${pid}-${batch[i].key}`, batch[i].ed));
+  // what the finger has done to the picture in front: zoom and where it has been pushed
+  let v = { z: 1, tx: 0, ty: 0 };
+  // a picture not read yet stands empty; one the engine cannot decode says so where the picture would be
+  function renderSlide(i) {
+    const it = batch[i], s = slides[i];
+    if (!it.ok) {
+      s.replaceChildren(...(it.ok === false ? [el('p', 'none', NEW.unknown)] : [])); s.fit = null;
+      if (i === at) { zoomer = null; phone.classList.remove('under'); }
+      return;
+    }
+    const F = fitOf(it, i), z = el('div', 'zoomer');
+    z.style.cssText = `left:${F.cx - F.bw / 2}px;top:${F.cy - F.bh / 2}px;width:${F.bw}px;height:${F.bh}px`;
+    z.appendChild(picBox(it, edOf(i), F.r, F.f, F.bw, F.bh, filtOf(i)));
+    s.replaceChildren(z); s.fit = F;
+    if (i === at) { zoomer = z; applyView(); }
+  }
+  function placeSlides() { slides.forEach((s, i) => { s.style.left = i * (PW + GAP) + 'px'; s.style.width = PW + 'px'; }); }
+  let dragX = 0;
+  function placeTrack(glide) {
+    track.classList.toggle('glide', !!glide && !reduce);
+    track.style.transform = `translateX(${-at * (PW + GAP) + dragX}px)`;
+  }
+  const fitNow = () => slides[at] && slides[at].fit;
+  function bounds(z) { const F = fitNow(); return { mx: Math.max(0, (F.bw * z - PW) / 2), my: Math.max(0, (F.bh * z - PH) / 2) }; }
+  function clampView() { if (!fitNow()) { v = { z: 1, tx: 0, ty: 0 }; return; } v.z = clamp(v.z, 1, 5); const b = bounds(v.z); v.tx = clamp(v.tx, -b.mx, b.mx); v.ty = clamp(v.ty, -b.my, b.my); if (v.z < 1.01) v = { z: 1, tx: 0, ty: 0 }; }
+  function applyView() {
+    if (!zoomer) return;
+    zoomer.style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.z})`;
+    zoomer.firstChild.style.setProperty('--z', v.z);
+    const F = fitNow(), y = F.cy - F.bh / 2 + v.ty - F.bh * (v.z - 1) / 2;
+    phone.classList.toggle('under', !editing && y < cssPx('--safe-t') + 48);
+  }
+  let glideT = 0;
+  function glideView() {
+    if (!zoomer) return;
+    if (!reduce) zoomer.classList.add('glide');
+    applyView();
+    const z = zoomer; clearTimeout(glideT); glideT = setTimeout(() => z.classList.remove('glide'), 280);
+  }
+  // zoom to z about a point on the screen: the spot under the finger stays under it
+  function zoomAt(px, py, z, base = v) {
+    const cx = PW / 2, cy = PH / 2, k = z / base.z;
+    v = { z, tx: px - cx - (px - cx - base.tx) * k, ty: py - cy - (py - cy - base.ty) * k };
+  }
+  // the region `r` of the picture on screen, in phone pixels
+  function rectOf(r, F) { return { x: F.cx - F.bw / 2 + (r.x - F.r.x) * F.f, y: F.cy - F.bh / 2 + (r.y - F.r.y) * F.f, w: r.w * F.f, h: r.h * F.f }; }
+  // a picture that moved or changed shape glides from where a part of it stood to where that part stands now, instead of jumping
+  function flip(from, to) {
+    if (reduce || phone.classList.contains('still') || !zoomer || !from || !to.w) return;
+    const F = fitNow(), s = from.w / to.w, cx = F.cx, cy = F.cy;
+    const dx = (from.x + from.w / 2) - cx - s * ((to.x + to.w / 2) - cx), dy = (from.y + from.h / 2) - cy - s * ((to.y + to.h / 2) - cy);
+    zoomer.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${s})` }, { transform: 'translate(0px, 0px) scale(1)' }], { duration: 240, easing: EASE });
+  }
+  // lay the picture in front out again, keeping the part `keep` in view on the way
+  function relay(keep, change) {
+    const F0 = fitNow(), from = F0 && v.z < 1.01 ? rectOf(keep, F0) : null;
+    change();
+    v = { z: 1, tx: 0, ty: 0 };
+    renderSlide(at);
+    flip(from, rectOf(keep, fitNow()));
+  }
+
+  // ---- the batch: open it, show one, slide to another ----
+  // only the picture in front and the two beside it are laid out: a whole folder of photos decoded at once would not fit
+  const near = (i) => Math.abs(i - at) <= 1;
+  function renderNear(also = -1) {
+    slides.forEach((s, i) => {
+      if (near(i)) { if (!s.firstChild || i === at || i === also) renderSlide(i); } else if (s.firstChild) { s.replaceChildren(); s.fit = null; }
+    });
+  }
+  // lay the batch out again, staying on `keep`
+  function relist(items, keep) {
+    batch = items; at = Math.max(0, batch.indexOf(keep));
+    slides = batch.map(() => el('div', 'slide'));
+    track.replaceChildren(...slides); placeSlides();
+    dragX = 0; renderNear(); placeTrack(false);
+    stripTrack.replaceChildren(...batch.map((it) => { const t = btn('strip-pic', '', it.name); t.addEventListener('click', () => goTo(batch.indexOf(it))); return t; }));
+    batch.forEach((_, i) => drawThumb(i));
+    phone.classList.toggle('single', batch.length < 2);
+    placeStrip();
+  }
+  let reading = 0;
+  function openBatch(items, keep) {
+    if (batch.length) { endEdit(false, true); unpick(); }
+    items.forEach((it) => { if (!it.ed) it.ed = ED0(); });
+    measure();
+    v = { z: 1, tx: 0, ty: 0 };
+    relist(items, keep);
+    showName(true); syncEdit(false); follow(cur());
+    readAll(++reading);
+  }
+  // the picture in front is read first, then the ones beside it, then the rest of the strip; a picture that cannot be
+  // read leaves the strip (the one in front stays, and says so)
+  async function readAll(run) {
+    const order = [...batch].sort((a, b) => Math.abs(batch.indexOf(a) - at) - Math.abs(batch.indexOf(b) - at));
+    for (const it of order) {
+      if (run !== reading) return;
+      if (!batch.includes(it)) continue;
+      const ok = await load(it);
+      if (run !== reading) return;
+      const i = batch.indexOf(it);
+      if (i < 0) continue;
+      if (!ok && it !== cur()) { relist(batch.filter((x) => x !== it), cur()); continue; }
+      if (near(i)) renderSlide(i);
+      drawThumb(i);
+      if (it === cur()) syncEdit(false);
+    }
+  }
+  function drawThumb(i) {
+    const it = batch[i], t = stripTrack.children[i];
+    if (!t) return;
+    if (!it.ok) { t.replaceChildren(); return; }
+    const ed = it.ed, r = regionOf(it, ed), f = Math.max(32 / r.w, 40 / r.h);
+    t.replaceChildren(picBox(it, ed, r, f, 32, 40, filtOf(i), true));
+  }
+  // the page's open file follows the picture in front, so renaming, sharing and a reload all mean this one
+  function follow(it) {
+    const f = DotAny.file;
+    if (!f || !it) return;
+    f.path = it.path; f.name = it.name; f.ext = DotAny.extOf(it.name); f.kind = 'image';
+    history.replaceState(null, '', `?p=${encodeURIComponent(it.path)}&n=${encodeURIComponent(it.name)}`);
+  }
+  function placeStrip() { stripTrack.style.transform = `translateX(${PW / 2 - 16 - at * 38}px)`; }
+  function showName(quiet) {
+    nameEl.textContent = cur().name;
+    if (!quiet && !reduce) { fchip.classList.remove('swap'); void fchip.offsetWidth; fchip.classList.add('swap'); }
+  }
+  function goTo(i, quiet) {
+    i = clamp(i, 0, batch.length - 1);
+    unpick();
+    const was = at; at = i; dragX = 0;
+    if (was !== i) { v = { z: 1, tx: 0, ty: 0 }; renderNear(was); if (!slides[i].firstChild) zoomer = null; }
+    placeTrack(!quiet); applyView();
+    if (was !== i) { showName(quiet); placeStrip(); syncEdit(!quiet); follow(cur()); }
+
+  }
+  // an SVG is not edited: its edit button folds away, share and delete stay
+  function syncEdit(glide) {
+    const no = !editable(cur());
+    if (no === bEdit.classList.contains('gone')) return;
+    const dock = $('.dock'), w0 = dock.offsetWidth, parts = [dock, bEdit, sepEdit];
+    parts.forEach((e) => e.getAnimations().forEach((a) => { if (!(a instanceof CSSTransition)) a.cancel(); }));
+    // each part as it stands open and closed, read from the page so the numbers stay in the CSS
+    const look = (gone) => {
+      bEdit.classList.toggle('gone', gone); sepEdit.classList.toggle('gone', gone);
+      const b = getComputedStyle(bEdit), sp = getComputedStyle(sepEdit);
+      return {
+        b: { maxWidth: (gone ? 0 : bEdit.offsetWidth) + 'px', minWidth: '0px', paddingLeft: b.paddingLeft, paddingRight: b.paddingRight, marginRight: b.marginRight, opacity: b.opacity },
+        s: { width: sp.width, marginLeft: sp.marginLeft, marginRight: sp.marginRight, opacity: sp.opacity },
+      };
+    };
+    const open = look(false), shut = look(true);
+    bEdit.classList.toggle('gone', no); sepEdit.classList.toggle('gone', no);
+    if (!glide || reduce || phone.classList.contains('still') || editing) return;
+    const w1 = dock.offsetWidth, o = { duration: 240, easing: EASE };
+    bEdit.animate(no ? [open.b, shut.b] : [shut.b, open.b], o);
+    sepEdit.animate(no ? [open.s, shut.s] : [shut.s, open.s], o);
+    // the pill stays centred, so it narrows or widens on both sides at once
+    dock.animate([{ width: w0 + 'px' }, { width: w1 + 'px' }], o);
+  }
+
+  // ======== editing, as in Photos: Adjust, Filters, Crop as pages; Markup from the pen at the top ========
+  // ---- the dial: Photos' scale of ticks under a fixed mark; the picture follows while it is dragged ----
+  function makeDial(onInput, onEnd) {
+    const d = el('div', 'dial'), t = el('i', 'dial-t');
+    d.appendChild(t); d.setAttribute('role', 'slider');
+    let min = -100, max = 100, ppu = 2, val = 0, drag = null, settle = 0;
+    // the scale under the mark: at the value, or a little off it while the finger pulls between two ticks
+    const draw = (shown = val) => { t.style.width = (max - min) * ppu + 1 + 'px'; t.style.left = `calc(50% - ${(shown - min) * ppu}px)`; d.setAttribute('aria-valuenow', val); };
+    // the value only stops on the small ticks, 8px apart: between two of them the scale gives a third of the way and then
+    // falls onto the nearer one with the family's tik, so turning it clicks from tick to tick
+    const PULL = 1 / 3;
+    const unit = () => 8 / ppu;
+    const onTick = (x) => clamp(min + Math.round((x - min) / unit()) * unit(), min, max);
+    d.addEventListener('pointerdown', (e) => {
+      drag = { x: e.clientX, v0: val }; clearTimeout(settle); d.classList.add('held');
+      try { d.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    });
+    d.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const x = clamp(drag.v0 - (e.clientX - drag.x) / scaleOf() / ppu, min, max), nv = onTick(x);
+      draw(nv + (x - nv) * PULL);
+      if (nv !== val) { val = nv; onInput(val); tik(); }
+    });
+    const up = () => {
+      if (!drag) return; drag = null; draw();
+      settle = setTimeout(() => d.classList.remove('held'), 120);
+      onEnd();
+    };
+    d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
+    return { el: d, set(v2, lo = min, hi = max, step = ppu) { min = lo; max = hi; ppu = step; val = v2; draw(); }, get: () => val };
+  }
+  // ---- the pages above the tabs: a caption, a row, and a dial or a field ----
+  const pages = {};
+  const mkPage = (k) => { const pg = el('div', 'ed-p'); pg.dataset.k = k; pg.innerHTML = '<p class="ed-cap"><span></span><b></b></p>'; edEl.appendChild(pg); pages[k] = pg; return pg; };
+  const cap = (k, name, val) => { const c = pages[k].firstChild; c.firstChild.textContent = name; c.lastChild.textContent = val; };
+  const sign = (n) => (n > 0 ? '+' + n : String(n));
+  // Adjust: Photos' row of round buttons, each with a ring that shows how far it has been turned
+  const pA = mkPage('adjust'), adjRow = el('div', 'ed-row'); pA.appendChild(adjRow);
+  let adjK = 'exposure';
+  const RING = 2 * Math.PI * 19;
+  const adjBtns = ADJ.map(([k, t]) => {
+    const b = btn('ad', `<svg class="ring" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19"/><circle class="arc" cx="20" cy="20" r="19"/></svg>${ICON[k]}`, t);
+    b.dataset.k = k;
+    b.addEventListener('click', () => {
+      // Photos: auto applies itself the first time it is touched
+      if (k === 'auto' && adjK === 'auto') { E.adj.auto = E.adj.auto ? 0 : 50; commit(); refresh(); }
+      else if (k === 'auto' && !E.adj.auto) { E.adj.auto = 52; adjK = k; commit(); refresh(); }
+      adjK = k; syncAdjust();
+    });
+    adjRow.appendChild(b); return b;
+  });
+  const adjDial = makeDial((n) => { E.adj[adjK] = n; refresh(true); }, () => commit());
+  pA.appendChild(adjDial.el);
+  function syncAdjust() {
+    adjBtns.forEach((b) => {
+      const k = b.dataset.k, n = E.adj[k] || 0, arc = b.querySelector('.arc');
+      b.setAttribute('aria-pressed', String(k === adjK));
+      arc.style.strokeDasharray = `${Math.abs(n) / 100 * RING} ${RING}`;
+      arc.style.transform = n < 0 ? 'scaleX(-1)' : '';
+    });
+    adjDial.set(E.adj[adjK] || 0, ONE_WAY[adjK] ? 0 : -100, 100, 2);
+    cap('adjust', ADJ.find((a) => a[0] === adjK)[1], sign(E.adj[adjK] || 0));
+  }
+  // Filters: Photos' row of previews, each the picture itself in that filter, with the amount on a dial
+  const pF = mkPage('filters'), flRow = el('div', 'ed-row'); pF.appendChild(flRow);
+  const flBtns = FILTERS.map(([t], i) => {
+    const b = btn('fl', `<span class="fl-pic"></span><span class="fl-n">${t}</span>`, t);
+    b.addEventListener('click', () => { E.filter = i; if (!E.amt) E.amt = 100; commit(); refresh(); syncFilters(); });
+    flRow.appendChild(b); return b;
+  });
+  const flDial = makeDial((n) => { E.amt = n; refresh(true); }, () => commit());
+  pF.appendChild(flDial.el);
+  function syncFilters(previews) {
+    flBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === E.filter)));
+    flDial.el.classList.toggle('off', !E.filter);
+    flDial.set(E.amt, 0, 100, 2);
+    cap('filters', FILTERS[E.filter][0], E.filter ? String(E.amt) : '');
+    if (previews) {
+      const it = cur(), ed = { ...E, crop: temp, marks: [] }, r = regionOf(it, ed), f = Math.max(48 / r.w, 60 / r.h);
+      flBtns.forEach((b, i) => b.firstChild.replaceChildren(picBox(it, ed, r, f, 48, 60, look(`${pid}-f${i}`, { ...ed, filter: i, amt: 100 }), true)));
+    }
+  }
+  // Crop: turn, mirror and the shapes in a row; the dial straightens
+  const pC = mkPage('crop'), crRow = el('div', 'ed-row');
+  const bRot = btn('tb', ICON.rotate, '向左旋转'), bFlip = btn('tb', ICON.flip, NEW.flip);
+  let ratio = null;
+  const ratioBtns = RATIOS.map(([t, r]) => { const b = btn('chip', t); b.addEventListener('click', () => setRatio(r)); return b; });
+  crRow.append(bRot, bFlip, el('i', 'sep'), ...ratioBtns);
+  pC.appendChild(crRow);
+  const stDial = makeDial((n) => { E.straight = n; refresh(true); }, () => commit());
+  pC.appendChild(stDial.el);
+  function syncCrop() {
+    const W = whole(cur(), E), wide = temp ? temp.w >= temp.h : W.w >= W.h;
+    ratioBtns.forEach((b, i) => {
+      const r = RATIOS[i][1];
+      b.setAttribute('aria-pressed', String(r === ratio));
+      // the common shapes follow the frame: 16:9 on a wide frame, 9:16 on a tall one
+      if (typeof r === 'number' && r !== 1) { const [a, c] = RATIOS[i][0].split(':'); b.textContent = wide ? `${a}:${c}` : `${c}:${a}`; }
+    });
+    stDial.set(E.straight, -45, 45, 8);
+    cap('crop', NEW.straighten, sign(E.straight) + '°');
+  }
+  // Markup: pens, the eraser, Image's colours and words, as in Photos' markup
+  const pM = mkPage('markup'), mkRow = el('div', 'ed-row tight');
+  let tool = 'pen', ink = INKS[2], textAt = -1;
+  const toolBtns = [['pen', ICON.pen, '钢笔'], ['hl', ICON.marker, '荧光笔'], ['erase', ICON.eraser, '橡皮擦']].map(([k, ic, t]) => { const b = btn('tb', ic, t); b.dataset.k = k; b.addEventListener('click', () => { tool = k; textAt = -1; syncMarkup(); }); return b; });
+  const inkBtns = INKS.map((c) => { const b = btn('sw', '<i></i>', INK_NAMES[c]); b.style.setProperty('--c', c); b.addEventListener('click', () => { ink = c; if (textAt >= 0) { E.marks[textAt].c = c; commit(); drawMarks(); } syncMarkup(); }); return b; });
+  const bText = btn('tb', ICON.text, NEW.textNew);
+  mkRow.append(...toolBtns, el('i', 'sep'), ...inkBtns, el('i', 'sep'), bText);
+  pM.appendChild(mkRow);
+  const mkField = el('label', 'field mk-f', '<span class="field-in"><input type="text" aria-label="文字" spellcheck="false" autocomplete="off"></span>');
+  pM.appendChild(mkField);
+  const mkIn = mkField.querySelector('input');
+  inkfall(mkIn);
+  mkIn.addEventListener('input', () => { if (textAt >= 0) { E.marks[textAt].text = mkIn.value; drawMarks(); } });
+  mkIn.addEventListener('change', () => commit());
+  bText.addEventListener('click', () => {
+    const it = cur();
+    E.marks.push({ t: 'text', c: ink, x: it.w / 2, y: it.h / 2, s: Math.round(Math.min(it.w, it.h) * .08), text: NEW.textNew });
+    textAt = E.marks.length - 1; tool = 'text'; commit(); drawMarks(); syncMarkup();
+  });
+  function syncMarkup() {
+    toolBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === tool)));
+    bText.setAttribute('aria-pressed', String(tool === 'text'));
+    inkBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.style.getPropertyValue('--c') === ink)));
+    pM.classList.toggle('typing', textAt >= 0);
+    if (textAt >= 0) mkIn.value = E.marks[textAt].text;
+    cap('markup', { pen: '钢笔', hl: '荧光笔', erase: '橡皮擦', text: NEW.textNew }[tool], '');
+  }
+  function drawMarks() { const s = zoomer && zoomer.querySelector('.mk'); if (s) s.outerHTML = marksSvg(cur(), E); }
+
+  // ---- what is shown while editing follows the working copy ----
+  function refresh(quick) {
+    if (quick) { const img = zoomer.querySelector('img'); img.style.filter = look(`${pid}-w`, E); zoomer.querySelector('.canvas').style.transform = `rotate(${E.straight}deg) scale(${cover(turned(cur(), E), E.straight)}) scaleX(${E.flip ? -1 : 1})`; }
+    else { renderSlide(at); placeCrop(); }
+    if (page === 'adjust') syncAdjust();
+    if (page === 'filters') { cap('filters', FILTERS[E.filter][0], E.filter ? String(E.amt) : ''); }
+    if (page === 'crop') syncCrop();
+    syncHistory();
+  }
+  // the dark block under the page that is open; none while marking up, which is opened from the pen at the top
+  function placePagePl() {
+    const on = pageBtns.find((b) => b.dataset.k === page);
+    if (!on) { pagePl.style.opacity = 0; return; }
+    // the first time it shows it is put in place, not slid in from nothing
+    const first = pagePl.style.opacity !== '1';
+    if (first) pagePl.style.transition = 'none';
+    pagePl.style.opacity = 1; pagePl.style.transform = `translateX(${on.offsetLeft}px)`; pagePl.style.width = on.offsetWidth + 'px';
+    if (first) { void pagePl.offsetWidth; pagePl.style.transition = ''; }
+  }
+  function setPage(k) {
+    if (!editing) return;
+    const was = page;
+    if (k === was) return;
+    const keep = was === 'crop' || k === 'crop' ? temp : null;
+    page = k;
+    pageBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
+    placePagePl();
+    bMark.setAttribute('aria-pressed', String(k === 'markup'));
+    Object.values(pages).forEach((pg) => pg.classList.toggle('on', pg.dataset.k === k));
+    phone.classList.toggle('cropping', k === 'crop');
+    textAt = -1;
+    if (k === 'adjust') syncAdjust();
+    if (k === 'filters') syncFilters(true);
+    if (k === 'crop') syncCrop();
+    if (k === 'markup') syncMarkup();
+    if (keep) relay({ ...keep }, () => {}); else { v = { z: 1, tx: 0, ty: 0 }; renderSlide(at); }
+    placeCrop();
+  }
+  bMark.addEventListener('click', () => setPage(page === 'markup' ? 'adjust' : 'markup'));
+  // the names can change width once the family's fonts arrive: the block follows them
+  if (window.ResizeObserver) new ResizeObserver(() => { if (editing) placePagePl(); }).observe(pagesL);
+
+  // ---- history: every finished change is a step; undo and redo walk it, reset goes back to the start ----
+  let hist = [], histAt = -1;
+  const stateNow = () => JSON.stringify({ ...E, crop: temp && keptNow() });
+  function commit() {
+    const s = stateNow();
+    if (hist[histAt] === s) return;
+    hist = hist.slice(0, histAt + 1); hist.push(s); histAt = hist.length - 1;
+    syncHistory();
+  }
+  function restore(s) {
+    const o = JSON.parse(s), it = cur();
+    E = { ...o, crop: null }; temp = o.crop ? { ...o.crop } : whole(it, E);
+    textAt = -1; refresh(); if (page === 'filters') syncFilters(true); if (page === 'markup') syncMarkup();
+  }
+  function syncHistory() {
+    bUndo.disabled = histAt <= 0; bRedo.disabled = histAt >= hist.length - 1;
+    bReset.classList.toggle('dim', !dirty());
+  }
+  bUndo.addEventListener('click', () => { if (histAt > 0) restore(hist[--histAt]); });
+  bRedo.addEventListener('click', () => { if (histAt < hist.length - 1) restore(hist[++histAt]); });
+  bReset.addEventListener('click', () => { if (!dirty()) return; restore(orig); commit(); });
+
+  const isWhole = (r) => { const W = whole(cur(), E); return r.w >= W.w - 1 && r.h >= W.h - 1; };
+  const keptNow = () => (isWhole(temp) ? null : { x: Math.round(temp.x), y: Math.round(temp.y), w: Math.round(temp.w), h: Math.round(temp.h) });
+  const dirty = () => editing && stateNow() !== orig;
+  function placeCrop() {
+    if (!editing || !temp || page !== 'crop') return;
+    const r = rectOf(temp, fitNow());
+    Object.assign(cropBox.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+  }
+  function startEdit() {
+    const it = cur();
+    if (editing || !editable(it)) return;
+    unpick(); phone.classList.remove('away');
+    const keep = regionOf(it, it.ed);
+    E = clone(it.ed); temp = { ...keep }; E.crop = null; page = 'adjust'; adjK = 'exposure'; ratio = null;
+    phone.classList.add('editing');
+    rowV.classList.remove('on'); rowE.classList.add('on'); setLayer(true);
+    // Photos opens its editor on Adjust
+    Object.values(pages).forEach((pg) => pg.classList.toggle('on', pg.dataset.k === 'adjust'));
+    pageBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === 'adjust')));
+    bMark.setAttribute('aria-pressed', 'false');
+    relay(keep, () => { editing = true; });
+    // placed once layout has settled; a timer as well, since a page in the background may not paint frames
+    requestAnimationFrame(placePagePl); setTimeout(placePagePl, 60);
+    orig = stateNow(); hist = [orig]; histAt = 0;
+    syncAdjust(); syncHistory();
+  }
+  // done writes the working copy into the file; cancel puts back what was there. `written` swaps in the picture just
+  // written, after the place of the kept part on screen has been taken, so the new picture glides from where it stood
+  function endEdit(keepIt, quiet, written) {
+    if (!editing) return;
+    hideAsk(); mkIn.blur();
+    const it = cur(), kept = keptNow(), F0 = fitNow();
+    const from = !quiet && (keepIt || written) ? rectOf(kept || whole(it, E), F0) : null;
+    if (keepIt) it.ed = { ...clone(E), crop: kept };
+    if (written) written();
+    editing = false; temp = null; E = null; page = 'adjust';
+    phone.classList.remove('editing', 'cropping');
+    v = { z: 1, tx: 0, ty: 0 }; renderSlide(at);
+    if (from) flip(from, rectOf(regionOf(it, it.ed), fitNow()));
+    rowE.classList.remove('on'); rowV.classList.add('on'); setLayer(false);
+    drawThumb(at);
+  }
+  bEdit.addEventListener('click', startEdit);
+  // 完成: the edit is drawn at the picture's full size and written into the same file, in its own format. A format the
+  // engine cannot write keeps the edit on screen only, so 另存为… can still save it as JPG or PNG
+  let saving = false;
+  bDone.addEventListener('click', async () => {
+    if (saving || !editing) return;
+    const it = cur(), ed = { ...clone(E), crop: keptNow() };
+    if (untouched(ed)) { endEdit(true); return; }
+    if (!ENC[it.kind]) { toast(NEW.noSave(it.kind.toUpperCase())); endEdit(true); return; }
+    saving = true;
+    try {
+      const cv = await renderOut(it, ed, /^jpe?g$/.test(it.kind)), blob = await encode(cv, it.kind);
+      if (!blob) { cv.width = 0; toast(NEW.noSave(it.kind.toUpperCase())); endEdit(true); return; }
+      await DotAny.writeBytes(blob, it.path);
+      // what is on screen from now on is the file as written: these very bytes
+      const w = cv.width, h = cv.height;
+      await thumbOf(it, cv, w, h);
+      cv.width = 0;
+      endEdit(false, false, () => {
+        if (it.saved) URL.revokeObjectURL(it.src);
+        it.saved = blob; it.src = URL.createObjectURL(blob); it.w = w; it.h = h; it.size = blob.size; it.ed = ED0();
+      });
+    } catch (e) {
+      // nothing was written: the edit stays open, so nothing is lost
+      console.error(e);
+    } finally { saving = false; }
+  });
+
+  bCancel.addEventListener('click', () => { if (dirty()) showAsk(); else endEdit(false); });
+  // turning: a quarter to the left each time (a mirrored picture turns the other way inside, so it still turns left on screen)
+  const turnRect = (c, W) => ({ x: c.y, y: W - c.x - c.w, w: c.h, h: c.w });
+  bRot.addEventListener('click', () => {
+    const it = cur(), W = turned(it, E).w, old = fitNow();
+    temp = turnRect(temp, W);
+    E.rot = (E.rot + (E.flip ? 3 : 1)) % 4;
+    v = { z: 1, tx: 0, ty: 0 }; renderSlide(at); placeCrop();
+    const now = fitNow();
+    if (!reduce && !phone.classList.contains('still')) zoomer.animate([{ transform: `rotate(90deg) scale(${old.bw / now.bh})` }, { transform: 'rotate(0deg) scale(1)' }], { duration: 240, easing: EASE });
+    commit(); syncCrop();
+  });
+  bFlip.addEventListener('click', () => {
+    const W = whole(cur(), E);
+    E.flip = !E.flip; temp = { ...temp, x: W.w - temp.x - temp.w }; E.straight = -E.straight;
+    renderSlide(at); placeCrop();
+    if (!reduce && !phone.classList.contains('still')) zoomer.animate([{ transform: 'scaleX(-1)' }, { transform: 'scaleX(1)' }], { duration: 240, easing: EASE });
+    commit(); syncCrop();
+  });
+  const ratioValue = () => (ratio === 'orig' ? (() => { const W = whole(cur(), E); return W.w / W.h; })() : ratio && (temp.w >= temp.h ? ratio : 1 / ratio));
+  function setRatio(r) {
+    ratio = r;
+    const k = ratioValue();
+    if (k) {
+      const W = whole(cur(), E), cx = temp.x + temp.w / 2, cy = temp.y + temp.h / 2;
+      let w = Math.min(temp.w, W.w), h = w / k;
+      if (h > temp.h) { h = temp.h; w = h * k; }
+      if (w > W.w) { w = W.w; h = w / k; } if (h > W.h) { h = W.h; w = h * k; }
+      temp = { x: clamp(cx - w / 2, 0, W.w - w), y: clamp(cy - h / 2, 0, W.h - h), w, h };
+      placeCrop(); commit();
+    }
+    syncCrop();
+  }
+  function dragCrop(h, o, dx, dy) {
+    const f = fitNow().f, W = whole(cur(), E), min = 48 / f, r = ratioValue();
+    dx /= f; dy /= f;
+    if (h === 'move') { temp = { ...o, x: clamp(o.x + dx, 0, W.w - o.w), y: clamp(o.y + dy, 0, W.h - o.h) }; return; }
+    let l = o.x, t = o.y, R = o.x + o.w, B = o.y + o.h;
+    if (h.includes('w')) l = clamp(o.x + dx, 0, R - min);
+    if (h.includes('e')) R = clamp(R + dx, l + min, W.w);
+    if (h.includes('n')) t = clamp(o.y + dy, 0, B - min);
+    if (h.includes('s')) B = clamp(B + dy, t + min, W.h);
+    // a chosen shape holds while a corner or an edge is dragged (Image's crop)
+    if (r) {
+      let w = R - l, H = B - t;
+      if (h === 'n' || h === 's') w = H * r; else if (h === 'e' || h === 'w') H = w / r; else if (w / H > r) H = w / r; else w = H * r;
+      if (h.includes('w')) l = R - w; else if (!h.includes('e')) l = o.x + o.w / 2 - w / 2;
+      if (h.includes('n')) t = B - H; else if (!h.includes('s')) t = o.y + o.h / 2 - H / 2;
+      if (l < 0 || t < 0 || l + w > W.w || t + H > W.h) return;
+      R = l + w; B = t + H;
+    }
+    temp = { x: l, y: t, w: R - l, h: B - t };
+  }
+  // a point on the screen as a point on the picture itself (before it was turned, mirrored or straightened): where marks are kept
+  function toSrc(q) {
+    const it = cur(), F = fitNow(), T = turned(it, E), f = F.f;
+    const boxL = F.cx - F.bw / 2, boxT = F.cy - F.bh / 2;
+    const cx = boxL + (F.bw - F.r.w * f) / 2 - F.r.x * f + T.w * f / 2, cy = boxT + (F.bh - F.r.h * f) / 2 - F.r.y * f + T.h * f / 2;
+    let x = q.x - cx, y = q.y - cy;
+    const rot = (px, py, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [px * c - py * s, px * s + py * c]; };
+    [x, y] = rot(x, y, -E.straight);
+    const sc = cover(T, E.straight); x /= sc; y /= sc;
+    if (E.flip) x = -x;
+    [x, y] = rot(x, y, 90 * E.rot);
+    return { x: x / f + it.w / 2, y: y / f + it.h / 2, f: f * sc };
+  }
+  // cancel with changes asks once, as Photos does: one red answer under the button, in the family's bar
+  const ask = el('div', 'sel-bar below'); ask.setAttribute('role', 'toolbar'); ask.setAttribute('aria-label', NEW.discard);
+  const bDiscard = btn('tb kind drop', `<span>${NEW.discard}</span>`);
+  ask.append(bDiscard); phone.appendChild(ask);
+  function showAsk() {
+    const r = bCancel.getBoundingClientRect(), pr = phone.getBoundingClientRect(), k = scaleOf();
+    ask.classList.add('jump');
+    ask.style.setProperty('--x', (r.left - pr.left) / k + 'px'); ask.style.setProperty('--y', (r.bottom - pr.top) / k + 8 + 'px');
+    void ask.offsetWidth; ask.classList.remove('jump'); ask.classList.add('on');
+  }
+  function hideAsk() { ask.classList.remove('on'); }
+  bDiscard.addEventListener('click', () => endEdit(false));
+
+  // ---- a long press picks this one picture; the family's bar says what can be done with it ----
+  const selBar = el('div', 'sel-bar'); selBar.setAttribute('role', 'toolbar'); selBar.setAttribute('aria-label', '选中的图片');
+  const sbCopy = btn('tb kind', '<span>复制</span>'), sbAlbum = btn('tb kind', `<span>${NEW.album}</span>`), sbSep = el('i', 'sep');
+  selBar.append(sbCopy, sbSep, sbAlbum);
+  // copying a picture needs an engine whose clipboard takes images; where it does not, 复制 is not offered
+  let canCopy = !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) && (!ClipboardItem.supports || ClipboardItem.supports('image/png'));
+  const syncCopy = () => { sbCopy.style.display = sbSep.style.display = canCopy ? '' : 'none'; };
+  syncCopy();
+  phone.appendChild(selBar);
+  let picked = false;
+  function pick() {
+    if (!zoomer) return;
+    picked = true; zoomer.firstChild.classList.add('picked');
+    DotAny.haptic();
+    // above the picture; below it when there is no room above; on it when it fills the screen
+    const r = zoomer.getBoundingClientRect(), pr = phone.getBoundingClientRect(), k = scaleOf();
+    const a = (r.top - pr.top) / k, z = (r.bottom - pr.top) / k, w = selBar.offsetWidth, h = selBar.offsetHeight;
+    let y = a - h - 18, below = false;
+    if (y < cssPx('--safe-t') + 56) { below = true; y = z + 18; }
+    if (y + h > PH - 120) { below = false; y = PH / 2 - h / 2; }
+    selBar.classList.toggle('below', below);
+    selBar.classList.add('jump');
+    selBar.style.setProperty('--x', Math.max(8, Math.min(PW - 8 - w, PW / 2 - w / 2)) + 'px');
+    selBar.style.setProperty('--y', y + 'px');
+    void selBar.offsetWidth; selBar.classList.remove('jump'); selBar.classList.add('on');
+  }
+  function unpick() { picked = false; selBar.classList.remove('on'); if (zoomer) zoomer.firstChild.classList.remove('picked'); }
+  selBar.addEventListener('pointerdown', (e) => e.stopPropagation());
+  // the picture as it is on screen, as a PNG; the clipboard takes a promise, so the press still counts while it is drawn
+  sbCopy.addEventListener('click', () => {
+    const it = cur(); unpick();
+    const png = renderOut(it, it.ed, false).then((cv) => new Promise((ok, no) => cv.toBlob((b) => { cv.width = 0; if (b) ok(b); else no(new Error('no PNG')); }, 'image/png')));
+    navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(() => toast(NEW.copied), (e) => { console.warn(e); canCopy = false; syncCopy(); });
+  });
+  sbAlbum.addEventListener('click', () => { unpick(); toAlbum(); });
+  // into the phone's photos: the file itself; or, for a format the album does not take or a picture whose changes are
+  // not in its file, a PNG of it written beside the file for the album to copy, and removed again afterwards
+  async function toAlbum() {
+    const it = cur();
+    if (!RARE[it.kind] && untouched(it.ed)) { if (await DotAny.saveToPhotos(it.path, it.name)) toast(NEW.saved); return; }
+    const name = it.name.replace(/\.[^.]+$/, '') + '.png', tmp = DotAny.sibling(`.photos-${Date.now()}.png`);
+    try {
+      const cv = await renderOut(it, it.ed, false), blob = await encode(cv, 'png');
+      cv.width = 0;
+      await DotAny.writeBytes(blob, tmp);
+      const ok = await DotAny.saveToPhotos(tmp, name);
+      setTimeout(() => DotAny.remove(tmp).catch(() => {}), 5000);
+      if (ok) toast(NEW.savedAs);
+    } catch (e) { console.error(e); }
+  }
+
+  // ---- the finger on the picture: tap, double tap, pinch, push, slide, pull down, long press; editing: crop, draw ----
+  const pts = new Map();
+  let g = null, lastTap = null, tapT = 0, longT = 0;
+  const local = (e) => { const pr = phone.getBoundingClientRect(), k = scaleOf(); return { x: (e.clientX - pr.left) / k, y: (e.clientY - pr.top) / k }; };
+  const away = () => phone.classList.contains('away');
+  function setAway(on) { phone.classList.toggle('away', on); }
+  pics.addEventListener('contextmenu', (e) => e.preventDefault());
+  pics.addEventListener('pointerdown', (e) => {
+    if (sheetOn || e.button > 0) return;
+    const q = local(e);
+    try { pics.setPointerCapture(e.pointerId); } catch { /* the gesture still works while the finger stays on the picture */ }
+    pts.set(e.pointerId, q);
+    clearTimeout(longT);
+    if (picked) { unpick(); g = { t: 'none' }; return; }
+    if (editing) {
+      if (pts.size > 1) return;
+      if (page === 'crop') {
+        const h = e.target.closest('.hd');
+        g = h || cropBox.contains(e.target) ? { t: 'crop', h: h ? h.dataset.h : 'move', o: { ...temp }, x0: q.x, y0: q.y } : { t: 'none' };
+        if (g.t === 'crop') cropBox.classList.add('moving');
+      } else if (page === 'markup') {
+        const s = toSrc(q), ti = e.target.closest && e.target.closest('text');
+        if (ti) { textAt = +ti.dataset.i; tool = 'text'; syncMarkup(); const m = E.marks[textAt]; g = { t: 'text', o: { x: m.x, y: m.y }, s }; }
+        else if (tool === 'pen' || tool === 'hl') {
+          const base = Math.min(cur().w, cur().h);
+          E.marks.push({ t: tool, c: ink, w: Math.round(base * (tool === 'hl' ? .045 : .012)), pts: [s.x, s.y, s.x + .5, s.y + .5] });
+          g = { t: 'draw' }; drawMarks();
+        } else if (tool === 'erase') { g = { t: 'erase' }; eraseAt(s); }
+        else { textAt = -1; tool = 'pen'; syncMarkup(); g = { t: 'none' }; }
+      } else {
+        // Photos: a press on the picture shows it as it was
+        const img = zoomer.querySelector('img'); img.style.filter = ''; g = { t: 'peek' };
+      }
+      return;
+    }
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      g = { t: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...v } };
+      dragX = 0; placeTrack(true); clearTimeout(tapT); lastTap = null;
+      return;
+    }
+    if (pts.size > 1) return;
+    g = { t: 'press', x0: q.x, y0: q.y, t0: performance.now(), v0: { ...v }, wasAway: away() };
+    longT = setTimeout(() => { if (g && g.t === 'press') { g.t = 'none'; clearTimeout(tapT); lastTap = null; pick(); } }, LONG);
+  });
+  function eraseAt(s) {
+    const r = 24 / s.f, before = E.marks.length;
+    E.marks = E.marks.filter((m) => m.t === 'text' || !m.pts.some((n, i) => i % 2 === 0 && Math.hypot(n - s.x, m.pts[i + 1] - s.y) < r + m.w / 2));
+    if (E.marks.length !== before) drawMarks();
+  }
+  pics.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !g) return;
+    const q = local(e); pts.set(e.pointerId, q);
+    if (g.t === 'pinch' && pts.size >= 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const z = clamp(g.v0.z * d / g.d0, .6, 6);
+      zoomAt(g.m0.x, g.m0.y, z, g.v0); v.tx += m.x - g.m0.x; v.ty += m.y - g.m0.y;
+      applyView(); return;
+    }
+    if (g.t === 'draw') { const s = toSrc(q); E.marks[E.marks.length - 1].pts.push(s.x, s.y); drawMarks(); return; }
+    if (g.t === 'erase') { eraseAt(toSrc(q)); return; }
+    if (g.t === 'text') { const s = toSrc(q), m = E.marks[textAt]; m.x = g.o.x + s.x - g.s.x; m.y = g.o.y + s.y - g.s.y; drawMarks(); return; }
+    const dx = q.x - g.x0, dy = q.y - g.y0;
+    if (g.t === 'crop') { dragCrop(g.h, g.o, dx, dy); placeCrop(); return; }
+    if (g.t === 'press') {
+      if (Math.hypot(dx, dy) < 8) return;
+      clearTimeout(longT);
+      g.t = v.z > 1.01 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? 'swipe' : dy > 0 ? 'pull' : 'none';
+      if (g.t === 'pull') setAway(true);
+    }
+    if (g.t === 'pan') {
+      const b = bounds(v.z), soft = (n, m) => (Math.abs(n) <= m ? n : Math.sign(n) * (m + (Math.abs(n) - m) * .35));
+      v.tx = soft(g.v0.tx + dx, b.mx); v.ty = soft(g.v0.ty + dy, b.my); applyView();
+    } else if (g.t === 'swipe') {
+      const edge = (at === 0 && dx > 0) || (at === batch.length - 1 && dx < 0);
+      dragX = edge ? dx * .35 : dx; placeTrack(false);
+    } else if (g.t === 'pull') {
+      const d = Math.max(0, dy);
+      if (zoomer) zoomer.style.transform = `translate(${dx * .5}px, ${d}px) scale(${1 - Math.min(d, 400) / 1600})`;
+      g.dy = d;
+    }
+  });
+  function end(e) {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    clearTimeout(longT);
+    if (!g) return;
+    const t = g.t;
+    if (t === 'pinch') {
+      if (pts.size) return; // one finger still down: it lifts too before anything settles
+      clampView(); glideView(); g = null; return;
+    }
+    if (pts.size) return;
+    const q = local(e), dx = q.x - (g.x0 || 0), dy = q.y - (g.y0 || 0);
+    if (t === 'press') tap(q);
+    else if (t === 'pan') { clampView(); glideView(); }
+    else if (t === 'swipe') {
+      const fast = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(1, performance.now() - g.t0) > .5;
+      const go = Math.abs(dx) > PW * .18 || fast ? (dx < 0 ? 1 : -1) : 0;
+      dragX = 0; goTo(at + go);
+      if (!go) placeTrack(true);
+    } else if (t === 'pull') {
+      if ((g.dy || 0) > 110) closeByPull();
+      else { setAway(g.wasAway); glideView(); }
+    } else if (t === 'crop') { cropBox.classList.remove('moving'); commit(); syncCrop(); }
+    else if (t === 'draw' || t === 'erase' || t === 'text') commit();
+    else if (t === 'peek') zoomer.querySelector('img').style.filter = look(`${pid}-w`, E);
+    g = null;
+  }
+  pics.addEventListener('pointerup', end);
+  pics.addEventListener('pointercancel', end);
+  // a single tap waits a moment, so a second one can make it a double tap
+  function tap(q) {
+    const now = performance.now();
+    if (lastTap && now - lastTap.t < TWICE && Math.hypot(q.x - lastTap.x, q.y - lastTap.y) < 30) {
+      clearTimeout(tapT); lastTap = null; doubleTap(q); return;
+    }
+    lastTap = { t: now, x: q.x, y: q.y };
+    clearTimeout(tapT); tapT = setTimeout(() => { lastTap = null; setAway(!away()); }, TWICE);
+  }
+  // twice: in until the picture fills the screen's height (at least twice its size), twice again: back
+  function doubleTap(q) {
+    const F = fitNow();
+    if (!F) return;
+    if (v.z > 1.01) v = { z: 1, tx: 0, ty: 0 };
+    else { zoomAt(q.x, q.y, Math.min(4, Math.max(2, PH / F.bh))); clampView(); }
+    glideView();
+  }
+  // a pinch on a trackpad arrives as a wheel with Ctrl held
+  pics.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey || editing) return;
+    e.preventDefault();
+    const q = local(e); zoomAt(q.x, q.y, clamp(v.z * Math.exp(-e.deltaY * .01), 1, 5)); clampView(); applyView();
+  }, { passive: false });
+  // pulled down far enough, the picture shrinks away and the phone goes back to recent
+  function closeByPull() {
+    if (reduce || !zoomer) { DotAny.back(); return; }
+    const a = zoomer.animate([{ transform: zoomer.style.transform, opacity: 1 }, { transform: 'translate(0px, 260px) scale(.6)', opacity: 0 }], { duration: 240, easing: EASE, fill: 'forwards' });
+    let ended = false; const fin = () => { if (!ended) { ended = true; DotAny.back(); } };
+    a.onfinish = fin; setTimeout(fin, 300);
+  }
+
+
+  // ---- the file card: it grows down out of the name. The name (renamed where it stands), the picture's size and where it is, save as, share ----
+  const fs = el('div', 'sheet top-s'); fs.setAttribute('role', 'dialog'); fs.setAttribute('aria-label', NEW.file);
+  fs.innerHTML = `<div class="fs-name"><label class="field"><span class="field-in"><input type="text" aria-label="文件名" spellcheck="false" autocomplete="off" enterkeyhint="done"></span><span class="ext"></span></label></div><p class="fs-state"></p><div class="rows"></div>`;
+  phone.appendChild(fs);
+  const fsRows = fs.querySelector('.rows');
+  const fRow = (ic, t, f) => { const b = btn('row-b', ic + `<span>${t}</span>`); b.addEventListener('click', f); fsRows.appendChild(b); return b; };
+  const saveAsRow = fRow(ICON.saveAs, NEW.saveAs, () => openSaveAs());
+  fRow(ICON.share, NEW.send, () => { const it = cur(); closeAll(); DotAny.share(it.path); });
+  // the picture's size in pixels, its file size and the folder it is in, as they are in the file; a picture the engine
+  // cannot decode has no size to give, and nothing to save as
+  function fillFile() {
+    const it = cur(), m = it.name.match(/^(.*?)(\.[^.]+)?$/), st = fs.querySelector('.fs-state');
+    fsIn.value = m[1]; fs.querySelector('.fs-name .ext').textContent = m[2] || ''; fitName();
+    saveAsRow.style.display = it.ok ? '' : 'none';
+    const line = () => [it.ok ? `${it.w} × ${it.h}` : '', it.size ? money(it.size) : '', folderOf(it.path)].filter(Boolean).join(' · ');
+    st.textContent = line();
+    DotAny.info(it.path).then((i) => { if (i && i.size) { it.size = i.size; if (cur() === it) st.textContent = line(); } }, () => {});
+  }
+  // renaming: the new name is the file's name as soon as the field is left; an empty name keeps the old one
+  const fsIn = fs.querySelector('.fs-name input');
+  const fitName = () => { const c = fitName.c || (fitName.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(fsIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; fsIn.style.width = Math.min(260, Math.ceil(c.measureText(fsIn.value).width) + 3) + 'px'; };
+  fsIn.addEventListener('input', fitName);
+  fsIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') fsIn.blur(); });
+  fsIn.addEventListener('blur', async () => {
+    const it = cur(), v2 = fsIn.value.trim(), ext = (it.name.match(/\.[^.]+$/) || [''])[0], to = v2 + ext;
+    const back = () => { if (cur() === it) { fsIn.value = it.name.replace(/\.[^.]+$/, ''); fitName(); } };
+    if (!v2 || to === it.name) { back(); return; }
+    follow(it);
+    try {
+      const path = await DotAny.rename(to);
+      // the file was renamed when the page's open file now carries the new name
+      if (DotAny.file.name !== to) { back(); return; }
+      it.path = path; it.name = to;
+      if (!it.saved) it.src = DotAny.url(path);
+      const i = batch.indexOf(it);
+      if (i >= 0 && stripTrack.children[i]) stripTrack.children[i].setAttribute('aria-label', to);
+      if (cur() === it) { nameEl.textContent = to; fitName(); }
+    } catch (e) { console.error(e); back(); }
+  });
+  inkfall(fsIn);
+
+  // ---- save as: the family's card; formats down the card, the one to pick first already chosen ----
+  const dlg = el('div', 'sheet dlg top-s'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-label', '另存为');
+  dlg.innerHTML = `<label class="field"><span class="field-in"><input type="text" aria-label="文件名" spellcheck="false" autocomplete="off"></span><span class="ext"></span></label>
+    <div class="fmts" role="radiogroup" aria-label="格式"><i class="fmt-pl"></i></div><div class="dlg-foot"></div>`;
+  phone.appendChild(dlg);
+  const dlgIn = dlg.querySelector('input'), extEl = dlg.querySelector('.ext'), fmtList = dlg.querySelector('.fmts'), fmtPl = fmtList.firstChild;
+  const sendB = btn('btn soft', ICON.share + `<span>${NEW.send}</span>`), toB = btn('btn primary', NEW.saveTo);
+  dlg.querySelector('.dlg-foot').append(sendB, toB);
+  let formats = [], fmtBtns = [], fmt = 0;
+  // the new file is written beside the picture, then handed to the system: its share sheet, or its folder picker
+  sendB.addEventListener('click', async () => { closeAll(); try { const r = await saveAsFile(); if (r) DotAny.share(r.path); } catch (e) { console.error(e); } });
+  toB.addEventListener('click', async () => { closeAll(); try { const r = await saveAsFile(); if (r) await DotAny.saveTo(r.path, r.name); } catch (e) { console.error(e); } });
+  // a path is taken when something can be read there
+  const taken = (path) => fetch(DotAny.url(path)).then((r) => { if (r.body) r.body.cancel(); return r.ok; }, () => false);
+  // the file itself when nothing has changed and the format is its own; otherwise the picture drawn anew in that format.
+  // Never over another file: a name already taken gets a number, as file managers do
+  async function saveAsFile() {
+    const it = cur(), f = formats[fmt], base = dlgIn.value.trim() || it.name.replace(/\.[^.]+$/, ''), name = base + f.ext;
+    const same = f.k === it.kind && untouched(it.ed);
+    let path = DotAny.sibling(name);
+    if (same && path === it.path) return { path, name };
+    for (let n = 2; path === it.path || await taken(path); n++) path = DotAny.sibling(`${base} (${n})${f.ext}`);
+    let blob;
+    if (same) blob = await bytesOf(it);
+    else {
+      const cv = await renderOut(it, it.ed, /^jpe?g$/.test(f.k));
+      blob = await encode(cv, f.k);
+      cv.width = 0;
+    }
+    if (!blob) { toast(NEW.noSave(f.label.toUpperCase())); return null; }
+    await DotAny.writeBytes(blob, path);
+    return { path, name };
+  }
+  // its own format first (when the file can be kept as it is, or written again in it), then JPG and PNG; a format says
+  // something only where the picture loses something by it
+  function formatsFor(it) {
+    const own = it.kind === 'jpeg' ? 'jpg' : it.kind, keys = [];
+    if (untouched(it.ed) || ENC[it.kind]) keys.push(it.kind);
+    ['jpg', 'png'].forEach((k) => { if (k !== own) keys.push(k); });
+    return keys.map((k) => {
+      let note = k === it.kind ? NEW.keep : k === 'jpg' && it.alpha ? NEW.jpgAlpha : '';
+      if (it.kind === 'gif' && k !== 'gif') note = NEW.firstFrame;
+      return { k, label: LABEL[k][0], ext: LABEL[k][1], note };
+    });
+  }
+  const fitIn = () => { const c = fitIn.c || (fitIn.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(dlgIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; dlgIn.style.width = Math.ceil(c.measureText(dlgIn.value).width) + 3 + 'px'; };
+  dlgIn.addEventListener('input', fitIn);
+  inkfall(dlgIn);
+  function pickFormat(i, quiet) {
+    const changedF = i !== fmt; fmt = i;
+    fmtBtns.forEach((b, j) => b.setAttribute('aria-checked', String(j === i)));
+    // rows above the chosen one are all closed, so its place is known before their notes finish closing
+    fmtPl.style.transform = `translateY(${i * 42}px)`;
+    extEl.textContent = formats[i].ext;
+    if (changedF && !quiet) { extEl.classList.remove('swap'); void extEl.offsetWidth; extEl.classList.add('swap'); }
+  }
+  // a sheet grows out of what opened it, or out of the sheet before it, and shrinks back into it
+  let sheetOn = null, fading = [];
+  function grow(sh, fromH) {
+    const prev = sheetOn; sheetOn = sh;
+    sh.classList.add('on'); phone.classList.remove('grown', 'grown-top'); phone.classList.add(sh.classList.contains('top-s') ? 'grown-top' : 'grown');
+    if (prev && prev !== sh) prev.classList.remove('on');
+    if (reduce || phone.classList.contains('still')) return;
+    const to = sh.offsetHeight;
+    sh.animate([{ height: fromH + 'px', borderRadius: fromH === 54 ? '16px' : '14px' }, { height: to + 'px', borderRadius: '14px' }], { duration: 420, easing: EASE });
+    [...sh.children].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 80, easing: EASE, fill: 'backwards' }));
+  }
+  function shrink(then) {
+    const sh = sheetOn; sheetOn = null;
+    if (!sh) { if (then) then(); return; }
+    const done = () => {
+      fading.forEach((a) => a.cancel()); fading = [];
+      sh.classList.remove('on');
+      // the glass it came from is back in the same frame; only what is on it fades in
+      phone.classList.add('swapping'); phone.classList.remove('grown', 'grown-top'); void top.offsetWidth; phone.classList.remove('swapping');
+      if (!reduce) [top, layers].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE }));
+      if (then) then();
+    };
+    if (reduce) { done(); return; }
+    fading = [...sh.children].map((c) => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }));
+    // finish on the animation's end, or on a timer if the page is not painting and the end never arrives
+    let ended = false; const end2 = () => { if (!ended) { ended = true; done(); } };
+    sh.animate([{ height: sh.offsetHeight + 'px', borderRadius: '14px' }, { height: (sh.classList.contains('top-s') ? 44 : 54) + 'px', borderRadius: '16px' }], { duration: 420, easing: EASE }).onfinish = end2;
+    setTimeout(end2, 480);
+  }
+  function openSaveAs() {
+    const it = cur(), from = sheetOn ? sheetOn.offsetHeight : 44;
+    dlgIn.value = it.name.replace(/\.[^.]+$/, '');
+    formats = formatsFor(it);
+    fmtBtns.forEach((b) => b.remove());
+    fmtBtns = formats.map((f, i) => {
+      const b = btn('fmt', `<span class="fmt-h"><span>${f.label}</span><span class="fmt-x">${f.ext}</span></span>${f.note ? `<span class="fmt-d"><span>${f.note}</span></span>` : ''}`);
+      b.setAttribute('role', 'radio'); b.addEventListener('click', () => pickFormat(i)); fmtList.appendChild(b); return b;
+    });
+    // the formats few apps can open start on PNG
+    fmt = RARE[it.kind] ? Math.max(0, formats.findIndex((f) => f.k === 'png')) : 0;
+    fitIn(); pickFormat(fmt, true); grow(dlg, from);
+  }
+
+  // ---- share: the system's share sheet. Delete: asked once, in a card out of the pill, as Photos asks; the picture's file
+  //      is the app's own copy and is deleted, the next picture takes its place, and it leaves recent too ----
+  bShare.addEventListener('click', () => { unpick(); DotAny.share(cur().path); });
+  const askDel = el('div', 'sheet ask-del'); askDel.setAttribute('role', 'dialog'); askDel.setAttribute('aria-label', NEW.del);
+  askDel.innerHTML = `<p>${NEW.delAsk}</p><div class="dlg-foot"></div>`;
+  phone.appendChild(askDel);
+  const delNo = btn('btn soft', NEW.cancel), delYes = btn('btn soft drop', NEW.del);
+  askDel.querySelector('.dlg-foot').append(delNo, delYes);
+  bDel.addEventListener('click', () => { unpick(); grow(askDel, 54); });
+  delNo.addEventListener('click', () => closeAll());
+  delYes.addEventListener('click', () => closeAll(dropCurrent));
+  async function dropCurrent() {
+    const it = cur();
+    try { await DotAny.remove(it.path); } catch (e) { console.error(e); return; }
+    const rest = batch.filter((x) => x !== it), next = rest[Math.min(at, rest.length - 1)];
+    const swap = () => {
+      // the last picture: nothing is left to show, so the phone goes back to recent
+      if (!rest.length) { DotAny.back(); return; }
+      openBatch(rest, next);
+      if (!reduce && zoomer) zoomer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE });
+    };
+    if (reduce || !zoomer) { swap(); return; }
+    const a = zoomer.animate([{ opacity: 1, transform: zoomer.style.transform || 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: 240, easing: EASE, fill: 'forwards' });
+    let ended = false; const fin = () => { if (!ended) { ended = true; swap(); } };
+    a.onfinish = fin; setTimeout(fin, 300);
+  }
+
+  // ---- what is open over the picture ----
+  phone.addEventListener('click', (e) => { if (e.target.closest('button')) tik(); });
+  function closeAll(then) { shrink(then); }
+  fchip.addEventListener('click', () => { unpick(); fillFile(); grow(fs, 44); });
+  phone.addEventListener('pointerdown', (e) => {
+    if (picked && !selBar.contains(e.target) && !pics.contains(e.target)) unpick();
+    if (ask.classList.contains('on') && !ask.contains(e.target)) hideAsk();
+    if (!sheetOn) return;
+    if ([fs, dlg, askDel].some((s) => s.classList.contains('on') && s.contains(e.target))) return;
+    tik(); closeAll(); e.preventDefault();
+  });
+
+  // ---- back goes to recent; the system's back first closes what is open over the picture ----
+  bBack.addEventListener('click', () => DotAny.back());
+  DotAny.setBack(() => {
+    if (sheetOn) { closeAll(); return true; }
+    if (picked) { unpick(); return true; }
+    if (ask.classList.contains('on')) { hideAsk(); return true; }
+    if (editing) { if (dirty()) showAsk(); else endEdit(false); return true; }
+    return false;
+  });
+
+  let toastT = 0;
+  function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1800); }
+
+  // the phone's size changes on a real phone (turning it, the browser's own bars): everything is placed again
+  phone.relayout = () => {
+    if (!batch.length) return;
+    measure(); placeSlides(); v = { z: 1, tx: 0, ty: 0 };
+    slides.forEach((_, i) => { if (near(i)) renderSlide(i); }); placeTrack(false); placeStrip(); placeCrop();
+  };
+
+
+  // ---- the open file, with the other pictures opened in DotAny beside it, newest first ----
+  phone.start = () => {
+    measure();
+    const f = DotAny.file;
+    if (f) {
+      const items = DotAny.recent().filter((e) => e.kind === 'image').map(itemOf);
+      let me = items.find((x) => x.path === f.path);
+      if (!me) { me = itemOf({ path: f.path, name: f.name }); items.unshift(me); }
+      openBatch(items, me);
+    }
+    setTimeout(() => phone.classList.remove('still'), 60);
+  };
+  return phone;
+}
+
+const phone = makePhone();
+document.getElementById('frames').appendChild(phone);
+// the screen's size changes on a real phone (turning it, the keyboard): everything is placed again
+addEventListener('resize', () => phone.relayout());
+document.fonts.ready.then(() => phone.start());
+</script>
+</body>
+</html>

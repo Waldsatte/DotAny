@@ -1,0 +1,6 @@
+# the machine's own toolchain paths, and what a build leaves behind
+env.local.sh
+out/
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/gen/android/.kotlin/

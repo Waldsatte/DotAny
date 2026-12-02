@@ -1,0 +1,1596 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>DotAny 手机版 · 演示</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<style>
+/* the family's Chinese face, the same file the desktop tools carry */
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+/* ===== the family's variables, the same in every DotAny page ===== */
+:root {
+  --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
+  --c-gray: #75716B; --c-red: #B3261E; --c-blue: #1F4FA8; --c-green: #2C6E49;
+  --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
+  --body: color-mix(in srgb, var(--text) 84%, var(--bg));
+  --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
+  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
+  --glass: color-mix(in srgb, var(--bg) 50%, transparent);
+  --glass-float: color-mix(in srgb, var(--bg) 58%, transparent);
+  --glass-blur: blur(22px) saturate(1.5);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-hover: color-mix(in srgb, var(--text) 9%, transparent);
+  --glass-shadow: 0 10px 30px color-mix(in srgb, #000 16%, transparent);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6;
+  --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
+  --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+html, body { margin: 0; }
+body { background: var(--tool); color: var(--text); font-family: var(--font-text); transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+button { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes blink { 0%, 44% { opacity: 1; } 54%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fresh { from { opacity: .06; } }
+.still, .still * { transition: none !important; }
+::highlight(find) { background: color-mix(in srgb, var(--text) 13%, transparent); }
+::highlight(find-now) { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+
+/* ===== the phone ===== */
+.phone {
+  --safe-t: 50px; --safe-b: 34px; --safe-x: 0px; --kbd-h: 336px;
+  position: relative; width: 390px; height: 844px; overflow: hidden; isolation: isolate; border-radius: 48px;
+  background: var(--bg); color: var(--text); box-shadow: 0 0 0 9px #000, var(--glass-shadow);
+  transition: background-color var(--t-2) var(--e-out);
+}
+/* on its side (Video's phone): the device's own safe areas */
+.phone.land { --safe-t: 8px; --safe-b: 21px; --safe-x: 59px; width: 844px; height: 390px; }
+.top, .pno, .sheet, .hud, .dock { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+
+/* the glass behind the clock and the top bar: only once a slide passes under them. On its side the slide is always under */
+.veil { position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--safe-t) + 48px); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-bottom: 1px solid var(--glass-edge); opacity: 0; transition: opacity var(--t-2) var(--e-out), height var(--t-2) var(--e-out); pointer-events: none; }
+.under .veil, .land .veil { opacity: 1; }
+.phone:not(.land).away .veil { height: var(--safe-t); }
+.land.away .veil { opacity: 0; }
+/* over the page grid the same glass, above the grid, once the grid passes under the top bar */
+.thumbing .veil { z-index: 7; opacity: 0; }
+.thumbing.th-under .veil { opacity: 1; }
+
+/* ===== upright: one slide under another, as wide as the screen. A slide with speaker notes has a small 「备注」 on its top right; a tap
+   opens that slide's notes below it, another tap closes them (Keynote's 显示演讲者备注), each slide on its own ===== */
+.scroll { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.scroll::-webkit-scrollbar { display: none; }
+.stage { box-sizing: border-box; padding: calc(var(--safe-t) + 64px) 16px calc(var(--safe-b) + 40px); transition: padding var(--t-2) var(--e-out); }
+.typing .stage { padding-bottom: calc(var(--kbd-h) + 40px); }
+.editing .stage { padding-bottom: calc(var(--kbd-h) + 110px); }
+/* each slide is led by its number, 01 to 12, as a quiet 12px heading over its left edge */
+.deck { display: grid; gap: 28px; counter-reset: slide; }
+.item { display: grid; counter-increment: slide; --pn: 20px; }
+.item::before { content: counter(slide, decimal-leading-zero); height: 12px; margin: 0 0 8px 2px; font-size: 12px; font-weight: 500; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* a slide: the file's own look. Nothing of the family's reaches in here; it stays the file's colours in the dark too */
+.sl { position: relative; overflow: hidden; aspect-ratio: var(--ar, 16 / 9); background: #fff; box-shadow: 0 1px 2px color-mix(in srgb, #000 12%, transparent), 0 2px 18px color-mix(in srgb, #000 10%, transparent); -webkit-touch-callout: none; user-select: none; }
+/* the page inside, as the file draws it: 1 unit is 1 point, scaled to the card (--k is the card's width over the page's) */
+.sl > .slide { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--k, 1)); overflow: hidden; color: #000; font-size: 18px; line-height: 1.2; text-align: left; -webkit-font-smoothing: auto; }
+.slide .x-s { position: absolute; }
+.slide .x-g { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.slide .x-tb { position: absolute; inset: 0; }
+.slide .x-t { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; }
+.slide .x-t p { position: relative; margin: 0; padding: 0; }
+.slide .x-t > p, .slide .x-cell p { width: auto; }
+.slide .x-bu { position: absolute; top: 0; text-indent: 0; user-select: none; }
+.slide .x-pin { position: absolute; inset: 0; overflow: hidden; }
+.slide .x-pin img { position: absolute; max-width: none; user-select: none; }
+.slide .x-pin.x-none { background: color-mix(in srgb, #808080 16%, transparent); }
+.slide table { border-collapse: collapse; table-layout: fixed; }
+.slide td { box-sizing: border-box; overflow: hidden; }
+.slide .x-cell { position: static; }
+/* a layout's prompt («click to add a title») is for the one making the deck, not for reading it */
+.slide .x-hint { display: none; }
+/* the paragraph whose words are being changed: the caret is 落墨's, drawn over it; spaces stay the spaces typed */
+.slide .x-t p[contenteditable] { outline: 0; caret-color: transparent; cursor: text; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+/* found words on a slide: Text's grey of finding as it is by day, for the slide keeps its own colours at night */
+::highlight(find-sl) { background: color-mix(in srgb, #151413 13%, transparent); }
+/* a slide with notes carries a small 「备注」 on its top right corner, a small tab of the slide's own white paper lifted by the slide's own
+   shadow, with no edge line. It belongs to the file, which keeps its colours at night, so it keeps them too; glass and grey edges
+   turned muddy on white. Nothing is put between slides. A tap opens the notes under the slide and the tab turns to the day's
+   dark block of what is open; its finger-sized target reaches past it */
+.item { position: relative; }
+.note-tg { position: absolute; z-index: 2; top: calc(var(--pn) + 8px); right: 8px; height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; box-sizing: border-box; border-radius: 7px; background: #fff; box-shadow: 0 1px 2px color-mix(in srgb, #000 12%, transparent), 0 2px 18px color-mix(in srgb, #000 10%, transparent); font-size: 12px; font-weight: 500; line-height: 1; color: #151413; transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out), transform var(--t-1) var(--e-out); }
+.note-tg:active { transform: scale(.96); }
+.note-tg svg.i { width: 14px; height: 14px; }
+.note-tg::before { content: ""; position: absolute; inset: -6px; }
+.open .note-tg { background: #151413; color: #ECEBE7; }
+/* the notes open in their own height (--t-2), and their words fade in with them */
+.note-w { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+.open .note-w { grid-template-rows: 1fr; opacity: 1; }
+.note-w > div { min-height: 0; overflow: hidden; }
+/* the notes come out from under the slide in a tray as wide as it: the block of the family's tool colour that says "you can write
+   here" (Sheets' cell line), joined to the slide's lower edge. A line on top names it;
+   writing in it lifts it a little, as the Sheets line does */
+.note-tray { border-radius: 0 0 10px 10px; background: var(--tool); transition: box-shadow var(--t-2) var(--e-out); }
+.note-tray:focus-within { box-shadow: inset 0 0 0 1px var(--glass-edge), var(--glass-shadow); }
+/* the opening fold clips the tray; once it is open and written in, its shadow may reach past it */
+.note-w > div:has(.note-tray:focus-within) { overflow: visible; }
+.note-hd { padding: 12px 14px 0; font-size: 12px; line-height: 1; color: var(--muted); }
+.note-t { margin: 0; padding: 8px 14px 14px; font-size: 17px; line-height: 1.6; color: var(--body); text-wrap: pretty; white-space: pre-wrap; outline: 0; caret-color: transparent; -webkit-user-select: text; user-select: text; }
+.note-t + .note-t { padding-top: 0; }
+.fresh { animation: fresh 240ms var(--e-out) both; }
+/* 落墨 in the notes: the caret is drawn so it can glide; it blinks only once it has been still (Text's body caret) */
+.ink-caret { position: absolute; left: 0; top: 0; z-index: 3; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; will-change: transform; }
+.ink-caret.is-off { opacity: 0; }
+.ink-caret.is-blink { animation: blink 1.06s linear infinite; }
+
+/* ===== changing the words on a slide: the family's element frame (1.5px, Sheets' round handles) around one block of words, and the
+   words typed in place over it, in the slide's own face, size and colour. Only the words change: the block keeps its place ===== */
+.item .sl { touch-action: manipulation; }
+/* Keynote zooms in to the words being changed: a copy of the slide, larger, over the reading view, that can be dragged about.
+   The glass behind the top bar stays while it is open, for the slide is under it */
+.zoomv { position: absolute; z-index: 4; inset: 0; display: none; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; background: var(--bg); }
+.zoomv::-webkit-scrollbar { display: none; }
+.zooming .zoomv { display: block; }
+/* the room around the larger slide is the reading view's: under the top bar, beside the edges, over the keyboard and its glass */
+.zoom-in { width: max-content; padding: calc(var(--safe-t) + 64px) 16px calc(var(--kbd-h) + 110px); }
+.zooming .veil { opacity: 1; }
+.tx-ed { position: absolute; z-index: 2; padding: 4px; border: 1.5px solid var(--text); outline: 1px solid var(--bg); border-radius: 1px; pointer-events: none; }
+.ed-h { position: absolute; width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+.ed-nw { left: -5.5px; top: -5.5px; } .ed-n { left: calc(50% - 4.5px); top: -5.5px; } .ed-ne { right: -5.5px; top: -5.5px; } .ed-e { right: -5.5px; top: calc(50% - 4.5px); }
+.ed-se { right: -5.5px; bottom: -5.5px; } .ed-s { left: calc(50% - 4.5px); bottom: -5.5px; } .ed-sw { left: -5.5px; bottom: -5.5px; } .ed-w { left: -5.5px; top: calc(50% - 4.5px); }
+/* while words are being changed, a small piece of the family's glass over the keyboard holds undo (Text's bottom glass) */
+.dock { position: absolute; z-index: 10; left: 8px; right: 8px; bottom: var(--safe-b); width: fit-content; height: 54px; margin: 0 auto; box-sizing: border-box; padding: 6px; display: flex; align-items: center; gap: 2px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
+.editing .dock { transform: translateY(calc(var(--safe-b) - var(--kbd-h) - 8px)); }
+.phone:not(.editing) .dock { transform: translateY(calc(100% + var(--safe-b))); opacity: 0; pointer-events: none; }
+.land .scroll, .phone:not(.land) .reel { display: none; }
+.unsup { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0 16px; font-size: 13px; line-height: 1.6; color: var(--muted); text-align: center; }
+.nofile .top-r, .nofile .pno { display: none; }
+
+/* ===== on its side: one slide fills the screen's height; a sideways drag turns to the next ===== */
+.reel { position: absolute; inset: 0; overflow: hidden; container-type: size; touch-action: none; }
+.track { display: flex; height: 100%; transition: transform var(--t-2) var(--e-out); }
+.track.drag { transition: none; }
+.panel { position: relative; flex: none; width: 100%; height: 100%; }
+.panel .sl, .show .sl { position: absolute; inset: 0; margin: auto; width: min(100cqw, calc(100cqh * var(--ar, 1.7778))); height: min(100cqh, calc(100cqw / var(--ar, 1.7778))); }
+
+/* films in place (Slides' own): a round button with Lucide's play or pause, and a 3px orange line along the bottom for how far it has played.
+   While it plays, pause shows for a moment and steps aside; a tap anywhere on the film still pauses it */
+.x-vid { position: absolute; container-type: size; background: #000; cursor: pointer; }
+.x-vid video { display: block; width: 100%; height: 100%; object-fit: fill; }
+.x-play { --z: max(28px, 30cqh); position: absolute; left: calc(50% - var(--z) / 2); top: calc(50% - var(--z) / 2); width: var(--z); height: var(--z); display: flex; align-items: center; justify-content: center; border-radius: 50%; background: color-mix(in srgb, #000 42%, transparent); color: #fff; transition: opacity var(--t-2) var(--e-out); }
+.x-play .i { display: none; }
+.x-vid:not(.x-on) .x-play .i-play, .x-on .x-play .i-pause { display: block; }
+.x-on.x-rest .x-play { opacity: 0; }
+.x-line { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
+.th .x-vid { pointer-events: none; }
+.th .x-play, .th .x-line { display: none; }
+
+/* ===== the top bar, the same in every kind of file: back and the file's name on the left (a tap on the name grows the file card),
+   find and play on the right. While finding it is the search field; over the page grid it is Done ===== */
+.top { position: absolute; z-index: 10; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); top: calc(var(--safe-t) + 2px); height: 44px; display: grid; transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.tlay { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.tlay.on { opacity: 1; pointer-events: auto; }
+.tlay .gap { flex: 1; }
+.tlay.view { justify-content: space-between; gap: 8px; }
+.top-l, .top-r { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
+.top-r { flex: none; }
+.fchip { flex: 0 1 auto; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 13px; line-height: 1; transition: background-color var(--t-1) var(--e-out); }
+.fchip:active { background: var(--glass-hover); }
+.fchip .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
+.fchip svg.i { width: 14px; height: 14px; color: var(--muted); margin-left: -6px; }
+.away .top { opacity: 0; transform: translateY(-8px); pointer-events: none; }
+.grown-top .top { opacity: 0; pointer-events: none; }
+.swapping .top { transition: none; }
+.top .fi { padding-left: 10px; }
+.tb { position: relative; flex: none; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border-radius: 10px; color: var(--body); font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.tb:active { background: var(--glass-hover); transform: scale(.92); }
+/* Done in a bar is a word, as the iPhone writes it */
+.tb.done { padding: 0 12px; font-weight: 500; color: var(--text); }
+.sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--glass-edge); }
+.fi { position: relative; flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding-left: 12px; color: var(--muted); }
+.fi input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; caret-color: var(--accent); }
+.fi input::placeholder { color: var(--muted); }
+.f-count { flex: none; padding: 0 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* the slide number, in PDF's page-number glass (the selection bar's shell), at the bottom in the middle where it covers
+   no slide's title. Upright it fades a while after reading stops; on its side it comes and goes with the top bar. A tap opens every slide */
+.pno { position: absolute; z-index: 11; left: 50%; bottom: var(--safe-b); transform: translateX(-50%); padding: 4px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.pno.on { opacity: 1; pointer-events: auto; }
+.pno .tb { padding: 0 12px; }
+.thumbing .pno, .finding .pno, .grown-top .pno, .editing .pno { opacity: 0; pointer-events: none; }
+
+/* every slide, small: PDF's page grid. The slide you were on carries the family's 2px frame */
+.thumbs { position: absolute; z-index: 6; inset: 0; overflow: auto; scrollbar-width: none; box-sizing: border-box; padding: calc(var(--safe-t) + 64px) calc(var(--safe-x) + 16px) calc(var(--safe-b) + 40px); background: var(--bg); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 16px; align-content: start; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.thumbs::-webkit-scrollbar { display: none; }
+.land .thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.thumbing .thumbs { opacity: 1; pointer-events: auto; }
+.th { display: grid; justify-items: center; align-content: start; gap: 10px; -webkit-touch-callout: none; user-select: none; }
+.th-f { position: relative; width: 100%; }
+.th-f::after { content: ""; position: absolute; inset: -5px; box-sizing: border-box; border: 2px solid var(--text); border-radius: 5px; opacity: 0; pointer-events: none; transition: opacity var(--t-1) var(--e-out); }
+.th.now .th-f::after { opacity: 1; }
+.th .sl { width: 100%; }
+.pg-no { font-size: 12px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.th.now .pg-no { color: var(--text); font-weight: 500; }
+
+/* ===== the show (Slides' own): the slide's room is dark, the slide as large as the screen allows. The family's bottom pill
+   holds back, the number, on and leave; it steps aside 2.2 seconds after the last touch ===== */
+.show { position: absolute; z-index: 20; inset: 0; display: none; background: #000; overflow: hidden; container-type: size; touch-action: none; -webkit-touch-callout: none; user-select: none; }
+.showing .show { display: block; }
+.show-hold { position: absolute; inset: 0; }
+.show .sl { box-shadow: none; }
+.show-end { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; color: color-mix(in srgb, #fff 62%, transparent); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.show-end.on { opacity: 1; }
+.hud { position: absolute; z-index: 2; left: 50%; bottom: var(--safe-b); height: 54px; box-sizing: border-box; padding: 6px; display: flex; align-items: center; gap: 2px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); transform: translateX(-50%); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.show.idle .hud { opacity: 0; pointer-events: none; transform: translate(-50%, 8px); }
+.hud-no { min-width: 64px; text-align: center; font-size: 13px; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+.closing .hud, .closing .show-end { display: none; }
+
+
+/* 落墨 for the search field, as in Text's sample: while focused the words are drawn by a layer, so letters can settle in */
+.is-inkfall > input { position: relative; z-index: 1; color: transparent !important; caret-color: transparent !important; }
+.is-inkfall > input::selection { color: transparent; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.inkfall-layer, .inkfall-caret { display: none; }
+.is-inkfall > .inkfall-layer { display: block; position: absolute; z-index: 0; overflow: hidden; white-space: pre; pointer-events: none; }
+.is-inkfall > .inkfall-layer > span { display: inline-block; white-space: pre; will-change: transform; }
+.is-inkfall > .inkfall-caret { display: block; position: absolute; left: 0; top: 0; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; will-change: transform; }
+.is-inkfall > .inkfall-caret.on { opacity: 1; }
+.is-inkfall > .inkfall-caret.is-blink { animation: blink 1.06s linear infinite; }
+.inkfall-fresh { position: relative; animation: fresh 240ms var(--e-out) both; }
+
+/* ===== cards: the glass grows down out of the file's name (the file card), and save as grows out of the file card ===== */
+.sheet { position: absolute; z-index: 12; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); bottom: var(--safe-b); box-sizing: border-box; padding: 18px 16px 12px; border-radius: 14px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); overflow: hidden; opacity: 0; pointer-events: none; }
+.sheet.on { opacity: 1; pointer-events: auto; }
+.sheet.top-s { bottom: auto; top: calc(var(--safe-t) + 2px); }
+/* on its side a card keeps the width it has upright, under the name it grew from */
+.land .sheet.top-s { right: auto; width: calc(390px - 16px); }
+.fs-name { display: flex; align-items: center; gap: 10px; margin: 0 4px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
+.fs-name span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fs-name .ext { flex: none; margin-left: -10px; color: var(--muted); font-weight: 400; }
+.fs-name .field { flex: 1; min-width: 0; height: 40px; margin: 0; }
+.fs-name .field .ext { margin-left: 0; }
+.fs-state { margin: 6px 4px 14px; font-size: 12px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rows { display: grid; gap: 2px; }
+.row-b { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); transition: background-color var(--t-1) var(--e-out); }
+.row-b svg.i { color: var(--muted); }
+.row-b:active { background: var(--glass-hover); }
+.rows .rule { height: 1px; margin: 4px 10px; background: var(--glass-edge); }
+.dlg { padding: 14px 20px 18px; }
+/* save or not: the family's question as it stands (17px title, the file's name cut short if it must, the words kept whole), on a card
+   that grows down out of the top bar. Don't Save is plain words on the left, in line with the title; Cancel and Save on the right, Save the one solid block */
+.ask-title { display: flex; min-width: 0; margin: 4px 4px 0; font-family: var(--font-display); font-size: 17px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.ask-title > span { flex: none; }
+.ask-title > .ask-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ask-row { display: flex; align-items: center; gap: 6px; margin-top: 20px; }
+.ask-gap { flex: 1; min-width: 24px; }
+.ask-row .btn { flex: none; white-space: nowrap; }
+.ask-drop { position: relative; flex: none; height: 32px; margin-left: 4px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; color: var(--muted); transition: color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.ask-drop::before { content: ""; position: absolute; inset: 0 -10px; }
+.ask-drop:active { transform: scale(.96); color: var(--c-red); }
+.dlg .fs-name { margin: 4px 0 0; }
+.dlg .fs-state { margin: 6px 0 0; }
+.dlg-foot { display: flex; gap: 6px; margin-top: 14px; }
+.dlg-foot .btn { flex: 1 1 0; }
+.btn { flex: none; height: 40px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 7px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--text); white-space: nowrap; transition: background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--text); color: var(--bg); }
+.btn.soft { background: var(--glass-hover); }
+/* the file's name in its card: a tap and it can be renamed; the extension follows in the lighter colour */
+.field { position: relative; display: flex; align-items: center; height: 46px; margin-bottom: 16px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1; cursor: text; }
+.field::before, .field::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--glass-edge); }
+.field::after { background: var(--text); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--t-3) var(--e-out); }
+.field:focus-within::after { transform: scaleX(1); }
+.field input { box-sizing: border-box; flex: 0 1 auto; min-width: 3px; max-width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); }
+.field .ext { flex: none; color: var(--muted); font-weight: 400; }
+.field-in { position: relative; flex: 0 1 auto; min-width: 3px; height: 100%; }
+
+/* the page is the phone, held the way the real screen is. The system keeps the page inside its bars and above its keyboard */
+html:has(body.live), body.live { height: 100%; overflow: hidden; }
+body.live { background: var(--bg); }
+body.live .frames { display: block; height: 100%; padding: 0; }
+body.live .phone { --safe-t: 0px; --safe-b: 8px; --safe-x: 0px; --kbd-h: 0px; zoom: 1; width: 100%; max-width: 430px; height: 100%; margin: 0 auto; border-radius: 0; box-shadow: none; }
+body.live .phone.land { max-width: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .is-inkfall > .inkfall-caret.is-blink, .ink-caret.is-blink { animation: blink 1.06s linear infinite !important; }
+}
+/* the top bar is larger than the tool rows: the name at 17, its buttons at 20, the back arrow at 22 because its narrow stroke reads lighter; the name sits right after the back button and both pressed blocks keep even sides */
+:is(.top, .vtop) .fchip { padding: 0 8px; font-size: 17px; }
+:is(.top, .vtop) .fchip svg.i { margin-left: -4px; }
+:is(.top, .vtop) .tb svg.i { width: 20px; height: 20px; }
+:is(.top, .vtop) .tb:has(+ .fchip) { margin-right: -2px; }
+:is(.top, .vtop) .tb:has(+ .fchip) svg.i { width: 22px; height: 22px; }
+/* 20 in a 40 box sits 10 in, 22 sits 9 in: one pixel less on the right puts the icons on both sides 17 from the edge */
+.top { right: calc(var(--safe-x) + 7px); }
+/* on its side the top row sits just over the bottom row across the content, so it steps down one size to match it: the name at
+   15, its buttons at the bottom row's 18, the back arrow at 20 (two over, as upright) */
+.land .top .fchip { font-size: 15px; }
+.land .top .tb svg.i { width: 18px; height: 18px; }
+.land .top .tb:has(+ .fchip) svg.i { width: 20px; height: 20px; }
+</style>
+<script type="importmap">{"imports":{"fflate":"../lib/fflate.js"}}</script>
+</head>
+<body class="live">
+<main class="frames" id="frames"></main>
+<script src="../lib/app.js"></script>
+<script>
+// 落墨 Inkfall: the family's typing feel for text fields (its numbers, pure functions and the <input> layer), kept apart from the page's own names
+window.Inkfall = (() => {
+// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
+
+const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
+const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
+const REST = 520;    // ms: still this long before the caret starts to blink
+const FRESH = 240;   // ms: how long a typed letter takes to settle
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+
+// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
+function glideStep(cur, target, dt) {
+  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
+  let moving = false;
+  for (const key of Object.keys(target)) {
+    const v = cur[key] + (target[key] - cur[key]) * k;
+    if (Math.abs(target[key] - v) > 0.3) moving = true;
+    next[key] = v;
+  }
+  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
+}
+
+// a jump to another line or far along one lands at once: the glide is for writing and stepping
+const farJump = (cur, target, lineH) =>
+  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
+
+// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
+function changeOf(before, after) {
+  let s = 0;
+  const n = Math.min(before.length, after.length);
+  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
+  let e = 0;
+  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
+  return { from: s, oldTo: before.length - e, newTo: after.length - e };
+}
+
+// what typing added, or null
+function insertedRange(before, after) {
+  if (after.length <= before.length) return null;
+  const c = changeOf(before, after);
+  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
+}
+
+// a settling range carried across a later edit; null once the edit eats into it
+function mapRange(r, c) {
+  const d = (c.newTo - c.from) - (c.oldTo - c.from);
+  if (r.to <= c.from) return r;
+  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
+  return null;
+}
+
+// 落墨 Inkfall for native <input> fields — framework-free.
+// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
+// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
+// again, so a value changed from code while unfocused is never shown stale.
+//
+// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
+//    or:   inkfall(inputElement);                                                       // one field
+// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
+// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
+// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
+// root (Books' top bar) would otherwise go round forever
+const recolors = new Set();
+let shade = '';
+const recolorAll = () => {
+  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
+  if (s === shade) return;
+  shade = s; recolors.forEach((f) => f());
+};
+new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
+
+function inkfall(input) {
+  if (input._inkfall) return input._inkfall;
+  const wrap = input.parentElement;
+  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
+  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
+  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
+  ink.appendChild(tx); wrap.append(ink, caret);
+
+  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
+
+  function place() {
+    const cs = getComputedStyle(input);
+    for (const k of COPY) ink.style[k] = cs[k];
+    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
+    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
+  }
+  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
+  function draw() {
+    const now = performance.now();
+    fresh = fresh.filter(f => now - f.t < FRESH);
+    tx.textContent = '';
+    let at = 0;
+    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
+      if (f.from < at) continue;
+      if (f.from > at) tx.append(value.slice(at, f.from));
+      const s = document.createElement('span');
+      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
+      tx.appendChild(s); at = f.to;
+    }
+    if (at < value.length) tx.append(value.slice(at));
+    clearTimeout(settle);
+    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
+  }
+  function target() {
+    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
+    let off = input.selectionStart ?? value.length, x = 0, node;
+    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    while ((node = walker.nextNode())) {
+      if (off <= node.length) {
+        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
+        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
+        break;
+      }
+      off -= node.length;
+    }
+    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
+    const h = Math.min(box.h, box.fs * 1.25);
+    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
+  }
+  function frame(now) {
+    raf = 0;
+    if (!wrap.classList.contains('is-inkfall')) return;
+    const dt = Math.min(64, now - last); last = now;
+    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
+    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
+    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
+    const t = target();
+    caret.classList.toggle('on', !!t);
+    if (t) {
+      const was = cur;
+      let moving = false;
+      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
+      else ({ pos: cur, moving } = glideStep(cur, t, dt));
+      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
+      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
+      caret.style.height = cur.h + 'px';
+      caret.classList.toggle('is-blink', now - movedAt > REST);
+    } else cur = null;
+    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
+  }
+  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+
+  input.addEventListener('input', (e) => {
+    const c = changeOf(value, input.value);
+    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
+    // typed letters settle in; pastes, deletions and text still being composed do not
+    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
+      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
+    }
+    value = input.value; draw(); kick();
+  });
+  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
+  input.addEventListener('compositionend', () => {
+    const from = compFrom; compFrom = -1;
+    setTimeout(() => {
+      value = input.value;
+      const to = input.selectionStart;
+      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
+      draw(); kick();
+    }, 0);
+  });
+  input.addEventListener('keydown', kick);
+  input.addEventListener('pointerdown', kick);
+  input.addEventListener('focus', on);
+  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
+  function on() {
+    if (input.readOnly || input.disabled) return;
+    value = input.value; fresh = []; sig = ''; cur = null;
+    color();
+    place(); draw();
+    wrap.classList.add('is-inkfall');
+    kick();
+  }
+  // the field's own color, read while it is still showing it, where any transition will land
+  function color() {
+    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
+    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
+    ink.style.color = getComputedStyle(input).color;
+    input.style.transition = tr;
+    if (was) wrap.classList.add('is-inkfall');
+  }
+  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
+  input._inkfall = on;
+  if (document.activeElement === input) on();
+  return on;
+}
+
+// attach lazily to every matching text field the first time it is focused, including ones added later
+function inkfallAuto(selector = 'input') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
+  });
+}
+
+return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
+})();
+</script>
+<script type="module">
+// A presentation on the phone: the file is read in the page (lib/slides: deck.js reads the parts, paint.js draws each slide
+// as real elements with its words as text), then shown upright one slide under another with each slide's speaker notes on
+// demand, one slide per screen on its side, as a grid of every slide, and as a show. Words on a slide and in the notes can be
+// changed in place; saving writes them back into the paragraph's own runs and leaves every other byte of the file as it was.
+// LIMIT: no Save as PDF: the page has no PDF writer, so the file card keeps only 分享… of the original.
+// LIMIT: a paragraph holding a line break, a field (slide number, date) or anything but plain runs stays read-only, as do words that come from the layout or master, SmartArt and charts.
+// LIMIT: a .pptm is shown but never written, as in the desktop Slides, so its macros are never touched.
+// LIMIT: a film plays only in a format the phone's web engine plays (MP4, WebM); a WMV, an AVI or a linked film shows its poster picture.
+// LIMIT: sounds on a slide show their picture and are not played.
+// LIMIT: pictures a browser cannot draw (EMF, WMF, TIFF) show as a grey box or nothing.
+// LIMIT: the show plays no animations or transitions; each tap goes to the next slide, hidden slides included.
+// LIMIT: a presentation with a password (a compound file, not a ZIP) cannot be opened.
+import { readDeck, kids, kid, phOf } from '../lib/slides/deck.js';
+import { paintSlide } from '../lib/slides/paint.js';
+import { zipSync, strToU8 } from 'fflate';
+
+const { inkfall, glideStep, farJump, changeOf, FOLLOW: I_FOLLOW, REST: I_REST, FRESH: I_FRESH } = window.Inkfall;
+// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything; on the phone the motor taps with it
+const playTik = (() => {
+  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
+  let ctx = null, lastAt = -1, buzzAt = -1;
+  return () => {
+    const now = performance.now();
+    if (now - buzzAt > 40) { buzzAt = now; DotAny.haptic(); }
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
+      lastAt = ctx.currentTime;
+      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
+      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
+    } catch { /* no sound is always acceptable */ }
+  };
+})();
+const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
+// Lucide (ISC licence)
+const ICON = {
+  back: icon(p('m15 18-6-6 6-6')),
+  prev: icon(p('m15 18-6-6 6-6')),
+  next: icon(p('m9 18 6-6-6-6')),
+  play: icon(p('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z')),
+  pause: icon('<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>'),
+  chevron: icon(p('m6 9 6 6 6-6')),
+  notes: icon(p('M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z', 'M7 11h10', 'M7 15h6', 'M7 7h8')),
+  close: icon(p('M18 6 6 18', 'm6 6 12 12')),
+  undo: icon(p('M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11')),
+  // the share icon follows the platform: on Android it is Lucide share-2
+  share: icon('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>' + p('M8.59 13.51l6.83 3.98', 'M15.41 6.51l-6.82 3.98')),
+  search: icon(p('m21 21-4.34-4.34') + '<circle cx="11" cy="11" r="8"/>'),
+  up: icon(p('m18 15-6-6-6 6')),
+  down: icon(p('m6 9 6 6 6-6')),
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+const RNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const rid = (n, a) => (n ? n.getAttributeNS(RNS, a) || n.getAttribute('r:' + a) : null);
+
+// ---- the file: read whole, unzipped, its parts parsed. Anything that isn't a readable presentation is said so ----
+const FILE = DotAny.file;
+const FOLDER = FILE && /[\\/]Inbox[\\/]/.test(FILE.path) ? '下载' : 'DotAny';
+let deck = null;
+try {
+  if (FILE) deck = readDeck(new Uint8Array(await DotAny.readBytes()));
+  if (deck && !deck.slides.length) deck = null;
+} catch { deck = null; }
+const N = deck ? deck.slides.length : 0;
+// a .pptm carries macros: as in the desktop Slides it is shown and never written
+const CAN_EDIT = !!deck && FILE.ext !== 'pptm';
+const NEW = { send: '分享…', all: '所有页面', page: (n) => `第 ${n} 页`, notes: '备注', end: '放映结束', none: '暂不支持该文件格式。' };
+const REST = 2200;  // ms: the show's bar, the slide number while reading, and a playing film's pause step aside this long after the last touch
+
+// ---- the file's words, as its XML holds them ----
+const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+const toXml = (node) => HEAD + new XMLSerializer().serializeToString(node);
+// a paragraph's words: its runs and fields, a line break as a new line
+const plainOf = (aP) => kids(aP).map((c) => (c.localName === 'br' ? '\n' : (c.localName === 'r' || c.localName === 'fld') && kid(c, 't') ? kid(c, 't').textContent : '')).join('');
+// a paragraph can take new words only when it holds nothing but runs of words and their settings: writing into those runs then
+// can't disturb anything else in it
+function plainPara(aP) {
+  let runs = 0;
+  for (const c of kids(aP)) {
+    if (c.localName === 'r') { if (!kid(c, 't')) return false; runs++; }
+    else if (c.localName !== 'pPr' && c.localName !== 'endParaRPr') return false;
+  }
+  return runs > 0;
+}
+// a slide's speaker notes: the paragraphs with words in its notes page's body placeholder
+function notesOf(s) {
+  const r = deck.relOfType(deck.relsOf(s.part), 'notesSlide'), d = r && deck.xml(r.target), tree = d && kid(d, 'cSld', 'spTree');
+  if (!tree) return null;
+  for (const c of kids(tree)) {
+    const ph = phOf(c);
+    if (ph && ph.getAttribute('type') === 'body') {
+      const paras = kids(kid(c, 'txBody'), 'p').filter((q) => plainOf(q).trim());
+      return paras.length ? { part: r.target, paras } : null;
+    }
+  }
+  return null;
+}
+// the parts changed since the file was opened or last saved, each as its text was then; a change undone is no change
+const saved = new Map();
+const dirty = () => [...saved].some(([part, t]) => toXml(deck.xml(part)) !== t);
+// new words into a paragraph's own runs: the stretch that changed goes into the run holding the letter before it, so it keeps
+// that run's look; the rest of every run stays as it was; a run left with no words is dropped (one is always kept)
+function setParaText(aP, next, part) {
+  const runs = kids(aP, 'r'), texts = runs.map((r) => kid(r, 't').textContent), old = texts.join('');
+  if (old === next) return false;
+  if (!saved.has(part)) saved.set(part, toXml(deck.xml(part)));
+  // what the page's editing puts in for a space it must keep visible is written as a plain space
+  const c = changeOf(old, next), ins = next.slice(c.from, c.newTo).replace(/ /g, ' ').replace(/​/g, '');
+  const starts = [];
+  let at = 0;
+  texts.forEach((t) => { starts.push(at); at += t.length; });
+  let home = c.from > 0 ? texts.findIndex((t, j) => t.length && starts[j] < c.from && c.from <= starts[j] + t.length) : -1;
+  if (home < 0) home = Math.max(0, texts.findIndex((t) => t.length));
+  const out = texts.map((t, j) => {
+    const a = t.slice(0, clamp(c.from - starts[j], 0, t.length)), b = t.slice(clamp(c.oldTo - starts[j], 0, t.length));
+    return j === home ? a + ins + b : a + b;
+  });
+  const any = out.some(Boolean);
+  runs.forEach((r, j) => {
+    if (out[j] || (!any && j === home)) kid(r, 't').textContent = out[j];
+    else r.remove();
+  });
+  return true;
+}
+// the whole file again: every part as it came, the changed ones as they are now. Nothing is written if a changed part would
+// not read back
+async function saveFile() {
+  const out = {};
+  for (const part of Object.keys(deck.files)) {
+    let v = deck.files[part];
+    if (saved.has(part)) {
+      const t = toXml(deck.xml(part));
+      if (new DOMParser().parseFromString(t, 'application/xml').querySelector('parsererror')) return false;
+      v = strToU8(t);
+    }
+    out[part] = [v, { level: /\.(png|jpe?g|gif|mp4|m4v|mov|mp3|m4a|wma|wmv|avi)$/i.test(part) ? 0 : 6 }];
+  }
+  try { await DotAny.writeBytes(zipSync(out)); } catch { return false; }
+  for (const part of saved.keys()) saved.set(part, toXml(deck.xml(part)));
+  return true;
+}
+
+// ---- the words as the page shows them: a paragraph's letters, without its bullet ----
+const notBullet = { acceptNode: (t) => (t.parentElement && t.parentElement.closest('.x-bu') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) };
+function textNodes(n) {
+  const out = [], w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT, notBullet);
+  for (let t; (t = w.nextNode());) out.push(t);
+  return out;
+}
+const textOf = (n) => textNodes(n).map((t) => t.data).join('');
+// how many letters of n come before a point in it
+function offsetIn(n, node, off) {
+  const r = document.createRange();
+  r.setStart(n, 0);
+  try { r.setEnd(node, off); } catch { return textOf(n).length; }
+  let at = 0;
+  for (const t of textNodes(n)) {
+    if (!r.intersectsNode(t)) break;
+    if (t === r.endContainer) { at += r.endOffset; break; }
+    at += t.data.length;
+  }
+  return at;
+}
+function spotAt(n, at) {
+  for (const t of textNodes(n)) { if (at <= t.data.length) return [t, at]; at -= t.data.length; }
+  return null;
+}
+function rangeIn(n, s, len) {
+  const a = spotAt(n, s), b = spotAt(n, s + len);
+  if (!a || !b) return null;
+  const r = new Range(); r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]);
+  return r;
+}
+// the paragraphs of words on a painted slide, in the order every copy of it has them (a layout's prompt text is not drawn)
+const parasOf = (sl) => [...sl.querySelectorAll('.x-t p')].filter((q) => !q.closest('.x-hint'));
+const paraOf = (q) => { const t = q.closest('.x-t'); return t && t._body ? kids(t._body, 'p')[+q.dataset.p] || null : null; };
+function writable(n, on) {
+  if (on) { n.contentEditable = 'plaintext-only'; if (n.contentEditable !== 'plaintext-only') n.contentEditable = 'true'; }
+  else n.removeAttribute('contenteditable');
+}
+
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+
+// on a phone the screen's turn decides (the keyboard shortens the page without turning it); in a desktop window, its shape
+const coarse = matchMedia('(pointer: coarse)').matches;
+const landNow = () => (coarse && screen.orientation ? /landscape/.test(screen.orientation.type) : innerWidth > innerHeight);
+
+function makePhone() {
+  const phone = el('div', 'phone still' + (deck ? '' : ' nofile'));
+  if (deck) phone.style.setProperty('--ar', String(deck.w / deck.h));
+  phone.innerHTML = `
+    <div class="scroll"><div class="stage"><div class="deck"></div></div></div>
+    <div class="reel"><div class="track"></div></div>
+    <div class="zoomv"></div>
+    <div class="thumbs" role="list" aria-label="${NEW.all}"></div>
+    <div class="veil"></div>
+    <div class="top"></div>
+    <div class="pno"></div>
+    <div class="show" role="region" aria-label="放映"><div class="show-hold"></div><div class="show-end"><span>${NEW.end}</span></div><div class="hud"></div></div>
+    <div class="dock" role="toolbar" aria-label="编辑文字"></div>`;
+  if (!deck) phone.appendChild(el('p', 'unsup', NEW.none));
+  const $ = (s) => phone.querySelector(s);
+  const scroll = $('.scroll'), deckEl = $('.deck'), reel = $('.reel'), track = $('.track'), thumbs = $('.thumbs'), top = $('.top'), pno = $('.pno');
+  const show = $('.show'), hold = $('.show-hold'), endCard = $('.show-end'), hud = $('.hud');
+  let land = false, mode = 'doc', cur = 0, name = FILE ? FILE.name : '', hits = [], hitAt = 0, ed = null;
+  const dims = () => ({ w: phone.clientWidth, h: phone.clientHeight });
+  const local = (e) => { const r = phone.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const rectIn = (n) => { const r = n.getBoundingClientRect(), pr = phone.getBoundingClientRect(); return { x: r.left - pr.left, y: r.top - pr.top, w: r.width, h: r.height }; };
+  const cssPx = (v) => parseFloat(getComputedStyle(phone).getPropertyValue(v)) || 0;
+  const still = () => reduce || phone.classList.contains('still');
+  const motion = () => (still() ? 'auto' : 'smooth');
+
+  // ---- each copy of a slide is the file's own page, drawn when it comes near the screen and scaled to its card ----
+  const fit = new ResizeObserver((es) => es.forEach((e) => { if (e.contentRect.width) e.target.style.setProperty('--k', e.contentRect.width / deck.w); }));
+  const near = (rootEl, margin) => new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) paintInto(e.target); }), { root: rootEl, rootMargin: margin });
+  const lazy = deck ? { list: near(scroll, '100% 0px'), reel: near(reel, '0px 100%'), th: near(thumbs, '100% 0px') } : {};
+  function makeSlide(i, kind) {
+    const s = el('div', 'sl'); s.dataset.i = i; s._kind = kind;
+    fit.observe(s);
+    if (lazy[kind]) lazy[kind].observe(s); else paintInto(s);
+    return s;
+  }
+  function paintInto(sl) {
+    if (sl._painted) return;
+    sl._painted = true;
+    if (vOn && sl.contains(vOn)) pauseVid();
+    let page;
+    // a slide the painter cannot read stays a blank page rather than stopping the deck
+    try { page = paintSlide(deck, +sl.dataset.i); } catch { page = el('div', 'slide'); }
+    sl.replaceChildren(page);
+    page.querySelectorAll('.x-media').forEach((m) => {
+      // the painter's own play mark gives way to the film's round button
+      [...m.children].forEach((c) => { if (c.classList.contains('x-play')) c.remove(); });
+      if (sl._kind !== 'th') addFilm(sl, page, m);
+    });
+    if (mode === 'find' && hits.length) queueMicrotask(paintHits);
+  }
+  // after words change, every copy of that slide is drawn again from the file's parts
+  function repaint(i) {
+    phone.querySelectorAll(`.sl[data-i="${i}"]`).forEach((sl) => { if (sl._kind !== 'zoom' && sl._painted) { sl._painted = false; paintInto(sl); } });
+  }
+
+  // ---- films in place: the file's own film in a <video>, under the round play button and the 3px line of how far it has played ----
+  const PLAYS = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg' };
+  const probe = document.createElement('video');
+  function playable(m) {
+    const node = m._node, nv = node && kid(node, 'nvPicPr', 'nvPr'), em = nv && nv.getElementsByTagNameNS('*', 'media')[0], vf = nv && kid(nv, 'videoFile');
+    const id = (em && rid(em, 'embed')) || (vf && rid(vf, 'link')), r = id && deck.relsOfNode(node).get(id);
+    if (!r || r.external) return false;
+    const mime = PLAYS[r.target.split('.').pop().toLowerCase()];
+    return !!mime && !!probe.canPlayType(mime);
+  }
+  let vOn = null, vRest = false, vRestT = 0, vRaf = 0;
+  function addFilm(sl, page, m) {
+    if (!m._media || m._media.kind !== 'video' || !m._box || !playable(m)) return;
+    // where the film sits on the page, through any groups it is in
+    let x = 0, y = 0;
+    for (let n = m; n && n !== page; n = n.parentElement) if (n._box) { x += n._box.x; y += n._box.y; }
+    const b = m._box, img = m.querySelector('.x-pin img');
+    const v = el('div', 'x-vid', `<video preload="none" playsinline></video><i class="x-play">${ICON.play.replace('class="i"', 'class="i i-play"')}${ICON.pause.replace('class="i"', 'class="i i-pause"')}</i><i class="x-line"></i>`);
+    Object.assign(v.style, { left: x / deck.w * 100 + '%', top: y / deck.h * 100 + '%', width: b.w / deck.w * 100 + '%', height: b.h / deck.h * 100 + '%' });
+    const vd = v.firstChild;
+    if (img) vd.poster = img.src;
+    vd.src = m._media.url;
+    vd.addEventListener('ended', () => { if (vOn === v) { vOn = null; clearTimeout(vRestT); vRest = false; } vd.currentTime = 0; paintVid(v); });
+    v.setAttribute('role', 'button'); v.setAttribute('aria-label', '播放');
+    v.addEventListener('click', (e) => { e.stopPropagation(); playTik(); if (vOn === v) pauseVid(); else playVid(v); if (showing) wakeHud(); });
+    sl.appendChild(v);
+  }
+  function paintVid(x) {
+    const vd = x.firstChild, on = x === vOn;
+    x.classList.toggle('x-on', on);
+    x.classList.toggle('x-rest', on && vRest);
+    x.lastChild.style.transform = `scaleX(${vd.duration ? vd.currentTime / vd.duration : 0})`;
+    x.setAttribute('aria-label', on ? '暂停' : '播放');
+  }
+  function vLoop() { if (!vRaf && vOn) vRaf = requestAnimationFrame(() => { vRaf = 0; if (vOn) { paintVid(vOn); vLoop(); } }); }
+  // pause shows as the film starts and steps aside after a while, so it does not cover the film
+  function restVid() { clearTimeout(vRestT); vRestT = setTimeout(() => { vRest = true; if (vOn) paintVid(vOn); }, REST); }
+  function playVid(x) {
+    if (vOn && vOn !== x) pauseVid();
+    const vd = x.firstChild;
+    vOn = x; vRest = false;
+    vd.play().catch(() => { if (vOn === x) { vOn = null; paintVid(x); } });
+    paintVid(x); vLoop(); restVid();
+  }
+  function pauseVid() {
+    clearTimeout(vRestT); vRest = false;
+    const x = vOn;
+    if (!x) return;
+    vOn = null; x.firstChild.pause(); paintVid(x);
+  }
+
+  // ---- the slides three ways: upright one under another (notes on demand), on its side one per screen, small in a grid ----
+  const notesInfo = [];
+  const items = (deck ? deck.slides : []).map((s, i) => {
+    const it = el('div', 'item');
+    it.appendChild(makeSlide(i, 'list'));
+    let nts = null;
+    try { nts = notesOf(s); } catch { nts = null; }
+    notesInfo[i] = nts;
+    // a slide without notes shows nothing under it
+    if (nts) {
+      const tg = btn('note-tg', ICON.notes + `<span>${NEW.notes}</span>`), w = el('div', 'note-w', `<div><div class="note-tray" id="nt-${i}"><div class="note-hd" aria-hidden="true">${NEW.notes}</div></div></div>`);
+      const tray = w.querySelector('.note-tray');
+      // each paragraph of the notes is its own line to write in, so what is typed goes back into that paragraph's runs
+      nts.paras.forEach((aP) => {
+        const nt = el('p', 'note-t');
+        nt.setAttribute('aria-label', NEW.notes); nt.spellcheck = false;
+        nt.textContent = plainOf(aP); nt._p = aP; nt._ok = CAN_EDIT && plainPara(aP);
+        tray.appendChild(nt);
+      });
+      tg.setAttribute('aria-expanded', 'false'); tg.setAttribute('aria-controls', `nt-${i}`);
+      tg.addEventListener('click', () => openNote(i, !it.classList.contains('open')));
+      it.append(tg, w);
+    }
+    deckEl.appendChild(it); return it;
+  });
+  function openNote(i, v) {
+    const it = items[i], tg = it.querySelector('.note-tg');
+    if (!tg) return;
+    it.classList.toggle('open', v); tg.setAttribute('aria-expanded', String(v));
+    // open notes can be written in; closed ones cannot be reached
+    it.querySelectorAll('.note-t').forEach((nt) => { if (!v && ed && ed.el === nt) endEdit(); writable(nt, v && nt._ok); });
+  }
+  const panels = (deck ? deck.slides : []).map((s, i) => { const pn = el('div', 'panel'); pn.appendChild(makeSlide(i, 'reel')); track.appendChild(pn); return pn; });
+  const ths = (deck ? deck.slides : []).map((s, i) => {
+    const t = btn('th', '', NEW.page(i + 1)); t.setAttribute('role', 'listitem');
+    const f = el('div', 'th-f'); f.appendChild(makeSlide(i, 'th'));
+    t.append(f, el('span', 'pg-no', String(i + 1)));
+    t.addEventListener('click', () => leaveThumbs(i));
+    thumbs.appendChild(t); return t;
+  });
+
+  // ---- the top bar: back and the file's name; find and play on the right. While finding: the search field. Over the page grid: Done ----
+  const L = {};
+  L.view = el('div', 'tlay view');
+  const backB = btn('tb', ICON.back, '返回'), fchip = btn('fchip', `<span class="name"></span>${ICON.chevron}`, '文件');
+  const findB = btn('tb', ICON.search, '查找'), playB = btn('tb', ICON.play, '开始放映');
+  const nameEl = fchip.querySelector('.name');
+  const topL = el('div', 'top-l'), topR = el('div', 'top-r');
+  topL.append(backB, fchip); topR.append(findB, playB);
+  L.view.append(topL, topR);
+  L.find = el('div', 'tlay');
+  const fi = el('label', 'fi', ICON.search + '<input type="text" placeholder="查找" aria-label="查找" spellcheck="false" autocomplete="off" enterkeyhint="search">');
+  const fCount = el('span', 'f-count'), fUp = btn('tb', ICON.up, '上一个'), fDown = btn('tb', ICON.down, '下一个'), findDone = btn('tb done', '完成');
+  L.find.append(fi, fCount, fUp, fDown, findDone);
+  L.thumbs = el('div', 'tlay');
+  const thumbsDone = btn('tb done', '完成');
+  L.thumbs.append(el('i', 'gap'), thumbsDone);
+  Object.values(L).forEach((l) => top.appendChild(l));
+  const pnoB = btn('tb', '', NEW.all); pno.appendChild(pnoB);
+
+  function setMode(m) {
+    mode = m;
+    L.view.classList.toggle('on', m === 'doc');
+    L.find.classList.toggle('on', m === 'find');
+    L.thumbs.classList.toggle('on', m === 'thumbs');
+    phone.classList.toggle('finding', m === 'find');
+    phone.classList.toggle('typing', m === 'find' && !land);
+    phone.classList.toggle('thumbing', m === 'thumbs');
+    if (m !== 'doc') phone.classList.remove('away');
+    if (m === 'doc') showPno();
+  }
+
+  // ---- where you are: upright, the slide whose top has passed a third of the way down; on its side, the one on screen ----
+  const away = () => phone.classList.contains('away');
+  function listCur() { const at = scroll.scrollTop + dims().h * .35; let c = 0; items.forEach((it, i) => { if (it.offsetTop <= at) c = i; }); return c; }
+  let lastY = 0, swallow = 0;
+  const syncPno = () => { pnoB.textContent = `${cur + 1} / ${N}`; };
+  let pnoT = 0;
+  function showPno() {
+    if (mode !== 'doc') return;
+    syncPno();
+    if (land) { pno.classList.toggle('on', !away()); return; }
+    pno.classList.add('on'); clearTimeout(pnoT);
+    pnoT = setTimeout(() => pno.classList.remove('on'), REST);
+  }
+  function setAway(v) { phone.classList.toggle('away', v); if (land) pno.classList.toggle('on', !v); else if (!v) showPno(); }
+  const listTop = (i) => items[i].offsetTop - (cssPx('--safe-t') + 64);
+  function toSlide(i, smooth) { if (!items[i]) return; scroll.scrollTo({ top: Math.max(0, listTop(i)), behavior: smooth ? motion() : 'auto' }); if (!smooth) { lastY = scroll.scrollTop; phone.classList.toggle('under', lastY > 4); } cur = i; syncPno(); }
+
+  // upright: reading down lets the top bar step aside, reading back up brings it back; a tap on a slide does either
+  scroll.addEventListener('scroll', () => {
+    const y = scroll.scrollTop;
+    phone.classList.toggle('under', y > 4);
+    if (mode === 'doc' && !sheetOn && !ed) { if (y > lastY + 6 && y > 60) setAway(true); else if (y < lastY - 6) setAway(false); }
+    lastY = y;
+    if (land) return;
+    const c = listCur(); if (c !== cur) { cur = c; syncPno(); }
+    if (mode === 'doc') showPno();
+  }, { passive: true });
+  let tapT = null, tapAt = 0, tapTimer = 0;
+  deckEl.addEventListener('click', (e) => {
+    if (mode !== 'doc' || land || e.target.closest('.x-vid, .note-tg, .note-w, .tx-ed')) return;
+    const sl = e.target.closest('.sl'), now = performance.now(), t = sl ? hitBlock(sl, e.clientX, e.clientY) : null;
+    if (t && t === tapT && now - tapAt < 350) { clearTimeout(tapTimer); tapT = null; startEdit(sl, t, caretAt(t, e.clientX, e.clientY)); return; }
+    tapT = t; tapAt = now;
+    if (now - swallow <= 400) return;
+    // a tap on words waits a moment, for it may be the first of two
+    clearTimeout(tapTimer);
+    if (t) tapTimer = setTimeout(() => setAway(!away()), 350); else setAway(!away());
+  });
+
+  // on its side: drag sideways and the next slide comes in under the finger; let go past a fifth, or flick, and it turns
+  function placeReel(dx = 0) { track.style.transform = `translateX(calc(${-cur * 100}% + ${dx}px))`; }
+  function goReel(i, now) { if (!N) return; cur = clamp(i, 0, N - 1); if (now) { track.classList.add('drag'); placeReel(); void track.offsetWidth; track.classList.remove('drag'); } else placeReel(); syncPno(); if (vOn) pauseVid(); }
+  let rp = null;
+  reel.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || mode !== 'doc' || e.target.closest('.x-vid')) return;
+    rp = { ...local(e), id: e.pointerId, t: performance.now(), drag: false, dx: 0 };
+    try { reel.setPointerCapture(e.pointerId); } catch { /* the drag still works while the finger stays on the slide */ }
+  });
+  reel.addEventListener('pointermove', (e) => {
+    if (!rp || rp.id !== e.pointerId) return;
+    const q = local(e), dx = q.x - rp.x, dy = q.y - rp.y;
+    if (!rp.drag) { if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return; rp.drag = true; track.classList.add('drag'); }
+    // at either end the slide only gives a little
+    rp.dx = (cur === 0 && dx > 0) || (cur === N - 1 && dx < 0) ? dx * .3 : dx;
+    placeReel(rp.dx);
+  });
+  const reelUp = (e, cancel) => {
+    if (!rp || rp.id !== e.pointerId) return;
+    const r = rp; rp = null; track.classList.remove('drag');
+    if (r.drag) {
+      const W = dims().w, v = r.dx / Math.max(1, performance.now() - r.t);
+      let to = cur; if (r.dx < -W * .2 || v < -.5) to = cur + 1; else if (r.dx > W * .2 || v > .5) to = cur - 1;
+      goReel(to);
+    } else if (!cancel) setAway(!away());
+  };
+  reel.addEventListener('pointerup', (e) => reelUp(e));
+  reel.addEventListener('pointercancel', (e) => reelUp(e, true));
+  reel.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // ---- every slide, small: the family's pages view. The slide you were on moves into its place in the grid ----
+  const instOf = (i) => { const s = (land ? panels[i] : items[i]).querySelector('.sl'); paintInto(s); return s; };
+  function openThumbs() {
+    endEdit(true); closeAll();
+    const from = rectIn(instOf(cur));
+    ths.forEach((t, i) => t.classList.toggle('now', i === cur));
+    setMode('thumbs');
+    const t = ths[cur];
+    paintInto(t.querySelector('.sl'));
+    thumbs.scrollTop = Math.max(0, t.offsetTop - dims().h * .3);
+    phone.classList.toggle('th-under', thumbs.scrollTop > 4);
+    if (still()) return;
+    const f = t.firstChild, to = rectIn(f);
+    f.animate([{ transformOrigin: '0 0', transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.w / to.w})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 420, easing: EASE });
+    ths.forEach((o) => { if (o !== t) o.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 120, easing: EASE, fill: 'backwards' }); });
+  }
+  function leaveThumbs(i) {
+    const from = rectIn(ths[i].firstChild);
+    setMode('doc');
+    if (land) goReel(i, true); else toSlide(i, false);
+    setAway(false);
+    if (still()) return;
+    const s = instOf(i), to = rectIn(s);
+    s.animate([{ transformOrigin: '0 0', transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.w / to.w})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 240, easing: EASE });
+  }
+  thumbs.addEventListener('scroll', () => phone.classList.toggle('th-under', thumbs.scrollTop > 4), { passive: true });
+  pnoB.addEventListener('click', () => { if (N) openThumbs(); });
+  thumbsDone.addEventListener('click', () => leaveThumbs(cur));
+
+  // ---- the show: the slide grows out of its place into the dark; the bar steps aside after 2.2 seconds ----
+  const hPrev = btn('tb', ICON.prev, '上一页'), hNo = el('span', 'hud-no'), hNext = btn('tb', ICON.next, '下一页'), hExit = btn('tb', ICON.close, '退出放映');
+  hud.append(hPrev, hNo, hNext, el('i', 'sep'), hExit);
+  let showing = false, sAt = 0, ended = false, hudT = 0;
+  const syncHud = () => { hNo.textContent = `${sAt + 1} / ${N}`; };
+  function wakeHud() { show.classList.remove('idle'); clearTimeout(hudT); hudT = setTimeout(() => show.classList.add('idle'), REST); }
+  function mount(i, how = 'cut', d = 1, dx = 0) {
+    const old = [...hold.children], s = makeSlide(i, 'show');
+    hold.appendChild(s); sAt = i; cur = i; syncHud(); syncPno();
+    if (vOn) pauseVid();
+    const drop = () => old.forEach((o) => o.remove());
+    if (how === 'cut' || still()) { drop(); return s; }
+    const W = dims().w;
+    if (how === 'fade') s.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE });
+    if (how === 'push') {
+      old.forEach((o) => o.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${-d * W}px)` }], { duration: 240, easing: EASE, fill: 'forwards' }));
+      s.animate([{ transform: `translateX(${d * W + dx}px)` }, { transform: 'none' }], { duration: 240, easing: EASE });
+    }
+    setTimeout(drop, 260);
+    return s;
+  }
+  function showNext(how = 'fade', dx = 0) {
+    if (ended) { endShow(); return; }
+    if (sAt >= N - 1) { ended = true; endCard.classList.add('on'); if (vOn) pauseVid(); return; }
+    mount(sAt + 1, how, 1, dx);
+  }
+  function showPrev(how = 'fade', dx = 0) {
+    if (ended) { ended = false; endCard.classList.remove('on'); return; }
+    if (sAt <= 0) return;
+    mount(sAt - 1, how, -1, dx);
+  }
+  function startShow(i, from) {
+    endEdit(true); closeAll(); if (mode !== 'doc') setMode('doc');
+    showing = true; ended = false; endCard.classList.remove('on');
+    phone.classList.add('showing');
+    const s = mount(i, 'cut'); wakeHud();
+    if (!from || still()) return;
+    const a = rectIn(from), b = rectIn(s);
+    s.animate([{ transformOrigin: '0 0', transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.w / b.w})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 420, easing: EASE });
+    show.animate([{ backgroundColor: 'rgba(0,0,0,0)' }, { backgroundColor: 'rgba(0,0,0,1)' }], { duration: 420, easing: EASE });
+    hud.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 180, easing: EASE, fill: 'backwards' });
+  }
+  // leaving: the reading view is already on the slide the show ended on, and the slide shrinks back into its place there
+  function endShow() {
+    if (!showing) return;
+    const i = sAt, wasEnd = ended, s = hold.lastElementChild;
+    showing = false; ended = false; clearTimeout(hudT); if (vOn) pauseVid();
+    if (land) goReel(i, true); else toSlide(i, false);
+    setAway(false);
+    let done = false;
+    const leave = () => { if (done) return; done = true; phone.classList.remove('showing'); show.classList.remove('closing', 'idle'); show.style.backgroundColor = ''; show.getAnimations().forEach((x) => x.cancel()); hold.replaceChildren(); endCard.classList.remove('on'); };
+    if (!s || still()) { leave(); return; }
+    if (wasEnd) { show.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: EASE, fill: 'forwards' }).onfinish = leave; setTimeout(leave, 300); return; }
+    const bg = getComputedStyle(show).backgroundColor, from = s.style.transform || 'none';
+    s.style.transform = ''; const b = rectIn(s), a = rectIn(instOf(i));
+    show.classList.add('closing'); show.style.backgroundColor = 'rgba(0,0,0,0)';
+    s.animate([{ transformOrigin: '0 0', transform: from }, { transformOrigin: '0 0', transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.w / b.w})` }], { duration: 240, easing: EASE, fill: 'forwards' }).onfinish = leave;
+    show.animate([{ backgroundColor: bg }, { backgroundColor: 'rgba(0,0,0,0)' }], { duration: 240, easing: EASE });
+    setTimeout(leave, 300);
+  }
+  playB.addEventListener('click', () => { if (!N) return; const i = land ? cur : listCur(); startShow(i, instOf(i)); });
+  hPrev.addEventListener('click', () => { showPrev(); wakeHud(); });
+  hNext.addEventListener('click', () => { showNext(); wakeHud(); });
+  hExit.addEventListener('click', () => endShow());
+
+  // the hand on the show: a tap goes on (the left quarter goes back), a sideways slide turns, a pull down or a pinch leaves.
+  // Where the bar was, a tap brings it back instead
+  const fingers = new Map();
+  let sp = null;
+  show.addEventListener('pointerdown', (e) => {
+    if (!showing || e.button > 0 || e.target.closest('.hud, .x-vid')) return;
+    fingers.set(e.pointerId, local(e));
+    try { show.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    if (fingers.size === 2) { const [a, b] = [...fingers.values()]; sp = { pinch: Math.hypot(a.x - b.x, a.y - b.y) }; const s = hold.lastElementChild; if (s) s.style.transform = ''; return; }
+    sp = { ...local(e), id: e.pointerId, kind: null, dx: 0, dy: 0 };
+  });
+  show.addEventListener('pointermove', (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, local(e));
+    if (!sp) return;
+    if (sp.pinch) {
+      if (fingers.size !== 2) return;
+      const [a, b] = [...fingers.values()];
+      if (Math.hypot(a.x - b.x, a.y - b.y) < sp.pinch * .7) { sp = { done: true }; endShow(); }
+      return;
+    }
+    if (sp.done || sp.id !== e.pointerId) return;
+    const q = local(e), dx = q.x - sp.x, dy = q.y - sp.y;
+    if (!sp.kind) { if (Math.hypot(dx, dy) < 8) return; sp.kind = Math.abs(dx) > Math.abs(dy) ? 'x' : dy > 0 ? 'down' : 'up'; }
+    const s = hold.lastElementChild; if (!s || ended) return;
+    if (sp.kind === 'x') { sp.dx = (sAt === 0 && dx > 0) ? dx * .3 : dx; s.style.transform = `translateX(${sp.dx}px)`; }
+    if (sp.kind === 'down') { sp.dy = Math.max(0, dy); s.style.transform = `translateY(${sp.dy}px)`; show.style.backgroundColor = `rgba(0,0,0,${(1 - Math.min(.6, sp.dy / 400)).toFixed(3)})`; }
+  });
+  const showUp = (e, cancel) => {
+    if (!fingers.delete(e.pointerId) || !sp) return;
+    if (sp.pinch || sp.done) { if (!fingers.size) sp = null; return; }
+    if (sp.id !== e.pointerId) return;
+    const r = sp; sp = null;
+    const s = hold.lastElementChild, W = dims().w;
+    if (r.kind === 'x') {
+      if (ended) { if (r.dx > 40) showPrev(); else if (r.dx < -40) endShow(); return; }
+      if (s) s.style.transform = '';
+      if (r.dx < -W * .15) showNext('push', r.dx);
+      else if (r.dx > W * .15 && sAt > 0) showPrev('push', r.dx);
+      else if (s && r.dx && !still()) s.animate([{ transform: `translateX(${r.dx}px)` }, { transform: 'none' }], { duration: 240, easing: EASE });
+      return;
+    }
+    if (r.kind === 'down') {
+      if (r.dy > 90) { endShow(); return; }
+      show.style.backgroundColor = ''; if (s) { s.style.transform = ''; if (!still()) s.animate([{ transform: `translateY(${r.dy}px)` }, { transform: 'none' }], { duration: 240, easing: EASE }); }
+      return;
+    }
+    if (r.kind || cancel) return;
+    playTik();
+    if (show.classList.contains('idle') && r.y > dims().h - cssPx('--safe-b') - 72) { wakeHud(); return; }
+    if (r.x < W * .25) showPrev(); else showNext();
+  };
+  show.addEventListener('pointerup', (e) => showUp(e));
+  show.addEventListener('pointercancel', (e) => showUp(e, true));
+  show.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // ---- the file card grows down out of the name: the name first (a tap renames it), one line about the file, then share ----
+  const fs = el('div', 'sheet top-s'); fs.setAttribute('role', 'dialog'); fs.setAttribute('aria-label', '文件');
+  fs.innerHTML = `<div class="fs-name"><label class="field"><span class="field-in"><input type="text" aria-label="文件名" spellcheck="false" autocomplete="off" enterkeyhint="done"></span><span class="ext"></span></label></div><p class="fs-state"></p><div class="rows"></div>`;
+  phone.appendChild(fs);
+  const fsRows = fs.querySelector('.rows');
+  const fRow = (ic, t, f) => { const b = btn('row-b', ic + `<span>${t}</span>`); b.addEventListener('click', f); fsRows.appendChild(b); return b; };
+  fRow(ICON.share, NEW.send, () => { closeAll(); DotAny.share(); });
+  const fsIn = fs.querySelector('.fs-name input');
+  function fillFile() {
+    const m = name.match(/^(.*?)(\.[^.]+)?$/);
+    fsIn.value = m[1]; fs.querySelector('.fs-name .ext').textContent = m[2] || ''; fitName();
+    fs.querySelector('.fs-state').textContent = deck ? `${N} 页 · ${FOLDER}` : FOLDER;
+  }
+  // renaming: the file takes the new name as soon as the field is left; an empty name, or one the system refuses, keeps the old one
+  const fitName = () => { const c = fitName.c || (fitName.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(fsIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; fsIn.style.width = Math.min(260, Math.ceil(c.measureText(fsIn.value).width) + 3) + 'px'; };
+  fsIn.addEventListener('input', fitName);
+  fsIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') fsIn.blur(); });
+  fsIn.addEventListener('blur', async () => {
+    const v = fsIn.value.trim(), ext = (name.match(/\.[^.]+$/) || [''])[0];
+    if (v && v + ext !== name) {
+      try { await DotAny.rename(v + ext); } catch { /* the name stays as it was */ }
+      if (DotAny.file) name = DotAny.file.name;
+      nameEl.textContent = name;
+    }
+    fsIn.value = name.replace(/\.[^.]+$/, ''); fitName();
+  });
+  inkfall(fsIn);
+  fchip.addEventListener('click', () => { fillFile(); grow(fs, 44); });
+  findB.addEventListener('click', () => { if (N) openFind(); });
+
+  // ---- changes stay on the screen until they are saved; going back with any asks first, with the family's question and its three answers ----
+  let askThen = null;
+  const askS = el('div', 'sheet top-s'); askS.setAttribute('role', 'alertdialog');
+  askS.innerHTML = `<p class="ask-title"><span>是否保存对「</span><span class="ask-name"></span><span>」的更改？</span></p><div class="ask-row"></div>`;
+  phone.appendChild(askS);
+  const askDrop = btn('ask-drop', '不保存'), askCancel = btn('btn soft', '取消'), askSaveB = btn('btn primary', '保存');
+  askS.querySelector('.ask-row').append(askDrop, el('i', 'ask-gap'), askCancel, askSaveB);
+  function askSave(then) {
+    askThen = then; askS.querySelector('.ask-name').textContent = name;
+    askS.setAttribute('aria-label', askS.querySelector('.ask-title').textContent);
+    grow(askS, sheetOn ? sheetOn.offsetHeight : 44);
+  }
+  const answered = () => { const then = askThen; askThen = null; closeAll(then); };
+  // save: the file takes the changes; if it could not be written, the card goes and the changes stay on the screen
+  askSaveB.addEventListener('click', async () => { if (await saveFile()) answered(); else { askThen = null; closeAll(); } });
+  // don't save: the file stays as it was, and the changes go with the page
+  askDrop.addEventListener('click', () => answered());
+  // cancel, or a tap outside: the card goes and reading goes on
+  askCancel.addEventListener('click', () => { askThen = null; closeAll(); });
+  const goBack = () => DotAny.back();
+  const leave = () => { if (CAN_EDIT && dirty()) askSave(goBack); else goBack(); };
+  backB.addEventListener('click', leave);
+
+  // ---- finding: the search field takes the top bar; the slides' own words and the notes are both searched ----
+  const findIn = fi.querySelector('input');
+  inkfall(findIn);
+  function openFind() { endEdit(true); setAway(false); setMode('find'); findIn.value = ''; fCount.textContent = ''; clearFind(); if (!still()) setTimeout(() => findIn.focus({ preventScroll: true }), 0); }
+  function clearFind() { if (window.CSS && CSS.highlights) ['find', 'find-sl', 'find-now'].forEach((k) => CSS.highlights.delete(k)); }
+  function runFind(q) {
+    clearFind(); hits = [];
+    if (!q) { fCount.textContent = ''; return; }
+    items.forEach((it, i) => {
+      // every upright slide is drawn once something is looked for: its words are what is searched
+      const sl = it.querySelector('.sl');
+      paintInto(sl);
+      parasOf(sl).forEach((pe, k) => { const d = textOf(pe); for (let a = d.indexOf(q); a >= 0; a = d.indexOf(q, a + q.length)) hits.push({ i, k, s: a, n: q.length }); });
+      it.querySelectorAll('.note-t').forEach((nt, j) => { const d = textOf(nt); for (let a = d.indexOf(q); a >= 0; a = d.indexOf(q, a + q.length)) hits.push({ i, note: j, s: a, n: q.length }); });
+    });
+    if (!hits.length) { fCount.textContent = '0'; return; }
+    showHit(0);
+  }
+  // found words: Text's two greys of finding. On a slide the grey is the day's, for the slide keeps its own colours at night
+  function paintHits() {
+    if (!(window.CSS && CSS.highlights && window.Highlight)) return;
+    const onSlide = [], inNotes = [], now = [];
+    hits.forEach((h, j) => {
+      if (h.note != null) {
+        const nt = land ? null : items[h.i].querySelectorAll('.note-t')[h.note], r = nt && rangeIn(nt, h.s, h.n);
+        if (r) (j === hitAt ? now : inNotes).push(r);
+        return;
+      }
+      [items[h.i], panels[h.i]].forEach((c) => {
+        const sl = c.querySelector('.sl'), pe = sl._painted && parasOf(sl)[h.k], r = pe && rangeIn(pe, h.s, h.n);
+        if (r) (j === hitAt ? now : onSlide).push(r);
+      });
+    });
+    CSS.highlights.set('find-sl', new Highlight(...onSlide));
+    CSS.highlights.set('find', new Highlight(...inNotes));
+    CSS.highlights.set('find-now', new Highlight(...now));
+  }
+  function showHit(j) {
+    hitAt = j; fCount.textContent = `${j + 1}/${hits.length}`;
+    paintHits();
+    const h = hits[j];
+    if (land) { goReel(h.i); return; }
+    const it = items[h.i];
+    if (h.note != null) openNote(h.i, true);
+    scroll.scrollTo({ top: Math.max(0, h.note != null ? it.offsetTop + it.firstChild.offsetHeight - 160 : listTop(h.i)), behavior: motion() });
+    if (still()) phone.classList.toggle('under', scroll.scrollTop > 4);
+  }
+  findIn.addEventListener('input', () => runFind(findIn.value));
+  findIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && hits.length) { e.preventDefault(); showHit((hitAt + 1) % hits.length); } });
+  fDown.addEventListener('click', () => { if (hits.length) showHit((hitAt + 1) % hits.length); });
+  fUp.addEventListener('click', () => { if (hits.length) showHit((hitAt - 1 + hits.length) % hits.length); });
+  const endFind = () => { findIn.blur(); clearFind(); hits = []; setMode('doc'); };
+  findDone.addEventListener('click', endFind);
+  // the buttons beside the field do not take the keyboard away
+  top.addEventListener('pointerdown', (e) => { if (mode === 'find' && e.target.closest('button')) e.preventDefault(); });
+
+  // ---- changing words, as Keynote and PowerPoint do on a phone: two taps on a paragraph of a slide's words, or a tap in open
+  // notes. The keyboard comes up; a tap outside, Return or the keyboard going down ends it. The words go into the file's runs
+  // of that paragraph as the change ends, and are written to the file only when saved ----
+  const dock = $('.dock'), undoB = btn('tb', ICON.undo, '撤销');
+  dock.appendChild(undoB);
+  dock.addEventListener('pointerdown', (e) => e.preventDefault()); // undo does not take the keyboard away
+  const txEd = el('div', 'tx-ed', ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((h) => `<i class="ed-h ed-${h}"></i>`).join(''));
+  const zoomv = $('.zoomv');
+  // a tap beside the words in the larger slide ends the change; a drag only looks about
+  zoomv.addEventListener('click', (e) => { if (ed && ed.kind === 'tx' && !ed.el.contains(e.target)) { swallow = performance.now(); endEdit(); } });
+  // the paragraph of words under a finger that can take new words: the smallest whose box, a little widened, holds the point
+  function hitBlock(sl, cx, cy) {
+    if (!CAN_EDIT || !sl._painted) return null;
+    const doc = deck.slides[+sl.dataset.i].xml.ownerDocument;
+    const list = parasOf(sl).filter((q) => {
+      const t = q.closest('.x-t'), a = paraOf(q);
+      // only the slide's own words: a layout's or master's, or SmartArt's drawing of itself, are not in the slide's part
+      return t && !t._hint && t._body.ownerDocument === doc && a && plainPara(a) && plainOf(a).trim();
+    });
+    // a paragraph the finger is on comes first; only then one it is just beside
+    for (const pad of [0, 8]) {
+      let best = null, area = Infinity;
+      list.forEach((q) => {
+        const r = q.getBoundingClientRect();
+        if (r.width && cx >= r.left - pad && cx <= r.right + pad && cy >= r.top - pad && cy <= r.bottom + pad && r.width * r.height < area) { best = q; area = r.width * r.height; }
+      });
+      if (best) return best;
+    }
+    return null;
+  }
+  // where the caret lands: at the letter under the finger
+  function caretAt(q, cx, cy) {
+    let node = null, off = 0;
+    if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(cx, cy); if (r) { node = r.startContainer; off = r.startOffset; } }
+    else if (document.caretPositionFromPoint) { const r = document.caretPositionFromPoint(cx, cy); if (r) { node = r.offsetNode; off = r.offset; } }
+    return node && q.contains(node) ? offsetIn(q, node, off) : textOf(q).length;
+  }
+  // the family's element frame around the words being changed (not the whole width of their box), in the screen's pixels
+  // whatever the slide's scale
+  function placeFrame() {
+    if (!ed || ed.kind !== 'tx') return;
+    const sr = ed.sl.getBoundingClientRect(), k = sr.width / ed.sl.offsetWidth || 1, words = rangeIn(ed.el, 0, textOf(ed.el).length);
+    let r = words && words.getBoundingClientRect();
+    if (!r || !r.width) r = ed.el.getBoundingClientRect();
+    Object.assign(txEd.style, { left: ((r.left - sr.left) / k - 5.5) + 'px', top: ((r.top - sr.top) / k - 5.5) + 'px', width: r.width / k + 'px', height: r.height / k + 'px' });
+  }
+  // the words in the middle of what can be seen between the top bar and the glass over the keyboard
+  function centerTx() {
+    const r = rectIn(txEd), midY = (cssPx('--safe-t') + 64 + dims().h - cssPx('--kbd-h') - 54 - 16) / 2;
+    zoomv.scrollLeft += r.x + r.w / 2 - dims().w / 2; zoomv.scrollTop += r.y + r.h / 2 - midY;
+  }
+  function startEdit(sl0, p0, at) {
+    endEdit(true);
+    const i = +sl0.dataset.i, pk = parasOf(sl0).indexOf(p0), aP = paraOf(p0);
+    if (pk < 0 || !aP) return;
+    // as Keynote does, the slide grows until the words stand at the size of body text (17px), at most four times
+    const run = p0.querySelector('span:not(.x-bu)'), size = parseFloat(getComputedStyle(run || p0).fontSize) * sl0.clientWidth / deck.w;
+    const Z = clamp(17 / (size || 17), 1, 4), from = rectIn(sl0), W = sl0.clientWidth * Z;
+    const sl = makeSlide(i, 'zoom'); sl.style.width = W + 'px'; sl.style.setProperty('--k', W / deck.w);
+    zoomv.replaceChildren(el('div', 'zoom-in')); zoomv.firstChild.appendChild(sl); zoomv.scrollLeft = 0; zoomv.scrollTop = 0; phone.classList.add('zooming');
+    const q = parasOf(sl)[pk];
+    if (!q) { zoomv.replaceChildren(); phone.classList.remove('zooming'); return; }
+    ed = { kind: 'tx', i, pk, aP, part: deck.slides[i].part, sl, sl0, el: q, start: textOf(q) };
+    q.querySelectorAll('.x-bu').forEach((b) => { b.contentEditable = 'false'; });
+    q.spellcheck = false; q.setAttribute('aria-label', '文字');
+    writable(q, true);
+    sl.appendChild(txEd); placeFrame();
+    zoomv.appendChild(inkCaret);
+    clearFind();
+    phone.classList.add('typing', 'editing'); setAway(false);
+    centerTx();
+    if (!still()) {
+      const to = rectIn(sl);
+      sl.animate([{ transformOrigin: '0 0', transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.w / to.w})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 420, easing: EASE });
+      zoomv.animate([{ backgroundColor: 'transparent' }, { backgroundColor: getComputedStyle(zoomv).backgroundColor }], { duration: 420, easing: EASE });
+    }
+    q.focus({ preventScroll: true });
+    restoreCaret(q, at); kickCaret();
+  }
+  // changed: the larger slide shrinks back into its place in the reading view
+  function unzoom(e, quick) {
+    const sl = e.sl;
+    let fade = null;
+    const done = () => { if (fade) { fade.cancel(); fade = null; } if (zoomv.contains(sl)) { zoomv.replaceChildren(); phone.classList.remove('zooming'); } };
+    if (quick || still()) { done(); return; }
+    const from = rectIn(sl), to = rectIn(e.sl0);
+    sl.animate([{ transformOrigin: '0 0', transform: 'none' }, { transformOrigin: '0 0', transform: `translate(${to.x - from.x}px, ${to.y - from.y}px) scale(${to.w / from.w})` }], { duration: 420, easing: EASE, fill: 'forwards' });
+    fade = zoomv.animate([{ backgroundColor: getComputedStyle(zoomv).backgroundColor }, { backgroundColor: 'transparent' }], { duration: 420, easing: EASE, fill: 'forwards' });
+    fade.onfinish = done;
+    // finish on a timer too, if the page is not painting and the end never arrives
+    setTimeout(done, 480);
+  }
+
+  // ---- open notes are paragraphs to write in, with 落墨's caret (Text's body) ----
+  deckEl.addEventListener('focusin', (e) => {
+    const nt = e.target.closest && e.target.closest('.note-t');
+    if (!nt) return;
+    if (mode !== 'doc' || land || showing) { nt.blur(); return; }
+    if (ed && ed.el !== nt) endEdit();
+    ed = { kind: 'note', i: items.findIndex((it) => it.contains(nt)), el: nt };
+    scroll.appendChild(inkCaret);
+    phone.classList.add('typing', 'editing'); setAway(false); clearFind();
+    kickCaret();
+    setTimeout(() => { const b = caretBox(); if (b) showEdit(b); }, 0);
+  });
+  // what is typed, in either kind: a run of typing is one step of undo; Return ends the change; a paste comes in as one line
+  let composing = false;
+  const snap = () => ({ kind: ed.kind, i: ed.i, pk: ed.pk, aP: ed.aP, part: ed.part, nt: ed.el, t: textOf(ed.el), at: caretOffset(ed.el) });
+  phone.addEventListener('beforeinput', (e) => {
+    if (!ed || e.target !== ed.el) return;
+    if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') { e.preventDefault(); ed.el.blur(); return; }
+    keepRun(snap);
+  });
+  phone.addEventListener('input', (e) => {
+    if (!ed || e.target !== ed.el) return;
+    if (!composing && !e.isComposing && e.inputType === 'insertText' && e.data) settleIn(e.data.length);
+    placeFrame(); kickCaret();
+  });
+  phone.addEventListener('compositionstart', () => { composing = true; });
+  phone.addEventListener('compositionend', (e) => { composing = false; if (ed) { settleIn((e.data || '').length); placeFrame(); kickCaret(); } });
+  phone.addEventListener('keydown', (e) => { if (ed && e.target === ed.el && e.key === 'Enter') { e.preventDefault(); ed.el.blur(); } });
+  phone.addEventListener('paste', (e) => { if (!ed || !ed.el.contains(e.target)) return; e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n\s*/g, ' ')); });
+  phone.addEventListener('focusout', (e) => { if (ed && e.target === ed.el) endEdit(); });
+
+  function endEdit(quick) {
+    if (!ed) return;
+    const e = ed; ed = null;
+    unwrapFresh(e.el); e.el.normalize();
+    if (document.activeElement === e.el) e.el.blur();
+    if (e.kind === 'tx') {
+      // an emptied paragraph keeps the words it had: one with no words could not be found again
+      const t = textOf(e.el);
+      setParaText(e.aP, t.trim() ? t : e.start, e.part);
+      writable(e.el, false); txEd.remove();
+      repaint(e.i);
+      unzoom(e, quick);
+    } else setParaText(e.el._p, textOf(e.el), notesInfo[e.i].part);
+    typingRun = false;
+    phone.classList.remove('typing', 'editing');
+    kickCaret();
+  }
+  // what is being written stays above the keyboard and the glass over it
+  function showEdit(r) {
+    const pr = phone.getBoundingClientRect(), topY = r.top - pr.top, bottom = r.bottom - pr.top;
+    const lim = dims().h - cssPx('--kbd-h') - 54 - 16, topLim = cssPx('--safe-t') + 64;
+    const d = bottom > lim ? bottom - lim : topY < topLim ? topY - topLim : 0;
+    if (d) scroll.scrollTo({ top: scroll.scrollTop + d, behavior: motion() });
+  }
+
+  // ---- undo keeps its own history, as Text's does: a snapshot before each run of typing (a pause of 800ms starts a new one) ----
+  let undos = [], typingRun = false, runT = 0;
+  const caretOffset = (n) => { const sel = getSelection(); return sel.rangeCount && n.contains(sel.anchorNode) ? offsetIn(n, sel.anchorNode, sel.anchorOffset) : null; };
+  function restoreCaret(n, at) {
+    if (at == null) return;
+    const spot = spotAt(n, at), r = document.createRange();
+    if (spot) r.setStart(spot[0], spot[1]); else r.setStart(n, n.childNodes.length);
+    r.collapse(true); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }
+  function keepRun(take) {
+    if (!typingRun) { undos.push(take()); if (undos.length > 100) undos.shift(); }
+    typingRun = true; clearTimeout(runT); runT = setTimeout(() => { typingRun = false; }, 800);
+  }
+  // the paragraph being changed, drawn again from the file's runs so each keeps its own look
+  function refill(e) {
+    const fresh = parasOf(paintSlide(deck, e.i))[e.pk];
+    if (!fresh) return;
+    e.el.replaceChildren(...fresh.childNodes);
+    e.el.querySelectorAll('.x-bu').forEach((b) => { b.contentEditable = 'false'; });
+  }
+  undoB.addEventListener('click', () => {
+    const last = undos.pop();
+    if (!last) return;
+    typingRun = false;
+    if (last.kind === 'tx') {
+      setParaText(last.aP, last.t, last.part);
+      if (ed && ed.kind === 'tx' && ed.aP === last.aP) { refill(ed); restoreCaret(ed.el, last.at); placeFrame(); kickCaret(); }
+      else repaint(last.i);
+    } else {
+      last.nt.textContent = last.t;
+      if (ed && ed.el === last.nt) { restoreCaret(last.nt, last.at); kickCaret(); }
+      else setParaText(last.nt._p, last.t, notesInfo[last.i].part);
+    }
+  });
+
+  // ---- 落墨 while words are changed: the caret is drawn so it can glide; it blinks only once it has been still (Text's body caret).
+  // It lives in whatever scrolls with the words: the reading view for notes, the larger slide for a slide's words ----
+  const inkCaret = el('i', 'ink-caret is-off');
+  scroll.appendChild(inkCaret);
+  let cCur = null, cRaf = 0, cLast = 0, cUntil = 0, movedAt = 0;
+  // the caret stands on the line's text box: as tall as the font's ascent and descent, so it is centred on the letters
+  function caretBox() {
+    if (!ed || document.activeElement !== ed.el) return null;
+    const sel = getSelection();
+    if (!sel.rangeCount || !sel.isCollapsed || !ed.el.contains(sel.anchorNode)) return null; // a selection: no caret, like Word
+    const range = sel.getRangeAt(0);
+    let b = range.getClientRects()[0];
+    if (!b || !b.height) {
+      // some browsers give a bare position no box: take the letter beside it instead
+      const n = range.startContainer, o = range.startOffset;
+      if (n.nodeType === 3 && n.data.length) {
+        const cr = document.createRange();
+        if (o > 0) { cr.setStart(n, o - 1); cr.setEnd(n, o); const g = cr.getBoundingClientRect(); b = { left: g.right, top: g.top, bottom: g.bottom, height: g.height }; }
+        else { cr.setStart(n, 0); cr.setEnd(n, 1); const g = cr.getBoundingClientRect(); b = { left: g.left, top: g.top, bottom: g.bottom, height: g.height }; }
+      } else {
+        // an empty paragraph: stand at its start
+        const g = ed.el.getBoundingClientRect();
+        b = { left: g.left + 4, top: g.top, bottom: g.bottom, height: g.height };
+      }
+    }
+    return b && b.height ? b : null;
+  }
+  function caretFrame(now) {
+    cRaf = 0;
+    const dt = Math.min(64, now - cLast); cLast = now;
+    const b = caretBox();
+    if (!b) { inkCaret.classList.add('is-off'); cCur = null; return; }
+    const host = inkCaret.parentElement, hr = host.getBoundingClientRect();
+    const t = { x: b.left - hr.left + host.scrollLeft, y: b.top - hr.top + host.scrollTop, h: b.height };
+    let c = cCur, moving = false;
+    // far jumps land at once; the glide is for writing and stepping
+    if (reduce || farJump(c, t, t.h) || inkCaret.classList.contains('is-off')) c = { ...t };
+    else ({ pos: c, moving } = glideStep(c, t, dt));
+    if (!cCur || moving || c.x !== cCur.x || c.y !== cCur.y) movedAt = now;
+    cCur = c;
+    inkCaret.classList.remove('is-off');
+    inkCaret.style.transform = `translate(${c.x}px, ${c.y}px)`;
+    inkCaret.style.height = c.h + 'px';
+    // it blinks only once it has been still a while
+    inkCaret.classList.toggle('is-blink', now - movedAt > I_REST);
+    if (moving || now < cUntil) cRaf = requestAnimationFrame(caretFrame);
+    else if (!inkCaret.classList.contains('is-blink')) setTimeout(() => kickCaret(0), I_REST - (now - movedAt) + 20);
+  }
+  function kickCaret(length = I_FOLLOW) {
+    cUntil = Math.max(cUntil, performance.now() + length);
+    if (!cRaf) { cLast = performance.now(); cRaf = requestAnimationFrame(caretFrame); }
+  }
+  document.addEventListener('selectionchange', () => { if (ed || cCur) kickCaret(); });
+  // a letter just typed settles in where it lands; pastes, deletions and undo do not
+  let freshT = 0;
+  function settleIn(len) {
+    if (reduce || !len || !ed) return;
+    const sel = getSelection();
+    if (!sel.rangeCount || !sel.isCollapsed) return;
+    const node = sel.anchorNode, off = sel.anchorOffset;
+    if (node.nodeType !== 3 || off < len) return;
+    const r = document.createRange(); r.setStart(node, off - len); r.setEnd(node, off);
+    const sp = el('span', 'fresh');
+    try { r.surroundContents(sp); } catch { return; }
+    const back = document.createRange(); back.setStart(sp.firstChild, sp.firstChild.data.length); back.collapse(true);
+    sel.removeAllRanges(); sel.addRange(back);
+    const blk = ed.el;
+    clearTimeout(freshT); freshT = setTimeout(() => unwrapFresh(blk), I_FRESH + 40);
+  }
+  // once nothing is settling, the letters are plain text again and the caret stays where it was
+  function unwrapFresh(blk) {
+    const list = [...blk.querySelectorAll('span.fresh')];
+    if (!list.length) return;
+    const pos = caretOffset(blk);
+    list.forEach((s) => s.replaceWith(...s.childNodes));
+    blk.normalize();
+    if (pos != null && document.activeElement === blk) restoreCaret(blk, pos);
+  }
+
+  // a touch anywhere but the words being changed, their undo or the larger slide ends the change
+  phone.addEventListener('pointerdown', (e) => {
+    if (!ed || e.target.closest('.dock, .zoomv') || ed.el.contains(e.target)) return;
+    swallow = performance.now(); endEdit();
+  }, true);
+
+  // ---- cards grow down out of the name, or out of the card before them, and shrink back into it ----
+  let sheetOn = null, fading = [];
+  function grow(sh, fromH) {
+    const prev = sheetOn; sheetOn = sh;
+    sh.classList.add('on'); phone.classList.add('grown-top');
+    if (prev && prev !== sh) prev.classList.remove('on');
+    if (still()) return;
+    const to = sh.offsetHeight;
+    sh.animate([{ height: fromH + 'px', borderRadius: '14px' }, { height: to + 'px', borderRadius: '14px' }], { duration: 420, easing: EASE });
+    [...sh.children].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 80, easing: EASE, fill: 'backwards' }));
+  }
+  function shrink(then) {
+    const sh = sheetOn; sheetOn = null;
+    if (!sh) { if (then) then(); return; }
+    // a name being typed is kept as the card closes
+    if (sh.contains(document.activeElement)) document.activeElement.blur();
+    let ended2 = false;
+    const done = () => {
+      if (ended2) return; ended2 = true;
+      fading.forEach((a) => a.cancel()); fading = [];
+      sh.classList.remove('on');
+      phone.classList.add('swapping'); phone.classList.remove('grown-top'); void top.offsetWidth; phone.classList.remove('swapping');
+      if (!reduce) top.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: EASE });
+      if (then) then();
+    };
+    if (reduce) { done(); return; }
+    fading = [...sh.children].map((c) => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }));
+    sh.animate([{ height: sh.offsetHeight + 'px', borderRadius: '14px' }, { height: '44px', borderRadius: '16px' }], { duration: 420, easing: EASE }).onfinish = done;
+    // finish on a timer too, if the page is not painting and the end never arrives
+    setTimeout(done, 480);
+  }
+  function closeAll(then) { shrink(then); }
+  phone.addEventListener('pointerdown', (e) => {
+    if (!sheetOn || sheetOn.contains(e.target)) return;
+    playTik(); swallow = performance.now(); askThen = null; closeAll(); e.preventDefault(); e.stopPropagation();
+  }, true);
+  phone.addEventListener('click', (e) => { if (e.target.closest('button')) playTik(); });
+
+  // ---- held upright, or on its side: the slide you were on stays the one in front of you ----
+  function setLand(v) {
+    if (v === land) return;
+    endEdit(true);
+    const c = land ? cur : listCur();
+    land = v; phone.classList.toggle('land', v);
+    if (!N) return;
+    if (mode === 'find') phone.classList.toggle('typing', !v);
+    if (v) { goReel(c, true); setAway(away()); } else toSlide(c, false);
+    if (mode === 'find' && hits.length) paintHits();
+    if (mode === 'thumbs') ths.forEach((t, i) => t.classList.toggle('now', i === cur));
+  }
+
+  // the system's back closes what is open first: a card, a change of words, the show, the grid, finding; then asks to save
+  DotAny.setBack(() => {
+    if (sheetOn) { askThen = null; closeAll(); return true; }
+    if (ed) { endEdit(); return true; }
+    if (showing) { endShow(); return true; }
+    if (mode === 'thumbs') { leaveThumbs(cur); return true; }
+    if (mode === 'find') { endFind(); return true; }
+    if (CAN_EDIT && dirty()) { askSave(goBack); return true; }
+    return false;
+  });
+
+  // the page resized: turned, or the keyboard came up or went down. The keyboard going down ends a change of words
+  let lastH = innerHeight;
+  phone.resized = () => {
+    const h = innerHeight, grew = h > lastH + 100;
+    lastH = h;
+    setLand(landNow());
+    if (!ed) return;
+    if (grew) { endEdit(); return; }
+    if (ed.kind === 'tx') { placeFrame(); centerTx(); }
+    else { const b = caretBox(); if (b) showEdit(b); }
+  };
+
+  phone.start = () => {
+    nameEl.textContent = name;
+    setLand(landNow());
+    if (land) goReel(0, true);
+    setMode('doc'); syncPno(); showPno();
+    setTimeout(() => phone.classList.remove('still'), 60);
+  };
+  return phone;
+}
+
+const phone = makePhone();
+document.getElementById('frames').appendChild(phone);
+phone.start();
+addEventListener('resize', () => phone.resized());
+if (screen.orientation) screen.orientation.addEventListener('change', () => phone.resized());
+</script>
+</body>
+</html>
