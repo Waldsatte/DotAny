@@ -1857,7 +1857,15 @@ function makePhone() {
       if (!me) { me = itemOf({ path: f.path, name: f.name }); items.unshift(me); }
       openBatch(items, me);
     }
-    setTimeout(() => phone.classList.remove('still'), 60);
+    // the picture in front is shown read and decoded, never as an empty page it then pops into (two seconds at most)
+    const t0 = performance.now();
+    const ready = () => {
+      const it = batch[at], img = slides[at] && slides[at].querySelector('img');
+      if (performance.now() - t0 > 2000 || !it || it.ok === false) return Promise.resolve();
+      if (!it.ok || !img) return new Promise((ok) => setTimeout(ok, 30)).then(ready);
+      return img.decode().catch(() => {});
+    };
+    ready().then(() => setTimeout(() => phone.classList.remove('still'), 60));
   };
   return phone;
 }

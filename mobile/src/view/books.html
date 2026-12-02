@@ -178,6 +178,9 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
    While finding, the field takes it; it steps away while you read and comes back with a tap in the middle */
 .top { position: absolute; z-index: 10; left: calc(var(--safe-x) + 8px); right: calc(var(--safe-x) + 8px); top: calc(var(--safe-t) + 2px); height: 44px; display: grid; opacity: 0; pointer-events: none; transform: translateY(-8px); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
 .chrome .top, .finding .top, .is-refuse .top { opacity: 1; pointer-events: auto; transform: none; }
+/* while the book is read: back and its name, over nothing of the book yet */
+.still .top { opacity: 1; pointer-events: auto; transform: none; }
+.still .leaf { visibility: hidden; }
 .tlay { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
 .tlay.on { opacity: 1; pointer-events: auto; }
 .tlay .gap { flex: 1; }
@@ -1779,6 +1782,8 @@ function makePhone(land0) {
       layout();
     }, 120);
   });
+  // while the book is read, the top holds back and the file's name only
+  TL.view.classList.add('on'); nameEl.textContent = titleOf(); listenB.classList.add('gone'); markB.classList.add('gone');
   return phone;
 }
 

@@ -1581,14 +1581,19 @@ function makePhone() {
     setLand(landNow());
     if (land) goReel(0, true);
     setMode('doc'); syncPno(); showPno();
-    setTimeout(() => phone.classList.remove('still'), 60);
+    // the slides are shown once their pictures are decoded, never as blank white pages (a second and a half at most)
+    const pics = [...phone.querySelectorAll('img')].slice(0, 24).map((i) => i.decode().catch(() => {}));
+    Promise.race([Promise.all(pics), new Promise((ok) => setTimeout(ok, 1500))])
+      .then(() => setTimeout(() => phone.classList.remove('still'), 60));
   };
   return phone;
 }
 
 const phone = makePhone();
 document.getElementById('frames').appendChild(phone);
-phone.start();
+// laid out first, so the type the slides use is asked for; they are shown once it is here
+void phone.offsetHeight;
+document.fonts.ready.then(() => phone.start(), () => phone.start());
 addEventListener('resize', () => phone.resized());
 if (screen.orientation) screen.orientation.addEventListener('change', () => phone.resized());
 </script>

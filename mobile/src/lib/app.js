@@ -161,33 +161,42 @@
     if (e) { e.time = Date.now(); saveRecent([e, ...list.filter((x) => x !== e)]); }
   }
 
-  // ---- from page to page. Leaving does nothing: the old page stays on screen until the new one draws its first frame.
-  //      Each page is its own document: what shows between them is the page colour, set on <html> here and on the web
-  //      view itself, never the engine's white. The chosen appearance is set at the top of this file, before anything
-  //      is drawn, and nothing eases its colours while a page first appears: only a later change of appearance does.
-  //      This works the same in every web view (WebKit on iOS 17 has no transitions between documents).
+  // ---- from page to page. Each page is its own document: what shows between them is the page colour, set on <html>
+  //      here and on the web view itself, never the engine's white. The chosen appearance is set at the top of this
+  //      file, before anything is drawn, and nothing eases its colours while a page first appears: only a later change
+  //      of appearance does. This works the same in every web view (WebKit on iOS 17 has no transitions between
+  //      documents), and the engine keeps the old page on screen until the new one has something to show.
+  //
+  //      Opening a file answers the tap at once: the screen fades to the page colour and a small blank page comes up
+  //      and starts writing itself, line by line, on the page that was tapped. The file's page puts the same cover in
+  //      place before its own markup, so it is in that page's first frame, and carries the writing on from where it was
+  //      (the moment of the tap is passed along). The writing is CSS animation of transform and opacity only, which
+  //      the compositor runs even while the page is busy reading and laying out the file. The top bar shows through
+  //      once the page has filled it; when the page is ready, the small page grows into it and fades over --t-3 while
+  //      the content fades in behind it, --t-1 later. The small page is seen for at least --t-2 + --t-1 from the tap,
+  //      so it never flickers.
   //
   //      Every page builds its frame first and fills it once the file is read, marking its .phone `still` until then.
-  //      A file's page shows its top bar from its first frame, so going back is always in reach, and covers the rest
-  //      with a small blank page that writes itself line by line while the file is read. The cover is put in place
-  //      here, before the page's own markup, so it is in that first frame. Its writing is CSS animation of transform
-  //      and opacity only, which the compositor runs even while the page is busy reading and laying out the file.
-  //      When the page is ready, the small page grows into it and fades over --t-3 while the content fades in behind
-  //      it, --t-1 later. The small page is seen for at least --t-2 + --t-1 so it never flickers. Other pages (the list) stay hidden until drawn, then fade in over --t-2.
-  //      With reduced motion nothing moves: pages simply appear once drawn ----
-  const WAY = 'dotany.way';
+  //      Other pages (the list) stay hidden until drawn and then are simply there; until then the engine keeps the
+  //      page before them on screen. With reduced motion nothing moves: pages simply appear once drawn ----
+  const WAY = 'dotany.way', WAY_AT = 'dotany.way.at';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let way = null;
-  try { way = sessionStorage.getItem(WAY); sessionStorage.removeItem(WAY); } catch { /* no storage: no motion */ }
+  let way = null, tapped = -1;
+  try {
+    way = sessionStorage.getItem(WAY); tapped = Date.now() - Number(sessionStorage.getItem(WAY_AT) || 0);
+    sessionStorage.removeItem(WAY); sessionStorage.removeItem(WAY_AT);
+  } catch { /* no storage: no motion */ }
   const html = document.documentElement;
   if (still || (way !== 'open' && way !== 'back')) way = null;
+  // how long ago the file was tapped, when this page carries on what that page began
+  const ago = way === 'open' && tapped >= 0 && tapped < 5000 ? tapped : 0;
   const filePage = !still && /\/view\/[^/]+\.html$/.test(location.pathname);
   // a page that is not a file's page is hidden until it has something worth showing
   if (!filePage) html.classList.add('way-wait');
 
   // the small page: 148 × 194, 22 px in from the top and 18 from the sides; a title stroke and eight lines, each
   // written in 260 ms, then a 520 ms pause and a 240 ms clearing before it starts again
-  const W = 148, H = 194, LINE = 260, HOLD = 520, CLEAR = 240;
+  const W = 148, H = 194, LINE = 260, HOLD = 520, CLEAR = 240, BAR = 48, LIFT = 560;
   const widths = [66, 100, 93, 100, 86, 97, 70, 100, 42];
   const CYCLE = widths.length * LINE + HOLD + CLEAR;
   const pc = (ms) => (ms / CYCLE * 100).toFixed(3) + '%';
@@ -208,61 +217,80 @@
   keys += `@keyframes way-caret-on { 0%, ${pc(end + 260)} { opacity: 1; } ${pc(end + 261)}, 100% { opacity: 0; } }\n`;
   const lift = 24; // the small page sits a little above the middle of the space it covers
 
+  // every part of the cover starts with the tap: --way-ago moves its animations on by the time since then
   const wayCss = document.createElement('style');
   wayCss.textContent = `
 html { background: var(--bg); }
 html:not(.way-settled) body { transition: none !important; }
 .way-wait body { opacity: 0; }
-.way-in body { animation: way-fade var(--t-2) var(--e-out) both; }
-@keyframes way-fade { from { opacity: 0; } }
-.way-load { position: fixed; z-index: 2147483000; top: 48px; bottom: 0; left: 50%; width: min(100%, 430px); transform: translateX(-50%); pointer-events: none; }
+.way-load, .way-cap { position: fixed; z-index: 2147483000; left: 50%; width: min(100%, 430px); transform: translateX(-50%); pointer-events: none; }
+.way-load { top: ${BAR}px; bottom: 0; }
+.way-cap { top: 0; height: ${BAR}px; background: var(--bg); }
 .way-load > * { position: absolute; }
 .way-bg { inset: 0; background: var(--bg); }
+.way-cap, .way-bg { animation: way-cover var(--t-1) var(--e-out) both; animation-delay: var(--way-ago); }
+@keyframes way-cover { from { opacity: 0; } }
+/* on a file's page the top band lifts by itself, run by the compositor, even if the page is still busy then */
+.way-cap.way-lifts { animation: way-cover var(--t-1) var(--e-out) both, way-lift var(--t-1) var(--e-out) ${LIFT}ms forwards; animation-delay: var(--way-ago), ${LIFT}ms; }
+@keyframes way-lift { to { opacity: 0; } }
 .way-pg { left: calc(50% - ${W / 2}px); top: calc(50% - ${H / 2 + lift}px); width: ${W}px; height: ${H}px; }
 .way-sh, .way-ln { position: absolute; inset: 0; border-radius: 12px; }
-.way-sh { background: var(--tool); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 18px 36px -18px color-mix(in srgb, #000 40%, transparent); }
+.way-sh { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 18px 36px -18px color-mix(in srgb, #000 40%, transparent); }
+.way-sh svg { display: block; fill: var(--tool); }
 .way-ln i { position: absolute; left: 18px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--text) 26%, var(--bg));
-  transform-origin: 0 50%; transform: scaleX(0); animation: none ${CYCLE}ms linear infinite; }
+  transform-origin: 0 50%; transform: scaleX(0); animation: none ${CYCLE}ms linear infinite; animation-delay: var(--way-ago); }
 .way-ln i:first-child { height: 10px; border-radius: 5px; background: var(--text); }
 .way-ln u { position: absolute; left: 0; top: 0; width: 2px; height: 13px; margin: -6.5px 0 0 -1px; border-radius: 1px; background: var(--accent);
-  animation: way-caret ${CYCLE}ms linear infinite, way-caret-on ${CYCLE}ms linear infinite; }
-.way-load:not(.way-done) .way-pg { animation: way-sheet var(--t-1) var(--e-out) both; }
+  animation: way-caret ${CYCLE}ms linear infinite, way-caret-on ${CYCLE}ms linear infinite; animation-delay: var(--way-ago); }
+.way-load:not(.way-done) .way-pg { animation: way-sheet var(--t-1) var(--e-out) both; animation-delay: var(--way-ago); }
 @keyframes way-sheet { from { opacity: 0; transform: scale(.94); } }
 ${keys}`;
   document.head.appendChild(wayCss);
 
-  let load = null;
-  if (filePage) {
-    load = document.createElement('div');
-    load.className = 'way-load';
-    load.setAttribute('aria-hidden', 'true');
-    load.innerHTML = '<div class="way-bg"></div><div class="way-pg"><div class="way-sh"></div><div class="way-ln">'
+  // the cover: the top band, and below it the page colour with the small page on it. The sheet is drawn as a picture
+  // so the engine counts the cover as something to show and lets go of the page before it at once
+  function cover(ms, to) {
+    const top = document.createElement('div'), below = document.createElement('div');
+    top.className = 'way-cap'; below.className = 'way-load';
+    [top, below].forEach((e) => { e.setAttribute('aria-hidden', 'true'); e.style.setProperty('--way-ago', `${-Math.round(ms)}ms`); });
+    below.innerHTML = `<div class="way-bg"></div><div class="way-pg"><div class="way-sh"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" rx="12"/></svg></div><div class="way-ln">`
       + widths.map((w, i) => `<i style="top:${i === 0 ? 22 : 48 + (i - 1) * 15}px;width:${(W - 36) * w / 100}px;animation-name:way-l${i}"></i>`).join('')
       + '<u></u></div></div>';
-    // in front of everything the page will add; <body> does not exist yet, so it goes on <html>
-    html.appendChild(load);
+    to.append(top, below);
+    return [top, below];
   }
+  // a file's page: in front of everything the page will add; <body> does not exist yet, so it goes on <html>
+  let cap = null, load = null;
+  if (filePage) { [cap, load] = cover(ago, html); cap.classList.add('way-lifts'); }
   // once the page has been drawn, its colours may ease again (the appearance switch in settings)
   const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => html.classList.add('way-settled')));
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', settle, { once: true }); else settle();
 
   {
-    let since = 0, done = false;
-    if (load) requestAnimationFrame((t) => { since = t; });
-    // the page is ready: the small page opens out into it, or the page simply comes in
+    let done = false;
+    const since = performance.now() - ago;
+    const ease = 'cubic-bezier(.2,.7,.2,1)', T1 = 140, T3 = 420;
+    const o = { easing: ease, fill: 'forwards' };
+    // the top bar shows through once the page has put its name in it. Pages fill it when their type is ready, which
+    // is when this is asked to run too (it is asked first, so it waits two frames for the page's own part). A page
+    // that also loads a book's own typefaces, or is busy reading the file then, is not kept waiting: the band lifts
+    // by itself LIFT ms after the page starts
+    let shown = false;
+    const showTop = () => {
+      if (shown || !cap) return;
+      shown = true;
+      const from = Number(getComputedStyle(cap).opacity);
+      cap.getAnimations().forEach((a) => a.cancel());
+      cap.animate([{ opacity: from }, { opacity: 0 }], { ...o, duration: T1 * from }).finished.then(() => cap.remove(), () => cap.remove());
+    };
+    if (cap) document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(showTop)));
+    // the page is ready: the small page opens out into it, or the page is simply there
     const finish = () => {
       if (done) return;
       done = true;
-      if (!load) {
-        requestAnimationFrame(() => {
-          html.classList.remove('way-wait');
-          if (way) html.classList.add('way-in');
-        });
-        return;
-      }
-      const go = () => {
-        const ease = 'cubic-bezier(.2,.7,.2,1)', T1 = 140, T3 = 420;
-        const o = { easing: ease, fill: 'forwards' };
+      if (!load) { requestAnimationFrame(() => html.classList.remove('way-wait')); return; }
+      const grow = () => {
+        showTop();
         load.classList.add('way-done');
         const [bg, pg] = load.children;
         // it grows from where it sits to the middle of the page, as big as the page's text
@@ -270,13 +298,18 @@ ${keys}`;
         bg.animate([{ opacity: 1 }, { opacity: 0 }], { ...o, duration: T3, delay: T1 })
           .finished.then(() => load.remove(), () => load.remove());
       };
-      // seen for at least --t-2 + --t-1 from its first frame
-      const wait = since ? Math.max(0, since + 380 - performance.now()) : 380;
-      setTimeout(() => requestAnimationFrame(go), wait);
+      // seen for at least --t-2 + --t-1 from the tap
+      setTimeout(() => requestAnimationFrame(grow), Math.max(0, since + 380 - performance.now()));
     };
     const watch = () => {
       const phone = document.querySelector('.phone');
-      if (!phone || !phone.classList.contains('still')) { finish(); return; }
+      // a page that reads its file before it builds its frame has none yet when its markup is in: wait for it
+      if (!phone) {
+        const look = new MutationObserver(() => { if (document.querySelector('.phone')) { look.disconnect(); watch(); } });
+        look.observe(document.documentElement, { childList: true, subtree: true });
+        return;
+      }
+      if (!phone.classList.contains('still')) { finish(); return; }
       const seen = new MutationObserver(() => { if (!phone.classList.contains('still')) { seen.disconnect(); finish(); } });
       seen.observe(phone, { attributes: true, attributeFilter: ['class'] });
     };
@@ -284,21 +317,23 @@ ${keys}`;
     // a page that takes long comes in as it is after a second and a half (this also covers the app being in the
     // background, when frames don't come); a file's page keeps writing until the file is read, up to fifteen seconds
     setTimeout(() => { if (!load && !done) { done = true; html.classList.remove('way-wait'); } }, 1500);
+    setTimeout(showTop, LIFT + T1);
     setTimeout(finish, 15000);
   }
-  addEventListener('animationend', (e) => {
-    if (e.target === document.body && e.animationName === 'way-fade') html.classList.remove('way-in');
-  });
 
-  let leaving = false;
+  let leaving = false, left = [];
   function go(url, w) {
     if (leaving) return;
     leaving = true;
     try { sessionStorage.setItem(WAY, w); } catch { /* the next page simply appears */ }
-    location.href = url;
+    if (w !== 'open' || still || !document.body) { location.href = url; return; }
+    // the tap is answered here, at once; the file's page carries the small page on once it is drawn
+    try { sessionStorage.setItem(WAY_AT, String(Date.now())); } catch { /* the next page starts the writing again */ }
+    left = cover(0, document.body);
+    requestAnimationFrame(() => setTimeout(() => { location.href = url; }, 0));
   }
-  // a page shown again from the engine's back-forward cache can be left again
-  addEventListener('pageshow', (e) => { if (e.persisted) leaving = false; });
+  // a page shown again from the engine's back-forward cache can be left again, and is shown without the cover
+  addEventListener('pageshow', (e) => { if (e.persisted) { leaving = false; left.forEach((x) => x.remove()); left = []; } });
 
   // opens a file in the page of its kind
   function open(path, name, extra = {}) {

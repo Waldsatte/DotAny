@@ -803,6 +803,7 @@ function makePhone() {
     if (!near.has(g) && !kept.has(g)) { cv.width = cv.height = 0; return; }
     if (g.cv) { g.cv.replaceWith(cv); g.cv.width = g.cv.height = 0; } else g.inn.prepend(cv);
     g.cv = cv; g.cvScale = want; g.cvDark = night;
+    drawn();
   }
   // one page, as the file draws it, at a scale. Form fields are left off when this page shows them as its own fields
   async function draw(g, scale, annotationMode, onTask) {
@@ -2026,10 +2027,18 @@ function makePhone() {
     loadToc();
   }
 
+  // the page in view, once it has been drawn: the page is shown with its words in place, never as blank paper
+  let drawn = () => {};
+  const inView = () => new Promise((ok) => {
+    const g = PG[pageNow()];
+    if (!g || g.cv) { ok(); return; }
+    const t = setTimeout(ok, 4000);
+    drawn = () => { if (g.cv) { clearTimeout(t); drawn = () => {}; ok(); } };
+  });
   phone.start = () => {
     nameEl.textContent = name;
     dock.style.visibility = 'hidden';
-    open().finally(() => setTimeout(() => { phone.classList.remove('still'); }, 60));
+    open().then(inView).finally(() => setTimeout(() => { phone.classList.remove('still'); }, 60));
   };
   return phone;
 }
