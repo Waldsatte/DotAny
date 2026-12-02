@@ -1,0 +1,10 @@
+[package]
+name = "dotany-base-lite"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The part of dotany-base (shared/rust) that the PDF writer needs, without the desktop's windows and dialogs"
+
+[lib]
+name = "dotany_base"
+path = "src/lib.rs"

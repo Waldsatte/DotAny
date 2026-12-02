@@ -99,6 +99,8 @@ jobs:
         if: steps.secrets.outputs.set == 'true'
         run: |
           cargo tauri ios init --ci
+          # the app icon from the full-bleed square: iOS draws its own corners and refuses a transparent icon
+          cargo tauri icon src-tauri/icons/square.png
           info=$(ls src-tauri/gen/apple/*_iOS/Info.plist | head -n 1)
           python3 - "$info" src-tauri/Info.ios.plist <<'PY'
           import plistlib, sys

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>DotAny · PDF</title>
+<script src="../lib/app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
@@ -337,7 +338,6 @@ mark.hl { color: inherit; background: color-mix(in srgb, var(--c) 28%, transpare
 :is(.top, .vtop) { right: 7px; }
 .top.pg-top { left: 7px; } /* this bar leads with a 20 button, not the 22 back arrow, so it moves out one pixel too */
 </style>
-<script src="../lib/app.js"></script>
 </head>
 <body class="live">
 <section class="frames" id="frames"></section>
@@ -529,10 +529,11 @@ return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfa
 })();
 </script>
 <script type="module">
-// LIMIT: Nothing is written into the PDF: highlights, pen lines, signatures, added words, form entries and turned pages stay on the screen only while the file is open, and the question before leaving offers 不保存 and 取消, not 保存.
+// LIMIT: Highlights, pen lines, signatures, added words, form entries and turned pages are written into the file (the PDF tool's own writer, appended after the original bytes) a moment after each change, when editing is done and on leaving. Opened again, they are part of the file's pages: they show, but can't be picked, moved or taken away here.
+// LIMIT: A PDF the writer can't read again keeps its marks on the screen only: a line says so, and leaving asks the question without 保存.
 // LIMIT: Changing the file's own words and blacking out (true redaction) need the PDF rewritten, so those two tools are not in the editing bar.
 // LIMIT: Form fields come from the PDF's AcroForm (text, check boxes, radio buttons, choices as plain text, signature fields) and are filled on the screen only; XFA forms show only what the PDF itself draws.
-// LIMIT: Save as PDF is a copy of the file as it is on disk; Save as picture is the current page as the file draws it (turned if it was turned here). Neither carries the marks made on the screen.
+// LIMIT: Save as PDF is a copy of the file with the marks written in; Save as picture is the current page as the file drew it when it was opened (turned if it was turned here), without the marks.
 // LIMIT: A PDF that needs a password to open is not opened, because this page has no password card: it says 暂不支持该文件格式。
 // LIMIT: Links inside the PDF (to a page or a web address) are not followed; the contents card is the way through the file's own outline, and it is left out when the file has none.
 // LIMIT: Dark pages are the page's picture with light and dark swapped toward the family's night colours; pictures in the file are found from the page's drawing and keep their colours, but a picture drawn as shapes dims with the page.
@@ -899,8 +900,9 @@ function makePhone() {
       if (w < 2 || h < 2) continue;
       const label = a.alternativeText || a.fieldName || '';
       if (a.fieldType === 'Tx' || a.fieldType === 'Ch') {
-        f = el('span', 'fld'); f.dataset.name = label;
+        f = el('span', 'fld'); f.dataset.name = label; f.dataset.field = a.fieldName || '';
         f.textContent = Array.isArray(a.fieldValue) ? a.fieldValue.join(', ') : (a.fieldValue || '');
+        f.dataset.v0 = f.textContent;
         // the words fit the file's own field: a low field takes smaller letters
         if (h < 16) f.style.fontSize = (h * .75).toFixed(2) + 'px';
       } else if (a.fieldType === 'Btn' && (a.checkBox || a.radioButton)) {
@@ -908,6 +910,8 @@ function makePhone() {
         f.setAttribute('role', a.radioButton ? 'radio' : 'checkbox'); f.setAttribute('aria-label', label);
         const on = a.checkBox ? a.fieldValue != null && a.fieldValue !== 'Off' && a.fieldValue === a.exportValue : a.fieldValue != null && a.fieldValue === a.buttonValue;
         f.setAttribute('aria-checked', String(!!on));
+        f.dataset.field = a.fieldName || ''; f.dataset.on0 = String(!!on);
+        if (a.radioButton) f.dataset.ev = a.buttonValue || '';
         if (a.radioButton) f.dataset.group = a.fieldName || '';
         const s = Math.min(w, h); x += (w - s) / 2; y += (h - s) / 2; w = h = s;
       } else if (a.fieldType === 'Sig') {
@@ -959,6 +963,7 @@ function makePhone() {
 
   // ---- what the screen is doing: reading, editing, filling in, finding, every page ----
   function setMode(m) {
+    if (m === 'doc' && mode === 'mark') changed(0);
     mode = m;
     const lay = m === 'mark' ? 'mark' : m === 'fill' ? 'fill' : m === 'find' ? 'find' : m === 'doc' ? 'read' : null;
     // the pill changes where it stands: its width follows what is in it, and moves there instead of jumping
@@ -1121,12 +1126,14 @@ function makePhone() {
   });
   inkfall(fsIn);
   fchip.addEventListener('click', () => { if (mode === 'fill') endFill(); unpick(); clearText(); fillFile(); grow(fs, 44); });
-  // back: what is on the screen and not in the file is asked about first; then to the recent list, remembering the page
+  // back: what is on the screen and not yet in the file is written first; only when it can't be is it asked about. Then
+  // to the recent list, remembering the page
   const leave = () => { savePage(); D.back(); };
   const dirty = () => !!doc && snapStr() !== savedSnap;
+  const saveAndLeave = async () => { if (await save()) leave(); else askSave(leave); };
   backB.addEventListener('click', () => {
     unpick(); clearText(); if (mode === 'fill') endFill();
-    closeAll(() => { if (dirty()) askSave(leave); else leave(); });
+    closeAll(() => { saveAndLeave(); });
   });
 
   // ---- go to a page: the number field, in a card grown down out of the row over every page ----
@@ -1167,7 +1174,7 @@ function makePhone() {
     dlgIn.blur(); closeAll();
     try {
       if (fmt === 1) await D.writeBytes(await pagePng(g), path);
-      else if (path !== D.file.path) await D.writeBytes(await D.readBytes(), path);
+      else { await save(); if (path !== D.file.path) await D.writeBytes(await D.readBytes(), path); }
     } catch { return; }
     if (how === 'share') D.share(path); else await D.saveTo(path, out);
   }
@@ -1325,6 +1332,7 @@ function makePhone() {
     field = field || empty.find(onScreen) || empty[0];
     keep();
     const b = inkBox(mySig), s = el('div', 'sig', sigSvg(mySig) + '<i class="sig-k"></i>');
+    s.dataset.strokes = JSON.stringify(mySig.strokes);
     let g, x, y, w, h;
     if (field) {
       g = pageOf(field); const r = boxIn(field, g);
@@ -1365,7 +1373,7 @@ function makePhone() {
     else { st.left = Math.max(0, Math.min(drag.g.w - drag.w, drag.l + dx)) + 'px'; st.top = Math.max(0, Math.min(drag.g.h - drag.h, drag.t + dy)) + 'px'; }
   });
   // a box of words let go where it was is a tap on it: its words open to be written
-  const endDrag = () => { if (!drag) return; const d = drag; drag = null; if (!d.s.classList.contains('tbox')) pickSig(d.s); else if (d.moved) pickBox(d.s); else { unpick(); startFill(d.s); } };
+  const endDrag = () => { if (!drag) return; const d = drag; drag = null; if (d.moved) changed(); if (!d.s.classList.contains('tbox')) pickSig(d.s); else if (d.moved) pickBox(d.s); else { unpick(); startFill(d.s); } };
   pagesEl.addEventListener('pointerup', endDrag);
   pagesEl.addEventListener('pointercancel', endDrag);
 
@@ -1399,6 +1407,7 @@ function makePhone() {
     fillAt.classList.remove('on');
     if (fillAt.classList.contains('tbox') && !fillAt.textContent.trim()) fillAt.remove();
     fillAt = null;
+    changed();
   }
   function endFill() {
     letGo();
@@ -1423,7 +1432,8 @@ function makePhone() {
   [dock, top].forEach((n) => n.addEventListener('pointerdown', (e) => { if ((mode === 'fill' || mode === 'find') && e.target.closest('button')) e.preventDefault(); }));
 
   // ---- changes: highlights, lines drawn, words added, signatures, a form's words, a ticked box, a turned page. Undo steps back through them.
-  // None of them is written into the file, so leaving with any asks first: the desktop's question, without Save, on a card out of the pill ----
+  // Each is written into the file a moment later (below). Only when the file can't be written does leaving ask first: the
+  // desktop's question, without Save, on a card out of the pill ----
   let savedSnap = '', askThen = null;
   const askS = el('div', 'sheet'); askS.setAttribute('role', 'alertdialog');
   askS.innerHTML = `<p class="ask-title"><span>是否保存对「</span><span class="ask-name"></span><span>」的更改？</span></p><div class="ask-row"></div>`;
@@ -1456,7 +1466,7 @@ function makePhone() {
     };
   }
   const snapStr = () => JSON.stringify(snapshot());
-  function keep() { history.push(snapshot()); if (history.length > 100) history.shift(); }
+  function keep() { history.push(snapshot()); if (history.length > 100) history.shift(); changed(); }
   function restore(s) {
     PG.forEach((g, i) => {
       if (g.mk0 != null || s.mk[i] != null) g.mk.innerHTML = s.mk[i] != null ? s.mk[i] : (g.mk0 || '');
@@ -1474,7 +1484,75 @@ function makePhone() {
     if (!last) return;
     unpick(); clearText(); fillAt = null;
     restore(last);
+    changed();
   });
+
+  // ---- writing into the file: everything on the pages, as the PDF tool's plan (its writer is compiled into the app);
+  // a moment after each change, when editing is done and on leaving, as Text writes ----
+  const SESSION = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  const SAVE_FAIL = { damaged: '无法解析该文档的底层结构，未能保存修改。当前编辑仍完整保留在此窗口中。', other: '缺少写入权限，未能保存。当前编辑仍完整保留在此窗口中。' };
+  // the day colours of the inks (the top of this page): the file's paper is white whatever the screen shows
+  const PAPER = { red: '#B3261E', blue: '#1F4FA8', green: '#2C6E49', gray: '#75716B' }, INK_HEX = '#151413';
+  const inkName = (n) => { const m = /--c-(\w+)/.exec(n.getAttribute('style') || ''); return (m && m[1]) || n.dataset.c; };
+  function writtenMarks(g) {
+    const out = [];
+    if (g.tl) {
+      const by = new Map();
+      g.tl.querySelectorAll('mark.hl').forEach((m) => {
+        const c = m.dataset.c || 'green', k = m.dataset.g + ' ' + c;
+        if (!by.has(k)) by.set(k, { t: 'hl', color: PAPER[c] || PAPER.green, rects: [] });
+        by.get(k).rects.push(...(m.dataset.r ? JSON.parse(m.dataset.r) : rectsOn(g, m)));
+      });
+      by.forEach((m) => { if (m.rects.length) out.push(m); });
+    }
+    g.mk.querySelectorAll('.ink-l g[data-pts]').forEach((grp) => {
+      const pts = grp.dataset.pts.split(' ').map(Number);
+      if (pts.length >= 4) out.push({ t: 'brush', color: PAPER[inkName(grp)] || PAPER.red, size: 2, pts });
+    });
+    g.mk.querySelectorAll('.sig[data-strokes]').forEach((sg) => {
+      const strokes = JSON.parse(sg.dataset.strokes), b = inkBox({ strokes }), st = sg.style;
+      out.push({ t: 'sign', x: parseFloat(st.left), y: parseFloat(st.top), w: parseFloat(st.width), h: parseFloat(st.height), sw: b.w, sh: b.h, strokes: strokes.map((a) => a.map((v, i) => (i % 2 ? v - b.y : v - b.x))) });
+    });
+    // added words: the writer centres a line on y + 0.6 of its size, as the box centres it in its line
+    g.mk.querySelectorAll('.tbox').forEach((b) => {
+      const words = b.textContent;
+      if (!words.trim()) return;
+      const cs = getComputedStyle(b), size = parseFloat(cs.fontSize), lh = parseFloat(cs.lineHeight) || size * 1.5;
+      out.push({ t: 'text', x: parseFloat(b.style.left) + parseFloat(cs.paddingLeft), y: parseFloat(b.style.top) + parseFloat(cs.paddingTop) + lh / 2 - size * .6, words, size, bold: false, color: INK_HEX });
+    });
+    return out;
+  }
+  // only the fields that changed: text as text, a check box as on or off, a radio group as the export value chosen
+  function writtenFields() {
+    const out = [], radios = new Map();
+    pagesEl.querySelectorAll('.fld[data-field]').forEach((f) => { if (f.dataset.field && f.textContent !== f.dataset.v0) out.push({ src: 0, name: f.dataset.field, value: f.textContent }); });
+    pagesEl.querySelectorAll('.fld-c[data-field]').forEach((f) => {
+      if (!f.dataset.field) return;
+      const on = f.getAttribute('aria-checked') === 'true';
+      if (f.getAttribute('role') !== 'radio') { if (String(on) !== f.dataset.on0) out.push({ src: 0, name: f.dataset.field, value: on }); return; }
+      const r = radios.get(f.dataset.field) || { moved: false, value: '' };
+      if (String(on) !== f.dataset.on0) r.moved = true;
+      if (on) r.value = f.dataset.ev || '';
+      radios.set(f.dataset.field, r);
+    });
+    radios.forEach((r, n) => { if (r.moved) out.push({ src: 0, name: n, value: r.value }); });
+    return out;
+  }
+  const planOf = () => ({ pages: PG.map((g) => ({ src: 0, n: g.i + 1, w: g.w, h: g.h, vt: [...g.vp.transform], rot: g.rot, marks: writtenMarks(g) })), fields: writtenFields() });
+  let saveT = 0, saving = null;
+  function changed(after = 800) { clearTimeout(saveT); saveT = setTimeout(() => { save(); }, after); }
+  // true once the file holds what is on the screen; false, with a line, when it can't be written
+  async function save() {
+    clearTimeout(saveT);
+    while (saving) await saving;
+    if (!dirty()) return true;
+    const snap = snapStr();
+    saving = D.writePdf(planOf(), SESSION).then(() => { savedSnap = snap; return true; }, (e) => { toast(SAVE_FAIL[String(e) === 'damaged' ? 'damaged' : 'other']); return false; });
+    const ok = await saving; saving = null;
+    return ok;
+  }
+  addEventListener('pagehide', () => { save(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
   // ---- the family's bar over what is picked: words, a highlight, a line drawn, a signature, a box of words, a page ----
   const selBar = el('div', 'sel-bar'); selBar.setAttribute('role', 'toolbar');
@@ -1537,7 +1615,19 @@ function makePhone() {
       const m = el('mark', 'hl'); m.dataset.g = gid; m.dataset.c = hlColor; m.style.setProperty('--c', `var(--c-${hlColor})`);
       mid.replaceWith(m); m.appendChild(mid);
     });
+    // where each part of it is on its page, kept with it: the file is written from these, whatever is in view by then
+    marksOf(gid).forEach((m) => { const g = pageOf(m); if (g) m.dataset.r = JSON.stringify(rectsOn(g, m)); });
     if (hits.length) paintFind();
+  }
+  // an element's boxes on the screen, in its page's own units, whichever way the page is turned
+  function rectsOn(g, n) {
+    const out = [];
+    for (const r of n.getClientRects()) {
+      if (r.width < .5 || r.height < .5) continue;
+      const [ax, ay] = toPage(g, r.left, r.top), [bx, by] = toPage(g, r.right, r.bottom);
+      out.push([Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)].map((v) => Math.round(v * 100) / 100));
+    }
+    return out;
   }
   // ---- the pens: one of them at a time is on, and lit; a tap on the one that is on shows its colours, another tap puts it away ----
   let tool = null, penColor = 'red';
@@ -1576,7 +1666,11 @@ function makePhone() {
     inkLayer(g).appendChild(grp);
     return { t: 'line', g, grp, pts: [...p] };
   }
-  const drawLine = (d) => { const path = smooth(d.pts.map((v) => Math.round(v * 10) / 10)); d.grp.querySelectorAll('path').forEach((n) => n.setAttribute('d', path)); };
+  const drawLine = (d) => {
+    const pts = d.pts.map((v) => Math.round(v * 10) / 10), path = smooth(pts);
+    d.grp.querySelectorAll('path').forEach((n) => n.setAttribute('d', path));
+    d.grp.dataset.pts = pts.join(' ');
+  };
   // a line tapped, as a highlight is: its colour, or delete it
   function pickInk(grp) {
     unpick(); picked = { t: 'line', grp };
@@ -1895,7 +1989,7 @@ function makePhone() {
     if (mode === 'find') { closeFind(); return true; }
     if (mode === 'thumbs') { closeThumbs(); return true; }
     if (mode === 'mark') { setMode('doc'); return true; }
-    if (dirty()) { askSave(leave); return true; }
+    if (dirty()) { saveAndLeave(); return true; }
     savePage();
     return false;
   });

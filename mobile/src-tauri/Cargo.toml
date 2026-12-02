@@ -17,6 +17,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # the iPhone side; on Android it is registered but unused (the pages talk to MainActivity.kt there)
 tauri-plugin-dotany = { path = "../ios-bridge" }
+# Writing marks into a PDF: the PDF tool's own writer (pdf/src-tauri/src), compiled in by path (see src/lib.rs), and
+# what it is built on, at the PDF tool's versions
+lopdf = { version = "0.46", default-features = false }
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "variable-fonts"] }
+subsetter = { version = "0.2", features = ["variable-fonts"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+dotany-base-lite = { path = "../base-lite" }
 
 [profile.release]
 codegen-units = 1

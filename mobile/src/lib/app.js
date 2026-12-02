@@ -79,6 +79,15 @@
     await syncBack(path);
     touch(path);
   }
+  // a PDF's marks written into it on the app's side (src-tauri/src/pdf.rs, the PDF tool's own writer), then handed back
+  // to where the file came from. `plan` is that writer's plan; `session` names this opening of the page, so every save
+  // starts again from the file as it was opened. Rejects with "damaged" when the file can't be read as a PDF again
+  async function writePdf(plan, session, path = file && file.path) {
+    if (!inApp) return;
+    await invoke('pdf_save', { path, session, plan: JSON.stringify(plan) });
+    await syncBack(path);
+    touch(path);
+  }
 
   // ---- folders chosen to show on Recent ----
   // on iPhone the list is also kept here, so that it can be read at once as on Android
@@ -136,44 +145,56 @@
     if (e) { e.time = Date.now(); saveRecent([e, ...list.filter((x) => x !== e)]); }
   }
 
-  // ---- from page to page: the home page's push, as its settings do (motion.md: the old page fades out in 160ms, the new
-  //      comes in over 320ms). A file's page pushes in from the right; going back, it slides away to the right while Recent
-  //      fades in under it. Where the engine animates between pages itself (cross-document view transitions) it draws
-  //      this; elsewhere the old page fades out and the new one fades in. With reduced motion, nothing moves ----
+  // ---- from page to page, as the settings pages change (motion.md: the old page fades out in 160ms, the new one comes in
+  //      over 320ms from the way it is going). Opening a file, the list drifts left as it fades and the file comes in
+  //      from the right; going back, the other way round. Each page is its own document, so the old one is gone before
+  //      the new one is drawn: what shows between them is the page colour, set on <html> here and on the web view
+  //      itself, never the engine's white. The chosen appearance is set at the top of this file, before anything is
+  //      drawn, and nothing eases its colours while a page first appears: only a later change of appearance does.
+  //      This works the same in every web view (WebKit on iOS 17 has no transitions between documents). With reduced
+  //      motion, nothing moves ----
   const WAY = 'dotany.way';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const between = 'onpagereveal' in window;
   let way = null;
   try { way = sessionStorage.getItem(WAY); sessionStorage.removeItem(WAY); } catch { /* no storage: no motion */ }
-  if (way === 'open' || way === 'back') document.documentElement.classList.add('way-' + way, ...(between ? [] : ['way-enter']));
+  const html = document.documentElement;
+  if (!still && (way === 'open' || way === 'back')) html.classList.add('way-in-' + way);
   const wayCss = document.createElement('style');
   wayCss.textContent = `
-@view-transition { navigation: auto; }
-::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
-.way-open::view-transition-old(root) { animation: way-fade-out 160ms var(--e-out) both; }
-.way-open::view-transition-new(root) { animation: way-from-right 320ms var(--e-out) both; }
-.way-back::view-transition-old(root) { z-index: 1; animation: way-to-right 320ms var(--e-out) both; }
-.way-back::view-transition-new(root) { animation: way-fade-in 320ms var(--e-out) 80ms both; }
-@keyframes way-fade-out { to { opacity: 0; } }
-@keyframes way-fade-in { from { opacity: 0; } }
-@keyframes way-from-right { from { transform: translateX(100%); } }
-@keyframes way-to-right { to { transform: translateX(100%); } }
-.way-enter body { animation: way-fade-in 320ms var(--e-out) both; }
-.way-leave body { opacity: 0; transition: opacity 160ms var(--e-out); }
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
-  .way-enter body { animation: none; }
-  .way-leave body { transition: none; }
-}`;
+html { background: var(--bg); }
+html:not(.way-settled) body { transition: none !important; }
+.way-in-open body { animation: way-from-right 320ms var(--e-out) both; }
+.way-in-back body { animation: way-from-left 320ms var(--e-out) both; }
+.way-out-open body { animation: way-to-left 160ms var(--e-out) both; pointer-events: none; }
+.way-out-back body { animation: way-to-right 160ms var(--e-out) both; pointer-events: none; }
+@keyframes way-from-right { from { opacity: 0; transform: translateX(16px); } }
+@keyframes way-from-left { from { opacity: 0; transform: translateX(-16px); } }
+@keyframes way-to-left { to { opacity: 0; transform: translateX(-16px); } }
+@keyframes way-to-right { to { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) { .way-in-open body, .way-in-back body, .way-out-open body, .way-out-back body { animation: none; } }`;
   document.head.appendChild(wayCss);
+  // once the page has been drawn, its colours may ease again (the appearance switch in settings)
+  const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => html.classList.add('way-settled')));
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', settle, { once: true }); else settle();
+  addEventListener('animationend', (e) => {
+    if (e.target === document.body && /^way-from/.test(e.animationName)) html.classList.remove('way-in-open', 'way-in-back');
+  });
+  let leaving = false;
   function go(url, w) {
+    if (leaving) return;
+    leaving = true;
     try { sessionStorage.setItem(WAY, w); } catch { /* the next page simply appears */ }
-    if (between || still) { location.href = url; return; }
-    document.documentElement.classList.add('way-leave');
+    if (still) { location.href = url; return; }
+    html.classList.remove('way-in-open', 'way-in-back');
+    html.classList.add('way-out-' + w);
     setTimeout(() => { location.href = url; }, 160);
   }
-  // a page shown again from the engine's back-forward cache is shown as it was before it faded
-  addEventListener('pageshow', (e) => { if (e.persisted) document.documentElement.classList.remove('way-leave'); });
+  // a page shown again from the engine's back-forward cache comes back as it was before it left
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    leaving = false;
+    html.classList.remove('way-out-open', 'way-out-back');
+  });
 
   // opens a file in the page of its kind
   function open(path, name, extra = {}) {
@@ -263,6 +284,8 @@
     if (ios) { ask('setBars', { color: '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''), dark: (r * 299 + g * 587 + b * 114) / 1000 < 128 }); return; }
     android.setBars('#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''), (r * 299 + g * 587 + b * 114) / 1000 < 128);
   }
+  // as soon as the page exists (the web view behind it takes this colour too), and again once everything has loaded
+  addEventListener('DOMContentLoaded', bars);
   addEventListener('load', () => { bars(); setTimeout(bars, 300); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(bars, 50));
 
@@ -286,7 +309,7 @@
   };
 
   window.DotAny = {
-    inApp, ios, file, KINDS, extOf, kindOf, url, readBytes, readText, decode, writeText, writeBytes, rename, remove, exists,
+    inApp, ios, file, KINDS, extOf, kindOf, url, readBytes, readText, decode, writeText, writeBytes, writePdf, rename, remove, exists,
     folders, pickFolder, removeFolder, listFolders, copyOf, openUri, takeIncoming,
     recent, remember, forget, open, back, share, saveTo, saveToPhotos, pickFile, haptic, soundOn, dir, inbox, newDocument, sibling, info,
     bars, setBack: (fn) => { onBack = fn; },

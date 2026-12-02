@@ -307,10 +307,12 @@ class MainActivity : TauriActivity() {
       web?.performHapticFeedback(if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.KEYBOARD_TAP else HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
-    // the system bars take the page's ground colour, with dark or light icons to match
+    // the system bars take the page's ground colour, with dark or light icons to match; so does the web view itself,
+    // which is what shows between one page and the next (white unless told)
     @JavascriptInterface fun setBars(hex: String, dark: Boolean) = runOnUiThread {
       try {
         window.decorView.setBackgroundColor(Color.parseColor(hex))
+        web?.setBackgroundColor(Color.parseColor(hex))
         val c = WindowCompat.getInsetsController(window, window.decorView)
         c.isAppearanceLightStatusBars = !dark
         c.isAppearanceLightNavigationBars = !dark

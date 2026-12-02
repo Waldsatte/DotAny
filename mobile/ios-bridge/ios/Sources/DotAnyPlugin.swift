@@ -83,6 +83,11 @@ class DotAnyPlugin: Plugin {
     DispatchQueue.main.async {
       self.hookOpenURL()
       self.fitSafeArea(webview, tries: 10)
+      // see-through, so what shows between one page and the next is the colour setBars gives the view behind it, not
+      // the web view's own white
+      webview.isOpaque = false
+      webview.backgroundColor = .clear
+      webview.scrollView.backgroundColor = .clear
     }
   }
 

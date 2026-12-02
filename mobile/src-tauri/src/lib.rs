@@ -5,13 +5,34 @@
 use std::fs;
 use std::path::PathBuf;
 
+mod pdf;
+// The PDF tool's writer and what it uses, the same files as the desktop's
+#[path = "../../../pdf/src-tauri/src/embed.rs"]
+#[allow(dead_code)]
+mod embed;
+#[path = "../../../pdf/src-tauri/src/fontnames.rs"]
+#[allow(dead_code)]
+mod fontnames;
+#[path = "../../../pdf/src-tauri/src/geom.rs"]
+#[allow(dead_code)]
+mod geom;
+#[path = "../../../pdf/src-tauri/src/save.rs"]
+#[allow(dead_code)]
+mod save;
+#[path = "../../../pdf/src-tauri/src/shrink.rs"]
+#[allow(dead_code)]
+mod shrink;
+#[path = "../../../pdf/src-tauri/src/textcut.rs"]
+#[allow(dead_code)]
+mod textcut;
+
 /// Writes text into a file the app owns, through a temporary file so a cut-off write never leaves half a file.
 #[tauri::command]
 fn write_text(path: String, text: String) -> Result<(), String> {
     write_all(&path, text.as_bytes())
 }
 
-/// The same for bytes: an edited picture, a PDF with a signature. The page sends them base64-encoded.
+/// The same for bytes: an edited picture, a file taken out of an archive. The page sends them base64-encoded.
 #[tauri::command]
 fn write_base64(path: String, data: String) -> Result<(), String> {
     let bytes = decode_base64(&data).ok_or("not base64")?;
@@ -110,7 +131,7 @@ fn decode_base64(s: &str) -> Option<Vec<u8>> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dotany::init())
-        .invoke_handler(tauri::generate_handler![write_text, write_base64, rename_file, delete_file, new_document, file_info])
+        .invoke_handler(tauri::generate_handler![write_text, write_base64, rename_file, delete_file, new_document, file_info, pdf::pdf_save])
         .run(tauri::generate_context!())
         .expect("error while running DotAny");
 }
