@@ -5,8 +5,6 @@
 //! One DotAny runs at a time. `dotany.exe --convert a.png b.png` (the right-click menu) opens only the converter, in a
 //! small window of its own; `--autostart` (Windows starting) gets the window ready without showing it.
 
-#[cfg(windows)]
-use crate::tray;
 use crate::update::Problem;
 use crate::update::{self, Status};
 use crate::{convert, feedback, system};
@@ -115,6 +113,14 @@ pub const FAMILY: &[Member] = &[
         exts: &["glb", "gltf", "obj", "stl", "fbx", "3mf"],
         rare: &["ply", "off", "gcode", "gco", "vox"],
     },
+    Member {
+        key: "molecule",
+        name: "Molecule",
+        exe: "dotany-molecule",
+        folder: "Molecule",
+        exts: &["pdb", "ent"],
+        rare: &["dcd", "trj", "xtc", "trr", "nc"],
+    },
 ];
 
 /// Every name the family's files go by; the converter decides which of them it takes. Not "db": the converter takes a
@@ -168,17 +174,12 @@ pub static TOOL: Tool = Tool {
     on_close: nothing,
 };
 
-/// Where the tools are: beside DotAny, or DOTANY_HUB_TOOLS_DIR in a build for tests (`dotany_base::TEST_BUILD`). A
-/// released DotAny starts programs from its own folder alone.
+/// Where the tools are: beside DotAny, or DOTANY_HUB_TOOLS_DIR for tests.
 fn tools_dir() -> PathBuf {
-    if let Some(d) = test_tools_dir() {
-        return d;
+    if let Some(d) = std::env::var_os("DOTANY_HUB_TOOLS_DIR") {
+        return PathBuf::from(d);
     }
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default()
-}
-
-fn test_tools_dir() -> Option<PathBuf> {
-    dotany_base::TEST_BUILD.then(|| std::env::var_os("DOTANY_HUB_TOOLS_DIR")).flatten().map(PathBuf::from)
 }
 
 #[cfg(windows)]
@@ -191,7 +192,7 @@ fn exe_of(m: &Member) -> Option<PathBuf> {
 /// `sibling_tool`); a test's folder holds plain programs.
 #[cfg(not(windows))]
 fn exe_of(m: &Member) -> Option<PathBuf> {
-    if test_tools_dir().is_some() {
+    if std::env::var_os("DOTANY_HUB_TOOLS_DIR").is_some() {
         let p = tools_dir().join(m.exe);
         return p.is_file().then_some(p);
     }
@@ -223,16 +224,8 @@ struct Windows {
     count: AtomicUsize,
 }
 
-/// What a start asks for: `--convert` and the files after it, `--autostart`, `--update` (a tool's Update, under its top
-/// bar: DotAny on its Tools page, installing the version waiting as the notification area's Update does), or just
-/// DotAny.
+/// What a start asks for: `--convert` and the files after it, `--autostart`, or just DotAny.
 fn act(app: &AppHandle, args: &[String]) {
-    if args.iter().any(|a| a == "--update") {
-        show_main(app, Some(()));
-        let app = app.clone();
-        std::thread::spawn(move || tray_update(&app));
-        return;
-    }
     if let Some(at) = args.iter().position(|a| a == "--convert") {
         let files: Vec<String> = args[at + 1..]
             .iter()
@@ -245,8 +238,6 @@ fn act(app: &AppHandle, args: &[String]) {
         }
     }
     let quiet = args.iter().any(|a| a == "--autostart");
-    // a click on the update notification: DotAny on its Tools page
-    let place = args.iter().any(|a| a.starts_with(system::TOOLS_LINK)).then_some("tools");
     // the Mac: started at login, DotAny keeps out of the Dock until it shows a window
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(if quiet {
@@ -260,9 +251,6 @@ fn act(app: &AppHandle, args: &[String]) {
             let _ = w.unminimize();
             let _ = w.set_focus();
             dotany_base::shown(&w);
-            if let Some(p) = place {
-                let _ = w.emit("go", p);
-            }
         }
         return;
     }
@@ -274,47 +262,9 @@ fn act(app: &AppHandle, args: &[String]) {
             size: TOOL.size,
             min_size: TOOL.min_size,
             visible: !quiet,
-            extra: json!({ "view": "main", "hidden": quiet, "place": place }),
+            extra: json!({ "view": "main", "hidden": quiet }),
         },
     );
-}
-
-/// DotAny's window brought back (the notification area's icon or its Open DotAny, a tool's Update), on its Tools page
-/// with `tools`.
-pub(crate) fn show_main(app: &AppHandle, tools: Option<()>) {
-    let args: Vec<String> = tools.map(|_| system::TOOLS_LINK.to_string()).into_iter().collect();
-    act(app, &args);
-}
-
-/// Windows: the main window's close button puts DotAny in the notification area (it keeps running; the icon's Quit
-/// DotAny ends it). False when it can't (the converter's window, the Mac, no icon yet): then the window closes as before.
-/// Closing the window any other way (Alt+F4, the taskbar, an installer ending DotAny to update it) still ends DotAny.
-#[tauri::command]
-fn hub_to_tray(window: WebviewWindow) -> bool {
-    #[cfg(windows)]
-    if window.label() == "main" && tray::is_shown(window.app_handle()) {
-        return window.hide().is_ok();
-    }
-    let _ = window;
-    false
-}
-
-/// The notification area's words, in the person's language: the page sends them as it starts and when the language
-/// changes. Nothing on the Mac.
-#[tauri::command]
-fn hub_tray_words(app: AppHandle, words: serde_json::Value) {
-    #[cfg(windows)]
-    if let Ok(w) = serde_json::from_value(words) {
-        tray::set_words(&app, w);
-    }
-    #[cfg(not(windows))]
-    let _ = (app, words);
-}
-
-/// The Mac's notification delegate, on a click: DotAny on its Tools page, as the link does on Windows.
-#[cfg(target_os = "macos")]
-pub(crate) fn open_tools(app: &AppHandle) {
-    act(app, &[system::TOOLS_LINK.to_string()]);
 }
 
 /// The right-click menu starts one DotAny per chosen file: those that come within a moment of the first join its window.
@@ -738,48 +688,7 @@ fn kept_manifest(app: &AppHandle) -> PathBuf {
 
 fn set_status(app: &AppHandle, s: Status) {
     *app.state::<Updates>().status.lock().unwrap() = s.clone();
-    tell_tools(app, &s);
     let _ = app.emit("update", s);
-    #[cfg(windows)]
-    tray::status(app);
-}
-
-/// The tools hear what waits, too, each under its top bar (`family::UpdateReady`): a version downloaded and checked is
-/// written for the tools it brings newer versions of, and taken away once the newest is installed or another one is
-/// found. Every other state leaves it as it is: a check that couldn't get through says nothing about what is already
-/// downloaded, and an update going in ends with the tools on the new version, which no longer counts as newer.
-fn tell_tools(app: &AppHandle, s: &Status) {
-    let dir = &app.state::<Base>().family_dir;
-    match s.state.as_str() {
-        "ready" => {
-            let tools = s.newer.iter().filter_map(|n| member(&n.id).map(|m| (m.folder.to_string(), n.to.clone())));
-            family::set_update_ready(
-                dir,
-                Some(&family::UpdateReady { version: s.version.clone(), tools: tools.collect() }),
-            );
-        }
-        "latest" | "newer" => family::set_update_ready(dir, None),
-        _ => {}
-    }
-}
-
-/// The update's state as it is now (the notification area's icon follows it).
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn update_now(app: &AppHandle) -> Status {
-    app.state::<Updates>().status.lock().unwrap().clone()
-}
-
-/// The notification area's second line. Update (there is a newer version): straight in, as the Tools page's Update
-/// does: the downloaded one, or downloaded now and then installed. Check for Updates: DotAny opens on its Tools page,
-/// which shows the check and what it finds.
-pub(crate) fn tray_update(app: &AppHandle) {
-    let s = update_now(app);
-    if s.state == "ready" || !s.newer.is_empty() {
-        update_get(app.clone(), None);
-    } else {
-        show_main(app, Some(()));
-        run_check(app, false);
-    }
 }
 
 /// The last check's answer, kept with DotAny's settings, read again against what is installed now: within a day of it,
@@ -833,7 +742,7 @@ fn run_check(app: &AppHandle, quiet: bool) -> Status {
 
 /// At most once a day while DotAny runs, starting a little after it does; never in a test unless a test release is set.
 fn daily_check(app: &AppHandle) {
-    if dotany_base::testing() && std::env::var_os("DOTANY_UPDATE_URL").is_none() {
+    if std::env::var_os("DOTANY_TEST").is_some() && std::env::var_os("DOTANY_UPDATE_URL").is_none() {
         return;
     }
     let first = std::env::var("DOTANY_UPDATE_FIRST_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
@@ -859,30 +768,6 @@ fn daily_check(app: &AppHandle) {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     });
-}
-
-/// The version the update notification was last shown for: one notification per version, however often DotAny starts.
-const TOLD: &str = "dotany-hub-update-told";
-
-/// Says that an update is downloaded and checked, once per version, as a system notification in the page's words.
-/// Only while the update is `ready`; true when it was shown now.
-#[tauri::command(async)]
-fn update_notify(app: AppHandle, title: String, body: String) -> bool {
-    let s = app.state::<Updates>().status.lock().unwrap().clone();
-    if s.state != "ready" || s.version.is_empty() {
-        return false;
-    }
-    let state = app.state::<Base>();
-    if state.settings.lock().unwrap().values.get(TOLD) == Some(&s.version) {
-        return false;
-    }
-    if !system::notify(&app, &state.data_dir, &title, &body) {
-        return false;
-    }
-    let mut settings = state.settings.lock().unwrap();
-    settings.values.insert(TOLD.into(), s.version);
-    dotany_base::settings::store(&state.data_dir, &settings);
-    true
 }
 
 #[tauri::command]
@@ -1044,7 +929,7 @@ fn login_item_wanted(started_before: bool, runs_from_app: bool) -> bool {
 /// again itself.
 #[cfg(target_os = "macos")]
 fn first_start(app: &AppHandle) {
-    if dotany_base::testing() && std::env::var_os("DOTANY_TEST_FIRST_START").is_none() {
+    if std::env::var_os("DOTANY_TEST").is_some() && std::env::var_os("DOTANY_TEST_FIRST_START").is_none() {
         return;
     }
     let state = app.state::<Base>();
@@ -1058,17 +943,7 @@ fn first_start(app: &AppHandle) {
     dotany_base::settings::store(&state.data_dir, &settings);
 }
 
-/// What the notification area keeps; nothing on the Mac.
-#[cfg(windows)]
-fn tray_state() -> tray::Tray {
-    tray::Tray::default()
-}
-#[cfg(not(windows))]
-fn tray_state() {}
-
 pub fn run() {
-    #[cfg(windows)]
-    tray::allow_dark_menus();
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let data_dir = dotany_base::settings::data_dir(&TOOL);
     let inbox = data_dir.join("inbox");
@@ -1081,8 +956,6 @@ pub fn run() {
     dotany_base::builder_with(&TOOL, move |app, _| {
         let first = !STARTED.swap(true, Ordering::SeqCst);
         if first {
-            #[cfg(target_os = "macos")]
-            system::listen_for_notices(app);
             #[cfg(target_os = "macos")]
             first_start(app);
             recall(app);
@@ -1116,7 +989,6 @@ pub fn run() {
     })
     .manage(Windows::default())
     .manage(Updates::default())
-    .manage(tray_state())
     .invoke_handler(dotany_base::handler![
         hub_tools,
         hub_recents,
@@ -1141,12 +1013,9 @@ pub fn run() {
         convert_waiting,
         convert_takes,
         update_status,
-        update_notify,
         update_check,
         update_get,
         update_install,
-        hub_to_tray,
-        hub_tray_words,
         auto_download_get,
         auto_download_set
     ])
