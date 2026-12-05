@@ -11,7 +11,8 @@ import { T, WORDS } from './i18n.js';
 import { LUCIDE } from './icons.js';
 import { RealFilm } from './player.js';
 import { SystemFilm } from './system-film.js';
-import { readSubtitles, subtitleText } from './subtitles.js';
+import { readSubtitles, subtitleText, trackCues } from './subtitles.js';
+import { langInfo } from '@dotany/web/i18n.js';
 import * as be from './backend.js';
 import { mac, wheelSource } from '@dotany/web/gestures.js';
 import { used } from '@dotany/web/keys.js';
@@ -55,7 +56,13 @@ let file = null,
   metaDirty = false,
   titleEdited = false,
   coverEdited = false;
+// what shows (`subs`) is one of the film's subtitle tracks (`pick` is its index) or a loaded file (`pick` is 'file')
 let subs = [],
+  tracks = [],
+  trackWords = new Map(),
+  pick = null,
+  reading = null,
+  fileSubs = [],
   subsName = '',
   subsOn = true,
   subsSize = 'm',
@@ -301,9 +308,15 @@ function syncTime() {
   checkSound();
 }
 function syncSub(t) {
-  const on = subsOn && subs.find((c) => t >= c.a && t <= c.b);
-  subline.hidden = !on;
-  if (on && subline.textContent !== on.words) subline.textContent = on.words;
+  // cues that overlap (two languages in one file) show together, one under the other, in the file's order
+  const words = subsOn
+    ? subs
+        .filter((c) => t >= c.a && t <= c.b)
+        .map((c) => c.words)
+        .join('\n')
+    : '';
+  subline.hidden = !words;
+  if (words && subline.textContent !== words) subline.textContent = words;
 }
 function seek(t) {
   if (!film) return;
@@ -345,14 +358,28 @@ chrome.addEventListener('pointerenter', () => {
 chrome.addEventListener('pointerleave', () => {
   overDock = false;
 });
-stage.addEventListener('click', () => {
-  if (film && (cutting || !anyOpen())) togglePlay();
-  else {
+// a click plays or pauses only once it is clear it isn't the first half of a double click, which goes full screen
+// with the film as it was
+let clickTimer = 0,
+  // a press on the film while a menu or panel is open only puts it away; the document's own pointerdown handlers
+  // close some of them before the click arrives, so what was open is noted here, on the stage, before they run
+  openAtPress = false;
+stage.addEventListener('pointerdown', () => {
+  openAtPress = !cutting && anyOpen();
+});
+stage.addEventListener('click', (e) => {
+  clearTimeout(clickTimer);
+  const wasOpen = openAtPress;
+  openAtPress = false;
+  if (film && !wasOpen && (cutting || !anyOpen())) {
+    if (e.detail < 2) clickTimer = setTimeout(togglePlay, 250);
+  } else {
     shell.closeAll();
     closeRate();
   }
 });
 stage.addEventListener('dblclick', () => {
+  clearTimeout(clickTimer);
   if (film) toggleFull();
 });
 stage.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -774,17 +801,164 @@ async function loadSubs(path) {
     say('未在该字幕文件中解析出有效内容。');
     return;
   }
-  subs = list;
+  fileSubs = list;
   subsName = baseName(path);
-  subsOn = true;
   drawSubs();
+  showFile();
+}
+function showFile() {
+  pick = 'file';
+  subs = fileSubs;
+  subsOn = true;
+  syncTracks();
   syncTime();
 }
+// a track's words are read from the film the first time it's picked, and kept for this film
+async function pickTrack(i, { show = true } = {}) {
+  const was = pick,
+    at = file;
+  pick = i;
+  if (!trackWords.has(i)) {
+    reading = i;
+    syncTracks();
+    let list = [];
+    try {
+      list = trackCues(await be.readTrack(i), tracks[i].kind);
+    } catch {
+      /* said below */
+    }
+    if (file !== at) return;
+    if (reading === i) reading = null;
+    if (!list.length) {
+      if (pick === i) pick = was === i ? null : was;
+      say('未能读取该字幕轨。');
+      syncTracks();
+      return;
+    }
+    trackWords.set(i, list);
+  }
+  if (pick === i) {
+    subs = trackWords.get(i);
+    if (show) subsOn = true;
+  }
+  syncTracks();
+  syncTime();
+}
+// the words of these kinds can be shown; pictures and the rest are listed, greyed
+const READABLE = ['srt', 'ass', 'vtt', 'tx3g'];
+const KIND_LABEL = { srt: 'SRT', ass: 'ASS', vtt: 'VTT' };
+// the track the film marks to show; none if it marks none
+const firstTrack = () => {
+  const i = tracks.findIndex((t) => t.default && READABLE.includes(t.kind));
+  return i < 0 ? null : i;
+};
+// a film names a language in ISO 639-2, whose second spelling of some (chi, fre…) Intl doesn't know
+const LANG_B = {
+  alb: 'sq',
+  arm: 'hy',
+  baq: 'eu',
+  bur: 'my',
+  chi: 'zh',
+  cze: 'cs',
+  dut: 'nl',
+  fre: 'fr',
+  geo: 'ka',
+  ger: 'de',
+  gre: 'el',
+  ice: 'is',
+  mac: 'mk',
+  mao: 'mi',
+  may: 'ms',
+  per: 'fa',
+  rum: 'ro',
+  slo: 'sk',
+  tib: 'bo',
+  wel: 'cy',
+};
+function languageName(code) {
+  if (!code) return '';
+  const c = LANG_B[code.toLowerCase()] || code;
+  try {
+    return new Intl.DisplayNames([langInfo().locale], { type: 'language' }).of(c) || code;
+  } catch {
+    return code;
+  }
+}
+const trackLabel = (t, i) => t.name || languageName(t.language) || T('字幕轨 {n}', { n: i + 1 });
+let trackList = null,
+  trackPill = null,
+  subsMore = null,
+  subToggle = null;
+function trackRow(name, kind, id) {
+  const row = el('button', 'part-row');
+  row.type = 'button';
+  row.dataset.track = String(id);
+  row.append(el('span', 'part-n', name), el('span', 'part-k', kind));
+  row._kind = kind;
+  row.addEventListener('mousedown', (e) => e.preventDefault());
+  row.addEventListener('click', () => {
+    if (row.getAttribute('aria-disabled') === 'true' || pick === id) return;
+    sound();
+    if (id === 'file') showFile();
+    else pickTrack(id);
+  });
+  return row;
+}
+// the rows say which one shows and which is being read; the dark block slides to the one picked
+function syncTracks() {
+  if (subToggle) subToggle.setAttribute('aria-checked', String(subsOn));
+  if (subsMore) subsMore.hidden = !subs.length;
+  if (!trackList) return;
+  for (const row of trackList.querySelectorAll('.part-row')) {
+    const id = row.dataset.track === 'file' ? 'file' : +row.dataset.track;
+    row.setAttribute('aria-pressed', String(id === pick));
+    row.querySelector('.part-k').textContent = id === reading ? T('正在读取…') : row._kind;
+  }
+  placeListPill(trackPill, trackList.querySelector('.part-row[aria-pressed="true"]'));
+}
+const placeListPill = (pl, row) => {
+  if (!row) {
+    pl.style.opacity = 0;
+    return;
+  }
+  if (!row.offsetParent) return;
+  const fresh = pl.style.opacity !== '1';
+  if (fresh) pl.style.transition = 'opacity var(--t-1) var(--e-out)';
+  pl.style.opacity = '1';
+  pl.style.transform = `translateY(${row.offsetTop}px)`;
+  pl.style.height = row.offsetHeight + 'px';
+  if (fresh) {
+    void pl.offsetWidth;
+    pl.style.transition = '';
+  }
+};
 function drawSubs() {
   subsPanel.textContent = '';
+  trackList = trackPill = null;
   const body = el('div', 'side-body'),
     row = el('div', 'side-row'),
     open = el('button', 'btn soft', T('载入字幕文件'));
+  // the film's tracks, then a loaded file, in one list
+  if (tracks.length || fileSubs.length) {
+    const box = el('div');
+    trackList = el('div', 'part-list');
+    trackList.id = 'trackList';
+    trackPill = el('i', 'list-pl');
+    trackList.appendChild(trackPill);
+    tracks.forEach((t, i) => {
+      const ok = READABLE.includes(t.kind),
+        r = trackRow(trackLabel(t, i), ok ? KIND_LABEL[t.kind] || '' : t.kind === 'picture' ? T('图片字幕') : '', i);
+      if (!ok) {
+        r.setAttribute('aria-disabled', 'true');
+        r.classList.add('off');
+        r.dataset.tip = T(t.kind === 'picture' ? '暂不支持显示图片字幕' : '暂不支持该字幕格式');
+      }
+      trackList.appendChild(r);
+    });
+    if (fileSubs.length) trackList.appendChild(trackRow(subsName, T('文件'), 'file'));
+    box.append(el('span', 'side-label', T('字幕轨')), trackList);
+    body.appendChild(box);
+  }
   open.type = 'button';
   open.id = 'subOpen';
   open.addEventListener('mousedown', (e) => e.preventDefault());
@@ -793,48 +967,49 @@ function drawSubs() {
     openSubs();
   });
   row.appendChild(open);
-  if (subsName) body.appendChild(el('p', 'side-note', subsName));
   body.appendChild(row);
-  if (subs.length) {
-    const t = el('button', 'row compact');
-    t.type = 'button';
-    t.id = 'subToggle';
-    t.setAttribute('role', 'switch');
+  const t = el('button', 'row compact');
+  subToggle = t;
+  t.type = 'button';
+  t.id = 'subToggle';
+  t.setAttribute('role', 'switch');
+  t.setAttribute('aria-checked', String(subsOn));
+  t.innerHTML = `<span class="row-t"><b>${T('显示字幕')}</b></span><i class="tog"></i>`;
+  t.addEventListener('mousedown', (e) => e.preventDefault());
+  t.addEventListener('click', () => {
+    sound();
+    subsOn = !subsOn;
     t.setAttribute('aria-checked', String(subsOn));
-    t.innerHTML = `<span class="row-t"><b>${T('显示字幕')}</b></span><i class="tog"></i>`;
-    t.addEventListener('mousedown', (e) => e.preventDefault());
-    t.addEventListener('click', () => {
+    syncTime();
+  });
+  const sizeBox = el('div'),
+    chips = el('div', 'chips');
+  chips.id = 'subSize';
+  const btns = [
+    ['s', '小'],
+    ['m', '适中'],
+    ['l', '大'],
+  ].map(([v, w]) => {
+    const b = el('button', 'chip', T(w));
+    b.type = 'button';
+    b.dataset.v = v;
+    b.setAttribute('aria-pressed', String(v === subsSize));
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
       sound();
-      subsOn = !subsOn;
-      t.setAttribute('aria-checked', String(subsOn));
-      syncTime();
+      subsSize = v;
+      subline.className = 'subline ' + v;
+      btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     });
-    const sizeBox = el('div'),
-      chips = el('div', 'chips');
-    chips.id = 'subSize';
-    const btns = [
-      ['s', '小'],
-      ['m', '适中'],
-      ['l', '大'],
-    ].map(([v, w]) => {
-      const b = el('button', 'chip', T(w));
-      b.type = 'button';
-      b.dataset.v = v;
-      b.setAttribute('aria-pressed', String(v === subsSize));
-      b.addEventListener('mousedown', (e) => e.preventDefault());
-      b.addEventListener('click', () => {
-        sound();
-        subsSize = v;
-        subline.className = 'subline ' + v;
-        btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      });
-      chips.appendChild(b);
-      return b;
-    });
-    sizeBox.append(el('span', 'side-label', T('字幕大小')), chips);
-    body.append(t, sizeBox);
-  }
+    chips.appendChild(b);
+    return b;
+  });
+  sizeBox.append(el('span', 'side-label', T('字幕大小')), chips);
+  subsMore = el('div', 'side-body');
+  subsMore.append(t, sizeBox);
+  body.append(subsMore);
   subsPanel.append(el('h3', '', T('字幕')), body);
+  syncTracks();
 }
 const blobUrl = (bytes) =>
   URL.createObjectURL(new Blob([bytes], { type: bytes[0] === 0x89 ? 'image/png' : 'image/jpeg' }));
@@ -958,7 +1133,7 @@ async function write(path) {
     f = file,
     at = film.time,
     shift = trimA,
-    keep = { subs, subsName, subsOn };
+    keep = { fileSubs, subsName, subsOn, pick };
   if (film.playing) {
     film.pause();
     syncPlay();
@@ -1044,6 +1219,10 @@ function dropFilm() {
   film = null;
   file = null;
   subs = [];
+  tracks = [];
+  trackWords = new Map();
+  pick = reading = null;
+  fileSubs = [];
   subsName = '';
   showCover('');
   title = '';
@@ -1056,10 +1235,20 @@ function hold(r) {
   dropFilm();
   title = r.facts.title || r.name.replace(/\.[^.]+$/, '');
   if (r.coverBytes) showCover(blobUrl(r.coverBytes));
+  tracks = r.facts.subtitles || [];
+  // after a save the same subtitles show, at their new times: a loaded file's moved here, a track's read again from the
+  // new film; a film just opened shows the track it marks
+  let want = firstTrack();
   if (after.keep) {
-    subs = after.keep.subs.map((c) => ({ ...c, a: c.a - after.shift, b: c.b - after.shift })).filter((c) => c.b > 0);
-    subsName = after.keep.subsName;
-    subsOn = after.keep.subsOn;
+    const k = after.keep;
+    fileSubs = k.fileSubs.map((c) => ({ ...c, a: c.a - after.shift, b: c.b - after.shift })).filter((c) => c.b > 0);
+    subsName = k.subsName;
+    subsOn = k.subsOn;
+    want = typeof k.pick === 'number' && k.pick < tracks.length ? k.pick : null;
+    if (k.pick === 'file' && fileSubs.length) {
+      pick = 'file';
+      subs = fileSubs;
+    }
   }
   film = next;
   file = r;
@@ -1088,6 +1277,7 @@ function hold(r) {
   stripFor = null;
   setTimeout(paintStrip, 300);
   drawSubs();
+  if (want != null) pickTrack(want, { show: !after.keep });
   drawInfo();
   closeRate();
   syncTrim();
@@ -1168,8 +1358,9 @@ function keyDown(e) {
     wake();
   } else if (k === 'ArrowUp' || k === 'ArrowDown') {
     e.preventDefault();
-    level = clamp(level + (k === 'ArrowUp' ? 0.05 : -0.05), 0, 1);
+    level = Math.round(clamp(level + (k === 'ArrowUp' ? 0.05 : -0.05), 0, 1) * 100) / 100;
     muted = !level;
+    store.set('dotany-video-volume', String(level));
     paintVol();
     wake();
   } else if (k.toLowerCase() === 'm') {

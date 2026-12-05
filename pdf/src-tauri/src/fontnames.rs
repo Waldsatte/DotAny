@@ -1,11 +1,12 @@
 //! Which of the computer's own fonts stands for the font a paragraph was written in, by name: the same name, a name
 //! known to mean the same design (仿宋_GB2312 is FangSong, Helvetica is Arial), or else a font of the same kind (a 宋体
 //! for a Song or Ming face, a 黑体 for a Hei or Gothic one). Words written into the paragraph again use it, so a letter
-//! or a notice set in Windows' own fonts keeps its look. Plain tables and string work, nothing read from disk here:
-//! `embed.rs` finds the files.
+//! or a notice set in Windows' own fonts keeps its look. On a Mac the same tables are read, and each Windows family is
+//! answered with the Mac's own face of that design or kind (宋体 with Songti SC, Microsoft YaHei with Hiragino Sans GB).
+//! Plain tables and string work, nothing read from disk here: `embed.rs` finds the files.
 
-/// A font on the computer: its family name, as a page's CSS names it too, and its files on Windows, the regular face
-/// and the bold one if the family has one. A `.ttc` file holds several faces: `#n` picks the n-th.
+/// A font on the computer: its family name, as a page's CSS names it too, and its files, the regular face and the bold
+/// one if the family has one. A `.ttc` file holds several faces: `#n` picks the n-th.
 pub struct Target {
     pub family: &'static str,
     pub regular: &'static str,
@@ -18,7 +19,7 @@ const fn t(family: &'static str, regular: &'static str, bold: Option<&'static st
     Target { family, regular, bold, cjk }
 }
 
-pub const TARGETS: &[Target] = &[
+const WINDOWS: &[Target] = &[
     t("SimSun", "simsun.ttc#0", None, true),
     t("NSimSun", "simsun.ttc#1", None, true),
     t("SimHei", "simhei.ttf", None, true),
@@ -47,7 +48,99 @@ pub const TARGETS: &[Target] = &[
     t("Tahoma", "tahoma.ttf", Some("tahomabd.ttf"), false),
     t("Segoe UI", "segoeui.ttf", Some("segoeuib.ttf"), false),
     t("Consolas", "consola.ttf", Some("consolab.ttf"), false),
+    t("Palatino Linotype", "pala.ttf", Some("palab.ttf"), false),
+    t("Trebuchet MS", "trebuc.ttf", Some("trebucbd.ttf"), false),
+    t("Lucida Console", "lucon.ttf", None, false),
+    t("Franklin Gothic Medium", "framd.ttf", None, false),
+    // these come with Office, not with Windows
+    t("Book Antiqua", "BKANT.TTF", Some("ANTQUAB.TTF"), false),
+    t("Garamond", "GARA.TTF", Some("GARABD.TTF"), false),
+    t("Century Gothic", "GOTHIC.TTF", Some("GOTHICB.TTF"), false),
 ];
+
+/// The Mac's own fonts that may be embedded: the ones macOS installs, in its Fonts folders. Songti.ttc's face 0
+/// (Songti SC Black) says it mustn't be embedded, so the regular face is 6 and the bold 1. A file starting with `*` is
+/// a family macOS downloads only when someone asks for it (Font Book's Download), found by its name wherever macOS put
+/// it (`*Kaiti SC:bold` is its bold face); on a Mac that hasn't downloaded it, the next stand-in is used. A file starting
+/// with `+` is one this program carries (`embed.rs`).
+const MAC: &[Target] = &[
+    t("Songti SC", "Songti.ttc#6", Some("Songti.ttc#1"), true),
+    t("Kaiti SC", "*Kaiti SC", Some("*Kaiti SC:bold"), true),
+    t("STFangsong", "*STFangsong", None, true),
+    t("Heiti SC", "STHeiti Light.ttc#1", Some("STHeiti Medium.ttc#1"), true),
+    t("Hiragino Sans GB", "Hiragino Sans GB.ttc#0", Some("Hiragino Sans GB.ttc#2"), true),
+    t("Hiragino Mincho ProN", "ヒラギノ明朝 ProN.ttc#0", Some("ヒラギノ明朝 ProN.ttc#2"), true),
+    t("Hiragino Sans", "ヒラギノ角ゴシック W3.ttc#0", Some("ヒラギノ角ゴシック W6.ttc#0"), true),
+    t("Apple SD Gothic Neo", "AppleSDGothicNeo.ttc#0", Some("AppleSDGothicNeo.ttc#6"), true),
+    t("Carlito", "+Carlito-Regular.ttf", Some("+Carlito-Bold.ttf"), false),
+    t("Arial", "Arial.ttf", Some("Arial Bold.ttf"), false),
+    t("Helvetica", "Helvetica.ttc#0", Some("Helvetica.ttc#1"), false),
+    t("Times New Roman", "Times New Roman.ttf", Some("Times New Roman Bold.ttf"), false),
+    t("Courier New", "Courier New.ttf", Some("Courier New Bold.ttf"), false),
+    t("Georgia", "Georgia.ttf", Some("Georgia Bold.ttf"), false),
+    t("Verdana", "Verdana.ttf", Some("Verdana Bold.ttf"), false),
+    t("Tahoma", "Tahoma.ttf", Some("Tahoma Bold.ttf"), false),
+    t("Menlo", "Menlo.ttc#0", Some("Menlo.ttc#1"), false),
+];
+
+/// The fonts of the system this program runs on.
+pub const TARGETS: &[Target] = if cfg!(target_os = "macos") { MAC } else { WINDOWS };
+
+/// On a Mac, the faces that stand for a Windows family the Mac hasn't got, the best first. A family both have (Arial)
+/// stands for itself.
+const ON_MAC: &[(&str, &[&str])] = &[
+    ("SimSun", &["Songti SC"]),
+    ("NSimSun", &["Songti SC"]),
+    ("STSong", &["Songti SC"]),
+    ("STZhongsong", &["Songti SC"]),
+    // the Kai and Fang faces macOS downloads on request; without them a Song face is nearer than the family's own sans
+    ("KaiTi", &["Kaiti SC", "Songti SC"]),
+    ("STKaiti", &["Kaiti SC", "Songti SC"]),
+    ("FangSong", &["STFangsong", "Songti SC"]),
+    ("STFangsong", &["STFangsong", "Songti SC"]),
+    ("SimHei", &["Heiti SC", "Hiragino Sans GB"]),
+    ("Microsoft YaHei", &["Hiragino Sans GB", "Heiti SC"]),
+    ("DengXian", &["Hiragino Sans GB", "Heiti SC"]),
+    ("MS Mincho", &["Hiragino Mincho ProN"]),
+    ("Yu Mincho", &["Hiragino Mincho ProN"]),
+    ("MS Gothic", &["Hiragino Sans"]),
+    ("Yu Gothic", &["Hiragino Sans"]),
+    ("Meiryo", &["Hiragino Sans"]),
+    ("Malgun Gothic", &["Apple SD Gothic Neo"]),
+    // Carlito has Calibri's widths, letter for letter
+    ("Calibri", &["Carlito", "Helvetica", "Arial"]),
+    ("Segoe UI", &["Helvetica", "Arial"]),
+    ("Cambria", &["Georgia", "Times New Roman"]),
+    ("Consolas", &["Menlo", "Courier New"]),
+    ("Palatino Linotype", &["Georgia", "Times New Roman"]),
+    ("Book Antiqua", &["Georgia", "Times New Roman"]),
+    ("Garamond", &["Times New Roman"]),
+    ("Trebuchet MS", &["Helvetica", "Arial"]),
+    ("Century Gothic", &["Helvetica", "Arial"]),
+    ("Franklin Gothic Medium", &["Helvetica", "Arial"]),
+    ("Lucida Console", &["Menlo", "Courier New"]),
+];
+
+/// Windows families, as the tables below answer, turned into this system's: on a Mac each one's stand-ins, without
+/// repeats; elsewhere as they are.
+fn here(families: Vec<&'static str>) -> Vec<&'static str> {
+    if !cfg!(target_os = "macos") {
+        return families;
+    }
+    let mut out = Vec::new();
+    for f in families {
+        let mine: &[&'static str] = match ON_MAC.iter().find(|(w, _)| *w == f) {
+            Some((_, m)) => m,
+            None => std::slice::from_ref(MAC.iter().find(|t| t.family == f).map(|t| &t.family).unwrap_or(&"")),
+        };
+        for m in mine.iter().filter(|m| !m.is_empty()) {
+            if !out.contains(m) {
+                out.push(*m);
+            }
+        }
+    }
+    out
+}
 
 pub fn target(family: &str) -> Option<&'static Target> {
     TARGETS.iter().find(|t| t.family == family)
@@ -74,25 +167,94 @@ const ALIASES: &[(&[&str], &[&str])] = &[
         &["STZhongsong", "SimSun"],
     ),
     (
-        &["microsoftyahei", "微软雅黑", "yahei", "microsoftyaheiui", "pingfangsc", "pingfangtc", "苹方"],
+        &[
+            "microsoftyahei",
+            "微软雅黑",
+            "yahei",
+            "microsoftyaheiui",
+            "pingfangsc",
+            "pingfangtc",
+            "苹方",
+            "hiraginosansgb",
+            "hiraginosansgbw3",
+            "冬青黑体简体中文",
+        ],
         &["Microsoft YaHei"],
     ),
     (&["dengxian", "等线"], &["DengXian", "Microsoft YaHei"]),
     (&["方正黑体gbk", "fzhei"], &["SimHei"]),
-    (&["arial", "arialmt", "helvetica", "helveticaneue", "liberationsans", "arimo"], &["Arial"]),
-    (&["timesnewroman", "timesnewromanpsmt", "times", "timesroman", "liberationserif", "tinos"], &["Times New Roman"]),
-    (&["couriernew", "couriernewpsmt", "courier", "liberationmono", "cousine"], &["Courier New"]),
+    // with the faces made to the same widths: Liberation and Croscore (Arimo, Tinos, Cousine), the URW clones
+    // Ghostscript and TeX write (Nimbus, TeX Gyre)
+    (
+        &[
+            "arial",
+            "arialmt",
+            "helvetica",
+            "helveticaneue",
+            "liberationsans",
+            "arimo",
+            "nimbussans",
+            "nimbussanl",
+            "texgyreheros",
+        ],
+        &["Arial"],
+    ),
+    (
+        &[
+            "timesnewroman",
+            "timesnewromanpsmt",
+            "timesnewromanps",
+            "times",
+            "timesroman",
+            "liberationserif",
+            "tinos",
+            "nimbusroman",
+            "nimbusromno9l",
+            "texgyretermes",
+        ],
+        &["Times New Roman"],
+    ),
+    (
+        &[
+            "couriernew",
+            "couriernewpsmt",
+            "courier",
+            "liberationmono",
+            "cousine",
+            "nimbusmono",
+            "nimbusmonl",
+            "nimbusmonops",
+            "texgyrecursor",
+        ],
+        &["Courier New"],
+    ),
     (&["calibri", "carlito"], &["Calibri"]),
+    // Office's newer default: Calibri is the nearest Windows has
+    (&["aptos"], &["Calibri"]),
     (&["cambria", "caladea"], &["Cambria"]),
     (&["georgia"], &["Georgia"]),
     (&["verdana"], &["Verdana"]),
     (&["tahoma"], &["Tahoma"]),
     (&["segoeui"], &["Segoe UI"]),
-    (&["consolas"], &["Consolas"]),
+    (&["consolas", "menlo", "monaco", "sfmono"], &["Consolas"]),
+    (
+        &["palatinolinotype", "palatino", "palladio", "urwpalladio", "texgyrepagella"],
+        &["Palatino Linotype", "Book Antiqua"],
+    ),
+    (&["bookantiqua"], &["Book Antiqua", "Palatino Linotype"]),
+    (&["garamond", "ebgaramond", "adobegaramond", "adobegaramondpro"], &["Garamond", "Times New Roman"]),
+    (&["trebuchetms", "trebuchet"], &["Trebuchet MS"]),
+    // Century Gothic is drawn to ITC Avant Garde's widths
+    (
+        &["centurygothic", "avantgarde", "itcavantgarde", "itcavantgardegothic", "urwgothic", "texgyreadventor"],
+        &["Century Gothic", "Arial"],
+    ),
+    (&["franklingothic", "franklingothicmedium", "itcfranklingothic"], &["Franklin Gothic Medium", "Arial"]),
+    (&["lucidaconsole", "lucidasanstypewriter"], &["Lucida Console", "Courier New"]),
     (&["msmincho", "ｍｓ明朝", "hiraginomincho", "hiraginominchopro", "yumincho"], &["MS Mincho", "Yu Mincho"]),
     (&["msgothic", "ｍｓゴシック", "hiraginosans", "hiraginokakugothic", "yugothic"], &["MS Gothic", "Yu Gothic"]),
     (&["meiryo"], &["Meiryo"]),
-    (&["malgungothic", "맑은고딕"], &["Malgun Gothic"]),
+    (&["malgungothic", "맑은고딕", "applesdgothicneo"], &["Malgun Gothic"]),
 ];
 
 /// The kind of face a name or a font's own description says it is, when its name is none of the above.
@@ -116,7 +278,24 @@ fn kind_of(name: &str) -> Option<Kind> {
         Some(Kind::Mono)
     } else if has(&["hei", "gothic", "sans", "yahei", "arial", "helvetica", "黑", "雅黑", "圆"]) {
         Some(Kind::Sans)
-    } else if has(&["song", "ming", "serif", "times", "mincho", "roman", "宋", "明", "标宋"]) {
+    } else if has(&[
+        "song",
+        "ming",
+        "serif",
+        "times",
+        "mincho",
+        "roman",
+        "garamond",
+        "baskerville",
+        "caslon",
+        "bodoni",
+        "palatino",
+        "antiqua",
+        "schoolbook",
+        "宋",
+        "明",
+        "标宋",
+    ]) {
         Some(Kind::Serif)
     } else {
         None
@@ -217,6 +396,10 @@ fn is_style(s: &str) -> bool {
     matches!(
         s,
         "bold" | "italic" | "bolditalic" | "oblique" | "boldoblique" | "regular" | "roman" | "light" | "medium" | ""
+            // the URW fonts' own abbreviations (NimbusRomNo9L-Regu, NimbusSanL-BoldItal)
+            | "regu" | "medi" | "reguital" | "mediital" | "boldital"
+            // a weight some families call by name (ITCAvantGarde-Book, Futura-Demi)
+            | "book" | "demi"
     )
 }
 
@@ -263,7 +446,7 @@ fn by_name(name: &str) -> Option<Vec<&'static str>> {
     if let Some((_, fams)) = ALIASES.iter().find(|(names, _)| names.contains(&key.as_str())) {
         return Some(fams.to_vec());
     }
-    if let Some(t) = TARGETS.iter().find(|t| clean(t.family) == key) {
+    if let Some(t) = WINDOWS.iter().find(|t| clean(t.family) == key) {
         return Some(vec![t.family]);
     }
     founder(&key).map(|f| f.to_vec())
@@ -273,8 +456,14 @@ fn by_name(name: &str) -> Option<Vec<&'static str>> {
 /// telling first: its `/BaseFont`, then its descriptor's `/FontName` and `/FontFamily` (a PDF often gives an
 /// abbreviation in the first and the full name in the last). Each name is tried for what it names, then each for the
 /// kind it says, then the kind the description (`serif`, `fixed`: the FontDescriptor's flags) says. `cjk`: the
-/// paragraph has Chinese, Japanese or Korean characters, so a kind is answered with a font that has them.
+/// paragraph has Chinese, Japanese or Korean characters, so a kind is answered with a font that has them. The families
+/// are this system's (`TARGETS`).
 pub fn families(names: &[&str], serif: bool, fixed: bool, cjk: bool) -> Vec<&'static str> {
+    here(wanted(names, serif, fixed, cjk))
+}
+
+/// The same, as Windows' families.
+fn wanted(names: &[&str], serif: bool, fixed: bool, cjk: bool) -> Vec<&'static str> {
     if let Some(fams) = names.iter().find_map(|n| by_name(n)) {
         return fams;
     }
@@ -323,80 +512,102 @@ mod tests {
 
     #[test]
     fn government_documents_keep_their_fonts() {
-        assert_eq!(families(&["仿宋_GB2312"], false, false, true), ["FangSong", "STFangsong"]);
-        assert_eq!(families(&["FangSong_GB2312"], false, false, true), ["FangSong", "STFangsong"]);
-        assert_eq!(families(&["楷体_GB2312"], false, false, true), ["KaiTi", "STKaiti"]);
-        assert_eq!(families(&["ABCDEF+宋体"], false, false, true), ["SimSun", "STSong"]);
-        assert_eq!(families(&["ABCDEF+SimHei"], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(wanted(&["仿宋_GB2312"], false, false, true), ["FangSong", "STFangsong"]);
+        assert_eq!(wanted(&["FangSong_GB2312"], false, false, true), ["FangSong", "STFangsong"]);
+        assert_eq!(wanted(&["楷体_GB2312"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(wanted(&["ABCDEF+宋体"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(wanted(&["ABCDEF+SimHei"], false, false, true), ["SimHei", "Microsoft YaHei"]);
         let hei = decode(&[0xBA, 0xDA, 0xCC, 0xE5]);
-        assert_eq!(families(&[&hei], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(wanted(&[&hei], false, false, true), ["SimHei", "Microsoft YaHei"]);
         // 方正小标宋 isn't on Windows: a heavier Song face stands for it, by its Chinese name or its PostScript one
-        assert_eq!(families(&["FZXBSJW--GB1-0"], false, false, true), ["STZhongsong", "SimSun"]);
-        assert_eq!(families(&["方正小标宋简体"], false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(wanted(&["FZXBSJW--GB1-0"], false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(wanted(&["方正小标宋简体"], false, false, true), ["STZhongsong", "SimSun"]);
         // a 方正 face the table doesn't name goes by its kind
-        assert_eq!(families(&["方正书宋简体"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(wanted(&["方正书宋简体"], false, false, true), ["SimSun", "STSong"]);
     }
 
     #[test]
     fn founder_faces_by_their_abbreviations() {
         // the four faces of a government document as Founder's GBK fonts name them, subset tag and all
-        assert_eq!(families(&["EERYIN+FZFSK--GBK1-0"], true, false, true), ["FangSong", "STFangsong"]);
-        assert_eq!(families(&["ABCDEF+FZKTK--GBK1-0"], false, false, true), ["KaiTi", "STKaiti"]);
-        assert_eq!(families(&["ABCDEF+FZHTK--GBK1-0"], false, false, true), ["SimHei", "Microsoft YaHei"]);
-        assert_eq!(families(&["ABCDEF+FZXBSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(wanted(&["EERYIN+FZFSK--GBK1-0"], true, false, true), ["FangSong", "STFangsong"]);
+        assert_eq!(wanted(&["ABCDEF+FZKTK--GBK1-0"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(wanted(&["ABCDEF+FZHTK--GBK1-0"], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(wanted(&["ABCDEF+FZXBSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
         // their 简体 and 繁体 versions, and the other common ones
-        assert_eq!(families(&["FZFSJW--GB1-0"], false, false, true), ["FangSong", "STFangsong"]);
-        assert_eq!(families(&["FZKTJW--GB1-0"], false, false, true), ["KaiTi", "STKaiti"]);
-        assert_eq!(families(&["FZHTJW--GB1-0"], false, false, true), ["SimHei", "Microsoft YaHei"]);
-        assert_eq!(families(&["FZKTFT--B5-0"], false, false, true), ["KaiTi", "STKaiti"]);
-        assert_eq!(families(&["FZSSK--GBK1-0"], false, false, true), ["SimSun", "STSong"]);
-        assert_eq!(families(&["FZSSJW--GB1-0"], false, false, true), ["SimSun", "STSong"]);
-        assert_eq!(families(&["FZBSJW--GB1-0"], false, false, true), ["SimSun", "STSong"]);
-        assert_eq!(families(&["FZDBSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
-        assert_eq!(families(&["FZCSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
-        assert_eq!(families(&["FZLTHK--GBK1-0"], false, false, true), ["Microsoft YaHei", "SimHei"]);
+        assert_eq!(wanted(&["FZFSJW--GB1-0"], false, false, true), ["FangSong", "STFangsong"]);
+        assert_eq!(wanted(&["FZKTJW--GB1-0"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(wanted(&["FZHTJW--GB1-0"], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(wanted(&["FZKTFT--B5-0"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(wanted(&["FZSSK--GBK1-0"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(wanted(&["FZSSJW--GB1-0"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(wanted(&["FZBSJW--GB1-0"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(wanted(&["FZDBSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(wanted(&["FZCSK--GBK1-0"], false, false, true), ["STZhongsong", "SimSun"]);
+        assert_eq!(wanted(&["FZLTHK--GBK1-0"], false, false, true), ["Microsoft YaHei", "SimHei"]);
         // spelt out, they go by their kind
-        assert_eq!(families(&["FZShuSong-Z01"], false, false, true), ["SimSun", "STSong"]);
-        assert_eq!(families(&["FZKai-Z03"], false, false, true), ["KaiTi", "STKaiti"]);
+        assert_eq!(wanted(&["FZShuSong-Z01"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(wanted(&["FZKai-Z03"], false, false, true), ["KaiTi", "STKaiti"]);
         // initials not followed by a character set aren't taken for an abbreviation
-        assert_eq!(families(&["FZSomething"], false, false, true), Vec::<&str>::new());
+        assert_eq!(wanted(&["FZSomething"], false, false, true), Vec::<&str>::new());
     }
 
     #[test]
     fn the_descriptor_names_when_the_font_name_says_nothing() {
         // the descriptor's /FontFamily gives the full name of an abbreviation the table doesn't know
         assert_eq!(
-            families(&["ABCDEF+XYZ1", "ABCDEF+XYZ1", "FZFangSong-Z02"], false, false, true),
+            wanted(&["ABCDEF+XYZ1", "ABCDEF+XYZ1", "FZFangSong-Z02"], false, false, true),
             ["FangSong", "STFangsong"]
         );
         // a name that names a font wins over a later one that only gives a kind
-        assert_eq!(families(&["ABCDEF+SimSun", "SimSun", "Some Sans"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(wanted(&["ABCDEF+SimSun", "SimSun", "Some Sans"], false, false, true), ["SimSun", "STSong"]);
         // an earlier name's kind wins over the descriptor's flags
-        assert_eq!(families(&["ABCDEF+F1", "", "Hei"], true, false, true), ["SimHei", "Microsoft YaHei"]);
-        assert_eq!(families(&["ABCDEF+F1", "", ""], true, false, true), ["SimSun", "STSong"], "the flags say serif");
+        assert_eq!(wanted(&["ABCDEF+F1", "", "Hei"], true, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(wanted(&["ABCDEF+F1", "", ""], true, false, true), ["SimSun", "STSong"], "the flags say serif");
     }
 
     #[test]
     fn western_fonts_and_their_stand_ins() {
-        assert_eq!(families(&["Helvetica"], false, false, false), ["Arial"]);
-        assert_eq!(families(&["ArialMT"], false, false, false), ["Arial"]);
-        assert_eq!(families(&["Times-Roman"], true, false, false), ["Times New Roman"]);
-        assert_eq!(families(&["ABCDEF+Calibri-Bold"], false, false, false), ["Calibri"]);
-        assert_eq!(families(&["Courier"], false, true, false), ["Courier New"]);
-        assert_eq!(families(&["Georgia"], true, false, false), ["Georgia"]);
+        assert_eq!(wanted(&["Helvetica"], false, false, false), ["Arial"]);
+        assert_eq!(wanted(&["ArialMT"], false, false, false), ["Arial"]);
+        assert_eq!(wanted(&["Times-Roman"], true, false, false), ["Times New Roman"]);
+        assert_eq!(wanted(&["ABCDEF+Calibri-Bold"], false, false, false), ["Calibri"]);
+        assert_eq!(wanted(&["Courier"], false, true, false), ["Courier New"]);
+        assert_eq!(wanted(&["Georgia"], true, false, false), ["Georgia"]);
+        assert_eq!(wanted(&["Palatino-Roman"], true, false, false), ["Palatino Linotype", "Book Antiqua"]);
+        assert_eq!(wanted(&["ABCDEF+Aptos-Bold"], false, false, false), ["Calibri"]);
+        assert_eq!(wanted(&["ITCAvantGarde-Book"], false, false, false), ["Century Gothic", "Arial"]);
+        assert_eq!(wanted(&["LucidaConsole"], false, true, false), ["Lucida Console", "Courier New"]);
+    }
+
+    #[test]
+    fn the_clones_ghostscript_and_tex_write() {
+        assert_eq!(clean("NimbusRomNo9L-Regu"), "nimbusromno9l");
+        assert_eq!(clean("ABCDEF+NimbusSanL-BoldItal"), "nimbussanl");
+        assert_eq!(wanted(&["NimbusRomNo9L-Medi"], true, false, false), ["Times New Roman"]);
+        assert_eq!(wanted(&["NimbusSanL-Regu"], false, false, false), ["Arial"]);
+        assert_eq!(wanted(&["NimbusMonL-Regu"], false, true, false), ["Courier New"]);
+        assert_eq!(wanted(&["NimbusSans-Regular"], false, false, false), ["Arial"]);
+        assert_eq!(wanted(&["TeXGyreTermes-Regular"], true, false, false), ["Times New Roman"]);
+        assert_eq!(wanted(&["ABCDEF+TimesNewRomanPS-BoldMT"], true, false, false), ["Times New Roman"]);
+    }
+
+    #[test]
+    fn a_classic_serif_goes_to_a_serif() {
+        assert_eq!(wanted(&["ABCDEF+Baskerville"], false, false, false), ["Times New Roman"]);
+        assert_eq!(wanted(&["CenturySchoolbook"], false, false, false), ["Times New Roman"]);
     }
 
     #[test]
     fn an_unknown_name_goes_by_its_kind() {
-        assert_eq!(families(&["ABCDEF+SourceHanSerifSC-Regular"], false, false, true), ["SimSun", "STSong"]);
-        assert_eq!(families(&["NotoSansCJKsc"], false, false, true), ["SimHei", "Microsoft YaHei"]);
-        assert_eq!(families(&["ABCDEF+Minion"], true, false, false), ["Times New Roman"], "the descriptor says serif");
+        assert_eq!(wanted(&["ABCDEF+SourceHanSerifSC-Regular"], false, false, true), ["SimSun", "STSong"]);
+        assert_eq!(wanted(&["NotoSansCJKsc"], false, false, true), ["SimHei", "Microsoft YaHei"]);
+        assert_eq!(wanted(&["ABCDEF+Minion"], true, false, false), ["Times New Roman"], "the descriptor says serif");
         assert_eq!(
-            families(&["ABCDEF+Myriad"], false, false, false),
+            wanted(&["ABCDEF+Myriad"], false, false, false),
             Vec::<&str>::new(),
             "nothing says: the family's own"
         );
-        assert_eq!(families(&["ABCDEF+F1"], false, true, false), ["Courier New"]);
+        assert_eq!(wanted(&["ABCDEF+F1"], false, true, false), ["Courier New"]);
     }
 
     #[test]
@@ -409,15 +620,44 @@ mod tests {
     fn every_name_points_at_a_known_family() {
         for (_, fams) in ALIASES {
             for f in *fams {
-                assert!(target(f).is_some(), "{f}");
+                assert!(WINDOWS.iter().any(|t| t.family == *f), "{f}");
             }
         }
         for k in [Kind::Serif, Kind::Sans, Kind::Kai, Kind::Fang, Kind::Mono] {
             for cjk in [true, false] {
                 for f in kind_families(k, cjk) {
-                    assert!(target(f).is_some(), "{f}");
+                    assert!(WINDOWS.iter().any(|t| t.family == *f), "{f}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_windows_family_has_a_mac_stand_in() {
+        for w in WINDOWS {
+            let on_mac = ON_MAC.iter().find(|(f, _)| *f == w.family).map(|(_, m)| m.to_vec());
+            let on_mac =
+                on_mac.unwrap_or_else(|| MAC.iter().filter(|t| t.family == w.family).map(|t| t.family).collect());
+            assert!(!on_mac.is_empty(), "{}", w.family);
+            for m in on_mac {
+                let t = MAC.iter().find(|t| t.family == m).unwrap_or_else(|| panic!("{m}"));
+                assert_eq!(t.cjk, w.cjk, "{} for {}", m, w.family);
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_answers_with_its_own_faces() {
+        assert_eq!(families(&["ABCDEF+宋体"], false, false, true), ["Songti SC"]);
+        assert_eq!(families(&["仿宋_GB2312"], false, false, true), ["STFangsong", "Songti SC"]);
+        assert_eq!(families(&["楷体_GB2312"], false, false, true), ["Kaiti SC", "Songti SC"]);
+        assert_eq!(families(&["FZFSK--GBK1-0"], false, false, true), ["STFangsong", "Songti SC"]);
+        assert_eq!(families(&["微软雅黑"], false, false, true), ["Hiragino Sans GB", "Heiti SC"]);
+        assert_eq!(families(&["SimHei"], false, false, true), ["Heiti SC", "Hiragino Sans GB"]);
+        assert_eq!(families(&["ArialMT"], false, false, false), ["Arial"]);
+        assert_eq!(families(&["ABCDEF+Calibri-Bold"], false, false, false), ["Carlito", "Helvetica", "Arial"]);
+        assert_eq!(families(&["ABCDEF+F1"], false, true, false), ["Courier New"]);
+        assert_eq!(families(&["MS-Mincho"], false, false, true), ["Hiragino Mincho ProN"]);
     }
 }

@@ -44,7 +44,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Audio (ogg, oga, mod, xm, s3m, it, au, snd, voc)</string>
+			<string>Audio (ogg, oga, xm, s3m, it, au, voc)</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -53,12 +53,10 @@
 			<array>
 				<string>ogg</string>
 				<string>oga</string>
-				<string>mod</string>
 				<string>xm</string>
 				<string>s3m</string>
 				<string>it</string>
 				<string>au</string>
-				<string>snd</string>
 				<string>voc</string>
 			</array>
 		</dict>
@@ -76,6 +74,19 @@
 				<string>com.microsoft.waveform-audio</string>
 				<string>public.aiff-audio</string>
 				<string>com.apple.m4a-audio</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Audio (mod, snd)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>mod</string>
+				<string>snd</string>
 			</array>
 		</dict>
 	</array>

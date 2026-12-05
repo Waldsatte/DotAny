@@ -29,6 +29,8 @@
   "插入列": "Spalte einfügen",
   "删除当前行": "Zeile löschen",
   "删除当前列": "Spalte löschen",
+  "合并单元格": "Zellen verbinden",
+  "拆分单元格": "Zelle teilen",
   "删除表格": "Tabelle löschen",
   "墨黑（默认）": "Tintenschwarz (Standard)",
   "石墨灰": "Graphitgrau",
@@ -100,7 +102,7 @@
   "代码编辑内核": "Code-Editor-Kern",
   "图像": "Bild",
   "暂不支持渲染的元素": "Nicht unterstützte Elemente",
-  "文档包含修订记录、批注、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。": "Das Dokument enthält komplexe Elemente wie Überarbeitungen, Kommentare, Fußnoten oder Textfelder. Sie können hier nicht bearbeitet werden, bleiben beim Speichern aber unverändert erhalten.",
+  "文档包含修订记录、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。": "Das Dokument enthält komplexe Elemente wie Überarbeitungen, Fußnoten oder Textfelder. Sie können hier nicht bearbeitet werden, bleiben beim Speichern aber unverändert erhalten.",
   "为保护原始排版数据，当前以只读模式打开。你可以另存为副本以进行编辑。": "Zum Schutz der ursprünglichen Formatierung schreibgeschützt geöffnet. Zum Bearbeiten eine Kopie speichern.",
   "当前格式仅支持阅览，如需修改请另存为 Word 文档（.docx）。": "Dieses Format kann nur angezeigt werden. Zum Bearbeiten als Word-Dokument (.docx) speichern.",
   "当前格式仅支持阅览，如需修改请另存为 Word 文档。注意：脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Dieses Format kann nur angezeigt werden. Zum Bearbeiten als Word-Dokument speichern. Hinweis: Komplexe Elemente wie Fußnoten und Textfelder werden nicht angezeigt und nicht in das neue Dokument übernommen.",
@@ -133,5 +135,14 @@
   "匿名": "Anonym",
   "这条批注在表格或无法编辑的内容里，只能查看。": "Dieser Kommentar steht in einer Tabelle oder in Inhalten, die hier nicht bearbeitet werden können, und lässt sich nur ansehen.",
   "批注署名": "Name für Kommentare",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Neue Kommentare und Antworten erhalten diesen Namen. Leer lassen, um den Kontonamen zu verwenden."
+  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Neue Kommentare und Antworten erhalten diesen Namen. Leer lassen, um den Kontonamen zu verwenden.",
+  "说明::提示框": "Hinweis",
+  "提示::提示框": "Tipp",
+  "重要::提示框": "Wichtig",
+  "警告::提示框": "Warnung",
+  "注意::提示框": "Vorsicht",
+  "复制": "Kopieren",
+  "拷贝": "Kopieren",
+  "已复制": "Kopiert",
+  "已拷贝": "Kopiert"
 }

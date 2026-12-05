@@ -314,6 +314,13 @@ fn fonts_held(held: State<Held>) -> Vec<String> {
     lock(&held.fonts).keys().cloned().collect()
 }
 
+/// A face of a font this program carries (Carlito on a Mac), for the page to draw an edited paragraph in what the save
+/// will write. Refused for any other family.
+#[tauri::command(async)]
+fn carried_font(family: String, bold: bool) -> Result<Response, ()> {
+    embed::carried(&family, bold).map(|data| Response::new(data.to_vec())).ok_or(())
+}
+
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 enum Saved {
@@ -529,6 +536,7 @@ pub fn run() {
             drop_stash,
             put_font,
             fonts_held,
+            carried_font,
             estimate_pdf,
             save_pdf,
             paragraph_style,

@@ -461,10 +461,11 @@ fn cell_xml(cell: &Cell, width: usize, merge: Merge, ctx: &Context) -> String {
     let mut out = String::from("<w:tc><w:tcPr>");
     out.push_str(&cell_props(&cell.tcpr, width, cell.colspan, merge));
     out.push_str("</w:tcPr>");
-    if cell.paras.is_empty() {
-        out.push_str("<w:p/>");
-    }
-    for para in &cell.paras {
+    let mut tables = cell.tables.iter().peekable();
+    for (i, para) in cell.paras.iter().enumerate() {
+        while let Some(t) = tables.next_if(|t| t.at <= i) {
+            out.push_str(&table_xml(&t.rows, &t.tblpr, &t.grid, ctx));
+        }
         let mut para = para.clone();
         // a header cell made here reads as a header anywhere
         if cell.head && cell.tcpr.is_empty() {
@@ -473,6 +474,13 @@ fn cell_xml(cell: &Cell, width: usize, merge: Merge, ctx: &Context) -> String {
             }
         }
         out.push_str(&para_xml(&para, "", &[], ctx));
+    }
+    // Word wants a paragraph to close every cell, after a table too
+    if tables.peek().is_some() || cell.paras.is_empty() {
+        for t in tables {
+            out.push_str(&table_xml(&t.rows, &t.tblpr, &t.grid, ctx));
+        }
+        out.push_str("<w:p/>");
     }
     out.push_str("</w:tc>");
     out
@@ -575,7 +583,6 @@ pub fn regenerates(
         rels: &rels,
         extras: reader_extras.to_vec(),
         extra_index: reader_extras.iter().enumerate().map(|(i, s)| (s.clone(), i)).collect(),
-        has_quiet: false,
     };
     let Some((back, back_anchors)) = again.para(p, para.id.unwrap_or(0)) else { return false };
     normalized(&back) == normalized(para) && back_anchors == anchors && again.extras.len() == reader_extras.len()
@@ -1043,16 +1050,17 @@ fn each_para(blocks: &[Block], f: &mut dyn FnMut(&Para)) {
     for b in blocks {
         match b {
             Block::Para(p) => f(p),
-            Block::Table { rows, .. } => {
-                for r in rows {
-                    for c in &r.cells {
-                        for p in &c.paras {
-                            f(p);
-                        }
-                    }
-                }
-            }
+            Block::Table { rows, .. } => cell_paras(rows, f),
             _ => {}
+        }
+    }
+}
+
+fn cell_paras(rows: &[Row], f: &mut dyn FnMut(&Para)) {
+    for c in rows.iter().flat_map(|r| r.cells.iter()) {
+        c.paras.iter().for_each(&mut *f);
+        for t in &c.tables {
+            cell_paras(&t.rows, f);
         }
     }
 }

@@ -77,12 +77,15 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 
 .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .change { height: 28px; padding: 0 8px; margin-right: -8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
 
-/* step 2: twelve cards, four to a row; the hub is always in */
-.tools { margin-top: 28px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+/* step 2: a card for the hub and each tool, five to a row; the hub is always in */
+.tools { margin-top: 28px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .tool { height: 72px; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; border-radius: 10px; }
 .tool.fixed { cursor: default; }
 .tool > span { display: flex; justify-content: space-between; align-items: flex-start; }
 .tool svg { width: 18px; height: 18px; }
+/* the app icon's dot, solid, in the icon's own colour */
+.tool svg circle.dot { fill: currentColor; stroke: none; }
+.shelf svg circle.dot { fill: var(--muted); stroke: none; }
 .tool b { font-weight: 500; }
 
 /* step 3: the tool being installed, the family's 2px line with the orange mark at its front, and the list */
@@ -104,7 +107,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 
 .seal circle { stroke-dasharray: 63; stroke-dashoffset: 63; animation: draw 520ms var(--e-out) 120ms forwards; }
 .seal path { stroke-dasharray: 12; stroke-dashoffset: 12; animation: draw 280ms var(--e-out) 560ms forwards; }
 .line-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.shelf { margin-top: 24px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 16px; }
+.shelf { margin-top: 24px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 16px; }
 .shelf > span { display: flex; align-items: center; gap: 10px; height: 34px; }
 .shelf svg { width: 18px; height: 18px; flex: none; stroke: var(--muted); }
 .switch { margin-top: 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border: 0; border-top: 1px solid var(--edge); background: transparent; color: var(--text); text-align: left; cursor: pointer; }

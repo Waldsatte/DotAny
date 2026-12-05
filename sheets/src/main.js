@@ -14,6 +14,8 @@ import {
   parseDelimited,
   lineEndOf,
   writeDelimited,
+  parseClipboard,
+  clipboardText,
   colName,
   formatNumber,
   looksNumber,
@@ -93,7 +95,9 @@ const shell = createShell({
   saveRows,
   saveNote,
   keys,
-  newFile: { label: '新建表格', run: () => makeBook() },
+  newFile: { label: '新建表格', run: (fmt) => makeBook(fmt) },
+  beforeGuard: () => commitTyping(),
+  beforeSaveAs: () => commitTyping(),
 });
 const { stage: shellStage, head, metaEl } = shell;
 
@@ -1063,7 +1067,10 @@ function finishEdit(keep, move) {
 editIn.addEventListener('input', () => {
   barInput.value = editIn.value;
 });
+// {Mod+S} typed in the cell or the bar isn't kept from the window: Save As commits what's typed first (commitTyping)
+const saveKey = (e) => modKey(e) && !e.altKey && e.key.toLowerCase() === 's';
 editIn.addEventListener('keydown', (e) => {
+  if (saveKey(e)) return;
   e.stopPropagation();
   if (e.key === 'F4') {
     e.preventDefault();
@@ -1081,7 +1088,25 @@ editIn.addEventListener('keydown', (e) => {
     finishEdit(false);
   }
 });
+// what's typed in the bar goes into the selected cell
+function commitBar() {
+  const r = fileRow(sel.r),
+    c = sel.c,
+    old = cellRaw(sheet(), r, c),
+    t = barInput.value;
+  if (!readOnly && t !== sourceOf(old))
+    applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old, true) }]);
+}
+/** Text still being typed, in the cell or in the bar, goes into the sheet before anything reads it: before Save As
+ *  writes the file and before closing asks whether there's unsaved work. (The top bar's and the window's buttons don't
+ *  take the focus, so the bar is still focused when they're clicked.) */
+function commitTyping() {
+  if (!opened) return;
+  if (editing) finishEdit(true);
+  else if (document.activeElement === barInput && isOne()) commitBar();
+}
 barInput.addEventListener('keydown', (e) => {
+  if (saveKey(e)) return;
   e.stopPropagation();
   if (e.key === 'F4') {
     e.preventDefault();
@@ -1090,12 +1115,7 @@ barInput.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Enter' || e.key === 'Tab') {
     e.preventDefault();
-    const r = fileRow(sel.r),
-      c = sel.c,
-      old = cellRaw(sheet(), r, c),
-      t = barInput.value;
-    if (!readOnly && t !== sourceOf(old))
-      applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old, true) }]);
+    commitBar();
     barInput.blur();
     select(sel.r + (e.key === 'Enter' ? 1 : 0), sel.c + (e.key === 'Tab' ? 1 : 0));
     stage.focus({ preventScroll: true });
@@ -1491,14 +1511,14 @@ function cycleRef(input) {
 function selectionText() {
   const s = sheet(),
     b = box(),
-    lines = [];
+    rows = [];
   for (let d = b.r1; d <= b.r2; d++) {
     const r = fileRow(d),
       row = [];
     for (let c = b.c1; c <= b.c2; c++) row.push(fileText(s, r, c));
-    lines.push(row.join('\t'));
+    rows.push(row);
   }
-  return lines.join('\r\n');
+  return clipboardText(rows);
 }
 const typingNow = () => editing || /INPUT|TEXTAREA/.test(document.activeElement.tagName);
 addEventListener('copy', (e) => {
@@ -1521,11 +1541,7 @@ function pasteText(text) {
     refuse();
     return;
   }
-  const grid = text
-      .replace(/\r\n?/g, '\n')
-      .replace(/\n$/, '')
-      .split('\n')
-      .map((l) => l.split('\t')),
+  const grid = parseClipboard(text),
     s = sheet(),
     b = box(),
     list = [];
@@ -1537,7 +1553,13 @@ function pasteText(text) {
       list.push({ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old) });
     });
   });
-  sel = { r: b.r1, c: b.c1, r2: b.r1 + grid.length - 1, c2: b.c1 + grid[0].length - 1 };
+  if (!grid.length) return;
+  sel = {
+    r: b.r1,
+    c: b.c1,
+    r2: b.r1 + grid.length - 1,
+    c2: b.c1 + grid.reduce((m, row) => Math.max(m, row.length), 1) - 1,
+  };
   applyCells(list);
 }
 addEventListener('paste', (e) => {
@@ -2000,6 +2022,11 @@ function closeFind() {
   return true;
 }
 const swap = (t, q, to) => t.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), () => to);
+// Find matches what a cell shows; replace rewrites what the cell holds. The two are the same text except in a formula,
+// which shows its result (=A1*2 shows 10, and swapping "1" in its source would make =A2*2), and in a formatted number
+// (1,234 holds 1234). So only a cell that holds the matched text itself is rewritten, and never a formula.
+const swappable = (old, q) =>
+  !(old && typeof old === 'object' && old.f != null) && sourceOf(old).toLowerCase().includes(q.toLowerCase());
 oneBtn.addEventListener('click', () => {
   sound();
   const h = hits[hitAt];
@@ -2009,9 +2036,15 @@ oneBtn.addEventListener('click', () => {
     return;
   }
   const s = sheet(),
+    q = fq.i.value.trim(),
     r = fileRow(h[0]),
     old = cellRaw(s, r, h[1]);
-  applyCells([{ s: at, r, c: h[1], old, now: fromTyped(swap(sourceOf(old), fq.i.value.trim(), fr.i.value), old) }]);
+  // a match that can't be rewritten is passed over
+  if (!swappable(old, q)) {
+    stepFind(1);
+    return;
+  }
+  applyCells([{ s: at, r, c: h[1], old, now: fromTyped(swap(sourceOf(old), q, fr.i.value), old) }]);
   runFind();
 });
 allBtn.addEventListener('click', () => {
@@ -2027,9 +2060,9 @@ allBtn.addEventListener('click', () => {
       .map(([d, c]) => {
         const r = fileRow(d),
           old = cellRaw(s, r, c);
-        return { s: at, r, c, old, now: fromTyped(swap(sourceOf(old), q, fr.i.value), old) };
+        return swappable(old, q) ? { s: at, r, c, old, now: fromTyped(swap(sourceOf(old), q, fr.i.value), old) } : null;
       })
-      .filter((x) => sourceOf(x.old) !== sourceOf(x.now));
+      .filter((x) => x && sourceOf(x.old) !== sourceOf(x.now));
   if (list.length) applyCells(list);
   runFind();
 });
@@ -2357,21 +2390,26 @@ function closeBook() {
   drawn = new Map();
   root.classList.remove('many', 'plain-cell', 'viewing', 'has-frozen');
 }
-// New Spreadsheet: the family's second button, its menu item and {Mod+N} (the family asks about unsaved work first)
-async function makeBook() {
+// New Spreadsheet: the family's second button, its menu item and {Mod+N} (the family asks about unsaved work first).
+// Started from DotAny's New with a format (--new=csv, --new=tsv), the new table is a text table of that format from
+// the start: named so, and Save As offers that format first. Anything else is a workbook.
+async function makeBook(asked) {
+  const fmt = typeof asked === 'string' ? asked.toLowerCase() : '',
+    text = fmt === 'csv' || fmt === 'tsv';
   await own.sheetNew();
   pending = {
     path: NEW,
     sheets: [makeSheet(T('工作表 1'), [])],
-    info: null,
+    // a new text table is written the way a workbook saved as CSV is: UTF-8 with a byte-order mark, CRLF lines
+    info: text ? { enc: 'utf-8', d: fmt === 'tsv' ? '\t' : ',', eol: '\r\n', bom: true, finalEol: true } : null,
     ex: null,
     pkg: null,
     names: {},
-    kind: 'new',
+    kind: text ? fmt : 'new',
     readonly: false,
     size: 0,
   };
-  await shell.openPath(NEW + T('未命名') + '.xlsx');
+  await shell.openPath(NEW + T('未命名') + '.' + (text ? fmt : 'xlsx'));
 }
 const newBook = () => shell.guard(makeBook);
 // ---------- keys ----------

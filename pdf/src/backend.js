@@ -17,6 +17,8 @@ export const stash = (id, bytes) => invoke('stash', bytes, { headers: { id: enco
 export const dropStash = () => invoke('drop_stash');
 export const putFont = (name, bytes) => invoke('put_font', bytes, { headers: { name } });
 export const fontsHeld = () => invoke('fonts_held');
+/** A face of a font the program carries for a family the system hasn't got (ArrayBuffer); rejects for any other. */
+export const carriedFont = (family, bold) => invoke('carried_font', { family, bold });
 /** The file a plan makes: its size, then written. */
 export const estimatePdf = (plan) => invoke('estimate_pdf', { plan: JSON.stringify(plan) });
 export const savePdf = (path, plan) => invoke('save_pdf', { path, plan: JSON.stringify(plan) });

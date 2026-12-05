@@ -65,7 +65,19 @@ pub static TOOL: Tool = Tool {
 struct Doc {
     source: Mutex<Option<Source>>,
     stop: Arc<AtomicBool>,
+    /// the files from disk this window was handed (dropped, picked, or what a new archive was made of): the only ones
+    /// `read_local` reads
+    added: Mutex<HashSet<String>>,
 }
+
+/// Remembers the files in `items` as handed to the window `label`, and gives them back.
+fn handed(docs: &Docs, label: &str, items: Vec<Item>) -> Vec<Item> {
+    lock(&docs.of(label).added).extend(items.iter().filter(|it| !it.dir).map(|it| it.from.clone()));
+    items
+}
+
+/// The most a preview reads of one file, in bytes: as much as the page asks of a picture.
+const PREVIEW_MAX: u64 = 24 << 20;
 
 /// Each window's `Doc`, by its label.
 type Docs = PerWindow<Doc>;
@@ -210,7 +222,7 @@ fn open_file(window: WebviewWindow, docs: State<Docs>, path: String, password: O
         return Opened::Fresh {
             dir: path.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
             name: format!("{stem}.zip"),
-            items: walk_items(&[path.to_string_lossy().into_owned()]),
+            items: handed(&docs, label, walk_items(&[path.to_string_lossy().into_owned()])),
         };
     }
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -249,8 +261,8 @@ fn forget_source(window: WebviewWindow, docs: State<Docs>) {
 }
 
 #[tauri::command(async)]
-fn stat_paths(paths: Vec<String>) -> Vec<Item> {
-    walk_items(&paths)
+fn stat_paths(window: WebviewWindow, docs: State<Docs>, paths: Vec<String>) -> Vec<Item> {
+    handed(&docs, window.label(), walk_items(&paths))
 }
 
 #[tauri::command(async)]
@@ -307,7 +319,7 @@ fn read_entry(
     let doc = docs.of(window.label());
     let mut guard = lock(&doc.source);
     let src = guard.as_mut().ok_or("closed")?;
-    match src.read_one(i, password.as_deref(), limit) {
+    match src.read_one(i, password.as_deref(), limit.min(PREVIEW_MAX)) {
         Ok(v) => Ok(tauri::ipc::Response::new(v)),
         Err(EntryError::Password) => Err("password".into()),
         Err(EntryError::Unsupported) => Err("unsupported".into()),
@@ -315,13 +327,22 @@ fn read_entry(
     }
 }
 
-/// The first `limit` bytes of a file added from disk, for the preview panel.
+/// The first `limit` bytes of a file added from disk, for the preview panel. Only a file this window was handed: the page
+/// can't read anything else on disk through it.
 #[tauri::command(async)]
-fn read_local(path: String, limit: u64) -> Result<tauri::ipc::Response, String> {
+fn read_local(
+    window: WebviewWindow,
+    docs: State<Docs>,
+    path: String,
+    limit: u64,
+) -> Result<tauri::ipc::Response, String> {
     use std::io::Read;
+    if !lock(&docs.of(window.label()).added).contains(&path) {
+        return Err("not added".into());
+    }
     let f = std::fs::File::open(&path).map_err(|e| e.to_string())?;
     let mut v = Vec::new();
-    f.take(limit).read_to_end(&mut v).map_err(|e| e.to_string())?;
+    f.take(limit.min(PREVIEW_MAX)).read_to_end(&mut v).map_err(|e| e.to_string())?;
     Ok(tauri::ipc::Response::new(v))
 }
 
@@ -331,6 +352,11 @@ fn try_password(window: WebviewWindow, docs: State<Docs>, i: usize, password: St
     let doc = docs.of(window.label());
     let mut guard = lock(&doc.source);
     let Some(src) = guard.as_mut() else { return "damaged" };
+    // a 7z whose names are encrypted reads every entry with the password it was opened with, so reading one here would
+    // prove any password right: the answer is whether this is that one
+    if let Some(known) = src.header_password() {
+        return if known == password { "ok" } else { "wrong" };
+    }
     // read to its end without keeping it: the CRC answers, and a large entry costs no memory
     match src.copy_one(i, Some(&password), &mut std::io::sink()) {
         Ok(_) => "ok",
@@ -463,8 +489,8 @@ enum DraggedOut {
         kind: WriteFailure,
         detail: String,
     },
-    /// this system's drag and drop isn't wired up yet (the Mac)
-    #[cfg(not(windows))]
+    /// this system's drag and drop isn't wired up
+    #[cfg(not(any(windows, target_os = "macos")))]
     Unsupported,
 }
 
@@ -473,12 +499,12 @@ enum DraggedOut {
 /// they are dropped or the drag is given up.
 #[tauri::command(async)]
 fn drag_out(window: WebviewWindow, docs: State<Docs>, nodes: Vec<Node>, password: Option<String>) -> DraggedOut {
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (window, docs, nodes, password);
         DraggedOut::Unsupported
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         crate::dragout::sweep();
         let dir = match crate::dragout::new_folder() {
@@ -518,15 +544,9 @@ fn drag_out(window: WebviewWindow, docs: State<Docs>, nodes: Vec<Node>, password
             let _ = std::fs::remove_dir_all(&dir);
             return DraggedOut::Empty { bad, locked };
         }
-        let Ok(hwnd) = window.hwnd() else { return DraggedOut::Cancelled };
-        let hwnd = hwnd.0 as usize;
         // the page puts its progress line away: from here the pointer carries the files
         let _ = window.emit_to(window.label(), "drag-ready", ());
-        let (tx, rx) = std::sync::mpsc::channel();
-        let sent = window.run_on_main_thread(move || {
-            let _ = tx.send(crate::dragout::drag(hwnd as *mut core::ffi::c_void, &items));
-        });
-        match sent.ok().and_then(|_| rx.recv().ok()) {
+        match hand_over(&window, items) {
             Some(Ok(true)) => DraggedOut::Dropped { bad, locked },
             // nothing took them: nothing can be copying out of the folder
             _ => {
@@ -535,6 +555,39 @@ fn drag_out(window: WebviewWindow, docs: State<Docs>, nodes: Vec<Node>, password
             }
         }
     }
+}
+
+/// The extracted items handed to the system's drag and drop, on the window's own thread; answers once they are
+/// dropped or the drag is given up. On Windows the drag loop holds that thread until then.
+#[cfg(windows)]
+fn hand_over(window: &WebviewWindow, items: Vec<std::path::PathBuf>) -> Option<Result<bool, String>> {
+    let hwnd = window.hwnd().ok()?.0 as usize;
+    let (tx, rx) = std::sync::mpsc::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = tx.send(crate::dragout::drag(hwnd as *mut core::ffi::c_void, &items));
+        })
+        .ok()?;
+    rx.recv().ok()
+}
+
+/// The same on the Mac, where the drag runs in the window's own event loop: it is started there and answers from the
+/// session's end.
+#[cfg(target_os = "macos")]
+fn hand_over(window: &WebviewWindow, items: Vec<std::path::PathBuf>) -> Option<Result<bool, String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let Ok(ns) = w.ns_window() else { return };
+            let done = tx.clone();
+            if let Err(e) = crate::dragout::drag(ns, &items, Box::new(move |dropped| drop(done.send(Ok(dropped))))) {
+                let _ = tx.send(Err(e));
+            }
+        })
+        .ok()?;
+    // a window gone before the drag started sends nothing: its sender is dropped and this answers None
+    rx.recv().ok()
 }
 
 /// Stops this window's job; another window's goes on.
@@ -704,6 +757,8 @@ struct Checked {
     locked: usize,
     /// the archive itself couldn't be read to its end
     broken: bool,
+    /// stopped before the end (Cancel, or the window went): what was found so far says nothing about the rest
+    cancelled: bool,
 }
 
 /// Every entry read to its end, so each one's checksum answers.
@@ -713,10 +768,10 @@ fn check_archive(window: WebviewWindow, docs: State<Docs>, password: Option<Stri
     doc.stop.store(false, Ordering::Relaxed);
     let stop = doc.stop.clone();
     let mut guard = lock(&doc.source);
-    let Some(src) = guard.as_mut() else { return Checked { bad: vec![], locked: 0, broken: true } };
+    let Some(src) = guard.as_mut() else { return Checked { bad: vec![], locked: 0, broken: true, cancelled: false } };
     let files: HashSet<usize> = src.entries.iter().filter(|e| !e.d).map(|e| e.i).collect();
     let total: u64 = src.entries.iter().map(|e| e.s).sum();
-    let mut out = Checked { bad: vec![], locked: 0, broken: false };
+    let mut out = Checked { bad: vec![], locked: 0, broken: false, cancelled: false };
     let mut seen = HashSet::new();
     let walked = with_progress(&window, total, |done, _| {
         src.walk(password.as_deref(), &|i| files.contains(&i), &mut |i, data| {
@@ -736,7 +791,8 @@ fn check_archive(window: WebviewWindow, docs: State<Docs>, password: Option<Stri
             Ok(true)
         })
     });
-    if walked.is_err() {
+    out.cancelled = stop.load(Ordering::Relaxed);
+    if walked.is_err() && !out.cancelled {
         out.broken = true;
         // what the broken archive never reached counts as damaged too
         let mut rest: Vec<usize> = files.iter().filter(|i| !seen.contains(i)).copied().collect();
@@ -848,7 +904,8 @@ fn open_entry(
     tool: Option<String>,
     password: Option<String>,
 ) -> &'static str {
-    let sibling = tool.as_deref().and_then(dotany_base::platform::sibling_tool);
+    // only one of the family's programs, by its own name: any other name is the system's program
+    let sibling = tool.as_deref().filter(|t| SIBLINGS.contains(t)).and_then(dotany_base::platform::sibling_tool);
     let file = match (i, add) {
         (_, Some(p)) => {
             let p = PathBuf::from(p);
@@ -895,23 +952,24 @@ fn open_entry(
     if ok { "ok" } else { "refused" }
 }
 
+/// The DotAny tools a file inside an archive can be opened in, by their programs' names.
+const SIBLINGS: &[&str] = &[
+    "dotany-image",
+    "dotany-text",
+    "dotany-video",
+    "dotany-audio",
+    "dotany-pdf",
+    "dotany-books",
+    "dotany-sheets",
+    "dotany-slides",
+    "dotany-model",
+    "dotany-molecule",
+];
+
 /// The DotAny tools installed beside this one, by name.
 #[tauri::command(async)]
 fn siblings() -> Vec<&'static str> {
-    [
-        "dotany-image",
-        "dotany-text",
-        "dotany-video",
-        "dotany-audio",
-        "dotany-pdf",
-        "dotany-books",
-        "dotany-sheets",
-        "dotany-slides",
-        "dotany-3d",
-    ]
-    .into_iter()
-    .filter(|n| dotany_base::platform::sibling_tool(n).is_some())
-    .collect()
+    SIBLINGS.iter().copied().filter(|n| dotany_base::platform::sibling_tool(n).is_some()).collect()
 }
 
 #[tauri::command(async)]

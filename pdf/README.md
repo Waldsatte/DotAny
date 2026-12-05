@@ -48,7 +48,8 @@ npx tauri build --no-bundle
 This builds the page (`node scripts/build.mjs`, which writes `dist/`) and then the program, `dotany-pdf.exe` in
 `release/` under Cargo's target folder (`CARGO_TARGET_DIR` if set, otherwise `src-tauri/target`). The page build is
 the family's, `shared/scripts/build.mjs`; this folder's `scripts/build.mjs` adds PDF.js's worker (with the HTJ2K guard
-in it), its character maps and its standard fonts, and the licence notices of OpenJPEG and the standard fonts.
+in it), its character maps and its standard fonts, and the licence notices of OpenJPEG, the standard fonts and
+Carlito.
 `src/icons.js` is written from `lucide-static`, and `src/notices.generated.js`, the licence notices the program shows,
 by `shared/scripts/notices.mjs`. The Mac's application and its `Info.plist` and `lproj/` folders are made by
 `shared/scripts/mac-release.mjs` and `shared/scripts/mac-plist.mjs`.
@@ -70,7 +71,8 @@ files, the watcher that notices when another program changes the file, fonts and
 **The page** (`src/`):
 
 - `main.js`: the window, the pages, the tools, find, the contents, the pages view and the plan each save sends.
-  `backend.js`: the calls to the Rust side. `links.js`: which web addresses may be opened. `jpx-guard.js`: the HTJ2K
+  `backend.js`: the calls to the Rust side. `paragraphs.js`: how a page's lines are put together into paragraphs.
+  `links.js`: which web addresses may be opened. `jpx-guard.js`: the HTJ2K
   check. `lang/`: this tool's words in each language, added to the family's.
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings, the Save As card, the notice
   row, fonts, the text caret, keys, trackpad gestures, sound, and the family's words and licences.
@@ -88,8 +90,11 @@ update: the original bytes come first, untouched, and only the changed objects a
 file, written whole, in which nothing that no page uses is left. A file that was encrypted is encrypted the same way
 again.
 
-**Changed paragraphs.** Paragraphs are worked out from where each word sits (same size, close together, overlapping
-sideways), never across a rule such as a table's line, so each cell is a paragraph of its own. A changed paragraph's
+**Changed paragraphs.** Paragraphs are worked out from where each word sits (same size, overlapping sideways, and no
+farther apart than the page's lines of that size usually are, so a little more room between two paragraphs keeps them
+apart; a line set in after a short one starts a new paragraph too). A line ends at a gap too wide to be a space, so
+two columns side by side stay apart. Paragraphs never cross a rule such as a table's line, so each cell is a paragraph
+of its own. An edited paragraph keeps its first-line indent. A changed paragraph's
 old words are cut out of the page's content, everything after them on the line staying put, and the new words are
 drawn on top with the size, colour, spacing and weight read from the page, in the computer's own font that the
 paragraph's font names (or one of the same kind), else in the family's; either way embedded as a subset with a
@@ -128,4 +133,9 @@ and words, and keeps a small picture of itself for the moment it takes to be dra
   system's momentum, a pinch zooms about the fingers, and smart zoom (a two-finger double tap) fits the page's width and
   goes back to the earlier zoom. WebKit's canvas has no colour filter, so the page's night colours (when paper dimming
   is on) are worked on the pixels after the page is drawn. The shortcuts use the Mac's keys (⌘↑ and ⌘↓ for the first
-  and last page).
+  and last page). The computer's own fonts an edited paragraph is written in are the Mac's: Songti SC for a Song face,
+  Heiti SC or Hiragino Sans GB for a Hei face, and the Western ones such as Arial from its Supplemental folder. A
+  paragraph in Calibri, which the Mac hasn't got, is written in Carlito, an open font with Calibri's widths that the
+  program carries (`src-tauri/fonts/`), so its lines break where they did. Kaiti SC
+  and STFangsong are used for a Kai or Fang face once Font Book has downloaded them (macOS doesn't install them until
+  someone asks); otherwise those paragraphs are written in Songti SC.

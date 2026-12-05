@@ -24,10 +24,10 @@
 
 </div>
 
-DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 11 款独立原生工具整合于同一安装包中，覆盖 74+ 种常见格式（含扩展与专业格式共百余种），内置格式转换，全程离线运行。
+DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 12 款独立原生工具整合于同一安装包中，覆盖 74+ 种常见格式（含扩展与专业格式共百余种），内置格式转换，全程离线运行。
 
-- **界面简洁美观**：11 款工具采用统一的现代设计，支持明暗主题，无广告与冗余控件
-- **极其轻量**：60 MB 安装包，完整安装约 166 MB，瞬时启动，Windows 安装时可按需单装所需工具
+- **界面简洁美观**：12 款工具采用统一的现代设计，支持明暗主题，无广告与冗余控件
+- **极其轻量**：61 MB 安装包，完整安装约 171 MB，瞬时启动，Windows 安装时可按需单装所需工具
 - **内置格式转换**：各工具保存时可直接切换格式，中枢亦支持本地离线批量转换，无需在线工具
 - **纯粹本地离线**：免登录、无追踪，仅在检查更新时联网
 - **跨平台与多语言**：支持 macOS（Apple 芯片，已签名并公证）与 Windows，内置 9 种界面语言
@@ -43,11 +43,12 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
 | [Image](image/README.md) | 广色域 ICC 色彩管理、JPG 零重压缩旋转、动图 GIF/WebP 裁剪、调色画笔与批注；多格式本地互转 | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico，及 tga、qoi、pbm、pgm、ppm、pnm、pam、farbfeld、pcx、iff/ilbm |
 | [Sheets](sheets/README.md) | 80+ 公式引擎、保留原图表与透视表的 XLSX 增量写回、筛选排序与防乱码切编码；可直开并转换 SQLite / DBF / XLS / ODS 为 XLSX / CSV / TSV | xlsx、csv、tsv、xls、ods、xlsm，及 xlsb、fods、dbf、sqlite、sqlite3、db |
 | [Slides](slides/README.md) | 幻灯片编辑、动画转场、多屏演讲者视图与激光笔；可导出原生尺寸 PDF 与最高 4K PNG，`.pptm` 可去宏另存 `.pptx` | pptx、ppsx、potx、pptm，及 ppsm、potm |
-| [Video](video/README.md) | 调用系统原生解码播放、零重编码关键帧无损剪辑、改标题与封面、外挂字幕 | mp4、m4v、mkv、mov、webm、avi、wmv，及 srt、vtt、ass、ssa 字幕 |
+| [Video](video/README.md) | 调用系统原生解码播放、零重编码关键帧无损剪辑、改标题与封面、外挂字幕和片内字幕轨 | mp4、m4v、mkv、mov、webm、avi、wmv，及 srt、vtt、ass、ssa 字幕 |
 | [Audio](audio/README.md) | 32 位浮点非破坏剪辑、BS.1770 响度均衡（-16 LUFS）、混响与淡入淡出、标签封面编辑；支持互转 MP3/FLAC/WAV/AIFF/OGG | mp3、flac、wav、aiff、aifc、ogg、oga、m4a，及 mod、xm、s3m、it、au、snd、voc |
 | [Archive](archive/README.md) | 单趟流式解压与重组、ZIP/7z AES-256 加密、空格直览包内文件、拖出解压、乱码文件名切编码；只读包可转存 ZIP / TAR.GZ | zip、7z、tar、gz、rar，及 tar.bz2、tar.xz、tar.zst、bz2、xz、zst、lzh/lha、cpio、ar、deb、rpm |
 | [Books](books/README.md) | 翻页与长卷阅读、按字频分片的思源宋体排版、固定字数页码、脚注弹窗、全文搜索与书签 | epub、fb2、fbz、cbz、cbt、cb7、djvu、mobi、prc、txt |
 | [3D](model/README.md) | 材质/白模/线框预览、点对点吸附测距、三轴剖切、动画回放、流形闭合与体积计算、最高 8K 透明背景出图；支持互转 GLB/OBJ/STL | glb、gltf、obj、stl、fbx、3mf，及 ply、off、vox、gcode、gco、nc |
+| [Molecule](molecule/README.md) | 卡通、球棍、空间填充与分子表面；生物组装体、NMR 多模型、配体结合位点与氢键、距离/夹角/二面角测量、按残基选择、深度渐隐；支持互转 PDB/mmCIF/SDF/XYZ，可导出 PNG 图 | pdb、cif、sdf、mol、mol2、xyz，及 ent、pdbqt、mmcif、sd，均可为 .gz 压缩 |
 | [Recorder](recorder/README.md) | 每 10 ms 实时落盘防丢录（崩溃自动修复）、录音打点，一键转交 Audio 剪辑；导出 WAV/FLAC/MP3 | 录制为 16-bit WAV，导出 wav、flac、mp3 |
 | [离线转换](shared/convert/README.md) | 通过主程序或系统右键菜单批量本地转换图片、音频、表格/数据库、文档、PDF 转图、3D 模型与压缩包 | 覆盖 7 大类本地离线批量互转 |
 
@@ -153,7 +154,7 @@ macOS（Apple 芯片，需 Xcode 命令行工具、Node.js 与 Rust）：在各�
 
 | 目录 | 内容 |
 | :--- | :--- |
-| `text/`、`image/`、`audio/`、`video/`、`pdf/`、`archive/`、`sheets/`、`slides/`、`books/`、`model/`（3D）、`recorder/` | 各对应一款工具：`src/`（页面）、`src-tauri/`（Rust 程序）、`scripts/`（页面构建） |
+| `text/`、`image/`、`audio/`、`video/`、`pdf/`、`archive/`、`sheets/`、`slides/`、`books/`、`model/`（3D）、`molecule/`、`recorder/` | 各对应一款工具：`src/`（页面）、`src-tauri/`（Rust 程序）、`scripts/`（页面构建） |
 | `hub/` | 中枢 DotAny：新建、最近打开、格式转换、工具的安装与更新、默认应用 |
 | `installer/` | 全套件唯一的安装程序 `DotAny-Setup.exe`，以及为其打包的 `dotany-pack` |
 | `shared/` | 公共基础：`web/`（窗口、组件、样式表、各语言词表）、`rust/`（`dotany-base`：保存、设置、最近打开、窗口）、多款工具共用的读写模块（`picture/`、`sound/`、`sound-encode/`、`table/`、`unpack/`、`repack/`、`words/`）、`convert/`（中枢的转换器）、`fonts/`、`scripts/`（页面构建、许可声明、macOS 打包）、`upstream-licences/`、`starter/`（新工具模板） |

@@ -23,7 +23,22 @@
 .subline.s { font-size: 17px; }
 .subline.m { font-size: 20px; }
 .subline.l { font-size: 24px; }
-.side-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+/* the subtitle tracks: the family's list, as DotAny 3D's parts, a dark block sliding to the one picked; what each holds on the right */
+.part-list { position: relative; display: grid; gap: 2px; margin: 0 -6px; }
+.list-pl { position: absolute; left: 0; right: 0; top: 0; border-radius: 7px; background: var(--text); opacity: 0; pointer-events: none; transition: transform var(--t-3) var(--e-out), height var(--t-3) var(--e-out), opacity var(--t-1) var(--e-out); }
+.part-row { position: relative; z-index: 1; display: flex; align-items: center; gap: 4px; width: 100%; height: 32px; padding: 0 6px; border-radius: 7px; font-size: 13px; color: var(--text); text-align: left; transition: color var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out); }
+.part-row:hover { background: var(--glass-hover); }
+.part-row[aria-pressed="true"], .part-row[aria-pressed="true"]:hover { background: transparent; color: var(--bg); }
+.part-row.off .part-n { opacity: .42; }
+.part-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity var(--t-2) var(--e-out); }
+.part-k { flex: none; font-size: 12px; color: var(--muted); transition: color var(--t-2) var(--e-out); }
+.part-row[aria-pressed="true"] .part-k { color: inherit; }
+/* a track that can't be shown: greyed, not picked, and says why on hover */
+.part-row[aria-disabled="true"] { cursor: default; }
+.part-row[aria-disabled="true"]:hover { background: transparent; }
+/* a row's tip sits above it, so one under the last row never makes the panel scroll */
+.part-row[data-tip]::after { top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 3px); }
+.part-row[data-tip]:hover::after { transform: translate(-50%, 0); }
 .chip { height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 7px; font-size: 12px; font-weight: 500; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
 
 /* the info panel: the cover, the title field and the facts */
@@ -122,7 +137,7 @@
 }
 @media (max-width: 640px) {
   .meta .lab { max-width: 0; opacity: 0; margin-left: -5px; }
-  .meta [data-tip]::after { display: none; }
+  .meta [data-tip]::after { display: block !important; }
   .side { top: auto; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 62px); width: auto; max-height: 44%; transform: translateY(10px); }
   .clock { min-width: 0; font-size: 12px; }
   .clock i { display: none; }

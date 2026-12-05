@@ -130,7 +130,7 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .count { margin-right: 8px; }
 /* Save, beside the state, for a tool that saves in place */
 .save-now { flex: none; height: 24px; max-width: 0; padding: 0; margin-left: -10px; overflow: hidden; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; opacity: 0; pointer-events: none; transition: max-width var(--t-3) var(--e-out), padding var(--t-3) var(--e-out), margin var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out), transform var(--t-1) var(--e-out); }
-.save-now.on { max-width: 6em; padding: 0 10px; margin-left: 0; opacity: 1; pointer-events: auto; }
+.save-now.on { max-width: max(6em, calc(var(--save-text, 0px) + 20px)); padding: 0 10px; margin-left: 0; opacity: 1; pointer-events: auto; }
 .save-now:active { transform: scale(.96); }
 .state:empty { display: none; }
 /* Saved as and a file name beside the name: the file's name gives way first; when the top line has no more room even
@@ -212,7 +212,7 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .opt:hover svg { transform: translateX(-10px); }
 .opt[aria-pressed="true"] { color: var(--text); font-weight: 500; }
 .opt .tick { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: opacity var(--t-1) var(--e-out), stroke-dashoffset 0s linear var(--t-1); }
-.opt[aria-pressed="true"] .tick { stroke-dashoffset: 0; opacity: 1; transition: opacity 40ms linear, stroke-dashoffset var(--t-3) var(--e-out); }
+.opt[aria-pressed="true"] .tick { stroke-dashoffset: 0; opacity: 1; transition: opacity var(--t-1) linear, stroke-dashoffset var(--t-3) var(--e-out); }
 .about { display: grid; justify-items: start; }
 .about-name { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
 .about-ver { margin: 4px 0 18px; font-size: 12px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -261,7 +261,6 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 @keyframes fresh { from { opacity: .06; } }
 
 /* Layout: the whole window is the tool's work. Everything around it is the family's own: DotAny Text's sheet, DotAny Image's dock, side panel and save-as. */
-html, body { height: 100%; }
 #app { overflow: hidden; }
 /* a tool that is always at work (Recorder) keeps its work with nothing open, and has no empty page */
 .is-empty:not(.always-work) .stage, .is-empty:not(.always-work) .pill, .is-empty:not(.always-work) .side, .is-empty .meta > :not(#settings, .win-btn, .win-sep) { display: none !important; }
@@ -298,10 +297,6 @@ html, body { height: 100%; }
 .slide input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--text); border: 2px solid var(--bg); box-sizing: border-box; }
 .slide input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); }
 .slide input[type=range]:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.row { box-sizing: border-box; width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-.row-t { display: grid; gap: 5px; min-width: 0; }
-.row b { font-size: 13px; font-weight: 500; line-height: 1.3; }
-.row small { font-size: 12px; line-height: 1.5; color: var(--muted); }
 /* a tool's own switch on a settings page: 14 under a row, as the panels stack their rows; 18 under the theme cards */
 .set-pg > .row + .row { margin-top: 14px; }
 .set-pg > .cards + .row { margin-top: 18px; }
@@ -343,32 +338,13 @@ html, body { height: 100%; }
 .drop-view.on::before { transform: none; }
 .drop-text { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 600; line-height: 1.2; }
 
-/* settings pieces kept further down DotAny Text's own sheet */
-.about { display: grid; justify-items: start; }
-.about-name { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
-.about-ver { margin: 4px 0 18px; font-size: 12px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; }
-.about-btns { display: flex; flex-wrap: wrap; gap: 6px; }
-.btn.soft { background: var(--glass-hover); }
-.btn.soft:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
-.lic-head { display: flex; align-items: center; gap: 6px; margin: -4px 0 10px -6px; }
-.lic-head h2 { margin: 0; }
-.lic-back { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; }
-.lic-back:hover { background: var(--glass-hover); color: var(--text); }
-.lic-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--glass-edge); }
-.lic-row:first-child { border-top: 0; }
-.lic-n { display: grid; gap: 2px; min-width: 0; }
-.lic-n b { font-size: 13px; font-weight: 500; line-height: 1.3; }
-.lic-n small, .lic-l { font-size: 12px; line-height: 1.3; color: var(--muted); }
-.lic-l { flex: none; max-width: 55%; text-align: right; }
-.lic-text { box-sizing: border-box; height: 120px; margin: 10px 0 0; padding: 10px; overflow: auto; border-radius: 7px; background: var(--glass-hover); color: var(--muted); font-family: var(--font-mono); font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
-
 /* words on glass */
 .chrome, .side, .set, .dlg, .pop, .pill, .sel-bar, .toast, .ask, .new { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
 .set-tab, .card, .opt, .chip, .lic-back, .tb { color: var(--body); }
 
 @media (max-width: 640px) {
   .meta .lab { max-width: 0; opacity: 0; margin-left: -5px; }
-  .meta [data-tip]::after { display: none; }
+  .meta [data-tip]::after { display: block !important; }
   .side { top: auto; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 62px); width: auto; max-height: 44%; transform: translateY(10px); }
   .pill, .side.on ~ .pill { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); max-width: none; justify-content: center; transform: none; }
   .pill .tb { min-width: 34px; }
@@ -410,14 +386,6 @@ html, body { height: 100%; }
 .notice-t { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 1.4; text-wrap: pretty; }
 .notice-b { flex: none; display: flex; gap: 6px; }
 .notice-b .btn { white-space: nowrap; height: 28px; padding: 0 10px; font-size: 12px; }
-
-/* from DotAny Text: checking for updates, and the top bar's labels put away */
-.no-labels .lab { max-width: 0; opacity: 0; margin-left: -5px; }
-:root:not(.no-labels) .meta [data-tip]::after { display: none; }
-.upd { gap: 7px; }
-.upd.busy { cursor: default; }
-.pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1s var(--e-out) infinite alternate; }
-@keyframes pulse { from { opacity: .35; } }
 
 /* from DotAny Image: the quiet line under the format buttons */
 .sv-note { margin: 0; padding-top: 8px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }

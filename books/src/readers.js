@@ -275,7 +275,7 @@ export function readTxt(text, name) {
   }
   push();
   // a title line or two above the first chapter is not a chapter of its own
-  const base = name.replace(/.[^.]+$/, '');
+  const base = name.replace(/\.[^.]+$/, '');
   if (chapters.length > 1 && !chapters[0].title && chapters[0].out.join('').length < 80) {
     const [front] = chapters.splice(0, 1);
     chapters[0].front = front.out.filter((l) => l !== base);
@@ -303,7 +303,12 @@ export function readTxt(text, name) {
     title: name.replace(/\.[^.]+$/, ''),
     author: '',
     chapters: out,
-    toc: out.map((c, i) => ({ title: c.title, ch: i, depth: 0 })),
+    // a chapter cut in pieces is one row of the contents, at its start; only a text with no chapters at all lists its
+    // parts, which are named by number
+    toc: out
+      .map((c, i) => ({ title: c.title, ch: i, depth: 0, first: c.n === 1 || c.auto === 'part' }))
+      .filter((t) => t.first)
+      .map(({ title, ch, depth }) => ({ title, ch, depth })),
     notes: {},
   };
 }
@@ -374,7 +379,7 @@ export function readFb2(buf) {
           case 'text-author':
             return `<p class="by">${kids()}</p>`;
           case 'title':
-            return `<h2>${[...n.children].map((p) => p.textContent).join(' ')}</h2>`;
+            return `<h2>${esc([...n.children].map((p) => p.textContent).join(' '))}</h2>`;
           case 'image': {
             const s = image(n);
             return s ? `<img src="${esc(s)}" alt="">` : '';

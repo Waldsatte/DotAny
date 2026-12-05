@@ -223,9 +223,11 @@ pub(crate) fn stays_behind(label: &str) -> bool {
     was
 }
 
-/// Keeps the program running while a window is on its way back: its last window gone, Tauri would end it.
+/// Keeps the program running while a window is on its way back: its last window gone, Tauri would end it. And keeps
+/// every window on the program's own pages (`stays_local`).
 pub(crate) fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("dotany-webview")
+        .on_navigation(|_, url| stays_local(url))
         .on_event(|_, event| {
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {
                 if !COMING.lock().unwrap().is_empty() {
@@ -234,6 +236,19 @@ pub(crate) fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             }
         })
         .build()
+}
+
+/// Whether a window may go to `url`. A page shows what a file holds (a book, a document, a slide), and a link in it
+/// must not take the window, and the commands its page can call, to a site on the web; links meant for the browser
+/// go through `open_web_link`. The program's own pages and protocols are served from `localhost` (`tauri://localhost`
+/// and `dotfont://localhost` on the Mac, `http://tauri.localhost` and `http://dotfont.localhost` on Windows), and an
+/// empty frame is `about:blank` or `about:srcdoc`.
+fn stays_local(url: &tauri::Url) -> bool {
+    if url.scheme() == "about" {
+        return matches!(url.path(), "blank" | "srcdoc");
+    }
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    url.scheme() != "file" && (host == "localhost" || host.ends_with(".localhost"))
 }
 
 // ---------- a window in the background gives back memory ----------
@@ -396,6 +411,34 @@ fn try_rest(window: &WebviewWindow, turn: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_stays_on_its_own_pages() {
+        let ok = |u: &str| stays_local(&tauri::Url::parse(u).unwrap());
+        for u in [
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/index.html#part",
+            "https://tauri.localhost/",
+            "http://dotfont.localhost/x.woff2",
+            "dotmedia://localhost/a.png",
+            "about:blank",
+            "about:srcdoc",
+        ] {
+            assert!(ok(u), "{u}");
+        }
+        for u in [
+            "https://example.com/",
+            "http://localhost.example.com/",
+            "http://127.0.0.1:8080/",
+            "file:///C:/Books/a/book.html",
+            "file://localhost/C:/a.html",
+            "javascript:alert(1)",
+            "data:text/html,<p>",
+            "about:config",
+        ] {
+            assert!(!ok(u), "{u}");
+        }
+    }
 
     fn tool(env: &'static str) -> Tool {
         fn yes(_: &std::path::Path) -> bool {

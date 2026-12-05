@@ -362,7 +362,7 @@ setImageResolver((src) =>
   src.startsWith('data:')
     ? src
     : src.startsWith('docx:')
-      ? be.fileSrc(be.windowLabel + '/' + src.slice(5), 'dotmedia')
+      ? be.fileSrc(src.slice(5), 'dotmedia')
       : be.fileSrc(localImage(src) ?? '')
 );
 
@@ -652,7 +652,7 @@ const notices = {
   large: { icon: 'info', text: () => T('文件体积较大，已自动以只读长卷模式打开。'), actions: [['知道了', null]] },
   wordPartial: {
     icon: 'info',
-    text: () => T('文档包含修订记录、批注、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。'),
+    text: () => T('文档包含修订记录、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。'),
     actions: [['知道了', null]],
   },
   wordReadOnly: {

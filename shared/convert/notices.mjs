@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lameNotices } from '../sound-encode/notices.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // the C libraries' sources, in the crates that build them once for the tools and the converter
@@ -36,12 +37,7 @@ function libwebp() {
 export function convertNotices() {
   const webp = libwebp();
   return [
-    {
-      title: 'LAME 3.100, the MP3 encoder in libmp3lame.dll',
-      text:
-        "This program uses LAME (https://lame.sourceforge.io), under the GNU Lesser General Public License, printed below.\nIts source code is in the folder shared/sound-encode/vendor/lame-3.100 of DotAny's source, and is also available from the address above.\nLAME's decoder is not included. LAME was not modified, apart from leaving those files out.\nlibmp3lame.dll sits beside the program and is loaded when an MP3 is saved: you may replace it with your own build of LAME.\n\n"
-        + sound('sound-encode', 'lame-3.100/COPYING'),
-    },
+    ...lameNotices(),
     { title: 'libFLAC 1.5.0', text: sound('sound-encode', 'flac/COPYING.Xiph') },
     {
       title: 'libopenmpt 0.8.9, which plays MOD, XM, S3M and IT',

@@ -20,6 +20,7 @@ elements around the pictures and sound.
 | AVI | `.avi` | Windows: Media Foundation. Mac: repackaged | no | an exact copy |
 | WMV | `.wmv` | Windows: Media Foundation. Mac: not played | no | an exact copy |
 | Subtitles | `.srt` `.vtt` `.ass` `.ssa` | Shown over the film, never written into it | | |
+| Subtitle tracks in a film | MKV and WebM: SRT, ASS, SSA, WebVTT. MP4 and MOV: tx3g, QuickTime text, WebVTT | Shown over the film; kept as they are by a save | | |
 
 A file is what its first bytes say, not what its name says: a name that promises a film over bytes that are not one is
 reported as damaged. A picture format built on MP4's boxes (HEIC, HEIF, AVIF) is not a film. A film keeps its own
@@ -35,8 +36,8 @@ so.
 Play, pause, step five seconds with the arrow keys, change the volume (the up and down arrows) and the speed, go full
 screen, and step to the previous and next film in the folder. Cut a part of it: the grips land only on keyframes or the
 ends of the film, so the cut loses nothing, and playing stops where the cut ends. Give the film a title and a cover,
-from a picture file or from the picture on screen. Load subtitles by choosing a file or dropping it on the window. Save
-the result as a new file; the original is never changed.
+from a picture file or from the picture on screen. Show one of the film's own subtitle tracks, or load subtitles by
+choosing a file or dropping it on the window. Save the result as a new file; the original is never changed.
 
 ## Building
 
@@ -79,7 +80,8 @@ symphonia, mp4parse, a Matroska crate, and the like) is anywhere in the Rust dep
 
 - `main.js`: the window, the film, the dock with its timeline and trim, subtitles, the info panel and the save.
 - `player.js`: the player around a `<video>`, with no tie to this window, so another tool can use it.
-  `system-film.js`: the same face for a film Windows plays, drawn on a canvas. `subtitles.js`: reading subtitle files.
+  `system-film.js`: the same face for a film Windows plays, drawn on a canvas. `subtitles.js`: the words of subtitle
+  files and of a film's subtitle tracks.
   `backend.js`: the calls to the Rust side. `i18n.js` and `lang/`: Video's words in each language, added to the family's.
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings and the Save As card, keys,
   trackpad gestures, sound and the family's words and licences. `shared/web/family.css` comes first in the built
@@ -125,7 +127,16 @@ file has no title, and that is written only if someone edits it.
 **Subtitles.** A subtitle file is read by the page: UTF-8, UTF-16 with a byte order mark, otherwise GBK. ASS and SSA
 give only their words, in the family's subtitle style: the file's fonts, colours, places, effects and drawings are not
 used, comments are not shown, and lines on screen at the same moment stand one under the other. Subtitles are never
-written into the film, and tracks inside the film are not read.
+written into the film.
+
+**Subtitle tracks.** The film's subtitle tracks come with its facts: name, language, kind, and whether the film marks
+one as the one to show, which is shown on opening. A track's words are read by the Rust side only when it is picked
+(`read_track`): in an MKV, the blocks of that track, through the clusters the cue list names when it names any, or all
+of them (a long film without such a cue list takes a moment); in an MP4, the track's samples where its tables say they
+are. Blocks packed with zlib are unpacked with `miniz_oxide`, which knows nothing of sound or pictures; a QuickTime text
+track that is the film's chapter list is not a subtitle. Tracks drawn as pictures (PGS, VobSub, DVB) are listed but not
+shown, since showing them would mean decoding them. A loaded file is the last row of the same list. A save copies the
+tracks as it copies everything else, and the track that was showing shows again from the new file.
 
 ## What it is careful about
 

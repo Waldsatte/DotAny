@@ -2,14 +2,20 @@
 name = "dotany-unpack"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.82"
 publish = false
 description = "Archives as DotAny Archive reads them, for Archive and the hub's converter"
 
 [lib]
 name = "dotany_unpack"
 
-# libarchive's RAR, LHA, cpio and ar readers, built from vendor/ by build.rs
+# libarchive's RAR, LHA, cpio and ar readers, built from vendor/ by build.rs. On by default; a program built without them
+# (`default-features = false`, as the phone app is) still reads ZIP, 7z, TAR and the single-file formats, and opening a
+# RAR, LHA, cpio, ar, .deb or RPM there fails as damaged
+[features]
+default = ["libarchive"]
+libarchive = []
+
 [build-dependencies]
 cc = "1"
 

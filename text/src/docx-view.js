@@ -1,7 +1,7 @@
 // A Word file on one side, the article view on the other. Rust reads and writes the file; here its blocks become
 // the editor's document and back. Blocks that come back unchanged are written as their original bytes, so this must
 // give back exactly what it was given for anything not edited. Pure, so it can be tested under Node.
-import { schema, COLOR_HEX } from './schema.js';
+import { schema, COLOR_HEX, ALERT_TITLE } from './schema.js';
 
 const N = schema.nodes,
   M = schema.marks;
@@ -92,6 +92,35 @@ function nest(paras, from, level) {
 const lockedLabel = (b, T) =>
   b.text || (b.kind === 'picture' ? T('图像') : b.rows && b.rows.length ? '' : T('暂不支持渲染的元素'));
 
+// a table, each cell holding its paragraphs and, in their places among them, the tables inside it
+function tableNode(b, tid) {
+  const rows = b.rows.map((r) =>
+    N.table_row.create(
+      { trpr: r.trpr || '', prex: r.prex || '' },
+      r.cells.map((c) => {
+        const kids = [];
+        const tables = c.tables || [];
+        let t = 0;
+        c.paras.forEach((p, i) => {
+          while (t < tables.length && tables[t].at <= i) kids.push(tableNode(tables[t++], null));
+          kids.push(textblock(p));
+        });
+        while (t < tables.length) kids.push(tableNode(tables[t++], null));
+        return (c.head ? N.table_header : N.table_cell).create(
+          {
+            tcpr: c.tcpr || '',
+            colspan: c.colspan || 1,
+            rowspan: c.rowspan || 1,
+            below: c.below && c.below.length ? c.below : null,
+          },
+          kids.length ? kids : [N.paragraph.create()]
+        );
+      })
+    )
+  );
+  return N.table.create({ tid, tblpr: b.tblpr || '', grid: b.grid || '' }, rows);
+}
+
 /** The document from the file's blocks, with the comments the file shows (`Opened.comments`). */
 export function blocksToDoc(blocks, T = (s) => s, comments = []) {
   const out = [];
@@ -121,25 +150,7 @@ export function blocksToDoc(blocks, T = (s) => s, comments = []) {
           rows: b.rows && b.rows.length ? b.rows : null,
         })
       );
-    else if (b.type === 'table') {
-      const rows = b.rows.map((r) =>
-        N.table_row.create(
-          { trpr: r.trpr || '', prex: r.prex || '' },
-          r.cells.map((c) =>
-            (c.head ? N.table_header : N.table_cell).create(
-              {
-                tcpr: c.tcpr || '',
-                colspan: c.colspan || 1,
-                rowspan: c.rowspan || 1,
-                below: c.below && c.below.length ? c.below : null,
-              },
-              c.paras.map(textblock)
-            )
-          )
-        )
-      );
-      out.push(N.table.create({ tid: b.id ?? null, tblpr: b.tblpr || '', grid: b.grid || '' }, rows));
-    }
+    else if (b.type === 'table') out.push(tableNode(b, b.id ?? null));
   }
   if (!out.length) out.push(N.paragraph.create());
   return N.doc.create({ comments }, out);
@@ -205,21 +216,56 @@ function plainPara(node) {
   return p;
 }
 
-function flatCell(node) {
-  // a cell holds paragraphs; anything nested in one reads as its paragraphs
-  const out = [];
+function cellOf(node) {
+  // a cell holds paragraphs and tables; anything else nested in one reads as its paragraphs
+  const paras = [],
+    tables = [];
   node.descendants((n) => {
+    if (n.type === N.table) {
+      tables.push({ at: paras.length, ...tableOf(n) });
+      return false;
+    }
     if (n.isTextblock) {
-      out.push(plainPara(n));
+      paras.push(plainPara(n));
       return false;
     }
     return true;
   });
-  return out.length ? out : [{ runs: [] }];
+  if (!paras.length && !tables.length) paras.push({ runs: [] });
+  return tables.length ? { paras, tables } : { paras };
 }
 
-/** The document as blocks. `newKeys` numbers lists that have no number in the file yet. */
-export function docToBlocks(doc) {
+function tableOf(n) {
+  const b = { rows: [] };
+  if (n.attrs.tblpr) b.tblpr = n.attrs.tblpr;
+  if (n.attrs.grid) b.grid = n.attrs.grid;
+  n.forEach((row) => {
+    const r = { cells: [] };
+    if (row.attrs.trpr) r.trpr = row.attrs.trpr;
+    if (row.attrs.prex) r.prex = row.attrs.prex;
+    row.forEach((cell) => {
+      const { paras, tables } = cellOf(cell);
+      const c = { paras };
+      if (cell.attrs.tcpr) c.tcpr = cell.attrs.tcpr;
+      if (cell.type === N.table_header) c.head = true;
+      if (cell.attrs.colspan > 1) c.colspan = cell.attrs.colspan;
+      if (cell.attrs.rowspan > 1) c.rowspan = cell.attrs.rowspan;
+      if (cell.attrs.below) c.below = cell.attrs.below;
+      if (tables) c.tables = tables;
+      r.cells.push(c);
+    });
+    b.rows.push(r);
+  });
+  return b;
+}
+
+// Markdown's quotes and code blocks have no Word style of their own here: a quote is indented by the list's half inch, a
+// code block is one paragraph, its lines broken, on the light grey the article draws it on
+const QUOTE_PPR = '<w:ind w:left="720"/>',
+  CODE_PPR = '<w:shd w:val="clear" w:color="auto" w:fill="E2E0DA"/>';
+
+/** The document as blocks. `T` gives the words Text draws itself (an alert's title) in the language on screen. */
+export function docToBlocks(doc, T = (s) => s) {
   const out = [];
   let nextKey = 1;
   const walkList = (node, level) => {
@@ -231,7 +277,10 @@ export function docToBlocks(doc) {
       let first = true;
       item.forEach((kid) => {
         if (first && kid.isTextblock) {
-          out.push(paraOf(kid, { ...ref }));
+          const p = paraOf(kid, { ...ref });
+          // a task's box, as the character Word's own checkboxes show
+          if (item.attrs.task != null) p.runs.unshift({ t: item.attrs.task === ' ' ? '☐ ' : '☑ ' });
+          out.push(p);
           first = false;
         } else if (kid.type === N.bullet_list || kid.type === N.ordered_list) walkList(kid, level + 1);
         else block(kid);
@@ -239,8 +288,13 @@ export function docToBlocks(doc) {
     });
   };
   const block = (n) => {
-    if (n.isTextblock) out.push(paraOf(n, null));
-    else if (n.type === N.bullet_list || n.type === N.ordered_list) walkList(n, 0);
+    if (n.type === N.code_block) out.push({ ...paraOf(n, null), ppr: CODE_PPR });
+    else if (n.isTextblock) out.push(paraOf(n, null));
+    else if (n.type === N.blockquote) {
+      if (n.attrs.alert)
+        out.push({ type: 'para', runs: [{ t: T(ALERT_TITLE[n.attrs.alert]), b: true }], ppr: QUOTE_PPR });
+      n.forEach((kid) => out.push({ ...paraOf(kid, null), ppr: QUOTE_PPR }));
+    } else if (n.type === N.bullet_list || n.type === N.ordered_list) walkList(n, 0);
     else if (n.type === N.image) {
       const b = { type: 'image', alt: n.attrs.alt };
       if (n.attrs.iid != null) b.id = n.attrs.iid;
@@ -260,27 +314,10 @@ export function docToBlocks(doc) {
         ppr: '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>',
       });
     else if (n.type === N.table) {
-      const b = { type: 'table', rows: [] };
+      const b = { type: 'table' };
       if (n.attrs.tid != null) b.id = n.attrs.tid;
-      if (n.attrs.tblpr) b.tblpr = n.attrs.tblpr;
-      if (n.attrs.grid) b.grid = n.attrs.grid;
-      n.forEach((row) => {
-        const r = { cells: [] };
-        if (row.attrs.trpr) r.trpr = row.attrs.trpr;
-        if (row.attrs.prex) r.prex = row.attrs.prex;
-        row.forEach((cell) => {
-          const c = { paras: flatCell(cell) };
-          if (cell.attrs.tcpr) c.tcpr = cell.attrs.tcpr;
-          if (cell.type === N.table_header) c.head = true;
-          if (cell.attrs.colspan > 1) c.colspan = cell.attrs.colspan;
-          if (cell.attrs.rowspan > 1) c.rowspan = cell.attrs.rowspan;
-          if (cell.attrs.below) c.below = cell.attrs.below;
-          r.cells.push(c);
-        });
-        b.rows.push(r);
-      });
-      out.push(b);
-      // a cell keeps words only; a picture that got into one, by a paste say, comes out after the table and isn't lost
+      out.push(Object.assign(b, tableOf(n)));
+      // a cell keeps words and tables only; a picture that got into one, by a paste say, comes out after the table and isn't lost
       n.descendants((kid) => {
         if (kid.type === N.image) block(kid);
         return true;

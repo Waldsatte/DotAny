@@ -24,6 +24,29 @@ pub fn label(lang: &str, picture: bool) -> &'static str {
     if picture { pic } else { other }
 }
 
+/// The title of a Markdown alert (`> [!NOTE]` and GitHub's four others), which Text draws above the alert's words and
+/// writes into Word as their first paragraph. Text's language tables key each by its Chinese word and `::提示框`.
+const ALERT_KEYS: [&str; 5] = ["说明", "提示", "重要", "警告", "注意"];
+const ALERT_TITLES: [(&str, [&str; 5]); 9] = [
+    ("zh", ALERT_KEYS),
+    ("zh-Hant", ["說明", "提示", "重要", "警告", "注意"]),
+    ("en", ["Note", "Tip", "Important", "Warning", "Caution"]),
+    ("ja", ["メモ", "ヒント", "重要", "警告", "注意"]),
+    ("ko", ["참고", "팁", "중요", "경고", "주의"]),
+    ("es-419", ["Nota", "Consejo", "Importante", "Advertencia", "Precaución"]),
+    ("pt-BR", ["Nota", "Dica", "Importante", "Aviso", "Cuidado"]),
+    ("fr", ["Remarque", "Astuce", "Important", "Avertissement", "Attention"]),
+    ("de", ["Hinweis", "Tipp", "Wichtig", "Warnung", "Vorsicht"]),
+];
+const ALERT_KINDS: [&str; 5] = ["note", "tip", "important", "warning", "caution"];
+
+/// An alert's title (`kind`: note, tip, important, warning or caution) in the language with this code; a code it
+/// doesn't know, or an empty one, is English.
+pub fn alert_title(lang: &str, kind: &str) -> &'static str {
+    let (_, titles) = ALERT_TITLES.iter().find(|w| w.0 == lang).unwrap_or(&ALERT_TITLES[2]);
+    ALERT_KINDS.iter().position(|k| *k == kind).map_or("", |i| titles[i])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +117,28 @@ mod tests {
         let mut ours: Vec<String> = WORDS.iter().map(|w| w.0.to_string()).collect();
         ours.sort();
         assert_eq!(ours, have);
+    }
+
+    /// An alert's five titles are Text's own too, in every language Text has.
+    #[test]
+    fn alert_titles_are_texts_own() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../text/src/lang");
+        if !dir.is_dir() {
+            eprintln!("skipped: {} is not here", dir.display());
+            return;
+        }
+        for (code, titles) in ALERT_TITLES {
+            if code == "zh" {
+                continue;
+            }
+            let table: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(dir.join(format!("{code}.json"))).unwrap()).unwrap();
+            for (key, title) in ALERT_KEYS.iter().zip(titles) {
+                assert_eq!(table[format!("{key}::提示框")].as_str(), Some(title), "{code}: {key}");
+            }
+        }
+        assert_eq!(ALERT_TITLES.len(), WORDS.len());
+        assert_eq!(alert_title("", "warning"), "Warning");
+        assert_eq!(alert_title("zh", "caution"), "注意");
     }
 }

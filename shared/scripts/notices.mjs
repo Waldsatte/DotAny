@@ -1,11 +1,11 @@
-// Generates the licence notices from what is really in the program: the Rust crates compiled for Windows and the JavaScript
-// packages esbuild actually bundles. Licence texts come from each package's own files; identical texts are printed once.
-// Writes the tool's src/notices.generated.js, which the licence page loads when it is opened. Run by build.mjs.
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+// Generates the licence notices from what is really in the program: the Rust crates compiled for Windows and for the Mac,
+// and the JavaScript packages esbuild actually bundles. Licence texts come from each package's own files; identical
+// texts are printed once. Writes the tool's src/notices.generated.js, which the licence page loads when it is opened and
+// reads for its own system (notice-parts.mjs). Run by build.mjs.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { either, licenceParts, noticesModule, on, rustPackages } from './notice-parts.mjs';
 import { mplSources, ownLicence } from './own-licence.mjs';
 
 const SHARED = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,47 +25,18 @@ function licenceFiles(dir, license) {
 
 /**
  * root: the tool's folder. name: its name, for its own licence at the top of the page (own-licence.mjs). before: notices
- * printed ahead of the fonts, each { title, text } (LAME's, libFLAC's: what a licence asks to be said about how it
- * ships). fonts: more font licence files in shared/fonts beyond Stack Sans's.
+ * printed ahead of the fonts, each { title, text, on } (LAME's, libFLAC's: what a licence asks to be said about how it
+ * ships; on, 'windows' or 'mac', for one system's build alone). fonts: more font licence files in shared/fonts beyond
+ * Stack Sans's.
  */
 export async function generate({ root, name, before = [], fonts = [] }) {
   const packages = [];
   const target = join(root, 'src/notices.generated.js');
   // the bundle below imports this file, so it has to exist the first time
-  if (!existsSync(target)) writeFileSync(target, 'export const NOTICES = ""; export const NOTICE_COUNT = 0;');
+  if (!existsSync(target)) writeFileSync(target, 'export const noticesFor = () => ""; export const NOTICE_COUNT = 0;');
 
-  // ---------- Rust: walk the resolved graph from the tool's crate, normal dependencies only, for this target ----------
-  const meta = JSON.parse(
-    execFileSync('cargo', ['metadata', '--format-version', '1', '--filter-platform', 'x86_64-pc-windows-msvc'], {
-      cwd: join(root, 'src-tauri'),
-      encoding: 'utf8',
-      maxBuffer: 2e8,
-    })
-  );
-  const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
-  const byId = new Map(meta.packages.map((p) => [p.id, p]));
-  const seen = new Set(),
-    stack = [meta.resolve.root];
-  while (stack.length) {
-    const id = stack.pop();
-    if (seen.has(id)) continue;
-    seen.add(id);
-    for (const d of nodes.get(id).deps) if (d.dep_kinds.some((k) => k.kind === null)) stack.push(d.pkg);
-  }
-  for (const id of seen) {
-    const p = byId.get(id);
-    // our own crates, the tool's and dotany-base, come from a folder rather than a registry
-    if (id === meta.resolve.root || p.source == null) continue;
-    packages.push({
-      kind: 'rust',
-      name: p.name,
-      version: p.version,
-      license: p.license || (p.license_file ? 'see file' : 'unknown'),
-      dir: dirname(p.manifest_path),
-      authors: (p.authors || []).join(', '),
-      source: p.source,
-    });
-  }
+  // ---------- Rust: the crates compiled in, for each system (our own crates are left out) ----------
+  packages.push(...rustPackages(join(root, 'src-tauri')));
 
   // ---------- JavaScript: only what ends up in the bundle ----------
   const { bundleOptions, fromTool } = await import('./build.mjs');
@@ -100,53 +71,54 @@ export async function generate({ root, name, before = [], fonts = [] }) {
   }
   packages.sort((a, b) => (a.kind + a.name).localeCompare(b.kind + b.name));
 
-  // ---------- group identical texts ----------
-  const texts = new Map(),
-    noText = [];
-  for (const p of packages) {
-    const files = licenceFiles(p.dir, p.license);
-    if (!files.length) noText.push(p);
-    for (const f of files) {
-      const text = readFileSync(join(p.dir, f), 'utf8').replace(/\r\n/g, '\n').trim();
-      const key = createHash('sha1').update(text).digest('hex');
-      if (!texts.has(key)) texts.set(key, { text, who: [] });
-      texts.get(key).who.push(`${p.name} ${p.version}`);
-    }
-  }
+  // ---------- the page, as parts for every system or for one ----------
   const line = '-'.repeat(80);
-  const fontText = (f) =>
-    readFileSync(join(SHARED, 'fonts', f), 'utf8')
-      .replace(/\r\n/g, '\n')
-      .trim();
-  const out = [
-    ...before.map((b) => `${line}\n${b.title}\n\n${b.text.replace(/\r\n/g, '\n').trim()}`),
-    `${line}\nStack Sans\n\n${fontText('OFL-StackSans.txt')}`,
+  const clean = (t) => t.replace(/\r\n/g, '\n').trim();
+  const textsOf = (p) => licenceFiles(p.dir, p.license).map((f) => clean(readFileSync(join(p.dir, f), 'utf8')));
+  const noText = packages.filter((p) => !licenceFiles(p.dir, p.license).length);
+  const fontText = (f) => clean(readFileSync(join(SHARED, 'fonts', f), 'utf8'));
+  const parts = [
+    ...before.map((b) => ({ text: `${line}\n${b.title}\n\n${clean(b.text)}`, on: b.on })),
+    { text: `${line}\nStack Sans\n\n${fontText('OFL-StackSans.txt')}` },
     // Japanese and Korean are drawn with these; HarmonyOS Sans TC is under the HarmonyOS agreement shown above
-    `${line}\nNoto Sans JP (cut to common kanji, as Noto Sans JP DotAny)\n\n${fontText('OFL-NotoSansJP.txt')}`,
-    `${line}\nPretendard\n\n${fontText('OFL-Pretendard.txt')}`,
-    ...fonts.map((f) => `${line}\n${f.title}\n\n${fontText(f.file)}`),
+    {
+      text: `${line}\nNoto Sans JP (cut to common kanji, as Noto Sans JP DotAny)\n\n${fontText('OFL-NotoSansJP.txt')}`,
+    },
+    { text: `${line}\nPretendard\n\n${fontText('OFL-Pretendard.txt')}` },
+    ...fonts.map((f) => ({ text: `${line}\n${f.title}\n\n${fontText(f.file)}` })),
     // the icons are drawn into src/icons.js from lucide-static by build.mjs, not bundled by esbuild, so they are not in the list
     ...(existsSync(join(root, 'src/icons.js'))
       ? [
-          `${line}\nLucide icons (ISC; some drawn from Feather, MIT)\n\n${readFileSync(join(SHARED, 'upstream-licences/lucide-static-LICENSE.txt'), 'utf8').replace(/\r\n/g, '\n').trim()}`,
+          {
+            text: `${line}\nLucide icons (ISC; some drawn from Feather, MIT)\n\n${clean(readFileSync(join(SHARED, 'upstream-licences/lucide-static-LICENSE.txt'), 'utf8'))}`,
+          },
         ]
       : []),
-    `${line}\nEvery library in this program (${packages.length}):\n\n`
-      + packages.map((p) => `${p.name} ${p.version}  ${p.license}`).join('\n'),
-    ...mplSources(packages),
-    ...[...texts.values()].map((t) => `${line}\n${t.who.join(', ')}\n\n${t.text}`),
+    ...either((system) => {
+      const mine = on(packages, system);
+      return (
+        `${line}\nEvery library in this program (${mine.length}):\n\n`
+        + mine.map((p) => `${p.name} ${p.version}  ${p.license}`).join('\n')
+      );
+    }),
+    ...either((system) => mplSources(on(packages, system)).join('\n\n')),
+    ...licenceParts(packages, textsOf, line),
+    ...either((system) => {
+      const mine = on(noText, system);
+      return mine.length
+        ? `${line}\nNo licence file in the package; licensed as stated above, by its authors:\n\n`
+            + mine.map((p) => `${p.name} ${p.version}  ${p.license}  ${p.authors}`).join('\n')
+        : '';
+    }),
   ];
-  if (noText.length)
-    out.push(
-      `${line}\nNo licence file in the package; licensed as stated above, by its authors:\n\n`
-        + noText.map((p) => `${p.name} ${p.version}  ${p.license}  ${p.authors}`).join('\n')
-    );
 
   const count = (re) => packages.filter((p) => re.test(p.license)).length;
   const summary = {
     total: packages.length,
     rust: packages.filter((p) => p.kind === 'rust').length,
     js: packages.filter((p) => p.kind === 'js').length,
+    windowsOnly: packages.filter((p) => p.on === 'windows').length,
+    macOnly: packages.filter((p) => p.on === 'mac').length,
     withoutText: noText.map((p) => `${p.name} (${p.license})`),
     mpl: packages.filter((p) => /MPL/.test(p.license)).map((p) => `${p.name} ${p.version}`),
     copyleft: packages.filter((p) => /GPL/.test(p.license) && !/\bOR\b/.test(p.license)).map((p) => p.name),
@@ -154,7 +126,7 @@ export async function generate({ root, name, before = [], fonts = [] }) {
   };
   const own = ownLicence({ root, name });
   summary.own = own.licence;
-  const content = `// Generated by shared/scripts/notices.mjs. Do not edit.\nexport const OWN_LICENCE = ${JSON.stringify(own.licence)};\nexport const OWN = ${JSON.stringify(own.text)};\nexport const NOTICES = ${JSON.stringify(out.join('\n\n'))};\nexport const NOTICE_COUNT = ${packages.length};\n`;
+  const content = noticesModule({ by: 'shared/scripts/notices.mjs', own, parts, packages });
   if (!existsSync(target) || readFileSync(target, 'utf8') !== content) writeFileSync(target, content);
   return { ...summary, kb: Math.round(content.length / 1024) };
 }

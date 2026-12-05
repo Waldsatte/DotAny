@@ -32,6 +32,7 @@
   "未检测到 DotAny Audio 组件。": "O DotAny Audio não foi encontrado.",
   "无法唤起 DotAny Audio。": "Não foi possível abrir o DotAny Audio.",
   "无法启动录音。": "Não foi possível iniciar a gravação.",
+  "麦克风权限未开启，请在「系统设置 › 隐私与安全性 › 麦克风」中允许 DotAny Recorder。": "O acesso ao microfone está desativado. Permitir o DotAny Recorder em “Ajustes do Sistema › Privacidade e Segurança › Microfone”.",
   "无法写入磁盘，已录制部分已保存。": "Não foi possível gravar no disco. O que já foi gravado está salvo.",
   "不完整": "Incompleta",
   "录音 {time}": "Gravação {time}",

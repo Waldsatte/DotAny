@@ -17,6 +17,7 @@ import { el, root, reduce, store, sound, EASE, icon, restingRect } from '../shar
 import { T, LANGS } from '../i18n.js';
 import { HARMONY_LICENCE } from '../licences.js';
 import { onAppMenu, syncFrame } from '../window-frame.js';
+import { platform } from '../keys.js';
 import { createNewPanel } from '../new-panel.js';
 import { languageRow } from '../parts.js';
 import { later } from './later.js';
@@ -207,7 +208,9 @@ export function settings(ctx) {
     if (noticesAdded || !cfg.notices) return;
     noticesAdded = true;
     // the program's own licence first (own-licence.mjs writes it with its separating line)
-    cfg.notices().then(({ OWN = '', NOTICES: all }) => {
+    // the libraries of this system's build: a few crates are compiled for Windows or the Mac alone
+    cfg.notices().then(({ OWN = '', noticesFor, NOTICES = '' }) => {
+      const all = noticesFor ? noticesFor(platform === 'mac' ? 'mac' : 'windows') : NOTICES;
       licText.textContent = OWN + HARMONY_LICENCE + '\n\n' + all;
     });
   });

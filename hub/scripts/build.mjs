@@ -24,6 +24,7 @@ await buildTool({
     music: 'disc-3',
     archive: 'archive',
     box: 'orbit',
+    hexagon: 'hexagon',
     book: 'book-image',
     pdf: 'pen-tool',
     mic: 'circle-dot',

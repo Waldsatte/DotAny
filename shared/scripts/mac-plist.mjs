@@ -20,6 +20,9 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const payload = JSON.parse(readFileSync(join(REPO, 'installer', 'payload.json'), 'utf8'));
 const FOLDER = { hub: 'hub', model: 'model' };
 const NOT_ON_MAC = new Set(['wmv']);
+// Kinds an install never makes DotAny's default on Windows either (claim.never: .db is any program's database, .ts also
+// MPEG-TS video…): on the Mac they are only offered in Open With, never ranked Default.
+const NEVER = new Set(payload.claim.never);
 
 // The system's own name (UTI) for a kind of file, where macOS has one that can be relied on. Any other is claimed by its
 // extension: a document type with LSItemContentTypes ignores CFBundleTypeExtensions, so the two are separate entries.
@@ -175,7 +178,7 @@ function describe(c) {
   const formats = (c.formats || []).filter((f) => !NOT_ON_MAC.has(f));
   const types = [];
   for (const rank of ['Default', 'Alternate']) {
-    const mine = formats.filter((f) => (MAC_HAS.has(f) ? 'Alternate' : 'Default') === rank);
+    const mine = formats.filter((f) => (MAC_HAS.has(f) || NEVER.has(f) ? 'Alternate' : 'Default') === rank);
     const utis = [...new Set(mine.filter((f) => UTI[f]).map((f) => UTI[f]))];
     const exts = mine.filter((f) => !UTI[f]);
     if (utis.length)

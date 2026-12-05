@@ -60,7 +60,7 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LSREGISTER =
   '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 
-/** The programs in the DotAny folder: the hub and the 11 tools (the Starter is a template, never shipped). */
+/** The programs in the DotAny folder: the hub and the 12 tools (the Starter is a template, never shipped). */
 export const PROGRAMS = [
   'hub',
   'text',
@@ -74,6 +74,7 @@ export const PROGRAMS = [
   'recorder',
   'books',
   'model',
+  'molecule',
 ];
 /** The programs that write MP3 with LAME, and so carry libmp3lame.dylib. */
 const LAME = new Set(['hub', 'audio', 'recorder']);

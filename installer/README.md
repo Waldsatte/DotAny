@@ -1,7 +1,7 @@
 # DotAny Setup
 
 DotAny Setup is the installer for the whole DotAny family on Windows: one program, `DotAny-Setup.exe`, that carries
-the hub and the eleven tools and installs all of them or the ones you pick. The same program without what it carries
+the hub and the twelve tools and installs all of them or the ones you pick. The same program without what it carries
 is the uninstaller. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (HTML, CSS and plain JavaScript,
 with no build step; Tauri builds the folder into the program) and a Rust program in `src-tauri/`. It runs on Windows
 only: on the Mac, DotAny is a folder of applications that is dragged to Applications.

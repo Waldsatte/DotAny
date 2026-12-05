@@ -73,5 +73,7 @@
   "复制": "Copiar",
   "拷贝": "Copiar",
   "已复制": "Copiado",
-  "已拷贝": "Copiado"
+  "已拷贝": "Copiado",
+  "未能复制。": "Não foi possível copiar.",
+  "未能拷贝。": "Não foi possível copiar."
 }

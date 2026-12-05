@@ -115,6 +115,14 @@ pub const FAMILY: &[Member] = &[
         exts: &["glb", "gltf", "obj", "stl", "fbx", "3mf"],
         rare: &["ply", "off", "gcode", "gco", "vox"],
     },
+    Member {
+        key: "molecule",
+        name: "Molecule",
+        exe: "dotany-molecule",
+        folder: "Molecule",
+        exts: &["pdb", "cif", "sdf", "mol", "mol2", "xyz"],
+        rare: &["ent", "pdbqt", "mmcif", "sd"],
+    },
 ];
 
 /// Every name the family's files go by; the converter decides which of them it takes. Not "db": the converter takes a

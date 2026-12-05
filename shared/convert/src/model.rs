@@ -141,9 +141,12 @@ fn percent_decode(s: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
+        // read as bytes: the two after a '%' can be the start of a character of several bytes, which a slice of the
+        // string would cut through
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
+            let hex = |c: u8| (c as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
                 i += 3;
                 continue;
             }
@@ -290,14 +293,12 @@ fn pack_gltf(p: &Path, bytes: &[u8]) -> Result<Vec<u8>, Reason> {
     }
     for (i, data, uri) in pictures {
         align(&mut bin);
-        let view = doc["bufferViews"].as_array().map_or(0, |v| v.len());
         if doc.get("bufferViews").is_none() {
             doc["bufferViews"] = json!([]);
         }
-        doc["bufferViews"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({ "buffer": 0, "byteOffset": bin.len(), "byteLength": data.len() }));
+        let views = doc["bufferViews"].as_array_mut().ok_or(Reason::Damaged)?;
+        let view = views.len();
+        views.push(json!({ "buffer": 0, "byteOffset": bin.len(), "byteLength": data.len() }));
         bin.extend_from_slice(&data);
         let mime = if data.starts_with(b"\x89PNG") || uri.ends_with(".png") {
             "image/png"
@@ -1288,7 +1289,8 @@ pub fn convert(p: &Path, target: &str, out: &mut Outputs, step: Step) -> Result<
     let ext = crate::ext_of(p);
     if ext == "gltf" && target == "glb" {
         // a glTF and its own files, packed into one, nothing decoded
-        let made = pack_gltf(p, &bytes)?;
+        // a file shaped other than the format says (a list where an object belongs) stops the packing as damaged
+        let made = std::panic::catch_unwind(|| pack_gltf(p, &bytes)).unwrap_or(Err(Reason::Damaged))?;
         step(0.9);
         return out.write("glb", &made);
     }

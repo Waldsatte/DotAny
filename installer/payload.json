@@ -1,7 +1,7 @@
 {
   "_": "What DotAny-Setup.exe carries. dotany-pack reads this, measures every file, and appends them to the installer. Paths in `from` are relative to the repository unless absolute; {build} is DOTANY_BUILD, or else the folder dotany-pack itself was built into, when it sits in {build}/cargo-target-installer/release. The order here is the order on the installer's cards.",
   "product": "DotAny",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "_claim": "Which types an install makes DotAny's default. never: only listed under Open with (html and htm stay the browser's; ts is also MPEG-TS video, nc NetCDF data, db any program's database, mod some camcorders' MPEG-2 video, snd other programs' sound files). polite: DotAny's only while neither HKCU nor HKLM names another program (code and data files people open with their own editors). Every other type becomes DotAny's, and the program the person had in HKCU comes back on uninstall. A choice made in Windows (UserChoice) is never touched.",
   "claim": {
     "never": ["html", "htm", "ts", "nc", "db", "mod", "snd"],
@@ -38,7 +38,7 @@
       "formats": [],
       "_cleanup": "The hub's own right-click entry 使用 DotAny 转换 (a switch in its settings; hub/src-tauri/src/system/windows.rs), one per kind of file in KNOWN in hub/src-tauri/src/app.rs; dotany-pack writes one key per {ext}. Then the application id the update notification is shown under, and the dotany: link a click on it opens (the same file)",
       "cleanup": ["Software\\Classes\\SystemFileAssociations\\.{ext}\\shell\\DotAnyConvert", "Software\\Classes\\AppUserModelId\\com.dotany.hub", "Software\\Classes\\dotany"],
-      "cleanup_exts": ["png", "jpg", "jpeg", "jfif", "webp", "tif", "tiff", "bmp", "gif", "ico", "mp3", "flac", "wav", "aif", "aiff", "ogg", "oga", "xlsx", "xlsm", "xls", "xlsb", "ods", "fods", "dbf", "sqlite", "sqlite3", "csv", "tsv", "tab", "pptx", "ppsx", "potx", "pdf", "docx", "doc", "rtf", "odt", "md", "markdown", "txt", "glb", "gltf", "obj", "stl", "3mf", "fbx", "zip", "7z", "tar", "tgz", "rar", "tga", "qoi", "pbm", "pgm", "ppm", "pnm", "pam", "ff", "farbfeld", "pcx", "iff", "ilbm", "lbm", "ply", "off"]
+      "cleanup_exts": ["png", "jpg", "jpeg", "jfif", "webp", "tif", "tiff", "bmp", "gif", "ico", "mp3", "flac", "wav", "aif", "aiff", "ogg", "oga", "xlsx", "xlsm", "xls", "xlsb", "ods", "fods", "dbf", "sqlite", "sqlite3", "csv", "tsv", "tab", "pptx", "ppsx", "potx", "pdf", "docx", "doc", "rtf", "odt", "md", "markdown", "txt", "glb", "gltf", "obj", "stl", "3mf", "fbx", "zip", "7z", "tar", "tgz", "rar", "gz", "bz2", "tbz2", "tbz", "xz", "txz", "zst", "tzst", "lzh", "lha", "cpio", "ar", "deb", "rpm", "tga", "qoi", "pbm", "pgm", "ppm", "pnm", "pam", "ff", "farbfeld", "pcx", "iff", "ilbm", "lbm", "ply", "off"]
     },
     {
       "id": "text", "name": "Text", "needs": ["fonts"],
@@ -139,6 +139,13 @@
       "exe": "dotany-model.exe", "version_from": "model/src-tauri/tauri.conf.json",
       "files": [{ "to": "dotany-model.exe", "from": "{build}/cargo-target-model/release/dotany-model.exe" }],
       "formats": ["glb", "gltf", "obj", "stl", "3mf", "fbx", "ply", "off", "gcode", "gco", "nc", "vox"]
+    },
+    {
+      "id": "molecule", "name": "Molecule", "needs": ["fonts"],
+      "exe": "dotany-molecule.exe", "version_from": "molecule/src-tauri/tauri.conf.json",
+      "files": [{ "to": "dotany-molecule.exe", "from": "{build}/cargo-target-molecule/release/dotany-molecule.exe" }],
+      "_formats": "gz is Archive's; Molecule opens a gzipped structure (1abc.cif.gz) when one is dropped on it or chosen",
+      "formats": ["pdb", "ent", "pdbqt", "cif", "mmcif", "sdf", "sd", "mol", "mol2", "xyz"]
     }
   ]
 }

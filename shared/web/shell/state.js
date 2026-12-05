@@ -76,6 +76,12 @@ export function fileState(ctx) {
   }
   function saveReady(on) {
     if (!saveBtn) return;
+    // the button eases open to 6em; a longer word (Enregistrer) opens as wide as it is, so it is never cut
+    if (on) {
+      const s = getComputedStyle(saveBtn);
+      const w = saveBtn.scrollWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      saveBtn.style.setProperty('--save-text', Math.ceil(w) + 'px');
+    }
     saveBtn.classList.toggle('on', on);
     saveBtn.tabIndex = on ? 0 : -1;
   }

@@ -29,6 +29,8 @@
   "插入列": "Inserir coluna",
   "删除当前行": "Excluir linha",
   "删除当前列": "Excluir coluna",
+  "合并单元格": "Mesclar células",
+  "拆分单元格": "Dividir célula",
   "删除表格": "Excluir tabela",
   "墨黑（默认）": "Preto nanquim (padrão)",
   "石墨灰": "Cinza grafite",
@@ -100,7 +102,7 @@
   "代码编辑内核": "Núcleo do editor de código",
   "图像": "Imagem",
   "暂不支持渲染的元素": "Elementos ainda não exibidos",
-  "文档包含修订记录、批注、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。": "O documento contém elementos complexos, como controle de alterações, comentários, notas de rodapé ou caixas de texto. Eles não podem ser editados aqui, mas são mantidos intactos ao salvar.",
+  "文档包含修订记录、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。": "O documento contém elementos complexos, como controle de alterações, notas de rodapé ou caixas de texto. Eles não podem ser editados aqui, mas são mantidos intactos ao salvar.",
   "为保护原始排版数据，当前以只读模式打开。你可以另存为副本以进行编辑。": "Aberto no modo somente leitura para proteger a formatação original. Para editar, basta salvar uma cópia.",
   "当前格式仅支持阅览，如需修改请另存为 Word 文档（.docx）。": "Este formato é somente para leitura. Para fazer alterações, é preciso salvar como documento do Word (.docx).",
   "当前格式仅支持阅览，如需修改请另存为 Word 文档。注意：脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Este formato é somente para leitura. Para fazer alterações, é preciso salvar como documento do Word. Observação: notas de rodapé, caixas de texto e outros elementos complexos não podem ser exibidos nem são gravados no novo documento.",
@@ -133,5 +135,14 @@
   "匿名": "Anônimo",
   "这条批注在表格或无法编辑的内容里，只能查看。": "Este comentário está em uma tabela ou em um conteúdo que não pode ser editado, então só pode ser visualizado.",
   "批注署名": "Autor dos comentários",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Novos comentários e respostas são assinados com este nome. Deixe em branco para usar o nome da sua conta."
+  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Novos comentários e respostas são assinados com este nome. Deixe em branco para usar o nome da sua conta.",
+  "说明::提示框": "Nota",
+  "提示::提示框": "Dica",
+  "重要::提示框": "Importante",
+  "警告::提示框": "Aviso",
+  "注意::提示框": "Cuidado",
+  "复制": "Copiar",
+  "拷贝": "Copiar",
+  "已复制": "Copiado",
+  "已拷贝": "Copiado"
 }

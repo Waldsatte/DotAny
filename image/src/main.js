@@ -673,8 +673,11 @@ function rotate(dir) {
       for (let i = 0; i < it.pts.length; i += 2) q.push(...tp(it.pts[i], it.pts[i + 1]));
       return { ...it, pts: q };
     }
-    const [x, y] = tp(it.x, it.y);
-    return { ...it, x, y };
+    // words stay upright: the middle of their box turns with the picture, as flip mirrors the box
+    const w = measureText(it),
+      h = it.size * 1.2,
+      [cx, cy] = tp(it.x + w / 2, it.y + h / 2);
+    return { ...it, x: cx - w / 2, y: cy - h / 2 };
   });
   commit();
   drawAll();
@@ -2282,18 +2285,23 @@ function drawRows() {
     hI.value = outH;
     const o = outSize(),
       ar = o.w / o.h;
+    // a box left empty (or 0) while typing keeps the last size; leaving it shows that size again
     wI.addEventListener('input', () => {
-      outW = clamp(+wI.value || 1, 1, 16384);
+      if (!(+wI.value >= 1)) return;
+      outW = clamp(Math.round(+wI.value), 1, 16384);
       outH = Math.max(1, Math.round(outW / ar));
       hI.value = outH;
       estimate();
     });
     hI.addEventListener('input', () => {
-      outH = clamp(+hI.value || 1, 1, 16384);
+      if (!(+hI.value >= 1)) return;
+      outH = clamp(Math.round(+hI.value), 1, 16384);
       outW = Math.max(1, Math.round(outH * ar));
       wI.value = outW;
       estimate();
     });
+    wI.addEventListener('change', () => (wI.value = outW));
+    hI.addEventListener('change', () => (hI.value = outH));
     size.append(label('像素尺寸'), wI, el('span', 'sv-x', '×'), hI);
     rows.appendChild(size);
   }
@@ -2420,7 +2428,7 @@ function afterSave(r) {
       o.savedAt = saveVersions[n];
     });
     file.size = r.size;
-    file.beside = Math.max(file.beside, 2);
+    file.beside = r.beside;
   }
   syncTop();
 }
@@ -2428,7 +2436,8 @@ function afterSave(r) {
 // ---------- copying: the picture as on screen, at its own size, through the same pipeline as a save ----------
 // a Chinese Mac has its own word for copying to the clipboard
 const COPY = os({ windows: '复制', mac: '拷贝' }),
-  COPIED = os({ windows: '已复制', mac: '已拷贝' });
+  COPIED = os({ windows: '已复制', mac: '已拷贝' }),
+  COPY_FAILED = os({ windows: '未能复制。', mac: '未能拷贝。' });
 function copyPicture() {
   if (!file) return;
   commitText();
@@ -2447,7 +2456,7 @@ function copyPicture() {
   // picture follows when Rust has made it
   navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(
     () => shell.say(T(COPIED)),
-    () => {}
+    () => shell.say(T(COPY_FAILED))
   );
 }
 // the Mac's Edit menu (and a ⌘C it takes before the page sees the key) arrives as the copy event; outside a box being

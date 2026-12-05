@@ -132,16 +132,12 @@ impl Fonts {
         if let Some(found) = self.system.get(spec) {
             return found.map(|i| (i, real_bold));
         }
-        let (file, index) = match spec.split_once('#') {
-            Some((f, n)) => (f, n.parse().unwrap_or(0)),
-            None => (spec, 0),
-        };
         let name = format!("{}{}", t.family.replace(' ', ""), if real_bold { "-Bold" } else { "" });
-        let found = system_file(file)
-            .filter(|data| {
-                Face::parse(data, index).is_ok_and(|f| f.permissions() != Some(ttf_parser::Permissions::Restricted))
+        let found = locate(spec)
+            .filter(|(data, index)| {
+                Face::parse(data, *index).is_ok_and(|f| f.permissions() != Some(ttf_parser::Permissions::Restricted))
             })
-            .and_then(|data| One::new(Arc::new(data), name, index, None))
+            .and_then(|(data, index)| One::new(Arc::new(data), name, index, None))
             .map(|one| {
                 self.list.push(one);
                 self.list.len() - 1
@@ -341,11 +337,7 @@ pub fn available(family: &str) -> Option<bool> {
         if let Some(ok) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(spec) {
             return *ok;
         }
-        let (file, index) = match spec.split_once('#') {
-            Some((f, n)) => (f, n.parse().unwrap_or(0)),
-            None => (spec, 0),
-        };
-        let ok = system_file(file).is_some_and(|data| {
+        let ok = locate(spec).is_some_and(|(data, index)| {
             Face::parse(&data, index).is_ok_and(|f| f.permissions() != Some(ttf_parser::Permissions::Restricted))
         });
         seen.lock().unwrap_or_else(|e| e.into_inner()).insert(spec, ok);
@@ -357,13 +349,120 @@ pub fn available(family: &str) -> Option<bool> {
     Some(t.bold.is_some_and(usable))
 }
 
+/// A face of the computer's own fonts, as a table entry names it (`fontnames::Target`): its file's bytes and its number
+/// in the file. `file` or `file#n` is a file in the system's Fonts folders; `*Family` (`*Family:bold` for its bold face)
+/// is a family macOS downloads only when asked for; `+file` is one this program carries.
+fn locate(spec: &str) -> Option<(Vec<u8>, u32)> {
+    if let Some(name) = spec.strip_prefix('+') {
+        return carried_file(name).map(|data| (data.to_vec(), 0));
+    }
+    if let Some(rest) = spec.strip_prefix('*') {
+        return match rest.strip_suffix(":bold") {
+            Some(family) => downloaded(family, true),
+            None => downloaded(rest, false),
+        };
+    }
+    let (file, index) = match spec.split_once('#') {
+        Some((f, n)) => (f, n.parse().unwrap_or(0)),
+        None => (spec, 0),
+    };
+    Some((system_file(file)?, index))
+}
+
+/// Fonts this program carries for a family the system hasn't got. On a Mac, Carlito: an open font (SIL OFL 1.1) drawn to
+/// Calibri's widths letter for letter, so a paragraph written in Calibri breaks its lines where it did. Windows has
+/// Calibri itself and carries nothing.
+#[cfg(target_os = "macos")]
+const CARRIED: &[(&str, &[u8])] = &[
+    ("Carlito-Regular.ttf", include_bytes!("../fonts/Carlito-Regular.ttf")),
+    ("Carlito-Bold.ttf", include_bytes!("../fonts/Carlito-Bold.ttf")),
+];
+#[cfg(not(target_os = "macos"))]
+const CARRIED: &[(&str, &[u8])] = &[];
+
+fn carried_file(name: &str) -> Option<&'static [u8]> {
+    CARRIED.iter().find(|(n, _)| *n == name).map(|(_, data)| *data)
+}
+
+/// A face of a family this program carries, its regular face or its bold one, for the page to draw an edited paragraph
+/// with: the system hasn't got it, so the page can't name it in CSS alone.
+pub fn carried(family: &str, bold: bool) -> Option<&'static [u8]> {
+    let t = crate::fontnames::target(family)?;
+    let spec = if bold { t.bold? } else { t.regular };
+    carried_file(spec.strip_prefix('+')?)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn downloaded(_family: &str, _bold: bool) -> Option<(Vec<u8>, u32)> {
+    None
+}
+
+/// A face of a family macOS downloads on request (Font Book's Download), once it has been downloaded. macOS keeps those
+/// with its other downloaded assets, each in a folder whose name differs from one Mac to the next
+/// (`/System/Library/AssetsV2/com_apple_MobileAsset_FontN/<hash>.asset/AssetData/Kaiti.ttc`), so the folders are
+/// searched and each face's own family name is read. Only files whose name has the start of the family's first word
+/// in it are opened (Kaiti.ttc, STFANGSO.ttf), not every font downloaded. The face nearest the weight wanted wins:
+/// regular, or bold (600 and up) for `bold`.
+#[cfg(target_os = "macos")]
+fn downloaded(family: &str, bold: bool) -> Option<(Vec<u8>, u32)> {
+    let word = family.split(' ').next()?.to_lowercase();
+    let hint: String = word.strip_prefix("st").unwrap_or(&word).chars().take(5).collect();
+    let want: u16 = if bold { 700 } else { 400 };
+    let dirs = |p: &std::path::Path| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
+    let mut best: Option<(u16, Vec<u8>, u32)> = None;
+    for root in ["/System/Library/AssetsV2", "/System/Library/Assets"] {
+        let kinds = dirs(std::path::Path::new(root))
+            .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("com_apple_MobileAsset_Font")));
+        for file in kinds
+            .flat_map(|k| dirs(&k).collect::<Vec<_>>())
+            .flat_map(|a| dirs(&a.join("AssetData")).collect::<Vec<_>>())
+        {
+            let name = file.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if !name.contains(&hint) || ![".ttf", ".ttc", ".otf"].iter().any(|x| name.ends_with(x)) {
+                continue;
+            }
+            let Ok(data) = std::fs::read(&file) else { continue };
+            for index in 0..ttf_parser::fonts_in_collection(&data).unwrap_or(1) {
+                let Ok(face) = Face::parse(&data, index) else { continue };
+                let names = face.names();
+                let is_family = names.into_iter().any(|n| {
+                    (n.name_id == ttf_parser::name_id::TYPOGRAPHIC_FAMILY || n.name_id == ttf_parser::name_id::FAMILY)
+                        && n.to_string().is_some_and(|s| s == family)
+                });
+                let weight = face.weight().to_number();
+                if !is_family || (weight >= 600) != bold {
+                    continue;
+                }
+                let off = weight.abs_diff(want);
+                if best.as_ref().is_none_or(|b| off < b.0) {
+                    best = Some((off, data.clone(), index));
+                }
+            }
+        }
+    }
+    best.map(|(_, data, index)| (data, index))
+}
+
 /// A font file of the computer's own: Windows' Fonts folder, then the one fonts installed for this user alone go to.
+#[cfg(not(target_os = "macos"))]
 fn system_file(name: &str) -> Option<Vec<u8>> {
     let windir =
         std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("Fonts");
     let user = std::env::var_os("LOCALAPPDATA")
         .map(|d| std::path::PathBuf::from(d).join("Microsoft").join("Windows").join("Fonts"));
     std::iter::once(windir).chain(user).find_map(|dir| std::fs::read(dir.join(name)).ok())
+}
+
+/// A font file of the computer's own: the system's Fonts folders (the Western faces from Office are in Supplemental),
+/// then the ones fonts installed for every user and for this user alone go to.
+#[cfg(target_os = "macos")]
+fn system_file(name: &str) -> Option<Vec<u8>> {
+    let user = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/Fonts"));
+    ["/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .chain(user)
+        .find_map(|dir| std::fs::read(dir.join(name)).ok())
 }
 
 /// Noto Serif SC, which Windows installs with its Chinese language features: only used when it's on this computer.
@@ -377,4 +476,18 @@ fn serif_from_windows() -> Option<Arc<Vec<u8>>> {
         return None;
     }
     Some(Arc::new(data))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    /// every face the Mac's table names comes with macOS or with this program and may be embedded, its bold face too;
+    /// the faces macOS only downloads on request may be missing
+    #[test]
+    fn the_macs_own_fonts_are_found() {
+        for t in crate::fontnames::TARGETS.iter().filter(|t| !t.regular.starts_with('*')) {
+            assert_eq!(super::available(t.family), Some(t.bold.is_some()), "{}", t.family);
+        }
+        assert!(super::carried("Carlito", true).is_some());
+        assert!(super::carried("Songti SC", false).is_none());
+    }
 }

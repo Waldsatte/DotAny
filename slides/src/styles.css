@@ -268,7 +268,7 @@ html, body { height: 100%; }
 }
 @media (max-width: 640px) {
   .meta .lab { max-width: 0; opacity: 0; margin-left: -5px; }
-  .meta [data-tip]::after { display: none; }
+  .meta [data-tip]::after { display: block !important; }
   .side.right { top: auto; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 62px); width: auto; max-height: 50%; transform: translateY(10px); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

@@ -4,7 +4,7 @@
 //! plays on its own in its own page; on Windows each film is a program of its own, with one window.
 
 use crate::formats::{self, Container};
-use crate::media::{Cover, Edit, Facts, Media, Request};
+use crate::media::{Cover, Cue, Edit, Facts, Media, Request};
 use crate::platform;
 use crate::stream;
 use dotany_base::RunFamily;
@@ -258,6 +258,19 @@ fn read_subtitle(path: String) -> Result<Response, String> {
         return Err("too large".into());
     }
     fs::read(p).map(Response::new).map_err(|e| e.to_string())
+}
+
+/// The words of one of the open film's subtitle tracks (an index into its facts' `subtitles`). Read on the asking, off
+/// the main thread: a long MKV without a cue list for the track is walked cluster by cluster.
+#[tauri::command(async)]
+fn read_track(window: WebviewWindow, state: State<AppState>, track: usize) -> Result<Vec<Cue>, String> {
+    let found = {
+        let win = state.win(&window);
+        let doc = lock(&win.doc);
+        doc.media.clone().zip(doc.path.clone())
+    };
+    let (media, path) = found.ok_or("no film")?;
+    media.cues(&path, track)
 }
 
 #[tauri::command(async)]
@@ -573,6 +586,7 @@ pub fn run() {
             can_open,
             pick_subtitle,
             read_subtitle,
+            read_track,
             pick_cover,
             load_cover,
             set_cover,

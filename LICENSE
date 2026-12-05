@@ -37,6 +37,7 @@ Exceptions
     be redistributed unmodified with software, not on their own.
   - books/fonts/: Noto Serif SC, SIL OFL 1.1.
   - text/fonts/: JetBrains Mono, SIL OFL 1.1; Unscii 16, public domain.
+  - pdf/src-tauri/fonts/: Carlito, SIL OFL 1.1, carried in the Mac build only.
 - Third-party code keeps its own licence. Each program lists every library it
   contains, with its licence text, on its Licenses & Credits page. The C and
   JavaScript code kept in this repository carries its licence in its folder:

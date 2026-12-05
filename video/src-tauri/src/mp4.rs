@@ -6,7 +6,7 @@
 //! frames that only exist to complete a picture stay hidden and sound stays in step. Files whose edit lists do more than
 //! "wait, then play" can't be cut, but can still get a new title or cover.
 
-use crate::media::{Cover, Edit, Facts, Plan};
+use crate::media::{Cover, Cue, Edit, Facts, MOST_CUE_BYTES, MOST_CUES, Plan, SubTrack, finish_cues};
 use dotany_base::limits;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -176,6 +176,10 @@ struct Track {
     height: u32,
     protected: bool,
     all_sync: bool,
+    /// The film says to show this track (tkhd's "enabled"): for subtitles, the one to show first.
+    enabled: bool,
+    language: Option<String>,
+    name: Option<String>,
 }
 
 impl Track {
@@ -215,6 +219,72 @@ pub struct Movie {
     main: Option<usize>,
     keys: Vec<Key>,
     duration: f64,
+    /// The subtitle tracks, as indexes into `tracks`.
+    subtitles: Vec<usize>,
+}
+
+/// The biggest subtitle sample read.
+const LARGEST_SUBTITLE_SAMPLE: u32 = 1 << 20;
+
+fn subtitle_kind(codec: &str) -> &'static str {
+    match codec {
+        "tx3g" | "text" => "tx3g",
+        "wvtt" => "vtt",
+        _ => "other",
+    }
+}
+
+/// mdhd's language: three letters of five bits each. A Mac language code (below 0x400) and "und" name none.
+fn packed_language(mdhd: &[u8]) -> Option<String> {
+    let v = if mdhd.first() == Some(&1) { be16(mdhd, 32)? } else { be16(mdhd, 20)? };
+    if v < 0x400 {
+        return None;
+    }
+    let l: String = [(v >> 10) & 31, (v >> 5) & 31, v & 31].iter().map(|c| (*c as u8 + 0x60) as char).collect();
+    (l.chars().all(|c| c.is_ascii_lowercase()) && l != "und").then_some(l)
+}
+
+/// A string ended by a zero byte, or by the end.
+fn c_string(b: &[u8]) -> String {
+    let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+    String::from_utf8_lossy(&b[..end]).trim().to_string()
+}
+
+/// The track's name: trak/udta/name, or the handler's name unless it is only the muxer's word for the handler.
+fn track_name(trak: &Atom, hdlr: &[u8]) -> Option<String> {
+    let own = trak.walk(&[b"udta", b"name"]).map(|n| c_string(n.bytes()));
+    let handler = hdlr.get(24..).map(|b| {
+        // QuickTime writes a length first
+        if b.first().is_some_and(|n| *n as usize == b.len() - 1) { c_string(&b[1..]) } else { c_string(b) }
+    });
+    let generic =
+        |n: &str| n.to_ascii_lowercase().contains("handler") || n.starts_with("Core Media") || n.starts_with("Apple ");
+    own.filter(|n| !n.is_empty()).or(handler.filter(|n| !n.is_empty() && !generic(n)))
+}
+
+/// A tx3g or QuickTime text sample: its length, then its words (UTF-16 when they start with a byte order mark).
+fn tx3g_words(b: &[u8]) -> String {
+    let n = be16(b, 0).unwrap_or(0) as usize;
+    let w = b.get(2..2 + n).unwrap_or(&[]);
+    if w.starts_with(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = w[2..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(w).into_owned()
+    }
+}
+
+/// A WebVTT sample: one `vttc` box for each cue on screen, its words in a `payl` box; `vtte` means nothing shows.
+fn wvtt_words(b: &[u8]) -> String {
+    let (cues, _) = parse_kids(b);
+    let mut out: Vec<String> = Vec::new();
+    for c in cues.iter().filter(|c| &c.kind == b"vttc") {
+        let (kids, _) = parse_kids(c.bytes());
+        for p in kids.iter().filter(|k| &k.kind == b"payl") {
+            out.push(String::from_utf8_lossy(p.bytes()).into_owned());
+        }
+    }
+    out.join("\n")
 }
 
 /// The sample tables. `file_len` bounds what the tables may claim: every sample is somewhere in the file, so a count
@@ -518,6 +588,15 @@ impl Movie {
                     (0, 0)
                 };
                 let all_sync = stbl.kid(b"stss").is_none();
+                let enabled = trak.kid(b"tkhd").and_then(|t| be32(t.bytes(), 0)).is_some_and(|f| f & 1 != 0);
+                // elng gives the language in full (BCP 47) where mdhd's three letters can't
+                let language = mdia
+                    .kid(b"elng")
+                    .and_then(|e| e.bytes().get(4..))
+                    .map(c_string)
+                    .filter(|l| !l.is_empty() && l != "und")
+                    .or_else(|| packed_language(mdhd));
+                let name = track_name(trak, mdia.kid(b"hdlr")?.bytes());
                 Some(Track {
                     at,
                     handler,
@@ -530,6 +609,9 @@ impl Movie {
                     width,
                     height,
                     all_sync,
+                    enabled,
+                    language,
+                    name,
                 })
             })();
             tracks.push(track.ok_or_else(|| bad("track"))?);
@@ -622,7 +704,27 @@ impl Movie {
                 .collect();
             keys.sort_by(|a, b| a.time.total_cmp(&b.time));
         }
-        Ok(Movie { ftyp, moov, others, tracks, film_scale, fragmented, main, keys, duration })
+        // a QuickTime text track can be the film's chapter list (named by another track's tref/chap): that isn't a subtitle
+        let mut chapters = Vec::new();
+        for trak in moov.kids().iter().filter(|k| &k.kind == b"trak") {
+            for r in trak.kid(b"tref").map(|t| parse_kids(t.bytes()).0).unwrap_or_default() {
+                if &r.kind == b"chap" {
+                    chapters.extend(r.bytes().chunks_exact(4).map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]])));
+                }
+            }
+        }
+        let track_id = |t: &Track| {
+            let tkhd = moov.kids()[t.at].kid(b"tkhd")?.bytes();
+            if tkhd.first() == Some(&1) { be32(tkhd, 20) } else { be32(tkhd, 12) }
+        };
+        let subtitles = tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| matches!(&t.handler, b"text" | b"sbtl" | b"subt" | b"clcp"))
+            .filter(|(_, t)| !track_id(t).is_some_and(|id| chapters.contains(&id)))
+            .map(|(i, _)| i)
+            .collect();
+        Ok(Movie { ftyp, moov, others, tracks, film_scale, fragmented, main, keys, duration, subtitles })
     }
 
     fn sound(&self) -> Option<&Track> {
@@ -674,7 +776,51 @@ impl Movie {
             can_trim: !sealed && video.is_some() && self.tracks.iter().all(|t| t.line.is_some()),
             can_tag: !sealed,
             system: false,
+            subtitles: self
+                .subtitles
+                .iter()
+                .map(|i| {
+                    let t = &self.tracks[*i];
+                    SubTrack {
+                        name: t.name.clone(),
+                        language: t.language.clone(),
+                        kind: if t.protected { "other" } else { subtitle_kind(&t.codec) },
+                        default: t.enabled,
+                        forced: false,
+                    }
+                })
+                .collect(),
         }
+    }
+
+    /// The words of the `track`th subtitle track, each sample read where the tables say it is.
+    pub fn cues(&self, path: &Path, track: usize) -> Result<Vec<Cue>, String> {
+        let t = &self.tracks[*self.subtitles.get(track).ok_or("no such track")?];
+        let kind = if t.protected { "other" } else { subtitle_kind(&t.codec) };
+        if kind == "other" {
+            return Err("not a track of words".into());
+        }
+        let mut f = File::open(path).map_err(|e| e.to_string())?;
+        let (mut list, mut bytes) = (Vec::new(), 0usize);
+        for (i, s) in t.samples.iter().enumerate() {
+            if s.size < 2 || s.size > LARGEST_SUBTITLE_SAMPLE {
+                continue;
+            }
+            let mut b = vec![0u8; s.size as usize];
+            f.seek(SeekFrom::Start(s.offset)).and_then(|_| f.read_exact(&mut b)).map_err(|e| e.to_string())?;
+            let text = if kind == "vtt" { wvtt_words(&b) } else { tx3g_words(&b) };
+            if text.trim().is_empty() {
+                continue;
+            }
+            let a = t.shows_at(i, self.film_scale);
+            let b = a + s.dur as f64 / t.scale as f64;
+            bytes += text.len();
+            list.push((a, Some(b), text));
+            if list.len() > MOST_CUES || bytes > MOST_CUE_BYTES {
+                return Err("too many subtitles".into());
+            }
+        }
+        Ok(finish_cues(list))
     }
 
     pub fn plan(&self, edit: &Edit) -> Result<Plan, String> {

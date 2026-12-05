@@ -52,6 +52,10 @@ await buildTool({
       },
       { title: 'PDF.js standard fonts: Foxit (from PDFium)', text: text(join(pdfjs, 'standard_fonts/LICENSE_FOXIT')) },
       { title: 'PDF.js standard fonts: Liberation', text: text(join(pdfjs, 'standard_fonts/LICENSE_LIBERATION')) },
+      {
+        title: 'Carlito (on the Mac, for paragraphs written in Calibri)',
+        text: text(join(root, 'src-tauri/fonts/OFL-Carlito.txt')),
+      },
     ],
   },
 });

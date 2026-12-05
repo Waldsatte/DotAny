@@ -12,13 +12,23 @@ pub struct Notice {
     pub role: &'static str,
 }
 
+// LAME is its own file on both systems, in a different place on each, so a person can replace it (LGPL)
+#[cfg(windows)]
+const LAME: Notice = Notice {
+    name: "LAME 3.100 (libmp3lame.dll)",
+    licence: "LGPL-2.0-or-later",
+    role: "MP3 encoding, as Audio and Recorder; a DLL beside the program that can be replaced",
+};
+#[cfg(not(windows))]
+const LAME: Notice = Notice {
+    name: "LAME 3.100 (libmp3lame.dylib)",
+    licence: "LGPL-2.0-or-later",
+    role: "MP3 encoding, as Audio and Recorder; a library in the app's Contents/Frameworks that can be replaced",
+};
+
 const LIST: &[Notice] = &[
     // C code built from vendor/ (shared/sound-encode, shared/sound, shared/unpack), or carried inside a crate
-    Notice {
-        name: "LAME 3.100 (libmp3lame.dll)",
-        licence: "LGPL-2.0-or-later",
-        role: "MP3 encoding, as Audio and Recorder; a DLL beside the program that can be replaced",
-    },
+    LAME,
     Notice { name: "libFLAC 1.5.0", licence: "BSD-3-Clause", role: "FLAC encoding" },
     Notice {
         name: "libarchive 3.8.11 (RAR readers only)",
@@ -63,20 +73,36 @@ const LIST: &[Notice] = &[
     Notice { name: "gltf", licence: "MIT OR Apache-2.0", role: "glTF and GLB reading" },
     Notice { name: "serde, serde_json", licence: "MIT OR Apache-2.0", role: "" },
     Notice { name: "rayon", licence: "MIT OR Apache-2.0", role: "" },
+];
+
+/// What the converter uses of the system it runs on: the bindings compiled in, and the part of the system that draws PDF
+/// pages (nothing is shipped for that).
+#[cfg(windows)]
+const SYSTEM: &[Notice] = &[
     Notice {
         name: "windows, windows-sys",
         licence: "MIT OR Apache-2.0",
         role: "Windows' PDF renderer, safe file moves",
     },
-    // part of Windows, not shipped
     Notice {
         name: "Windows.Data.Pdf",
         licence: "part of Windows",
         role: "drawing PDF pages; nothing is shipped for it",
     },
 ];
+#[cfg(target_os = "macos")]
+const SYSTEM: &[Notice] = &[
+    Notice { name: "libc", licence: "MIT OR Apache-2.0", role: "local time, free memory, safe file moves" },
+    Notice {
+        name: "Core Graphics (CGPDFDocument)",
+        licence: "part of macOS",
+        role: "drawing PDF pages; nothing is shipped for it",
+    },
+];
+#[cfg(not(any(windows, target_os = "macos")))]
+const SYSTEM: &[Notice] = &[];
 
-/// Every library the converter carries, and the one part of Windows it uses.
-pub fn notices() -> &'static [Notice] {
-    LIST
+/// Every library the converter carries on this system, and the part of the system it uses.
+pub fn notices() -> Vec<Notice> {
+    LIST.iter().chain(SYSTEM).copied().collect()
 }

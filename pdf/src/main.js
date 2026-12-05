@@ -11,6 +11,7 @@ import { fileSrc, on as hear } from '@dotany/web/backend.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { isWebAddress } from './links.js';
+import { linesOf, paragraphs } from './paragraphs.js';
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs';
 import { modKey, os, yRedoes, macEdge } from '@dotany/web/keys.js';
 import { mac, pinch, rescueScroll } from '@dotany/web/gestures.js';
@@ -102,6 +103,8 @@ const shell = createShell({
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r, fmt) => afterSave(r, fmt),
   keys: (e) => keyDown(e),
+  beforeGuard: () => settleTyping(),
+  beforeSaveAs: () => settleTyping(),
   // in the page view, dropped PDFs and pictures are added; anything else opens as a file
   drop: (paths) => {
     const add = pagesMode && rights.assemble ? paths.filter((x) => /\.(pdf|jpe?g|png)$/i.test(x)) : [];
@@ -1239,7 +1242,7 @@ let picked = null,
   editing = null,
   editingPg = null,
   drag = null;
-// a PDF only knows where each word sits, so paragraphs are worked out: same size, close together, overlapping sideways
+// a PDF only knows where each word sits, so its paragraphs are worked out from its lines (paragraphs.js)
 async function readBlocks(pg) {
   if (pg.blocks || !pg.src.doc) return pg.blocks || [];
   pg.blocks = [];
@@ -1265,66 +1268,15 @@ async function readBlocks(pg) {
       const a = pdfjs.Util.transform(vp.transform, i.transform),
         h = Math.hypot(a[2], a[3]);
       return { s: i.str, x: a[4], base: a[5], w: i.width, h, f: i.fontName };
-    })
-    .sort((p, q) => (Math.abs(p.base - q.base) < p.h * 0.5 ? p.x - q.x : p.base - q.base));
-  const lines = [];
-  for (const it of items) {
-    const l = lines[lines.length - 1];
-    if (!it.s.trim()) {
-      if (l && Math.abs(l.base - it.base) < it.h * 0.5 && it.x - l.right < it.h) l.s += it.s;
-      continue;
-    }
-    if (l && Math.abs(l.base - it.base) < it.h * 0.5 && it.x - l.right < it.h * 3) {
-      if (it.x - l.right > it.h * 0.3 && /[\w,.;:]$/.test(l.s)) l.s += ' ';
-      l.s += it.s;
-      l.right = Math.max(l.right, it.x + it.w);
-    } else lines.push({ s: it.s, x: it.x, right: it.x + it.w, base: it.base, h: it.h, f: it.f });
-  }
-  const blocks = [];
-  for (const l of lines) {
-    const home = blocks.find((k) => {
-      const gap = l.base - k.lastBase;
-      return (
-        gap > 0
-        && gap < l.h * 2.3
-        && Math.abs(k.size - l.h) < l.h * 0.15
-        && l.x < k.x + k.w
-        && l.right > k.x
-        && Math.abs(l.x - k.x) < l.h * 2.5
-        && !ruleBetween(k, l)
-        && !blocks.some((o) => o !== k && o.lastBase > k.lastBase && o.lastBase < l.base)
-      );
     });
-    l.s = l.s.trimEnd();
-    if (home) {
-      home.lh = l.base - home.lastBase;
-      if (/[A-Za-z0-9]$/.test(home.text) && /^[A-Za-z0-9]/.test(l.s)) home.text += ' ';
-      home.text += l.s;
-      home.lastBase = l.base;
-      home.x = Math.min(home.x, l.x);
-      home.w = Math.max(home.w, l.right - home.x);
-      home.h = l.base + l.h * 0.25 - home.y;
-      home.lines++;
-    } else
-      blocks.push({
-        id: blocks.length,
-        text: l.s,
-        x: l.x,
-        y: l.base - l.h * 0.95,
-        w: l.right - l.x,
-        h: l.h * 1.2,
-        size: l.h,
-        lh: l.h * 1.5,
-        lastBase: l.base,
-        firstBase: l.base,
-        f: l.f,
-        lines: 1,
-      });
-  }
+  const blocks = paragraphs(linesOf(items), ruleBetween);
   for (const k of blocks) {
     const font = page.commonObjs.has(k.f) ? page.commonObjs.get(k.f) : null,
       name = (font && font.name) || '';
-    k.serif = /serif|song|ming|times|georgia|garamond/i.test(name) && !/sans/i.test(name);
+    k.serif =
+      /serif|song|ming|times|georgia|garamond|palatino|antiqua|baskerville|caslon|cambria|constantia|minion|bodoni|didot|charter|century|crimson|cormorant/i.test(
+        name
+      ) && !/sans/i.test(name);
     k.bold = /bold|black|heavy/i.test(name);
     k.color = INK;
   }
@@ -1411,6 +1363,8 @@ function markFor(pg, src) {
     bold: src.bold,
     color: src.color,
     justify: src.lines > 1,
+    // a first line set in from the rest stays set in (a paragraph's indent; not one centred line among others)
+    indent: src.lines > 1 && src.first - src.x > 0.5 && src.first - src.x < src.size * 4 ? src.first - src.x : 0,
     // the first line's baseline on the page, where the words go back
     base: src.firstBase,
   };
@@ -1442,7 +1396,27 @@ const editStyle = (x) => ({
   fontKerning: 'none',
   fontVariantLigatures: 'none',
   textAlign: x.justify ? 'justify' : 'left',
+  textIndent: (x.indent || 0) + 'px',
 });
+// Fonts the program carries for a family the Mac hasn't got (Carlito, for Calibri): the save embeds them, so the page
+// loads them too, or it would draw the next family in the list and break the lines elsewhere. Asked once per family;
+// any other family is refused and stays as CSS finds it
+const carriedFaces = new Map();
+function carry(fonts) {
+  if (!mac || !fonts) return Promise.resolve();
+  for (const f of fonts)
+    if (!carriedFaces.has(f))
+      carriedFaces.set(
+        f,
+        Promise.all(
+          [false, true].map(async (bold) => {
+            const face = new FontFace(f, await own.carriedFont(f, bold), { weight: bold ? '700' : '400' });
+            document.fonts.add(await face.load());
+          })
+        ).catch(() => {})
+      );
+  return Promise.all(fonts.map((f) => carriedFaces.get(f)));
+}
 // How the paragraph was written, read from its page: its fonts, size, colour, spacing and weight, in place of what the
 // window guessed from how it looks. True when it changed
 async function styleMark(pg, x) {
@@ -1457,9 +1431,12 @@ async function styleMark(pg, x) {
     /* the guesses stay */
   }
   if (!s || pg.gone) return false;
+  await carry(s.fonts);
+  if (pg.gone) return false;
   // the first line stays on the baseline it has now (the original's, or where it was moved to)
   const was = (blockLines(x)[0] || {}).y;
-  Object.assign(x, {
+  // what the answer leaves out (a backend that knows only the fonts) stays as the window guessed it
+  const got = {
     fonts: s.fonts,
     size: s.size,
     color: s.color,
@@ -1468,7 +1445,8 @@ async function styleMark(pg, x) {
     stroke: s.stroke,
     tc: s.tc,
     tw: s.tw,
-  });
+  };
+  for (const k in got) if (got[k] != null) x[k] = got[k];
   const now = (blockLines(x)[0] || {}).y;
   if (was != null && now != null) x.y += was - now;
   return true;
@@ -2214,6 +2192,16 @@ function syncHist() {
   redoBtn.disabled = hAt >= history.length - 1;
 }
 const dirty = () => opened && history[hAt] !== savedSnap;
+/** What's still being typed goes into the file before closing asks about unsaved work and before Save As: a form
+ *  field's text is taken on its change event, which leaving the field fires at once; a note or a text box being
+ *  written is finished outright, since a note's own blur handler waits a tick. (The top bar's and the window's buttons
+ *  don't take the focus, so the field is still focused when they're clicked.) */
+function settleTyping() {
+  const a = document.activeElement;
+  if (a && a !== document.body && typeof a.blur === 'function') a.blur();
+  if (editing) finishEdit();
+  finishBlock();
+}
 
 // ---------- the pages view: the same sheets of paper draw back into a grid ----------
 const settleFlip = () =>
@@ -3290,19 +3278,39 @@ async function runFind() {
       const w = document.createTreeWalker(pg.tl, NodeFilter.SHOW_TEXT);
       let text = '';
       const map = [];
+      // an edited paragraph's words stand where its old words were (they're gone from the text layer), so a match
+      // is found in them in the order the page reads; one whose old words aren't found there comes last
+      const edits = pg.marks.filter((m) => m.t === 'edit' && m.text),
+        put = new Set();
+      const putEdit = (m) => {
+        put.add(m);
+        for (let i = 0; i < m.text.length; i++) map.push([m, i]);
+        text += m.text;
+      };
       for (let n = w.nextNode(); n; n = w.nextNode()) {
-        if (n.parentElement.classList.contains('gone')) continue;
+        if (n.parentElement.classList.contains('gone')) {
+          const m = put.size < edits.length ? editAt(pg, n.parentElement, edits) : null;
+          if (m && !put.has(m)) putEdit(m);
+          continue;
+        }
         for (let i = 0; i < n.nodeValue.length; i++) map.push([n, i]);
         text += n.nodeValue;
       }
+      edits.forEach((m) => put.has(m) || putEdit(m));
       const hay = text.toLowerCase();
       for (let at = hay.indexOf(q); at >= 0; at = hay.indexOf(q, at + q.length)) {
-        const r = document.createRange(),
-          a = map[at],
+        const a = map[at],
           b = map[at + q.length - 1];
-        r.setStart(a[0], a[1]);
-        r.setEnd(b[0], b[1] + 1);
-        findHits.push({ pg, rects: textRects(r, pg) });
+        let rects;
+        if (a[0] instanceof Node && b[0] instanceof Node) {
+          const r = document.createRange();
+          r.setStart(a[0], a[1]);
+          r.setEnd(b[0], b[1] + 1);
+          rects = textRects(r, pg);
+        } else if (a[0] === b[0]) rects = editRects(a[0], a[1], b[1] + 1);
+        // a match running from an edited paragraph into the page's own words isn't one
+        else continue;
+        findHits.push({ pg, rects });
         was.add(pg);
       }
       // what's found is kept as places on the page; the words of a page far from the view needn't stay built
@@ -3468,6 +3476,32 @@ const blobOf = (c, type, q) => new Promise((ok) => c.toBlob(ok, type, q));
 // A replaced paragraph's lines, as the window lays them out: where each line starts and where its baseline sits, so the
 // file has the same lines in the same places
 const meter = el('div', 'm-edit m-measure');
+// the edited paragraph whose old words a struck-out text-layer word sat in
+function editAt(pg, span, edits) {
+  const r = span.getBoundingClientRect(),
+    c = toPage(pg, r.left + r.width / 2, r.top + r.height / 2);
+  return edits.find((x) => c.x >= x.ox && c.x <= x.ox + x.ow && c.y >= x.oy && c.y <= x.oy + x.oh) || null;
+}
+// where characters from..to of a replaced paragraph sit on the page, laid out as it's drawn
+function editRects(m, from, to) {
+  Object.assign(meter.style, { width: m.w + 2 + 'px', ...editStyle(m) });
+  meter.textContent = m.text;
+  document.body.appendChild(meter);
+  const node = meter.firstChild,
+    box = meter.getBoundingClientRect(),
+    out = [];
+  if (node) {
+    const r = document.createRange();
+    r.setStart(node, from);
+    r.setEnd(node, to);
+    for (const c of r.getClientRects()) {
+      if (c.width < 0.5) continue;
+      out.push([m.x + c.left - box.left, m.y + c.top - box.top, c.width, c.height]);
+    }
+  }
+  meter.remove();
+  return out;
+}
 function blockLines(m) {
   Object.assign(meter.style, { width: m.w + 2 + 'px', ...editStyle(m) });
   meter.textContent = m.text;
@@ -3493,7 +3527,8 @@ function blockLines(m) {
           text: s,
           x: m.x + left - box.left,
           y: m.y + top - box.top + (m.lh - asc - desc) / 2 + asc,
-          width: m.w + 2,
+          // a justified line reaches the paragraph's right edge from where it starts (an indented first line starts later)
+          width: m.w + 2 - (left - box.left),
           justify: !!m.justify && !isLast && !/\n$/.test(text.slice(start, end)),
         });
     };

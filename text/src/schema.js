@@ -4,6 +4,16 @@ import { tableNodes } from 'prosemirror-tables';
 
 export const DEFAULT_SIZE = 17,
   DEFAULT_LH = 1.7;
+// GitHub's alerts, in the order its documentation gives them
+export const ALERTS = ['note', 'tip', 'important', 'warning', 'caution'];
+// an alert's title, which Text draws (and writes into Word) rather than keeping in the words; the keys are i18n keys
+export const ALERT_TITLE = {
+  note: '说明::提示框',
+  tip: '提示::提示框',
+  important: '重要::提示框',
+  warning: '警告::提示框',
+  caution: '注意::提示框',
+};
 // `pid` and `ppr`: which paragraph of a Word file this is, and its properties the toolbar doesn't know about, carried unread
 const blockAttrs = { align: { default: null }, lh: { default: null }, pid: { default: null }, ppr: { default: '' } };
 const readBlock = (dom) => ({ align: dom.style.textAlign || null, lh: parseFloat(dom.style.lineHeight) || null });
@@ -85,9 +95,39 @@ export const schema = new Schema({
       parseDOM: [{ tag: 'ol', getAttrs: (d) => ({ start: +d.getAttribute('start') || 1 }) }],
       toDOM: (n) => ['ol', n.attrs.start === 1 ? {} : { start: n.attrs.start }, 0],
     },
-    list_item: { content: 'paragraph block*', defining: true, parseDOM: [{ tag: 'li' }], toDOM: () => ['li', 0] },
+    // `task`: a Markdown task item's box as the file writes it, ' ' empty, 'x' or 'X' ticked; null for a plain item
+    list_item: {
+      content: 'paragraph block*',
+      defining: true,
+      attrs: { task: { default: null } },
+      parseDOM: [{ tag: 'li' }],
+      toDOM: (n) => ['li', n.attrs.task == null ? {} : { class: n.attrs.task === ' ' ? 'task' : 'task done' }, 0],
+    },
     // a Markdown divider (---)
     horizontal_rule: { group: 'block', parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr'] },
+    // a Markdown quote (>). `alert` is one of GitHub's five ([!NOTE] and the rest, see ALERTS), `tag` that first line as
+    // the file spells it. The editor draws an alert's title; it is not part of the content.
+    blockquote: {
+      group: 'block',
+      content: 'paragraph+',
+      defining: true,
+      attrs: { alert: { default: null }, tag: { default: null } },
+      parseDOM: [
+        { tag: 'blockquote', getAttrs: (d) => ({ alert: ALERTS.includes(d.dataset.alert) ? d.dataset.alert : null }) },
+      ],
+      toDOM: (n) => ['blockquote', n.attrs.alert ? { class: 'alert', 'data-alert': n.attrs.alert } : {}, 0],
+    },
+    // a fenced Markdown code block: `info` is what follows the opening fence (the language first), `fence` the fence
+    code_block: {
+      group: 'block',
+      content: 'text*',
+      marks: '',
+      code: true,
+      defining: true,
+      attrs: { info: { default: '' }, fence: { default: '```' } },
+      parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }],
+      toDOM: () => ['pre', ['code', 0]],
+    },
     image: {
       group: 'block',
       atom: true,

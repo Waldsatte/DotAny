@@ -29,6 +29,8 @@
   "插入列": "Insert Column",
   "删除当前行": "Delete Row",
   "删除当前列": "Delete Column",
+  "合并单元格": "Merge Cells",
+  "拆分单元格": "Split Cell",
   "删除表格": "Delete Table",
   "墨黑（默认）": "Ink (Default)",
   "石墨灰": "Graphite",
@@ -100,7 +102,7 @@
   "代码编辑内核": "Code Editor Core",
   "图像": "Image",
   "暂不支持渲染的元素": "Unsupported Elements",
-  "文档包含修订记录、批注、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。": "Contains complex elements (like tracked changes, comments, footnotes, or text boxes) that can't be edited here, but will remain intact when saved.",
+  "文档包含修订记录、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。": "Contains complex elements (like tracked changes, footnotes, or text boxes) that can't be edited here, but will remain intact when saved.",
   "为保护原始排版数据，当前以只读模式打开。你可以另存为副本以进行编辑。": "Opened in read-only mode to protect original formatting. Save a copy to make edits.",
   "当前格式仅支持阅览，如需修改请另存为 Word 文档（.docx）。": "This format is view-only. Save as a Word document (.docx) to make changes.",
   "当前格式仅支持阅览，如需修改请另存为 Word 文档。注意：脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "This format is view-only. Save as a Word document to edit. Note: Footnotes, text boxes, and similar elements cannot be displayed or saved to the new file.",
@@ -133,5 +135,14 @@
   "匿名": "Anonymous",
   "这条批注在表格或无法编辑的内容里，只能查看。": "This comment is in a table or in content that can't be edited, so it can only be viewed.",
   "批注署名": "Comment Author",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "New comments and replies are signed with this name. Leave it empty to use your account name."
+  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "New comments and replies are signed with this name. Leave it empty to use your account name.",
+  "说明::提示框": "Note",
+  "提示::提示框": "Tip",
+  "重要::提示框": "Important",
+  "警告::提示框": "Warning",
+  "注意::提示框": "Caution",
+  "复制": "Copy",
+  "拷贝": "Copy",
+  "已复制": "Copied",
+  "已拷贝": "Copied"
 }

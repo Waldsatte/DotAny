@@ -456,7 +456,12 @@ async function startRecording() {
   starting = false;
   if (r.status !== 'ok') {
     sound();
-    say(T(r.status === 'nomic' ? '未检测到可用的麦克风设备。' : '无法启动录音。'));
+    const why = {
+      nomic: '未检测到可用的麦克风设备。',
+      // the Mac only: the person said no to the microphone, now or earlier
+      denied: '麦克风权限未开启，请在「系统设置 › 隐私与安全性 › 麦克风」中允许 DotAny Recorder。',
+    };
+    say(T(why[r.status] || '无法启动录音。'));
     return;
   }
   take = {
@@ -856,7 +861,8 @@ function askIt(title, then) {
   aYes.textContent = T('删除');
   askDo = then;
   ask.classList.add('on');
-  aYes.focus();
+  // the safe way out takes focus: Delete then Enter must not remove recordings for good
+  aCancel.focus();
 }
 const hideAsk = () => {
   ask.classList.remove('on');

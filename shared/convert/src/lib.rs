@@ -20,6 +20,9 @@ mod table;
 mod words;
 
 pub mod notices;
+// Markdown's reading and writing, for the tests that compare it with Text's own reading
+#[doc(hidden)]
+pub use words::md as markdown;
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

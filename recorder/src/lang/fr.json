@@ -32,6 +32,7 @@
   "未检测到 DotAny Audio 组件。": "DotAny Audio n’est pas installé.",
   "无法唤起 DotAny Audio。": "Impossible de lancer DotAny Audio.",
   "无法启动录音。": "Impossible de démarrer l’enregistrement.",
+  "麦克风权限未开启，请在「系统设置 › 隐私与安全性 › 麦克风」中允许 DotAny Recorder。": "L’accès au microphone est désactivé. Autoriser DotAny Recorder dans « Réglages Système › Confidentialité et sécurité › Microphone ».",
   "无法写入磁盘，已录制部分已保存。": "Impossible d’écrire sur le disque. La partie déjà enregistrée a été conservée.",
   "不完整": "Incomplet",
   "录音 {time}": "Enregistrement {time}",

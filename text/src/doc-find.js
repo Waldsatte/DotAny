@@ -158,7 +158,9 @@ export function createDocFind({ getView, el, ic, sound, parent, before, T, onClo
     sound();
     const v = getView(),
       { matches, cur } = st();
-    if (cur < 0) return;
+    // a read-only document (an encoding that can't be told, a Word file opened for reading) is never changed: the
+    // editor refuses typing through its editable prop, and a transaction dispatched here would get past that
+    if (cur < 0 || !v.editable) return;
     v.dispatch(v.state.tr.insertText(r.i.value, matches[cur].from, matches[cur].to));
     reveal();
     sync();
@@ -167,7 +169,7 @@ export function createDocFind({ getView, el, ic, sound, parent, before, T, onClo
     sound();
     const v = getView(),
       { matches } = st();
-    if (!matches.length) return;
+    if (!matches.length || !v.editable) return;
     const tr = v.state.tr;
     for (let i = matches.length - 1; i >= 0; i--) tr.insertText(r.i.value, matches[i].from, matches[i].to);
     v.dispatch(tr);

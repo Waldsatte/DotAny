@@ -1,10 +1,11 @@
 // Markdown <-> the article view, under one rule: a file is never damaged.
 //
 // parseMarkdown returns null unless every part of the file is something the article view can really show (headings 1-6,
-// paragraphs, the lines inside a paragraph, bold and italic, inline code, lists, simple tables, dividers, pictures alone
-// on a line). Inline links and bare URLs are shown and edited as the text they are, character for character. Anything
-// else (code blocks, quotes, reference links, HTML, front matter, hard line breaks written with two spaces or a
-// backslash and so on) sends the whole file to the code view.
+// paragraphs, the lines inside a paragraph, bold and italic, inline code, lists and task lists, simple tables, dividers,
+// pictures alone on a line, quotes of paragraphs and GitHub's alerts, fenced code blocks). Inline links and bare URLs
+// are shown and edited as the text they are, character for character. Anything else (reference links, HTML, front
+// matter, hard line breaks written with two spaces or a backslash, a quote holding a list or another quote and so on)
+// sends the whole file to the code view.
 //
 // A paragraph's lines stay lines: the article view shows a line break where the file has one, as most editors do, where
 // a web page would join them with a space. Saving writes them back as the same plain line breaks.
@@ -13,7 +14,7 @@
 // still the same, and new Markdown only for blocks that were edited. So unedited bytes stay what they were, whatever
 // style the file was written in, and the tests check it.
 
-import { schema } from './schema.js';
+import { schema, ALERTS } from './schema.js';
 
 const N = schema.nodes,
   M = schema.marks;
@@ -172,8 +173,9 @@ function checkInline(raw, spans) {
   }
 }
 
-function runsOf(s, spans) {
-  // [text, strong, em, code] pieces, with escapes resolved; each code span is a piece of its own
+function runsOf(s, spans, firstStars = false) {
+  // [text, strong, em, code] pieces, with escapes resolved; each code span is a piece of its own. firstStars: a long run
+  // of stars ends what is open with its first stars (findClose)
   const at = new Map(spans.map((t) => [t.a, t])),
     codeEnds = new Set(spans.filter((t) => t.code != null).map((t) => t.b));
   const out = [];
@@ -212,7 +214,8 @@ function runsOf(s, spans) {
       let n = 1;
       while (i + n < to && s[i + n] === '*') n++;
       const nextCh = i + n < to ? s[i + n] : undefined;
-      const close = nextCh && !/\s/.test(nextCh) ? findClose(s, i + n, to, Math.min(n, 3), at, codeEnds) : null;
+      const close =
+        nextCh && !/\s/.test(nextCh) ? findClose(s, i + n, to, Math.min(n, 3), at, codeEnds, firstStars) : null;
       if (!close) {
         text += s.slice(i, i + n);
         i += n;
@@ -237,7 +240,7 @@ function runsOf(s, spans) {
   walk(0, s.length, false, false);
   return out;
 }
-function findClose(s, from, to, k, at, codeEnds) {
+function findClose(s, from, to, k, at, codeEnds, firstStars) {
   for (let i = from; i < to;) {
     if (s[i] === '\\') {
       i += 2;
@@ -256,8 +259,16 @@ function findClose(s, from, to, k, at, codeEnds) {
     while (i + n < to && s[i + n] === '*') n++;
     const prev = s[i - 1];
     const closes = prev && !/\s/.test(prev);
-    // a run of exactly this length ends it; a longer run ends it with its last stars
-    const found = closes && n === k ? { at: i } : closes && n > k && n === 3 ? { at: i + n - k } : null;
+    // a run of exactly this length ends it; a longer run ends it with its last stars (**a *b***: its first star ends the
+    // italic inside), or with its first ones when the rest open what comes next (**bold***italic*, *italic***bold**)
+    const found =
+      closes && n === k
+        ? { at: i }
+        : closes && n > k && firstStars
+          ? { at: i }
+          : closes && n > k && n === 3
+            ? { at: i + n - k }
+            : null;
     if (found) {
       if (codeEnds.has(i) && !loose(s[i + n])) foreign('star against code');
       return found;
@@ -269,23 +280,32 @@ function findClose(s, from, to, k, at, codeEnds) {
 function inlineNodes(s, opts = {}) {
   const spans = spansOf(s, opts);
   checkInline(s, spans);
-  const nodes = [];
-  for (const [t, strong, em, code] of runsOf(s, spans)) {
-    const marks = [
-      ...(strong ? [M.strong.create()] : []),
-      ...(em ? [M.em.create()] : []),
-      ...(code ? [M.code.create()] : []),
-    ];
-    // a paragraph's lines: a line break between them
-    t.split('\n').forEach((part, k) => {
-      if (k) nodes.push(N.hard_break.create());
-      if (part) nodes.push(schema.text(part, marks));
-    });
-  }
-  // stars have many tricky readings; only the plain, unambiguous way of writing them is trusted
-  if (s.includes('*') && inlineText(N.paragraph.create(null, nodes), { ...opts, breaks: true }) !== s)
-    foreign('unusual stars');
-  return nodes;
+  const read = (firstStars) => {
+    const nodes = [];
+    for (const [t, strong, em, code] of runsOf(s, spans, firstStars)) {
+      const marks = [
+        ...(strong ? [M.strong.create()] : []),
+        ...(em ? [M.em.create()] : []),
+        ...(code ? [M.code.create()] : []),
+      ];
+      // a paragraph's lines: a line break between them
+      t.split('\n').forEach((part, k) => {
+        if (k) nodes.push(N.hard_break.create());
+        if (part) nodes.push(schema.text(part, marks));
+      });
+    }
+    return nodes;
+  };
+  // stars have many tricky readings; only the plain, unambiguous way of writing them is trusted. Bold right before
+  // italic (**bold***italic*) is the one run of stars that both ends and starts, read the other way when the first
+  // reading doesn't write back the same
+  const same = (nodes) =>
+    !s.includes('*') || inlineText(N.paragraph.create(null, nodes), { ...opts, breaks: true }) === s;
+  const nodes = read(false);
+  if (same(nodes)) return nodes;
+  const other = s.includes('***') ? read(true) : null;
+  if (other && same(other)) return other;
+  foreign('unusual stars');
 }
 
 const LINK_LIKE = /\[[^\]]*\]\s*[([:]/;
@@ -441,12 +461,16 @@ function blockText(node, indent = '') {
   if (node.type === N.paragraph) return lineOf(node);
   if (node.type === N.heading) return '#'.repeat(node.attrs.level) + ' ' + inlineText(node).trim();
   if (node.type === N.horizontal_rule) return '---';
+  if (node.type === N.code_block) return fenceText(node);
+  if (node.type === N.blockquote) return quoteText(node);
   if (node.type === N.image) return `![${escapeText(node.attrs.alt)}](${node.attrs.src})`;
   if (node.type === N.bullet_list || node.type === N.ordered_list) {
     const ordered = node.type === N.ordered_list,
       lines = [];
     node.forEach((item, _o, i) => {
       const mark = ordered ? `${node.attrs.start + i}. ` : `${node.attrs.marker} `;
+      // a task's box goes before its words; GFM has boxes in numbered lists too, the article view only in bullet ones
+      const box = !ordered && item.attrs.task != null ? `[${item.attrs.task}] ` : '';
       const pad = indent + ' '.repeat(mark.length);
       let first = true,
         body = [];
@@ -454,7 +478,9 @@ function blockText(node, indent = '') {
         const text = blockText(b, pad);
         if (first) {
           // the item's own further lines sit under its words
-          body.push(indent + mark + text.replace(/^\[([ xX])\]/, '\\[$1]').replace(/\n/g, '\n' + pad));
+          // words that start like a box are escaped, or they would read as one; after a box they can't
+          const words = box ? text : text.replace(/^\[([ xX])\]/, '\\[$1]');
+          body.push(indent + mark + box + words.replace(/\n/g, '\n' + pad));
           first = false;
         } else if (b.type === N.bullet_list || b.type === N.ordered_list) body.push(text);
         else
@@ -476,6 +502,45 @@ function blockText(node, indent = '') {
     return [line(head), line(head.map(() => '---')), ...rest.map(line)].join('\n');
   }
   return node.textContent;
+}
+
+// A code block: the code between two fences. A line of the code that CommonMark would read as the closing fence (the
+// same character, at least as many, up to three spaces before and only spaces after) makes the fence one longer.
+const CLOSING = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+function fenceText(node) {
+  const code = node.textContent,
+    lines = code.split('\n');
+  let { fence, info } = node.attrs;
+  // a backtick fence can't have a backtick after it
+  if (fence[0] === '`' && info.includes('`')) fence = '~~~';
+  const closes = (f) =>
+    lines.some((l) => {
+      const m = l.match(CLOSING);
+      return m && m[1][0] === f[0] && m[1].length >= f.length;
+    });
+  while (closes(fence)) fence += fence[0];
+  return fence + info + '\n' + (code ? code + '\n' : '') + fence;
+}
+// A quote: each line behind "> ", an empty one behind ">" alone, a blank line between paragraphs. An alert starts with
+// its tag; a plain quote whose words start like one is escaped, or it would read as an alert.
+const ALERT_TAG = /^\[!([a-zA-Z]+)\]$/;
+const isAlertTag = (l) => {
+  const m = l.match(ALERT_TAG);
+  return !!m && ALERTS.includes(m[1].toLowerCase());
+};
+function quoteText(node) {
+  const lines = [];
+  if (node.attrs.alert) lines.push(node.attrs.tag || `[!${node.attrs.alert.toUpperCase()}]`);
+  node.forEach((p) => {
+    // a paragraph emptied in the editor has nothing to write
+    if (!p.content.size) return;
+    let text = blockText(p);
+    if (!lines.length && isAlertTag(text.split('\n')[0])) text = '\\' + text;
+    if (lines.length && !node.attrs.alert) lines.push('');
+    else if (lines.length > 1) lines.push('');
+    lines.push(...text.split('\n'));
+  });
+  return lines.map((l) => (l ? '> ' + l : '>')).join('\n');
 }
 
 // A table's words in its grid: a merged cell's words where it starts, and nothing in the other places it covers, so
@@ -565,11 +630,15 @@ function parseList(lines, start, indent) {
     loose = null;
   for (;;) {
     const m = lines[i].slice(indent).match(LIST);
-    const text = m[3];
-    if (/^\[[ xX]\]/.test(text)) foreign('task list');
+    // the item's further lines sit under its words, a task's box included
+    const contentIndent = indent + (lines[i].length - indent - m[3].length);
+    // a task: a box, one space, then the words (GFM). Any other way of writing a box is left to the code view
+    const box = ordered ? null : m[3].match(/^\[([ xX])\] (.*)$/);
+    const task = box ? box[1] : null,
+      text = box ? box[2] : m[3];
+    if (/^\[[ xX]\]/.test(m[3]) && !box) foreign('task list');
     if (/\s$/.test(text) || /^\s/.test(text) || !text) foreign('list item spacing');
     checkItemStart(text);
-    const contentIndent = indent + (lines[i].length - indent - text.length);
     // the item's words, its further lines under them, then any lists nested in it
     const words = [text],
       kids = [];
@@ -595,7 +664,7 @@ function parseList(lines, start, indent) {
       kids.push(nested.node);
       i = nested.end;
     }
-    items.push(N.list_item.create(null, [N.paragraph.create(null, inlineNodes(words.join('\n'))), ...kids]));
+    items.push(N.list_item.create({ task }, [N.paragraph.create(null, inlineNodes(words.join('\n'))), ...kids]));
     if (i >= lines.length) break;
     if (!isBlank(lines[i])) {
       const peek = lines[i].startsWith(' '.repeat(indent)) ? lines[i].slice(indent).match(LIST) : null;
@@ -630,9 +699,69 @@ function parseList(lines, start, indent) {
   return { node: (ordered ? N.ordered_list : N.bullet_list).create(attrs, items), end: i };
 }
 
+// An opening fence at the line's start: three or more backticks or tildes, then the info. After backticks the info has
+// none (then the line is inline code); it is read with its spaces trimmed, and nothing in it may be escaped.
+const OPENING = /^(`{3,}|~{3,})(.*)$/;
+const fenceAt = (l) => {
+  const m = l.match(OPENING);
+  return m && !(m[1][0] === '`' && m[2].includes('`')) ? m : null;
+};
+// lines that end a paragraph without a blank line before them, as CommonMark has it
+const interrupts = (l) => l.startsWith('>') || !!fenceAt(l);
+function parseFence(lines, i, [, fence, rawInfo]) {
+  const info = rawInfo.trim();
+  if (/[\\&]/.test(info)) foreign('code block info');
+  for (let j = i + 1; j < lines.length; j++) {
+    const m = lines[j].match(CLOSING);
+    if (!m || m[1][0] !== fence[0] || m[1].length < fence.length) continue;
+    // the code ends at the first line that closes it; one written any other way than the opening fence is not kept
+    if (lines[j] !== fence) foreign('code block closing fence');
+    const code = lines.slice(i + 1, j).join('\n');
+    return { node: N.code_block.create({ info, fence }, code ? schema.text(code) : null), end: j + 1 };
+  }
+  // CommonMark runs an unclosed block to the end of the file; that is almost always a mistake, so it is left alone
+  foreign('code block not closed');
+}
+// A quote: its lines start with ">" and one optional space; its paragraphs are read as paragraphs are anywhere. A line
+// right after it without ">" would still belong to its last paragraph (CommonMark's lazy continuation), and a quote
+// holding anything but paragraphs (a list, a heading, a quote, code) is more than the article view shows.
+function parseQuote(lines, i) {
+  const inner = [];
+  let end = i;
+  for (; end < lines.length && lines[end].startsWith('>'); end++) {
+    const l = lines[end];
+    inner.push(l[1] === ' ' ? l.slice(2) : l.slice(1));
+  }
+  if (end < lines.length && !isBlank(lines[end])) foreign('line right after a quote');
+  let k = 0,
+    alert = null,
+    tag = null;
+  if (isAlertTag(inner[0])) {
+    tag = inner[0];
+    alert = tag.slice(2, -1).toLowerCase();
+    k = 1;
+  }
+  const kids = [];
+  while (k < inner.length) {
+    if (isBlank(inner[k])) {
+      k++;
+      continue;
+    }
+    const { node, end: e } = parseBlock(inner, k);
+    if (node.type !== N.paragraph) foreign('block inside a quote');
+    kids.push(node);
+    k = e;
+  }
+  if (!kids.length) foreign('empty quote');
+  return { node: N.blockquote.create({ alert, tag }, kids), end };
+}
+
 function parseBlock(lines, i) {
   const l = lines[i];
   if (RULE.test(l)) return { node: N.horizontal_rule.create(), end: i + 1 };
+  const fence = fenceAt(l);
+  if (fence) return parseFence(lines, i, fence);
+  if (l.startsWith('>')) return parseQuote(lines, i);
   checkLine(l);
   const heading = l.match(/^(#{1,6}) (.+)$/);
   if (heading) {
@@ -675,7 +804,7 @@ function parseBlock(lines, i) {
   if (ANY_DELIM.test(l)) foreign('table delimiter');
   // a paragraph runs to the next blank line, a line break between each of its lines
   let end = i + 1;
-  while (end < lines.length && !isBlank(lines[end])) checkNextLine(lines[end++]);
+  while (end < lines.length && !isBlank(lines[end]) && !interrupts(lines[end])) checkNextLine(lines[end++]);
   return { node: N.paragraph.create(null, inlineNodes(lines.slice(i, end).join('\n'))), end };
 }
 
@@ -727,6 +856,8 @@ export function serializeMarkdown(doc, sources) {
   const parts = [];
   doc.forEach((node) => {
     if (node.type === N.paragraph && node.content.size === 0) return;
+    // a quote whose words were all deleted goes with them
+    if (node.type === N.blockquote && !node.textContent) return;
     const key = keyOf(node),
       list = sources && sources.blocks.get(key),
       n = used.get(key) || 0;

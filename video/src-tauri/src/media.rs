@@ -24,6 +24,51 @@ pub struct Facts {
     pub can_tag: bool,
     /// Played by Windows rather than WebView2: AVI and WMV. Such a film is only played.
     pub system: bool,
+    /// The subtitle tracks inside the file, in the file's order. Their words are read when one is picked (`Media::cues`).
+    pub subtitles: Vec<SubTrack>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct SubTrack {
+    /// The track's own name, if the file gives one.
+    pub name: Option<String>,
+    /// As the file writes it: ISO 639-2 ("chi") or BCP 47 ("zh-Hans"). Left out when the file says "undetermined".
+    pub language: Option<String>,
+    /// How its words are written: "srt" (plain lines), "ass", "vtt", "tx3g". "picture" is a subtitle drawn as pictures,
+    /// which this program can't show; "other" is anything else it can't read.
+    pub kind: &'static str,
+    pub default: bool,
+    pub forced: bool,
+}
+
+/// One subtitle: shown from `a` to `b`, in seconds on the film's timeline. `text` is as the track holds it; the page
+/// takes the words out of it by the track's `kind`.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Cue {
+    pub a: f64,
+    pub b: f64,
+    pub text: String,
+}
+
+/// The most subtitles one track gives the page, and the most of its words: a track claiming more is damage.
+pub const MOST_CUES: usize = 200_000;
+pub const MOST_CUE_BYTES: usize = 64 << 20;
+/// How long a subtitle stays when its track says nothing about it: until the next one, but not longer than this.
+const LONGEST_UNSAID: f64 = 5.0;
+
+/// In time order, each one given an end where the track gave none.
+pub fn finish_cues(mut list: Vec<(f64, Option<f64>, String)>) -> Vec<Cue> {
+    list.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let starts: Vec<f64> = list.iter().map(|c| c.0).collect();
+    list.into_iter()
+        .enumerate()
+        .map(|(i, (a, b, text))| {
+            let next = starts[i + 1..].iter().copied().find(|s| *s > a);
+            let b =
+                b.filter(|b| *b > a).unwrap_or_else(|| next.map_or(a + LONGEST_UNSAID, |n| n.min(a + LONGEST_UNSAID)));
+            Cue { a, b, text }
+        })
+        .collect()
 }
 
 #[derive(Deserialize, Clone, Default)]
@@ -169,6 +214,15 @@ impl Media {
             Media::Mkv(m) => m.cover(path),
             Media::Sealed(_) => None,
         }
+    }
+    /// The words of subtitle track `track` (an index into `Facts::subtitles`).
+    pub fn cues(&self, path: &Path, track: usize) -> Result<Vec<Cue>, String> {
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match self {
+            Media::Mp4(m) => m.cues(path, track),
+            Media::Mkv(m) => m.cues(path, track),
+            Media::Sealed(_) => Err("no subtitle tracks".to_string()),
+        }));
+        read.unwrap_or_else(|_| Err("this track's structure isn't one we can read".to_string()))
     }
     pub fn plan(&self, path: &Path, edit: &Edit) -> Result<Plan, String> {
         let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match self {

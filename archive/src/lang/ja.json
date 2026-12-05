@@ -80,5 +80,6 @@
   "用 {who} 打开": "{who} で開く",
   "{n} 个文件已损坏": "{n} 個のファイルが破損しています",
   " · 跳过 {n} 个": " · {n} 個をスキップ",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Finder の「クイックアクション」に「DotAny Archive で開く」と「DotAny Archive で圧縮」を追加します。"
+  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Finder の「クイックアクション」に「DotAny Archive で開く」と「DotAny Archive で圧縮」を追加します。",
+  "已打开临时副本，修改不会存回压缩包。": "一時コピーを開きました。変更は圧縮ファイルに保存されません。"
 }

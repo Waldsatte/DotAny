@@ -29,6 +29,8 @@
   "插入列": "Insérer une colonne",
   "删除当前行": "Supprimer la ligne",
   "删除当前列": "Supprimer la colonne",
+  "合并单元格": "Fusionner les cellules",
+  "拆分单元格": "Fractionner la cellule",
   "删除表格": "Supprimer le tableau",
   "墨黑（默认）": "Encre (par défaut)",
   "石墨灰": "Graphite",
@@ -100,7 +102,7 @@
   "代码编辑内核": "Moteur de l’éditeur de code",
   "图像": "Image",
   "暂不支持渲染的元素": "Éléments non affichables",
-  "文档包含修订记录、批注、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。": "Le document contient des éléments complexes (suivi des modifications, commentaires, notes de bas de page, zones de texte…) qui ne peuvent pas être modifiés ici, mais qui seront conservés tels quels à l’enregistrement.",
+  "文档包含修订记录、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。": "Le document contient des éléments complexes (suivi des modifications, notes de bas de page, zones de texte…) qui ne peuvent pas être modifiés ici, mais qui seront conservés tels quels à l’enregistrement.",
   "为保护原始排版数据，当前以只读模式打开。你可以另存为副本以进行编辑。": "Ouvert en lecture seule pour protéger la mise en forme d’origine. Pour le modifier, enregistrer une copie.",
   "当前格式仅支持阅览，如需修改请另存为 Word 文档（.docx）。": "Ce format est en lecture seule. Pour le modifier, l’enregistrer en tant que document Word (.docx).",
   "当前格式仅支持阅览，如需修改请另存为 Word 文档。注意：脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Ce format est en lecture seule. Pour le modifier, l’enregistrer en tant que document Word. Remarque : les notes de bas de page, les zones de texte et les autres éléments complexes ne peuvent pas être affichés et ne seront pas écrits dans le nouveau document.",
@@ -133,5 +135,14 @@
   "匿名": "Anonyme",
   "这条批注在表格或无法编辑的内容里，只能查看。": "Ce commentaire se trouve dans un tableau ou dans un contenu non modifiable : il peut seulement être consulté.",
   "批注署名": "Auteur des commentaires",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Les nouveaux commentaires et réponses sont signés de ce nom. Laissez vide pour utiliser le nom de votre compte."
+  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Les nouveaux commentaires et réponses sont signés de ce nom. Laissez vide pour utiliser le nom de votre compte.",
+  "说明::提示框": "Remarque",
+  "提示::提示框": "Astuce",
+  "重要::提示框": "Important",
+  "警告::提示框": "Avertissement",
+  "注意::提示框": "Attention",
+  "复制": "Copier",
+  "拷贝": "Copier",
+  "已复制": "Copié",
+  "已拷贝": "Copié"
 }

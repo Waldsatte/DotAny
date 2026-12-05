@@ -12,7 +12,7 @@ is closed. This repository's history holds only those snapshots.
 
 ## Before you send a change
 
-- Build what you changed, as the [README](../README.md#building-from-source) says.
+- Build what you changed, as the [README](../README.md#build-from-source) says.
 - Lay out the JavaScript you changed with Prettier 3.10.1 (`npx prettier@3.10.1 --write <files>`; settings in
   `.prettierrc.json`) and the Rust with `cargo fmt` (settings in `rustfmt.toml`).
 - The Check workflow runs on every pull request: each program's page builds, and both layout checks pass.

@@ -85,6 +85,37 @@ export const ICON = {
   moon: icon(
     p('M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401')
   ),
+  // a Markdown alert's title, one for each of GitHub's five: info, lightbulb, message-square-warning, triangle-alert,
+  // octagon-alert
+  note: icon('<circle cx="12" cy="12" r="10"/>' + p('M12 16v-4', 'M12 8h.01')),
+  tip: icon(
+    p(
+      'M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5',
+      'M9 18h6',
+      'M10 22h4'
+    )
+  ),
+  important: icon(
+    p(
+      'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z',
+      'M12 15h.01',
+      'M12 7v4'
+    )
+  ),
+  warning: icon(p('m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3', 'M12 9v4', 'M12 17h.01')),
+  caution: icon(
+    p(
+      'M12 16h.01',
+      'M12 8v4',
+      'M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z'
+    )
+  ),
+  // a code block's copy button, and the tick it turns into once copied (copy, check)
+  copy: icon(
+    '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>'
+      + p('M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2')
+  ),
+  check: icon(p('M20 6 9 17l-5-5')),
 };
 import { LUCIDE } from './code-icons.js';
 import { LUCIDE as FAMILY_ICONS, tool } from '@dotany/web/shared.js';

@@ -166,7 +166,8 @@ impl FrameStore {
 
 impl Drop for FrameStore {
     fn drop(&mut self) {
-        let g = self.inner.get_mut().unwrap();
+        // a panic while the lock was held still leaves a file to delete
+        let g = self.inner.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner);
         g.spill = None;
         if let Some(p) = g.spill_path.take() {
             let _ = fs::remove_file(p);
@@ -174,13 +175,34 @@ impl Drop for FrameStore {
     }
 }
 
-/// Left over from a crash: nothing else uses these.
+/// Left over from a crash. Every running Image shares this folder, so a file is left only while the process named in
+/// it (`frames-<pid>-<n>.tmp`) is still running.
 pub fn sweep(dir: &Path) {
     if let Ok(list) = fs::read_dir(dir) {
         for e in list.flatten() {
-            if e.file_name().to_string_lossy().starts_with("frames-") {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("frames-") && !owner(&name).is_some_and(dotany_base::platform::process_running) {
                 let _ = fs::remove_file(e.path());
             }
         }
+    }
+}
+
+/// The process a spilled animation belongs to, from its name.
+fn owner(name: &str) -> Option<u32> {
+    name.strip_prefix("frames-")?.split('-').next()?.parse().ok()
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::owner;
+
+    #[test]
+    fn the_process_is_read_from_the_name() {
+        assert_eq!(owner("frames-4120-0.tmp"), Some(4120));
+        assert_eq!(owner("frames-4120-17.tmp"), Some(4120));
+        assert_eq!(owner("frames-x-0.tmp"), None);
+        assert_eq!(owner("other-4120-0.tmp"), None);
     }
 }

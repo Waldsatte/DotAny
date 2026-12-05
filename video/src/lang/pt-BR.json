@@ -39,5 +39,11 @@
   "字幕文件": "Arquivos de legendas",
   "图像": "Imagens",
   "视频": "Vídeo",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "字幕轨": "Faixas de legendas",
+  "字幕轨 {n}": "Faixa {n}",
+  "图片字幕": "Imagem",
+  "暂不支持显示图片字幕": "Legendas em imagem ainda não são compatíveis",
+  "暂不支持该字幕格式": "Este formato de legenda ainda não é compatível",
+  "未能读取该字幕轨。": "Não foi possível ler esta faixa de legendas."
 }

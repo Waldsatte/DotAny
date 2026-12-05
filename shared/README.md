@@ -41,8 +41,8 @@ file reading and writing, its save formats and their options, and its own words 
 - **The commands every page calls**, listed once by `dotany_base::handler![…]`: `set_setting`, `forget_recent`,
   `can_open`, `pick_open`, `pick_save`, `default_folder`, `neighbour`, `close_document`, `keep_mine`, `set_frame`,
   `window_control`, `window_menu`, `set_snap_button`, `set_title`, `window_ready`, `startup_done`, `close_window`,
-  `print_window`, `set_menu_words`, `set_edited`. A tool adds its own after them. Commands that concern a file take the
-  window that asked; Tauri hands it over and the page never says which.
+  `print_window`, `set_menu_words`, `set_edited`, `open_update`. A tool adds its own after them. Commands that concern a
+  file take the window that asked; Tauri hands it over and the page never says which.
 - **Atomic saves** (`atomic`). `atomic_write` writes a temporary file in the same folder (its name starts with
   `.~dotany-`, which the watcher ignores), flushes it to disk and swaps it for the target, so the target is always the
   old file or the new one. A shortcut or link is followed and the real file replaced. Any failure leaves the original

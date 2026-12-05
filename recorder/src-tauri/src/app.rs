@@ -276,6 +276,9 @@ enum Started {
     Nomic,
     /// A recording is already being made, in this window or another (the Mac).
     Busy,
+    /// The Mac's answer to whether this program may hear the microphone is no (`mic_mac`).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Denied,
     Failed {
         detail: String,
     },
@@ -293,7 +296,7 @@ fn start_recording(
     // the Mac asks the person first (the first time), and a no means silence: the take doesn't start
     #[cfg(target_os = "macos")]
     if std::env::var_os("DOTANY_RECORDER_TEST_TONE").is_none() && lock(&rec.0).is_none() && !crate::mic_mac::allowed() {
-        return Started::Failed { detail: "the system doesn't let this program hear the microphone".into() };
+        return Started::Denied;
     }
     let mut slot = lock(&rec.0);
     if slot.is_some() {

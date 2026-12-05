@@ -2,7 +2,7 @@
 name = "dotany-repack"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.82"
 publish = false
 description = "MKV and AVI films repackaged as MP4 for the Mac's player, without decoding: DotAny Video and Slides on the Mac"
 

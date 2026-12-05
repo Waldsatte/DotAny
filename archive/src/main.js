@@ -9,6 +9,7 @@ import { inkfall } from '@dotany/web/inkfall-input.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { modKey, os } from '@dotany/web/keys.js';
+import { bare, taken, wholeUtf8 } from './names.js';
 
 // the tool's own words in other languages: src/lang/<code>.json (the family's are in shared/web/lang)
 import en from './lang/en.json';
@@ -122,22 +123,39 @@ const kindOf = (name) => {
   for (const k in ICONS) if (ICONS[k].test(name)) return k;
   return 'doc';
 };
+// which DotAny tool opens a kind of file: its name, and its program's (the same list as `siblings` in
+// src-tauri/src/app.rs). The kinds are the ones each tool opens. Left out, for the system's own program: kinds whose
+// extension also names something else (.ts is TypeScript or MPEG-TS video, .nc G-code or NetCDF data, .db any
+// program's database, .mod and .snd more than one kind of sound or video).
 const OPENER = [
-  [/\.(png|jpe?g|gif|webp|bmp|svg|ico|tiff?)$/i, 'Image'],
-  [/\.(txt|md|log|csv|tsv|json|js|ts|html?|css|py|xml|ya?ml|toml|ini|srt|vtt|docx)$/i, 'Text'],
-  [/\.pdf$/i, 'PDF'],
-  [/\.(mp4|mkv|mov|avi|webm|wmv)$/i, 'Video'],
-  [/\.(mp3|flac|wav|aiff?|ogg|m4a)$/i, 'Audio'],
-  [/\.(epub|fb2|cbz|djvu|mobi)$/i, 'Books'],
+  [
+    /\.(png|jpe?g|jfif|gif|webp|bmp|svg|ico|tiff?|tga|qoi|p[bgpna]m|ff|farbfeld|pcx|iff|ilbm|lbm)$/i,
+    'Image',
+    'dotany-image',
+  ],
+  [
+    /\.(txt|md|markdown|log|docx?|rtf|odt|jsonc?|ya?ml|toml|ini|xml|py|m?js|tsx|jsx|html?|css|srt|vtt|nfo|diz|ans)$/i,
+    'Text',
+    'dotany-text',
+  ],
+  [/\.(xlsx|xlsm|xlsb|xls|ods|fods|csv|tsv|dbf|sqlite3?)$/i, 'Sheets', 'dotany-sheets'],
+  [/\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, 'Slides', 'dotany-slides'],
+  [/\.pdf$/i, 'PDF', 'dotany-pdf'],
+  [/\.(mp4|m4v|mov|mkv|webm|avi|wmv)$/i, 'Video', 'dotany-video'],
+  [/\.(mp3|flac|wav|aiff?|ogg|oga|m4a|xm|s3m|it|au|voc)$/i, 'Audio', 'dotany-audio'],
+  [/\.(epub|fb2|fbz|cbz|cbt|cb7|djvu?|mobi|prc)$/i, 'Books', 'dotany-books'],
+  [/\.(glb|gltf|obj|stl|3mf|fbx|ply|off|gcode|gco|vox)$/i, '3D', 'dotany-model'],
+  [/\.(pdb|ent|pdbqt|cif|mmcif|sdf|sd|mol|mol2|xyz)$/i, 'Molecule', 'dotany-molecule'],
 ];
+// the tool for this kind of file: its name and its program, or null
 const toolFor = (name) => {
   const o = OPENER.find(([r]) => r.test(name));
-  return o ? o[1] : null;
+  return o ? { name: o[1], exe: o[2] } : null;
 };
 // a DotAny tool for this kind of file, when it is installed beside this one
 const openerFor = (name) => {
   const t = toolFor(name);
-  return t && installed.includes('dotany-' + t.toLowerCase()) ? 'DotAny ' + t : null;
+  return t && installed.includes(t.exe) ? 'DotAny ' + t.name : null;
 };
 
 // ---------- names: valid UTF-8 first, then whichever reading looks like real words ----------
@@ -513,6 +531,9 @@ function syncAll() {
   undoBtn.disabled = hAt <= 0;
   redoBtn.disabled = hAt >= history.length - 1;
   countEl.textContent = N.files(fileCount, money(fileSize));
+  info.querySelectorAll('[id^="enc-"]').forEach((b) => {
+    b.disabled = edited();
+  });
 }
 // clicking: one picks it, Ctrl adds, Shift runs; twice goes in
 rowsEl.addEventListener('click', (e) => {
@@ -575,7 +596,7 @@ async function openNode(n) {
   }
   if (n.lock && password == null) {
     try {
-      await askPassword(false);
+      password = await askPassword(false);
     } catch {
       return;
     }
@@ -585,10 +606,14 @@ async function openNode(n) {
       i: n.add ? null : n.src.i,
       add: n.add || null,
       name: baseOf(n.path),
-      tool: t ? 'dotany-' + t.toLowerCase() : null,
+      tool: t ? t.exe : null,
       password,
     });
-  if (r === 'refused') {
+  if (r === 'ok') {
+    // a file from inside the archive opens from a copy in the temp folder, so its changes don't reach the archive (a
+    // file added from disk opens as itself)
+    if (!n.add) say('已打开临时副本，修改不会存回压缩包。');
+  } else if (r === 'refused') {
     sound();
     say('暂不支持该文件格式。');
   } else if (r === 'unsupported') {
@@ -597,6 +622,10 @@ async function openNode(n) {
   } else if (r === 'damaged') {
     sound();
     say('文件已损坏，或并非受支持的压缩归档格式。');
+  } else if (r === 'password') {
+    // a zip can lock each file with a password of its own: this one isn't the one given
+    sound();
+    say('密码不正确，请重试。');
   }
 }
 
@@ -605,6 +634,10 @@ let history = [],
   hAt = 0,
   savedSnap = null;
 const snap = () => nodes.slice();
+// Changed since it was opened or saved, even if undone since. Edits (added, deleted, renamed, moved) and the undo list
+// hold names read in the encoding chosen then, so from now on the filename encoding stays as it is until the archive
+// is saved or opened again.
+const edited = () => history.length > 1;
 function commit() {
   history = history.slice(0, hAt + 1);
   history.push(snap());
@@ -666,7 +699,7 @@ function uniquePath(dir, name, isDir) {
     ext = dot_ > 0 ? name.slice(dot_) : '';
   let i = 1,
     n = name;
-  while (nodes.some((x) => x.path === dir + n + (isDir ? '/' : ''))) n = `${stem} (${++i})${ext}`;
+  while (taken(nodes, dir + n)) n = `${stem} (${++i})${ext}`;
   return dir + n + (isDir ? '/' : '');
 }
 function newFolder() {
@@ -759,7 +792,8 @@ function finishRename(cancel) {
     return;
   }
   const to = parentOf(r.path) + v + (r.n.dir ? '/' : '');
-  if (nodes.some((x) => x.path === to)) {
+  // a file and a folder can't share a name either
+  if (taken(nodes, to)) {
     say('当前目录下已存在同名文件夹。');
     drawRows();
     return;
@@ -776,9 +810,9 @@ function finishRename(cancel) {
 }
 
 // ---------- dragging: among the rows to change the order, onto a folder to move into it, out of the window to extract
-// The row picked up rides on the pointer and the others make room, as DotAny PDF's pages do. On Windows, once the
-// pointer leaves the window the system's drag and drop takes over, and the files go where they are let go (`dragOut`).
-const canDragOut = os({ windows: true, mac: false });
+// The row picked up rides on the pointer and the others make room, as DotAny PDF's pages do. Once the pointer leaves
+// the window the system's drag and drop takes over, and the files go where they are let go (`dragOut`).
+const canDragOut = os({ windows: true, mac: true });
 // the archive's own order is shown (no column sorts it, nothing searched): rows can be moved among themselves
 const inOrder = () => !sortKey && !searching;
 const rowOf = (path) => [...rowsEl.children].find((x) => x.dataset.path === path);
@@ -1041,7 +1075,8 @@ function moveInto(paths, dir) {
   const moving = paths.filter((p) => parentOf(p) !== dir && !(p.endsWith('/') && dir.startsWith(p)));
   if (!moving.length) return false;
   const to = new Map(moving.map((p) => [p, dir + baseOf(p) + (p.endsWith('/') ? '/' : '')]));
-  if (new Set(to.values()).size < to.size || [...to.values()].some((t) => nodes.some((x) => x.path === t))) {
+  // two of them with one name, or a name there taken by a file or a folder
+  if (new Set([...to.values()].map(bare)).size < to.size || [...to.values()].some((t) => taken(nodes, t))) {
     sound();
     say('当前目录下已存在同名文件夹。');
     return false;
@@ -1243,7 +1278,14 @@ async function needPassword(canSkip) {
 }
 
 // ---------- the panels, laid out as DotAny Image's. Preview follows the selection ----------
-let previewToken = 0;
+let previewToken = 0,
+  previewUrl = null;
+// the picture's bytes are let go once it has been drawn, or when the preview shows something else
+function dropPreviewUrl(url = previewUrl) {
+  if (!url) return;
+  URL.revokeObjectURL(url);
+  if (url === previewUrl) previewUrl = null;
+}
 function renderPanel() {
   syncPads();
   if (!opened) return;
@@ -1260,6 +1302,8 @@ function renderPanel() {
     panelInfo(body);
   }
 }
+// how much of a text file the preview shows, in bytes
+const TEXT_LIMIT = 12000;
 const factRow = (dl, k, v) => {
   if (!v) return;
   const d = el('div');
@@ -1277,6 +1321,7 @@ const scopeFiles = () =>
   nodes.filter((n) => !n.dir && [...picked].some((p) => n.path === p || (p.endsWith('/') && n.path.startsWith(p))));
 const packedOf = (list) => list.reduce((a, n) => a + (n.src ? n.src.c : 0), 0);
 function panelPreview(body) {
+  dropPreviewUrl();
   const token = ++previewToken,
     sel = nodes.filter((n) => picked.has(n.path));
   if (sel.length !== 1) {
@@ -1315,7 +1360,7 @@ function panelPreview(body) {
     try {
       if (n.lock && password == null && !(await needPassword(false))) throw new Error('locked');
       if (token !== previewToken) return;
-      const limit = kind === 'image' ? 24 << 20 : 12000;
+      const limit = kind === 'image' ? 24 << 20 : TEXT_LIMIT;
       b = new Uint8Array(n.add ? await own.readLocal(n.add, limit) : await own.readEntry(n.src.i, password, limit));
     } catch {
       if (token === previewToken) show.remove();
@@ -1323,18 +1368,26 @@ function panelPreview(body) {
     }
     if (token !== previewToken) return;
     if (kind === 'image') {
-      const i = el('img', 'ar-pic');
+      const i = el('img', 'ar-pic'),
+        url = URL.createObjectURL(new Blob([b]));
+      previewUrl = url;
       i.alt = '';
-      i.src = URL.createObjectURL(new Blob([b]));
-      i.addEventListener('error', () => show.remove());
+      i.src = url;
+      i.addEventListener('load', () => dropPreviewUrl(url));
+      i.addEventListener('error', () => {
+        dropPreviewUrl(url);
+        show.remove();
+      });
       show.appendChild(i);
     } else {
       const pre = el('pre', 'ar-pre');
+      // the first TEXT_LIMIT bytes only: a cut inside a character would make good UTF-8 look like another encoding
+      const head = b.subarray(0, TEXT_LIMIT);
       let s;
       try {
-        s = new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(0, 12000));
+        s = new TextDecoder('utf-8', { fatal: true }).decode(wholeUtf8(head, TEXT_LIMIT));
       } catch {
-        s = new TextDecoder(encoding === 'utf-8' ? 'gbk' : encoding).decode(b.subarray(0, 12000));
+        s = new TextDecoder(encoding === 'utf-8' ? 'gbk' : encoding).decode(head);
       }
       pre.textContent = s;
       show.appendChild(pre);
@@ -1342,10 +1395,19 @@ function panelPreview(body) {
     if (!reduce) show.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
   })();
 }
+// the last check's damaged count, and how many locked files it couldn't read, worded when drawn so it follows the
+// language. Whole and undamaged is said only when every file was read.
 let checking = false,
-  checkBad = null; // the last check's damaged count, worded when drawn so it follows the language
+  checkBad = null,
+  checkLocked = 0;
 const checkWord = () =>
-  checkBad == null ? T('校验完整性') : checkBad ? N.damaged(checkBad) : T('校验通过，归档文件完整无损');
+  checkBad == null
+    ? T('校验完整性')
+    : checkBad
+      ? N.damaged(checkBad)
+      : checkLocked
+        ? N.needPassword(checkLocked)
+        : T('校验通过，归档文件完整无损');
 function panelInfo(body) {
   const dl = el('dl', 'info-list');
   const files = under(''),
@@ -1371,6 +1433,7 @@ function panelInfo(body) {
       b.type = 'button';
       b.id = 'enc-' + k;
       b.setAttribute('aria-pressed', String(k === encoding));
+      b.disabled = edited();
       b.addEventListener('mousedown', (e) => e.preventDefault());
       b.addEventListener('click', () => {
         sound();
@@ -1390,12 +1453,14 @@ function panelInfo(body) {
   check.addEventListener('click', async () => {
     if (checking) return;
     sound();
+    // a locked file can only be checked with its password: asked first (RAR's encryption is never read)
+    if (kindExt !== 'rar' && !(await needPassword(false))) return;
     checking = true;
     check.disabled = true;
-    const r = await own.checkArchive(password);
+    const r = await behind('校验完整性', () => own.checkArchive(password));
     checking = false;
-    const bad = r.bad.length;
-    checkBad = bad;
+    checkBad = r.cancelled ? null : r.bad.length;
+    checkLocked = r.cancelled ? 0 : r.locked;
     const b = document.getElementById('checkBtn');
     if (!b) return;
     b.disabled = false;
@@ -1411,8 +1476,9 @@ function panelInfo(body) {
     renderPanel();
   })
 );
+// The names are read again from the archive's bytes in the new encoding (`edited`: not once it has been changed)
 function setEncoding(k) {
-  if (k === encoding) return;
+  if (k === encoding || edited()) return;
   encoding = k;
   const was = cwd;
   nodes = buildNodes(rawEntries);
@@ -1608,7 +1674,7 @@ async function saveArchive(path, fmt) {
     if (!(await needPassword(false))) return { status: 'failed', kind: 'password' };
   }
   const pass = wantPass && fmt !== 'tar' && fmt !== 'tgz' && passValue ? passValue : null;
-  return own.saveArchive(path, fmt, levelKey, pass, password, plainNodes(nodes));
+  return behind('正在保存…', () => own.saveArchive(path, fmt, levelKey, pass, password, plainNodes(nodes)));
 }
 function afterSave(r) {
   const was = cwd;
@@ -1957,11 +2023,11 @@ be.on('progress', (p) => {
   }
 });
 // the dock rises with the line at its start, and the job's Cancel
-function rise() {
+function rise(word = '正在解压') {
   shownP = 0;
   targetP = 0;
   progLast = 0;
-  progWord = '正在解压';
+  progWord = word;
   progFile = '';
   paintP();
   paintName();
@@ -1973,6 +2039,25 @@ function rise() {
   extractBtn.disabled = true;
   cancelAnimationFrame(progRaf);
   progRaf = requestAnimationFrame(tickP);
+}
+// a save or a check that takes a moment: after 400ms the dock rises with its line and Cancel, as for extracting (a short
+// one doesn't flash it), and goes down when the job ends. A cancelled save fails as a save does; its edits stay here.
+async function behind(word, job) {
+  let risen = false;
+  const t = setTimeout(() => {
+    risen = true;
+    running = true;
+    rise(word);
+  }, 400);
+  try {
+    return await job();
+  } finally {
+    clearTimeout(t);
+    if (risen) {
+      running = false;
+      leaveProgress();
+    }
+  }
 }
 function sayFailed(kind) {
   sound();
@@ -2082,7 +2167,8 @@ async function openArchive(path) {
   let r = await own.openFile(path);
   if (r.status === 'locked') {
     const name = path.replace(/^.*[\\/]/, '');
-    let good = null;
+    let good = null,
+      pass = null;
     try {
       await askPassword(false, {
         name,
@@ -2090,6 +2176,7 @@ async function openArchive(path) {
           const t = await own.openFile(path, v);
           if (t.status === 'ok') {
             good = t;
+            pass = v;
             return 'ok';
           }
           return t.status === 'wrong' ? 'wrong' : 'ok';
@@ -2099,8 +2186,10 @@ async function openArchive(path) {
       return { status: 'abandoned' };
     }
     if (!good) return { status: 'damaged' };
+    // the names could only be read with this password, and the files are locked with it too: it is kept for every
+    // later read, never asked again
     r = good;
-    r.headerPassword = true;
+    r.headerPassword = pass;
   }
   if (r.status === 'fresh')
     return { status: 'ok', path: '', dir: r.dir, name: r.name, kind: 'zip', entries: [], size: 0, items: r.items };
@@ -2116,7 +2205,7 @@ function hold(r, keepPassword) {
   }
   if (!r.path) own.forgetSource();
   rawEntries = (r.entries || []).map((e) => (e.r ? { ...e, raw: fromB64(e.r) } : e));
-  if (!keepPassword) password = r.headerPassword ? null : null;
+  if (!keepPassword) password = r.headerPassword || null;
   encoding = guessEncoding(rawEntries);
   hasOdd = rawEntries.some((e) => e.raw);
   nodes = buildNodes(rawEntries);
@@ -2130,6 +2219,7 @@ function hold(r, keepPassword) {
   picked = new Set();
   anchor = null;
   checkBad = null;
+  checkLocked = 0;
   location_ = docDir;
   history = [snap()];
   hAt = 0;

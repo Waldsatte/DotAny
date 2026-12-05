@@ -35,7 +35,7 @@ function convert(path, F) {
   if (ART.includes(app.kind)) return be.exportText(path, app.artText(), true);
   const doc = view.state.doc;
   if (F.ext === '.docx' && cur.source) return be.saveConvertedAs(path, true);
-  if (F.ext === '.docx') return be.exportWord(path, docToBlocks(doc), true, cur.dir);
+  if (F.ext === '.docx') return be.exportWord(path, docToBlocks(doc, T), true, cur.dir);
   if (app.kind === 'txt') return be.exportText(path, serializeText(doc), true);
   if (F.ext === '.md' && app.kind === 'doc')
     return be.exportMarkdown(path, serializeMarkdown(doc, null), picturesOf(doc), T('图{n}'), true);

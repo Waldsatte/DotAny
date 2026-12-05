@@ -1,6 +1,6 @@
 // The article view: ProseMirror with the drawn caret, the bars over a selection and a table, and A4 sheets for Word.
 import { DOMParser as PMParser, Fragment, Slice } from 'prosemirror-model';
-import { EditorState, Plugin, PluginKey, TextSelection } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, TextSelection, AllSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { baseKeymap, toggleMark, chainCommands } from 'prosemirror-commands';
 import { history, undo, redo } from 'prosemirror-history';
@@ -13,15 +13,18 @@ import {
   deleteRow,
   deleteColumn,
   deleteTable,
+  mergeCells,
+  splitCell,
   isInTable,
   goToNextCell,
   TableMap,
 } from 'prosemirror-tables';
 import { FOLLOW, REST, FRESH, glideStep, farJump } from '@dotany/web/core.js';
 import { app, el, root, reduce, sound } from '@dotany/web/shared.js';
+import { os } from '@dotany/web/keys.js';
 import { T } from './i18n.js';
 import { ICON } from './icons.js';
-import { schema, DEFAULT_SIZE, DEFAULT_LH, columnShares } from './schema.js';
+import { schema, DEFAULT_SIZE, DEFAULT_LH, ALERT_TITLE, columnShares } from './schema.js';
 import { docFindPlugin } from './doc-find.js';
 import { commentsPlugin, canComment, startComment } from './doc-comments.js';
 import { linkRanges } from './markdown.js';
@@ -134,7 +137,14 @@ const toggleList = (type) => (view) => {
     for (let d = $from.depth; d > 0 && !done; d--) {
       const n = $from.node(d);
       if (n.type === N.bullet_list || n.type === N.ordered_list) {
-        dispatch(state.tr.setNodeMarkup($from.before(d), type));
+        const tr = state.tr.setNodeMarkup($from.before(d), type);
+        // Markdown keeps tasks in a bulleted list only, so a numbered one drops their boxes
+        if (type === N.ordered_list)
+          n.forEach((item, off) => {
+            if (item.attrs.task != null)
+              tr.setNodeMarkup($from.before(d) + 1 + off, null, { ...item.attrs, task: null });
+          });
+        dispatch(tr);
         done = true;
       }
     }
@@ -285,6 +295,8 @@ const linkDecorations = (doc) => {
   const list = [];
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
+    // a code block's words are code, links included
+    if (node.type.spec.code) return false;
     const text = node.textContent;
     if (text.includes('[') || text.includes('http'))
       for (const [a, b] of linkRanges(text))
@@ -508,6 +520,10 @@ function emptyLineX(v, $pos) {
   if (cs.textAlign === 'right' || cs.textAlign === 'end') return right;
   return left;
 }
+// A selection that is drawn and gets the floating bar: a run of text, or the whole document (Ctrl+A, which ProseMirror
+// makes an AllSelection rather than a TextSelection). The system's own highlight is hidden, so one that is not drawn here
+// is not seen at all.
+const spans = (s) => !s.empty && (s instanceof TextSelection || s instanceof AllSelection);
 class Motion {
   constructor(v) {
     this.view = v;
@@ -538,10 +554,16 @@ class Motion {
       ['插入列', addColumnAfter],
       ['删除当前行', deleteRow],
       ['删除当前列', deleteColumn],
+      ['合并单元格', mergeCells],
+      ['拆分单元格', splitCell],
       ['删除表格', deleteTable],
     ].forEach(([t, c]) => {
       this.tbl.appendChild(makeBtn('tb', t, t, null, tc(c)));
     });
+    // merging and splitting only where they can be done (cells picked across, a merged cell), and only in a Word
+    // document: a Markdown table has no merged cells
+    this.tblMerge = [...this.tbl.children].slice(4, 6).map((b, i) => [b, i ? splitCell : mergeCells]);
+    this.tblMerge.forEach(([b]) => b.classList.add('word-only'));
     stage.append(this.dom, this.bub, this.tbl);
     this.cur = null;
     this.until = 0;
@@ -656,7 +678,7 @@ class Motion {
     const v = this.view,
       s = v.state.selection,
       rects = [];
-    if (!s.empty && s instanceof TextSelection) {
+    if (spans(s)) {
       const box = stage.getBoundingClientRect();
       v.state.doc.nodesBetween(s.from, s.to, (n, pos) => {
         if (!n.isText) return true;
@@ -708,7 +730,7 @@ class Motion {
   placeBub() {
     const v = this.view,
       s = v.state.selection;
-    if (this.drag || s.empty || !(s instanceof TextSelection) || !v.hasFocus()) {
+    if (this.drag || !spans(s) || !v.hasFocus()) {
       if (!popOpenFor()) this.hideBub();
       return;
     }
@@ -765,6 +787,7 @@ class Motion {
       }
       return;
     }
+    for (const [b, cmd] of this.tblMerge) b.style.display = cmd(v.state) ? '' : 'none';
     const { $from } = v.state.selection;
     let d = $from.depth;
     while (d > 0 && $from.node(d).type !== N.table) d--;
@@ -992,9 +1015,169 @@ class TableView {
   }
 }
 
-const listEnter = splitListItem(N.list_item);
+// ---------- Markdown's alerts, code blocks and tasks ----------
+// words the editor draws itself carry their Chinese in data-label (text) or data-tip-key (hover tip), so a change of
+// language can redraw them (relabelBlocks)
+const label = (cls, key) => {
+  const s = el('span', cls, T(key));
+  s.dataset.label = key;
+  return s;
+};
+// an alert's title: an icon in the quote's indent and its name, drawn here, not part of the words
+class QuoteView {
+  constructor(node) {
+    this.node = node;
+    this.dom = document.createElement('blockquote');
+    if (!node.attrs.alert) {
+      this.contentDOM = this.dom;
+      return;
+    }
+    this.dom.className = 'alert';
+    this.dom.dataset.alert = node.attrs.alert;
+    const title = el('div', 'alert-t');
+    title.contentEditable = 'false';
+    title.innerHTML = ICON[node.attrs.alert];
+    title.append(label('', ALERT_TITLE[node.attrs.alert]));
+    this.contentDOM = el('div', 'alert-b');
+    this.dom.append(title, this.contentDOM);
+  }
+  update(node) {
+    if (node.type !== this.node.type || node.attrs.alert !== this.node.attrs.alert) return false;
+    this.node = node;
+    return true;
+  }
+  ignoreMutation(m) {
+    return !this.contentDOM.contains(m.target) || m.target === this.dom;
+  }
+}
+// The language a code block names (the first word after its fence), top right; on hover it gives way to a button that
+// copies the code. The copy word is the system's own: 复制 on Windows, 拷贝 on a Mac.
+const COPY = () => os({ windows: '复制', mac: '拷贝' }),
+  COPIED = () => os({ windows: '已复制', mac: '已拷贝' });
+class CodeView {
+  constructor(node) {
+    this.node = node;
+    this.dom = document.createElement('pre');
+    this.lang = el('span', 'lang');
+    this.lang.contentEditable = 'false';
+    this.copy = el('button', 'f-b cp');
+    this.copy.type = 'button';
+    this.copy.contentEditable = 'false';
+    this.copy.innerHTML = ICON.copy;
+    this.copy.dataset.tipKey = COPY();
+    this.copy.dataset.tip = T(COPY());
+    this.copy.addEventListener('mousedown', (e) => e.preventDefault());
+    this.copy.addEventListener('click', () => this.copyCode());
+    this.contentDOM = document.createElement('code');
+    this.dom.append(this.lang, this.copy, this.contentDOM);
+    this.setLang();
+  }
+  setLang() {
+    const name = this.node.attrs.info.split(/\s/)[0];
+    this.lang.textContent = name;
+    this.dom.classList.toggle('has-lang', !!name);
+  }
+  async copyCode() {
+    sound();
+    try {
+      await navigator.clipboard.writeText(this.node.textContent);
+    } catch {}
+    this.copy.innerHTML = ICON.check;
+    this.copy.dataset.tipKey = COPIED();
+    this.copy.dataset.tip = T(COPIED());
+    clearTimeout(this.back);
+    this.back = setTimeout(() => {
+      this.copy.innerHTML = ICON.copy;
+      this.copy.dataset.tipKey = COPY();
+      this.copy.dataset.tip = T(COPY());
+    }, 2000);
+  }
+  update(node) {
+    if (node.type !== this.node.type) return false;
+    const info = node.attrs.info !== this.node.attrs.info;
+    this.node = node;
+    if (info) this.setLang();
+    return true;
+  }
+  stopEvent(e) {
+    return this.copy.contains(e.target);
+  }
+  ignoreMutation(m) {
+    return !this.contentDOM.contains(m.target);
+  }
+  destroy() {
+    clearTimeout(this.back);
+  }
+}
+/** Redraws the words the editor draws itself, in the language now on screen. */
+export function relabelBlocks() {
+  view.dom.querySelectorAll('[data-label]').forEach((e) => (e.textContent = T(e.dataset.label)));
+  view.dom.querySelectorAll('[data-tip-key]').forEach((e) => (e.dataset.tip = T(e.dataset.tipKey)));
+}
+// A task's box is drawn before its item (styles.css); a click there ticks it or clears it, as long as the file can be
+// edited. The click lands on the item itself, left of its words.
+const tasksPlugin = new Plugin({
+  props: {
+    handleDOMEvents: {
+      mousedown(v, e) {
+        const li = e.target.closest && e.target.closest('li.task');
+        if (!li || e.target !== li || e.button !== 0 || !v.editable) return false;
+        if (e.clientX >= li.getBoundingClientRect().left) return false;
+        const pos = v.posAtDOM(li, 0) - 1,
+          node = v.state.doc.nodeAt(pos);
+        if (!node || node.type !== N.list_item || node.attrs.task == null) return false;
+        e.preventDefault();
+        sound();
+        v.dispatch(v.state.tr.setNodeMarkup(pos, null, { ...node.attrs, task: node.attrs.task === ' ' ? 'x' : ' ' }));
+        return true;
+      },
+    },
+  },
+});
+// Enter in a task makes the next one, its box empty; elsewhere in a list it makes a plain item
+const listEnter = (state, dispatch) => {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--)
+    if ($from.node(d).type === N.list_item)
+      return splitListItem(N.list_item, $from.node(d).attrs.task == null ? null : { task: ' ' })(state, dispatch);
+  return false;
+};
+// In a code block Enter is a new line of code; on a last line left empty it leaves the block, as a second Enter does
+// after a list's last item. Backspace at the start of an empty one turns it back into a paragraph.
+const inCode = (state) => state.selection.empty && state.selection.$from.parent.type.spec.code;
+const codeEnter = (state, dispatch) => {
+  if (!inCode(state)) return false;
+  const { $from } = state.selection,
+    block = $from.parent;
+  if ($from.parentOffset !== block.content.size || !block.textContent.endsWith('\n')) return false;
+  if (dispatch) {
+    const after = $from.after();
+    const tr = state.tr.delete($from.pos - 1, $from.pos);
+    const at = tr.mapping.map(after);
+    tr.insert(at, N.paragraph.create());
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)).scrollIntoView());
+  }
+  return true;
+};
+const codeBackspace = (state, dispatch) => {
+  if (!inCode(state)) return false;
+  const { $from } = state.selection;
+  if ($from.parentOffset > 0) return false;
+  if ($from.parent.content.size) return true;
+  if (dispatch) dispatch(state.tr.setBlockType($from.before(), $from.after(), N.paragraph).scrollIntoView());
+  return true;
+};
+const codeNewLine = (state, dispatch) => {
+  if (!inCode(state)) return false;
+  if (dispatch) dispatch(state.tr.insertText('\n').scrollIntoView());
+  return true;
+};
 view = new EditorView(editorHost, {
-  nodeViews: { table: (node) => new TableView(node) },
+  nodeViews: {
+    table: (node) => new TableView(node),
+    blockquote: (node) => new QuoteView(node),
+    code_block: (node) => new CodeView(node),
+  },
   // what a paste can bring in is limited to what the open file can keep
   handlePaste: (v, e) => pasteAsText(v, e),
   transformPasted: keepWhatTheFormatCan,
@@ -1024,9 +1207,12 @@ view = new EditorView(editorHost, {
         'Mod-Alt-1': only(RICH, (s, d, v) => setBlock('h1')(v)),
         'Mod-Alt-2': only(RICH, (s, d, v) => setBlock('h2')(v)),
         'Mod-Alt-3': only(RICH, (s, d, v) => setBlock('h3')(v)),
-        Enter: listEnter,
-        // a new line in the same paragraph: Word anywhere; Markdown only in a paragraph's lines, not a heading or a cell
+        Enter: chainCommands(codeEnter, listEnter),
+        Backspace: codeBackspace,
+        // a new line in the same paragraph: Word anywhere; Markdown only in a paragraph's lines, not a heading or a cell.
+        // In a code block it is a new line of code, as Enter is.
         'Shift-Enter': only(RICH, (s, dispatch) => {
+          if (codeNewLine(s, dispatch)) return true;
           if (app.kind === 'md' && !breaksHere(s)) return true;
           dispatch(s.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView());
           return true;
@@ -1046,6 +1232,7 @@ view = new EditorView(editorHost, {
       keymap(baseKeymap),
       keepLocked,
       tableEditing(),
+      tasksPlugin,
       pagePlugin,
       docFindPlugin,
       linksPlugin,
@@ -1093,16 +1280,44 @@ function withoutIds(fragment) {
       out.push(n.type.create({ ...n.attrs, iid: null }, null, n.marks));
       return;
     }
+    // a quote pastes as its paragraphs, a code block as one paragraph per line, a task as a plain item
+    if (n.type === N.blockquote) {
+      withoutIds(n.content).forEach((p) => out.push(p));
+      return;
+    }
+    if (n.type === N.code_block) {
+      for (const line of n.textContent.split('\n')) out.push(N.paragraph.create(null, line ? schema.text(line) : null));
+      return;
+    }
     const attrs = { ...n.attrs };
+    if (n.type === N.list_item) attrs.task = null;
     for (const k of ['pid', 'tid']) if (k in attrs) attrs[k] = null;
     if (n.type === N.heading) attrs.level = Math.min(attrs.level, 3);
     out.push(n.type.create(attrs, withoutIds(n.content), n.marks));
   });
   return Fragment.fromArray(out);
 }
+// how deep a fragment's first (side 0) or last (side 1) edge goes
+function edgeDepth(fragment, side) {
+  let d = 0;
+  for (let f = fragment; f.childCount; d++) {
+    const n = side ? f.lastChild : f.firstChild;
+    if (n.isLeaf) break;
+    f = n.content;
+  }
+  return d;
+}
 function keepWhatTheFormatCan(slice) {
   // nothing pasted brings a place in the file with it
-  if (app.kind === 'doc') return new Slice(withoutIds(slice.content), slice.openStart, slice.openEnd);
+  if (app.kind === 'doc') {
+    // a quote or code block taken apart leaves the pasted edge one level shallower
+    const content = withoutIds(slice.content);
+    return new Slice(
+      content,
+      Math.min(slice.openStart, edgeDepth(content, 0)),
+      Math.min(slice.openEnd, edgeDepth(content, 1))
+    );
+  }
   return app.kind === 'md' ? new Slice(cleanForMarkdown(slice.content), slice.openStart, slice.openEnd) : slice;
 }
 // plain text takes only words, one paragraph per line

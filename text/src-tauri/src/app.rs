@@ -1074,16 +1074,16 @@ pub fn run() {
             }
         }
     })
-    // the pictures inside a Word file, for showing
+    // the pictures inside a Word file, for showing. Each window sees only its own document's: the window is the one
+    // that asked (the request's webview), never a name in the address
     .register_asynchronous_uri_scheme_protocol("dotmedia", |ctx, request, responder| {
         let app = ctx.app_handle().clone();
-        // the page's address encodes the separator between window and picture
-        let path = request.uri().path().trim_start_matches('/').replace("%2F", "/");
+        let label = ctx.webview_label().to_string();
+        // the page's address encodes the separators inside the picture's path in the file (media/image1.png)
+        let rel = request.uri().path().trim_start_matches('/').replace("%2F", "/");
         std::thread::spawn(move || {
             let state = app.state::<AppState>();
-            let mut parts = path.splitn(2, '/');
-            let (label, rel) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-            let found = lock(&state.doc(label)).docx.as_ref().and_then(|d| d.media(rel));
+            let found = lock(&state.doc(&label)).docx.as_ref().and_then(|d| d.media(&rel));
             let builder = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
             let response = match found {
                 Some((bytes, mime)) => builder.status(200).header("Content-Type", mime).body(bytes).unwrap(),

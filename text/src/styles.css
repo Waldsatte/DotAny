@@ -86,7 +86,7 @@ svg.i .dt { stroke-width: 3; }
 .cm-dcaret.is-off { opacity: 0; }
 .cm-dcaret.is-blink { animation: blink 1.06s linear infinite; }
 .measuring .inkfall-fresh { top: 0 !important; }
-.codehost .cm-selectionBackground, .codehost .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--sel) !important; transition: left 90ms var(--e-out), top 90ms var(--e-out), width 90ms var(--e-out), height 90ms var(--e-out); border-radius: 2px; }
+.codehost .cm-selectionBackground, .codehost .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--sel) !important; transition: left var(--t-1) var(--e-out), top var(--t-1) var(--e-out), width var(--t-1) var(--e-out), height var(--t-1) var(--e-out); border-radius: 2px; }
 .codehost .cm-matchingBracket, .codehost .cm-focused .cm-matchingBracket { background: var(--sel); color: var(--text); font-weight: 500; outline: 0; }
 .codehost .cm-nonmatchingBracket { background: transparent; color: var(--c-red) !important; }
 .codehost .cm-selectionMatch { background: color-mix(in srgb, var(--text) 9%, transparent); border-radius: 2px; }
@@ -188,6 +188,32 @@ svg.i .dt { stroke-width: 3; }
 .ProseMirror ul > li { position: relative; }
 .ProseMirror ul > li::before { content: ""; position: absolute; left: -1em; top: .72em; width: 5px; height: 5px; background: var(--muted); }
 .ProseMirror ol > li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* a task: a 14px box where the list's square stands, its edge 1.5px --muted, inline code's 4px corners; ticked, it fills
+   with the text colour and a check in the page colour shows. The words stay as they are. A click on the box ticks it. */
+.ProseMirror ul > li.task::before { left: -1.3em; top: .43em; box-sizing: border-box; width: 14px; height: 14px; background: none; border: 1.5px solid var(--muted); border-radius: 4px; cursor: pointer; transition: background-color var(--t-1) var(--e-out), border-color var(--t-1) var(--e-out); }
+.ProseMirror ul > li.task.done::before { background: var(--text); border-color: var(--text); }
+.ProseMirror ul > li.task::after { content: ""; position: absolute; left: calc(-1.3em + 1px); top: calc(.43em + 1px); width: 12px; height: 12px; background: var(--bg); pointer-events: none; opacity: 0; transition: opacity var(--t-1) var(--e-out); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat; }
+.ProseMirror ul > li.task.done::after { opacity: 1; }
+/* a quote: the list's indent (1.5em) and the code view's soft ink, no line */
+.ProseMirror blockquote { margin: 0 0 .85em; padding: 0 0 0 1.5em; color: var(--code-soft); }
+.ProseMirror blockquote p:last-child { margin-bottom: 0; }
+.ProseMirror blockquote strong { color: var(--code-soft); }
+/* an alert ([!NOTE] and the four others): a quote with a title line, its icon hanging in the quote's indent, where a
+   list's square and a task's box stand, so the title and the words below it start on one edge */
+.ProseMirror .alert-t { position: relative; display: flex; align-items: center; gap: 6px; margin: 0 0 .3em; font-size: 15px; line-height: 1.55; font-weight: 600; color: var(--text); user-select: none; }
+.ProseMirror .alert-t svg { position: absolute; left: -20px; top: 50%; width: 14px; height: 14px; margin-top: -7px; }
+/* a code block: the code view's face, size, line height and one-colour ink on a light block; long lines wrap, as the
+   article does */
+.ProseMirror pre { position: relative; margin: .3em 0 1.3em; padding: 16px 20px; border-radius: 10px; background: var(--tool); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; color: var(--text); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ProseMirror pre code { padding: 0; border-radius: 0; background: none; font-size: inherit; }
+/* the language's name top right, 12px like the code view's status bar; on hover it gives way to the copy button (.f-b) */
+.ProseMirror pre .lang, .ProseMirror pre .cp { position: absolute; transition: opacity var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
+.ProseMirror pre .lang { top: 14px; right: 20px; font-family: var(--font-text); font-size: 12px; line-height: 1; color: var(--muted); user-select: none; }
+.ProseMirror pre .cp { top: 10px; right: 12px; opacity: 0; white-space: nowrap; }
+.ProseMirror pre .cp svg { width: 14px; height: 14px; }
+.ProseMirror pre .cp:hover { background: var(--sel); color: var(--text); }
+.ProseMirror pre:hover .lang { opacity: 0; }
+.ProseMirror pre:hover .cp, .ProseMirror pre .cp:focus-visible { opacity: 1; }
 .ProseMirror img { display: block; width: 100%; height: auto; border-radius: 10px; margin: .4em 0 1.1em; }
 .ProseMirror-selectednode img, img.ProseMirror-selectednode { outline: 2px solid var(--text); outline-offset: 2px; }
 .ProseMirror table { width: 100%; margin: .3em 0 1.3em; border-collapse: collapse; table-layout: fixed; font-size: 15px; line-height: 1.55; }
@@ -201,7 +227,7 @@ svg.i .dt { stroke-width: 3; }
 
 /* the selection is drawn so it can stretch; the caret is drawn so it can glide */
 .sels { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-.sels i { position: absolute; left: 0; top: 0; border-radius: 3px; background: var(--sel); transition: left 90ms var(--e-out), top 90ms var(--e-out), width 90ms var(--e-out), height 90ms var(--e-out); animation: fade-in 90ms var(--e-out); }
+.sels i { position: absolute; left: 0; top: 0; border-radius: 3px; background: var(--sel); transition: left var(--t-1) var(--e-out), top var(--t-1) var(--e-out), width var(--t-1) var(--e-out), height var(--t-1) var(--e-out); animation: fade-in var(--t-1) var(--e-out); }
 .caret { position: absolute; left: 0; top: 0; z-index: 3; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; will-change: transform; }
 .caret.is-off { opacity: 0; }
 .caret.is-blink { animation: blink 1.06s linear infinite; }
@@ -354,7 +380,7 @@ svg.i .dt { stroke-width: 3; }
 .print-code { display: none; }
 @media print {
   @page { size: A4; margin: 25mm 20mm; }
-  :root:root:root { color-scheme: light; --bg: #fff; --text: #000; --muted: #444; --body: #000; --c-gray: #555; --c-red: #8c1d18; --c-blue: #1a4190; --c-green: #235a3a; }
+  :root:root:root { color-scheme: light; --bg: #fff; --tool: #E2E0DA; --text: #000; --muted: #444; --body: #000; --c-gray: #555; --c-red: #8c1d18; --c-blue: #1a4190; --c-green: #235a3a; }
   html, body { height: auto; overflow: visible; background: #fff; }
   #app { height: auto; }
   .chrome, .cstatus, .ctree, .cfind, .cgoto, .pop, .dlg, .set, .ask-wrap, .drop-view, .empty-view, .caret, .sels, .bub, .pb, .last-no, .codehost, .arthost { display: none !important; }
@@ -362,14 +388,13 @@ svg.i .dt { stroke-width: 3; }
   .stage, .paged .stage, .has-notice .stage { width: auto; max-width: none; min-width: 0; margin: 0; padding: 0; background: none; }
   .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { break-after: avoid; }
   .ProseMirror img, .ProseMirror tr { break-inside: avoid; }
+  .ProseMirror pre .cp, .ProseMirror pre .lang { display: none; }
+  .ProseMirror pre, .ProseMirror li.task::before, .ProseMirror li.task::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-code-on .print-code { display: block; margin: 0; font-family: var(--font-mono); font-size: 10pt; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 /* words on glass: glass can sit over any picture, so they stay dark enough to read on it */
 .chrome, .set, .dlg, .pop, .ask, .cfind, .cgoto, .bub, .cstatus, .ctree { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
 .set-tab, .card, .opt, .lic-back, .tb, .f-b, .cs-b, .seg .sg { color: var(--body); }
-@media (prefers-reduced-motion: reduce) {
-    .caret.is-blink { animation: blink 1.06s linear infinite !important; }
-}
 
 /* what a Word file holds that can't be edited here: the same words, quieter, and it can't be typed into */
 .doc-locked { margin: 0 0 .85em; color: var(--muted); white-space: pre-wrap; cursor: default; min-height: 1em; }

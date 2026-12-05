@@ -9,6 +9,7 @@
 //!   `close_requested`, `window_gone`, `open_another`, `cascade` (Windows: no menu bar, the program ends with its last
 //!   window, and it never has a second window for a file)
 //! - measuring: `ms_since_process_start`
+//! - other processes: `process_running`
 //! - the family: `sibling_tool`, `launch`, `start_hub_update`
 //! - the system's browser: `open_url` (macOS: `open <url>`)
 //! - the WebView: `shared_webview_dir`, `webview`, `browser_args`, `watch_webview`, `rest`, `wake`, `normal_place` (Windows: the family's one

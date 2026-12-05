@@ -80,5 +80,6 @@
   "用 {who} 打开": "{who}에서 열기",
   "{n} 个文件已损坏": "손상된 파일 {n}개",
   " · 跳过 {n} 个": " · {n}개 건너뜀",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Finder의 '빠른 동작'에 'DotAny Archive로 열기' 및 'DotAny Archive로 압축'을 추가합니다."
+  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Finder의 '빠른 동작'에 'DotAny Archive로 열기' 및 'DotAny Archive로 압축'을 추가합니다.",
+  "已打开临时副本，修改不会存回压缩包。": "임시 사본을 열었습니다. 변경 사항은 압축 파일에 저장되지 않습니다."
 }

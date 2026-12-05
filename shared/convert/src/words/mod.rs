@@ -11,7 +11,9 @@
 //! per line.
 
 mod locked;
-mod md;
+pub mod md;
+#[cfg(test)]
+mod md_tests;
 
 use crate::beside;
 use crate::out::Outputs;
@@ -154,14 +156,14 @@ pub fn convert(p: &Path, target: &str, opts: &Options, out: &mut Outputs, step: 
         (Source::Word { blocks, .. }, _) => md::doc_to_plain(&md::blocks_to_doc(&blocks, lang)).into_bytes(),
         (Source::Markdown(text), "docx") => {
             let doc = md::parse_markdown(&text).unwrap_or_else(|| md::parse_text(&text));
-            word_from(&md::doc_to_blocks(&doc), dir)?
+            word_from(&md::doc_to_blocks(&doc, lang), dir)?
         }
         (Source::Markdown(text), _) => match md::parse_markdown(&text) {
             Some(doc) => md::doc_to_plain(&doc).into_bytes(),
             // shown as code, it already is plain text
             None => text.into_bytes(),
         },
-        (Source::Text(text), "docx") => word_from(&md::doc_to_blocks(&md::parse_text(&text)), dir)?,
+        (Source::Text(text), "docx") => word_from(&md::doc_to_blocks(&md::parse_text(&text), lang), dir)?,
         // the words stay as they are and only the extension changes; they are written as Text writes them
         (Source::Text(text), _) => md::serialize_text(&md::parse_text(&text)).into_bytes(),
     };

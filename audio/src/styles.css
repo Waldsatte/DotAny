@@ -29,6 +29,10 @@
 .clock { flex: none; min-width: 84px; text-align: center; font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
 .clock i { font-style: normal; color: var(--muted); }
 .pill .tb.fit { padding: 0 10px; }
+/* beside an open side panel the dock centres in the room left of it, but never past the window's left edge: when the
+   room is narrower than the dock, as in a window just over 640px wide, it stops 12px in, the margin it keeps everywhere, and runs under the
+   panel's lower edge, which ends above it */
+@media (min-width: 641px) { .side.on ~ .pill { left: max(calc(50% - 144px), calc(12px + var(--pill-w, 0px) / 2)); } }
 
 /* a selection grows the same glass */
 .selbar { position: absolute; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; box-sizing: border-box; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); white-space: nowrap; opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }

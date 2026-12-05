@@ -2,7 +2,7 @@
 name = "dotany-picture"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.82"
 publish = false
 description = "Pictures as DotAny Image reads them, what they carry besides pixels, and the work on pixels, for Image and the hub's converter"
 

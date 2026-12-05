@@ -1,6 +1,6 @@
 # Builds DotAny for release in GitHub's cloud.
 #
-#   Windows  the 12 programs (hub + 11 tools) once each, then DotAny-Setup.exe with dotany-pack. The installer is not
+#   Windows  the 13 programs (hub + 12 tools) once each, then DotAny-Setup.exe with dotany-pack. The installer is not
 #            code-signed, so Windows SmartScreen shows "unknown publisher" on first run.
 #   macOS    the same programs as .apps in the DotAny folder, DotAny.dmg and DotAny-mac.zip, on an Apple-silicon runner.
 #            Signed with the Developer ID, notarised and stapled when the Apple secrets are set; otherwise signed ad
@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
       mac_programs:
-        description: 'Mac: which programs, space separated (empty: all twelve; the dmg needs hub among them)'
+        description: 'Mac: which programs, space separated (empty: all thirteen; the dmg needs hub among them)'
         type: string
         default: ''
 
@@ -105,7 +105,7 @@ jobs:
           key: cargo-windows-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: cargo-windows-
 
-      - name: Build the 12 programs
+      - name: Build the 13 programs
         run: bash .github/scripts/build-programs.sh windows
 
       # The installer: dotany-setup.exe is the small Tauri program, dotany-pack appends every program to it as one zstd
@@ -173,7 +173,7 @@ jobs:
     env:
       SIGN: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_ID != '' }}
       # typed by whoever runs the workflow: used from the environment only, never pasted into a script
-      PROGRAMS: ${{ inputs.mac_programs || 'hub text image audio video pdf archive sheets slides recorder books model' }}
+      PROGRAMS: ${{ inputs.mac_programs || 'hub text image audio video pdf archive sheets slides recorder books model molecule' }}
     steps:
       - name: Folders
         run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/.target" >> "$GITHUB_ENV"

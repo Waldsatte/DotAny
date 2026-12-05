@@ -7,6 +7,8 @@ node_modules/
 target/
 */src-tauri/target/
 */src-tauri/gen/
+# the phone app keeps its Android project (its own .gitignore files leave out what a build makes)
+!mobile/src-tauri/gen/
 shared/starter/src-tauri/gen/
 
 # never commit: keys, certificates, local settings
@@ -15,3 +17,10 @@ shared/starter/src-tauri/gen/
 *.pfx
 *.p12
 *.key
+
+# programs installed into the top of the checkout, the installer's record of them, and release folders
+/*.exe
+/*.dll
+/release-v*/
+/install.json
+/fonts/

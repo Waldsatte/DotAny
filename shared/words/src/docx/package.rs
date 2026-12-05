@@ -5,11 +5,19 @@ use std::io::{Cursor, Read, Write};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+/// A part larger than this once unpacked is not read: no real document has one, and a made-up package that claims or
+/// unpacks to gigabytes would otherwise end the app on a failed allocation.
+const PART_LIMIT: u64 = 512 * 1024 * 1024;
+
 pub fn read_part(package: &[u8], name: &str) -> Option<Vec<u8>> {
     let mut zip = ZipArchive::new(Cursor::new(package)).ok()?;
-    let mut file = zip.by_name(name).ok()?;
-    let mut out = Vec::with_capacity(file.size() as usize);
-    file.read_to_end(&mut out).ok()?;
+    let file = zip.by_name(name).ok()?;
+    // the size in the zip's header is the file's own claim, so it only sizes the first allocation, never beyond the limit
+    let mut out = Vec::with_capacity(file.size().min(64 * 1024 * 1024) as usize);
+    file.take(PART_LIMIT + 1).read_to_end(&mut out).ok()?;
+    if out.len() as u64 > PART_LIMIT {
+        return None;
+    }
     Some(out)
 }
 
