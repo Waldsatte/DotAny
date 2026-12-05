@@ -1,4 +1,5 @@
-# Builds the phone app (mobile/) for iPhone on GitHub's Apple-silicon Mac.
+# Builds the phone app (mobile/) for iPhone on GitHub's Apple-silicon Mac. App Store Connect only takes builds made
+# with the iOS 26 SDK or newer, which comes with Xcode 26: the macos-26 image has it as its default Xcode.
 #
 #   check     every push that changes mobile/: the app's Rust and the Swift plugin (mobile/ios-bridge) compiled for
 #             iPhone. Nothing is signed, so it needs no Apple account.
@@ -39,7 +40,7 @@ env:
 jobs:
   check:
     name: Compile for iPhone
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     defaults:
       run:
@@ -59,7 +60,7 @@ jobs:
   testflight:
     name: Sign and upload to TestFlight
     needs: check
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     env:
       APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
@@ -81,6 +82,11 @@ jobs:
           fi
       - uses: actions/checkout@v4
         if: steps.secrets.outputs.set == 'true'
+      - name: Xcode and its iOS SDK
+        if: steps.secrets.outputs.set == 'true'
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Rust, XcodeGen and the Tauri CLI
         if: steps.secrets.outputs.set == 'true'
         run: |
