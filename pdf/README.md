@@ -62,8 +62,9 @@ by `shared/scripts/notices.mjs`. The Mac's application and its `Info.plist` and 
   the pictures its page drew for a save), and the commands the page calls.
 - `save.rs`: writing the PDF with [lopdf](https://crates.io/crates/lopdf) from the plan the page sends.
   `textcut.rs`: taking a changed paragraph's old words out of a page's content. `restyle.rs`: how a paragraph was
-  written (its fonts, size, colour, spacing) and where a page's rules are. `fontnames.rs`: which of the computer's own
-  fonts stands for a paragraph's font. `embed.rs`: new words in that font or the family's, embedded as subsets. `shrink.rs`: the smaller sizes. `docx.rs`: Word. `geom.rs`: PDF's matrices.
+  written (its fonts, size, colour, spacing), the fonts a document uses, and where a page's rules are. `sysfonts.rs`:
+  the fonts installed on the computer, read from their files' headers. `fontnames.rs`: which of the computer's own
+  fonts stands for a paragraph's font when the one it was written in isn't installed. `embed.rs`: new words in that font or the family's, embedded as subsets. `shrink.rs`: the smaller sizes. `docx.rs`: Word. `geom.rs`: PDF's matrices.
 
 **Shared with the rest of DotAny:** `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent
 files, the watcher that notices when another program changes the file, fonts and the platform layer.

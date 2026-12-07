@@ -1,7 +1,7 @@
 {
   "_": "What DotAny-Setup.exe carries. dotany-pack reads this, measures every file, and appends them to the installer. Paths in `from` are relative to the repository unless absolute; {build} is DOTANY_BUILD, or else the folder dotany-pack itself was built into, when it sits in {build}/cargo-target-installer/release. The order here is the order on the installer's cards.",
   "product": "DotAny",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "_claim": "Which types an install makes DotAny's default. never: only listed under Open with (html and htm stay the browser's; ts is also MPEG-TS video, nc NetCDF data, db any program's database, mod some camcorders' MPEG-2 video, snd other programs' sound files). polite: DotAny's only while neither HKCU nor HKLM names another program (code and data files people open with their own editors). Every other type becomes DotAny's, and the program the person had in HKCU comes back on uninstall. A choice made in Windows (UserChoice) is never touched.",
   "claim": {
     "never": ["html", "htm", "ts", "nc", "db", "mod", "snd"],

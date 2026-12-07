@@ -405,6 +405,24 @@ fn paragraph_style(
         .unwrap_or_else(|| paras.iter().map(|_| None).collect())
 }
 
+/// The families installed on this computer that an edited paragraph can be written in (`sysfonts.rs`), for the list
+/// the person picks from. Read from the fonts' headers on a worker thread; a list a few seconds old is answered at once.
+#[tauri::command(async)]
+fn installed_fonts() -> Vec<crate::sysfonts::Listed> {
+    std::panic::catch_unwind(crate::sysfonts::listing).unwrap_or_default()
+}
+
+/// The fonts the open PDF (`src` 0) uses, with whether the file carries each and the family installed here that is it.
+#[tauri::command(async)]
+fn doc_fonts(window: WebviewWindow, held: State<Held>, src: u32) -> Vec<restyle::DocFont> {
+    let src = pdf_source(&lock(&held.win(&window).sources), src);
+    let Some(src) = src else { return Vec::new() };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| restyle::doc_fonts(&src)))
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or_default()
+}
+
 /// A PDF the window holds (0: the open file; others were added in the pages view), to read a page of.
 fn pdf_source(sources: &HashMap<u32, Source>, id: u32) -> Option<Source> {
     let s = sources.get(&id).filter(|s| matches!(s.kind, Kind::Pdf))?;
@@ -540,6 +558,8 @@ pub fn run() {
             estimate_pdf,
             save_pdf,
             paragraph_style,
+            installed_fonts,
+            doc_fonts,
             page_rules,
             preview_page,
             save_docx,

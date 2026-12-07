@@ -2,6 +2,11 @@
    not: the pages, the tools beside them, and the parts it shares with Image, Books and Text. Colours and motion only
    from the family's variables; the paper itself (white, and its night grey) is the file's own look. */
 
+/* At night the family's floating glass (58% of the dark ground) over a page's white paper mixes to a mid grey the light
+   words barely stand out from: here what floats over the pages is nearly solid */
+:root[data-theme="dark"] { --glass-float: color-mix(in srgb, var(--bg) 88%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --glass-float: color-mix(in srgb, var(--bg) 88%, transparent); } }
+
 /* PDF.js's own rules for the selectable text over a page, nothing else from its viewer */
 .textLayer{
   position:absolute;
@@ -247,8 +252,27 @@
 .block-bar .tb { min-width: 32px; padding: 0 6px; color: var(--body); }
 .block-bar .tb[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .block-bar .sw-row { gap: 8px; padding: 0 4px; }
+.block-bar .btn { margin-left: 4px; }
 .block-size { min-width: 40px; text-align: center; font-size: 13px; line-height: 1; font-variant-numeric: tabular-nums; }
 .block-bar { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+/* the edited paragraph's font: a button that names it, and the family's menu holding New's search and rows, each
+   family's name in its own face. Rows out of sight skip layout, so a long list costs only the ones on screen */
+.block-bar .block-font { gap: 4px; padding: 0 6px 0 8px; }
+.block-font-n { max-width: 132px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 1; }
+.block-font svg.i { width: 14px; height: 14px; color: var(--muted); }
+.pop:has(.font-pick) { padding: 0; overflow: hidden; }
+.font-pick { width: 288px; display: grid; }
+.font-pick .new-row { height: 38px; gap: 16px; padding: 0 12px; border-radius: 7px; content-visibility: auto; contain-intrinsic-size: auto 38px; }
+.font-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+.font-pick .new-ext { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-pick .new-row[aria-pressed="true"] .new-ext { color: color-mix(in srgb, var(--bg) 74%, var(--text)); }
+/* Follow Original, a line, then the computer's fonts under their heading, the heading and the line in line with the names */
+.font-list .pop-sep, .font-list .pop-title { display: block; }
+.font-list .pop-sep { margin: 6px 12px; }
+.font-list .pop-title { padding: 10px 12px 6px; }
+.font-search .fi input::placeholder { color: var(--muted); }
+/* Info: the fonts the document is written in, as Settings lists the licences; one this computer hasn't got stands out */
+.lic-l.miss { color: var(--text); }
 /* contents and find sit where Books and Text put them */
 .side.right { right: max(16px, env(safe-area-inset-right, 0px)); }
 .side.left { left: max(16px, env(safe-area-inset-left, 0px)); right: auto; display: flex; flex-direction: column; overflow: hidden; transform: translateX(-16px); }

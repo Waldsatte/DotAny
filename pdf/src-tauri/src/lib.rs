@@ -6,4 +6,5 @@ mod geom;
 mod restyle;
 mod save;
 mod shrink;
+mod sysfonts;
 mod textcut;

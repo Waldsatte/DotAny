@@ -26,6 +26,11 @@ export const savePdf = (path, plan) => invoke('save_pdf', { path, plan: JSON.str
  * color, bold, bold_face, stroke, tc, tw } | null], one per paragraph ({ x, y, w, h, text } in the page's coordinates
  * at scale 1). */
 export const paragraphStyle = (src, page, vt, h, paras) => invoke('paragraph_style', { src, page, vt, h, paras });
+/** The font families installed on this computer that may be embedded: [{ name, local: { zh, 'zh-Hant', ja, ko },
+ * cjk, bold }], `name` being the one CSS finds the family by. */
+export const installedFonts = () => invoke('installed_fonts');
+/** The fonts PDF `src` (0: the open file) uses: [{ name, embedded, installed: a family as installedFonts gives it | null }]. */
+export const docFonts = (src) => invoke('doc_fonts', { src });
 /** The page's horizontal rules, [x0, y, x1, thickness] in its coordinates at scale 1: no paragraph spans one. */
 export const pageRules = (src, page, vt, h) => invoke('page_rules', { src, page, vt, h });
 /** One page as a save would write it, as a PDF of its own (ArrayBuffer): the plan of a save with that one page. */

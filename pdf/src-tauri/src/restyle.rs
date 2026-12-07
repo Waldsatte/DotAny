@@ -7,6 +7,7 @@ use crate::embed;
 use crate::fontnames::{self, is_cjk};
 use crate::geom::Mat;
 use crate::save::{self, Fail, Source};
+use crate::sysfonts;
 use crate::textcut;
 use lopdf::{Dictionary, Document, Object};
 use serde::{Deserialize, Serialize};
@@ -146,7 +147,7 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
         .map(|(s, p)| {
             let s = s?;
             let cjk = p.text.chars().any(is_cjk);
-            let mut families: Vec<&'static str> = Vec::new();
+            let mut families: Vec<String> = Vec::new();
             let mut bold = false;
             for (k, used) in s.fonts.iter().enumerate() {
                 let Some(font) = &used.font else { continue };
@@ -156,17 +157,20 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
                 if k == 0 {
                     bold = b;
                 }
-                for f in fontnames::families(&names, serif, fixed, cjk) {
-                    if !families.contains(&f) && embed::available(f).is_some() {
+                // the very font the PDF names, when it is installed here; else the table's (fontnames.rs)
+                let same = names.iter().find_map(|n| sysfonts::find(n));
+                let table = fontnames::families(&names, serif, fixed, cjk).into_iter().map(String::from);
+                for f in same.into_iter().chain(table) {
+                    let known = families.iter().any(|g| fontnames::clean(g) == fontnames::clean(&f));
+                    if !known && embed::available(&f).is_some() {
                         families.push(f);
                     }
                 }
             }
             // the font for Latin letters first: a page's CSS falls through to the next for what a font doesn't have
-            families.sort_by_key(|f| fontnames::target(f).is_some_and(|t| t.cjk));
+            families.sort_by_key(|f| embed::has_cjk(f));
             // whether the face the paragraph mostly shows (its Chinese one in a Chinese paragraph) has a bold of its own
-            let main =
-                families.iter().find(|f| fontnames::target(f).is_some_and(|t| t.cjk) == cjk).or(families.first());
+            let main = families.iter().find(|f| embed::has_cjk(f) == cjk).or(families.first());
             let real_bold = main.and_then(|f| embed::available(f)).unwrap_or(false);
             // the original's own heavier stroke when it had one; a bold face drawn heavier when there is none
             let stroke = if s.tr == 2 && s.lw > 0.0 {
@@ -177,7 +181,7 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
                 0.0
             };
             Some(ParaStyle {
-                fonts: families.into_iter().map(String::from).collect(),
+                fonts: families,
                 size: s.size,
                 color: hex(s.color),
                 bold,
@@ -188,6 +192,123 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
             })
         })
         .collect())
+}
+
+/// A font a PDF uses: the name it gives (without a subset's tag), whether the file carries it, and the family installed
+/// on this computer that is that font, if one is.
+#[derive(Serialize)]
+pub struct DocFont {
+    pub name: String,
+    pub embedded: bool,
+    pub installed: Option<sysfonts::Listed>,
+}
+
+/// The fonts a PDF's pages use, in the order they come: each page's resources (or the ones it inherits) and those of the
+/// forms its content draws. Only dictionaries are read, never a page's content, so a long file answers at once. A name
+/// used by several fonts (the subsets a converter writes per page) is given once.
+pub fn doc_fonts(src: &Source) -> Result<Vec<DocFont>, Fail> {
+    let doc = parsed(src)?;
+    let mut out: Vec<DocFont> = Vec::new();
+    let mut forms = std::collections::BTreeSet::new();
+    for (_, page) in doc.get_pages() {
+        let Some(res) = resources_of(&doc, page) else { continue };
+        fonts_in(&doc, res, 0, &mut forms, &mut out);
+        if out.len() >= 200 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// A page's resources: its own, or the nearest ones up the page tree.
+fn resources_of(doc: &Document, page: lopdf::ObjectId) -> Option<&Dictionary> {
+    let mut id = page;
+    for _ in 0..32 {
+        let d = doc.get_dictionary(id).ok()?;
+        if let Ok(r) = d.get(b"Resources") {
+            return deref(doc, r).as_dict().ok();
+        }
+        id = d.get(b"Parent").ok()?.as_reference().ok()?;
+    }
+    None
+}
+
+fn fonts_in(
+    doc: &Document,
+    res: &Dictionary,
+    depth: u32,
+    forms: &mut std::collections::BTreeSet<lopdf::ObjectId>,
+    out: &mut Vec<DocFont>,
+) {
+    if let Some(fonts) = res.get(b"Font").ok().map(|o| deref(doc, o)).and_then(|o| o.as_dict().ok()) {
+        for (_, f) in fonts.iter() {
+            let Some(font) = deref(doc, f).as_dict().ok() else { continue };
+            // a Type3 font is shapes drawn by the page's own operators, under a name made up for the file: nothing
+            // anyone could install
+            if font.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) == Some(b"Type3".as_slice()) {
+                continue;
+            }
+            let (names, ..) = describe(doc, font);
+            let Some(shown) = names.iter().map(|n| untagged(n)).find(|n| !n.is_empty()) else { continue };
+            if out.iter().any(|d| d.name == shown) {
+                continue;
+            }
+            let installed = names.iter().find_map(|n| sysfonts::find(n)).and_then(|f| sysfonts::listed(&f));
+            out.push(DocFont { name: shown.to_string(), embedded: carried(doc, font), installed });
+        }
+    }
+    if depth >= 8 {
+        return;
+    }
+    let Some(xobjects) = res.get(b"XObject").ok().map(|o| deref(doc, o)).and_then(|o| o.as_dict().ok()) else {
+        return;
+    };
+    for (_, x) in xobjects.iter() {
+        let Ok(id) = x.as_reference() else { continue };
+        if !forms.insert(id) {
+            continue;
+        }
+        let Ok(Object::Stream(s)) = doc.get_object(id) else { continue };
+        if s.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) != Some(b"Form".as_slice()) {
+            continue;
+        }
+        if let Some(r) = s.dict.get(b"Resources").ok().map(|o| deref(doc, o)).and_then(|o| o.as_dict().ok()) {
+            fonts_in(doc, r, depth + 1, forms, out);
+        }
+    }
+}
+
+/// A font's name without the tag a subset carries (`ABCDEF+`).
+fn untagged(name: &str) -> &str {
+    match name.split_once('+') {
+        Some((tag, rest)) if tag.len() == 6 && tag.chars().all(|c| c.is_ascii_uppercase()) => rest,
+        _ => name,
+    }
+}
+
+/// Whether the file carries the font's glyphs: a Type 3 font is drawn by the file itself; any other has its font file
+/// in its descriptor, or its descendant's.
+fn carried(doc: &Document, font: &Dictionary) -> bool {
+    if font.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) == Some(b"Type3".as_slice()) {
+        return true;
+    }
+    let has_file = |d: &Dictionary| {
+        d.get(b"FontDescriptor")
+            .ok()
+            .map(|o| deref(doc, o))
+            .and_then(|o| o.as_dict().ok())
+            .is_some_and(|fd| [b"FontFile".as_slice(), b"FontFile2", b"FontFile3"].iter().any(|k| fd.has(k)))
+    };
+    has_file(font)
+        || font
+            .get(b"DescendantFonts")
+            .ok()
+            .map(|o| deref(doc, o))
+            .and_then(|o| o.as_array().ok())
+            .and_then(|a| a.first())
+            .map(|o| deref(doc, o))
+            .and_then(|o| o.as_dict().ok())
+            .is_some_and(has_file)
 }
 
 /// The page's horizontal rules (a table's lines, a line under a heading) in the window's page coordinates at scale 1,

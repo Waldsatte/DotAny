@@ -4,7 +4,7 @@
 // writes the file.
 import { createShell } from '@dotany/web/shell.js';
 import { el, root, reduce, icon, sound, EASE, store } from '@dotany/web/shared.js';
-import { T, size as sizeText } from '@dotany/web/i18n.js';
+import { T, size as sizeText, lang } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { slider as familySlider } from '@dotany/web/parts.js';
 import { fileSrc, on as hear } from '@dotany/web/backend.js';
@@ -127,7 +127,7 @@ stage.appendChild(list);
 stage.tabIndex = -1;
 const countEl = el('span', 'count dyn');
 shell.metaEl.prepend(countEl);
-const pagesBtn = shell.headButton('pagesBtn', 'grid', '页面缩略图'),
+const pagesBtn = shell.headButton('pagesBtn', 'grid', '页面编辑'),
   tocBtn = shell.headButton('tocBtn', 'toc', '目录'),
   findBtn = shell.headButton('findBtn', 'search', '查找', '查找 · {Mod+F}'),
   infoBtn = shell.headButton('infoBtn', 'info', '信息');
@@ -432,9 +432,20 @@ async function pump() {
       const near = nearby(),
         keep = new Set(near);
       for (const p of drawn) if (!keep.has(p)) letGo(p);
-      for (const p of texted) if (!keep.has(p) && !p.seen) dropText(p);
-      const todo = near.filter(wants);
-      if (!todo.length) break;
+      // Edit Pages can't select or find words, and a page of a file whose every glyph is its own path (Type3 fonts) has
+      // a thousand of them: their words are built only for reading, once the page is drawn
+      for (const p of texted) if (pagesMode || (!keep.has(p) && !p.seen)) dropText(p);
+      const todo = near.filter(wants),
+        words = pagesMode ? null : near.find((p) => p.canvas && p.src.doc && !p.tlDone && !p.gone);
+      if (!todo.length && !words) break;
+      if (!todo.length) {
+        try {
+          await buildText(words);
+        } catch {
+          /* the page stays without words to select, as a damaged one does */
+        }
+        continue;
+      }
       // a page that can't be drawn (a damaged file) is given up on after a while, so the others still are
       try {
         await Promise.race([draw(todo[0]), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20000))]);
@@ -536,7 +547,7 @@ async function draw(pg) {
     }).promise;
     if (key === 'dim' && mac) nightPaper(c);
     // the words to select and find are the file's own, not the preview's
-    if (!pg.tlDone) await buildText(pg, pv ? await pg.src.doc.getPage(pg.src.n) : page);
+    if (!pg.tlDone && !pagesMode) await buildText(pg, pv ? await pg.src.doc.getPage(pg.src.n) : page);
   }
   // another file was opened while this page was being drawn: its drawing is dropped, the page and its file are gone
   if (pg.gone) {
@@ -1382,8 +1393,25 @@ const blockFont = (x) => (x.serif ? "'Noto Serif SC', serif" : 'var(--font-text)
 // An edited paragraph's words: first the computer's own fonts that stand for the ones it was written in (read from the
 // page by paragraphStyle), then the family's; the spacing and the heavier stroke the original had. The save writes them
 // the same way (save.rs), so the lines break where they break here. No kerning and no ligatures: the file has neither
-const editFont = (x) =>
-  (x.fonts && x.fonts.length ? x.fonts.map((f) => `'${f}'`).join(', ') + ', ' : '') + blockFont(x);
+const cssName = (f) => '"' + f.replace(/["\\]/g, '\\$&') + '"';
+const editFont = (x) => (x.fonts && x.fonts.length ? x.fonts.map(cssName).join(', ') + ', ' : '') + blockFont(x);
+// The computer's fonts, for the list a person picks from: asked for when a paragraph is opened, and asked again after
+// a while, so one installed meanwhile turns up (the backend reads the font folders again once its list is 20 s old)
+let sysFonts = null,
+  sysAt = 0;
+function systemFonts() {
+  if (!sysFonts || Date.now() - sysAt > 20000) {
+    sysAt = Date.now();
+    sysFonts = own.installedFonts().catch(() => []);
+  }
+  return sysFonts;
+}
+// a family's name in the language on screen, where the font has one (微软雅黑 for Microsoft YaHei)
+const fontName = (f) => {
+  const l = f.local || {};
+  return l[lang] || (lang === 'zh' ? l['zh-Hant'] : lang === 'zh-Hant' ? l.zh : '') || f.name;
+};
+const knownFont = (list, n) => n && list.find((f) => f.name.toLowerCase() === n.toLowerCase());
 const editStyle = (x) => ({
   fontSize: x.size + 'px',
   lineHeight: x.lh + 'px',
@@ -1446,7 +1474,8 @@ async function styleMark(pg, x) {
     tc: s.tc,
     tw: s.tw,
   };
-  for (const k in got) if (got[k] != null) x[k] = got[k];
+  // a font the person has picked meanwhile stays; the page's goes behind Follow Original
+  for (const k in got) if (got[k] != null) (x.fontPicked && k in x.auto ? x.auto : x)[k] = got[k];
   const now = (blockLines(x)[0] || {}).y;
   if (was != null && now != null) x.y += was - now;
   return true;
@@ -1550,7 +1579,40 @@ function drawBlockBar() {
     drawMarks(pg);
     if (was) commit();
   });
+  const font = el('button', 'tb block-font'),
+    fontNow = el('span', 'block-font-n');
+  font.type = 'button';
+  font.id = 'blockFont';
+  font.setAttribute('aria-label', T('字体'));
+  font.dataset.tip = T('字体');
+  font.append(fontNow);
+  font.insertAdjacentHTML('beforeend', icon('chevron'));
+  font.addEventListener('mousedown', (e) => e.preventDefault());
+  font.addEventListener('click', async () => {
+    sound();
+    const list = await systemFonts();
+    if (openMark === x) fontMenu(font, x, list);
+  });
+  const n = x.fonts && x.fonts[0];
+  fontNow.textContent = n || T('跟随原文');
+  systemFonts().then((list) => {
+    const f = knownFont(list, n);
+    if (openMark !== x || !f) return;
+    fontNow.textContent = fontName(f);
+    placeBlockBar();
+  });
+  // the paragraph kept as it is now, as clicking beside it or Esc keeps it
+  const done = el('button', 'btn primary', T('完成'));
+  done.type = 'button';
+  done.id = 'blockDone';
+  done.addEventListener('mousedown', (e) => e.preventDefault());
+  done.addEventListener('click', () => {
+    sound();
+    finishBlock();
+  });
   blockBar.append(
+    font,
+    el('i', 'sep'),
     btn('blockSmaller', 'minus', '缩小', () => setSize(x.size - 1)),
     size,
     btn('blockBigger', 'plus', '放大', () => setSize(x.size + 1)),
@@ -1559,9 +1621,137 @@ function drawBlockBar() {
     el('i', 'sep'),
     row,
     el('i', 'sep'),
-    back
+    back,
+    done
   );
   size.textContent = Math.round(x.size) + ' pt';
+}
+// The edited paragraph's font: Follow Original (what the page was written in, as paragraphStyle found it), or one of
+// the computer's, each name drawn in its own face. A search above; the arrow keys, Enter and Esc as in New's list
+function fontMenu(btn, x, list) {
+  // by the names as they read on screen; for a paragraph in Chinese, Japanese or Korean, the fonts that have its
+  // characters first
+  const east = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(x.text);
+  list = [...list].sort((a, b) => (east ? b.cjk - a.cjk : 0) || fontName(a).localeCompare(fontName(b), lang));
+  const r = btn.getBoundingClientRect(),
+    up = r.bottom + 400 > innerHeight && r.top > innerHeight - r.bottom;
+  shell.openPop(
+    btn,
+    (box) => {
+      const wrap = el('div', 'font-pick'),
+        search = el('label', 'new-search font-search'),
+        field = el('span', 'fi'),
+        input = document.createElement('input'),
+        scroll = el('div', 'new-list font-list');
+      input.type = 'text';
+      input.id = 'fontSearch';
+      input.placeholder = T('搜索字体');
+      input.spellcheck = false;
+      input.autocomplete = 'off';
+      field.appendChild(input);
+      search.innerHTML = icon('search');
+      search.appendChild(field);
+      // as tall as the room on the side it opens to allows
+      const room = (up ? r.top - 14 : innerHeight - r.bottom - 6) - 8 - 52;
+      scroll.style.maxHeight = Math.max(120, Math.min(336, room)) + 'px';
+      wrap.append(search, scroll);
+      box.appendChild(wrap);
+      inkfall(input);
+      const auto = (x.fontPicked ? x.auto.fonts : x.fonts) || [],
+        autoFont = knownFont(list, auto[0]),
+        autoName = autoFont ? fontName(autoFont) : auto[0] || '';
+      let rows = [],
+        active = -1;
+      const row = (label, run, on) => {
+        const b = el('button', 'new-row');
+        b.type = 'button';
+        b.append(label);
+        if (on) b.setAttribute('aria-pressed', 'true');
+        b.addEventListener('mousedown', (e) => e.preventDefault());
+        b.addEventListener('click', () => {
+          sound();
+          shell.closePop();
+          run();
+        });
+        rows.push(b);
+        return b;
+      };
+      const mark = (center) => {
+        rows.forEach((b, i) => b.classList.toggle('on', i === active));
+        const b = rows[active] || (center && scroll.querySelector('[aria-pressed="true"]'));
+        if (b) b.scrollIntoView({ block: center ? 'center' : 'nearest' });
+      };
+      const draw = () => {
+        const q = input.value.trim().toLowerCase();
+        scroll.textContent = '';
+        rows = [];
+        if (!q) {
+          const name = el('span', 'font-n', T('跟随原文'));
+          const b = row(name, () => pickFont(x, null), !x.fontPicked);
+          if (autoName) b.appendChild(el('span', 'new-ext', autoName));
+          scroll.append(b, el('i', 'pop-sep'), el('span', 'pop-title', T('本机字体')));
+        }
+        const now = q
+          ? list.filter((f) => [f.name, ...Object.values(f.local || {})].some((n) => n.toLowerCase().includes(q)))
+          : list;
+        for (const f of now) {
+          const name = el('span', 'font-n', fontName(f));
+          name.style.fontFamily = cssName(f.name) + ', var(--font-text)';
+          scroll.appendChild(row(name, () => pickFont(x, f), x.fontPicked && x.fonts[0] === f.name));
+        }
+        if (q && !now.length) scroll.appendChild(el('p', 'new-none', T('未找到匹配的字体。')));
+        // with a search, Enter takes the first result at once
+        active = q && now.length ? 0 : -1;
+        mark(!q);
+      };
+      input.addEventListener('input', draw);
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!rows.length) return;
+          const d = e.key === 'ArrowDown' ? 1 : -1;
+          active = active < 0 ? (d > 0 ? 0 : rows.length - 1) : (active + d + rows.length) % rows.length;
+          mark();
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          if (rows[active]) rows[active].click();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          shell.closePop();
+          blockBox.focus();
+        }
+      });
+      draw();
+      setTimeout(() => input.focus(), 30);
+    },
+    () => {},
+    { up }
+  );
+}
+// A font picked from the list, or Follow Original (null): the page's own fonts as they were before the first pick.
+// A face of the computer's without a bold one is drawn heavier with a stroke, as the bold button does it
+function pickFont(x, f) {
+  if (openMark !== x) return;
+  // the first line stays on its baseline, whatever the new face's heights
+  const was = (blockLines(x)[0] || {}).y;
+  if (f) {
+    if (!x.fontPicked) x.auto = { fonts: x.fonts, boldFace: x.boldFace, stroke: x.stroke };
+    x.fonts = [f.name];
+    x.boldFace = f.bold;
+    x.stroke = x.bold && !f.bold ? x.size * 0.03 : 0;
+    x.fontPicked = true;
+  } else if (x.fontPicked) {
+    Object.assign(x, x.auto);
+    x.fontPicked = false;
+  }
+  const now = (blockLines(x)[0] || {}).y;
+  if (was != null && now != null) x.y += was - now;
+  fitBlock();
+  drawMarks(openPg);
+  drawBlockBar();
+  placeBlockBar();
+  blockBox.focus();
 }
 stage.addEventListener('scroll', placeBlockBar, { passive: true });
 let hoverBlock = null,
@@ -1588,7 +1778,7 @@ function fitBlock() {
   x.text = blockBox.value;
   x.h = Math.max(x.lh, blockBox.scrollHeight);
 }
-const blockSig = (x) => JSON.stringify([x.text, x.size, x.bold, x.color, x.x, x.y]);
+const blockSig = (x) => JSON.stringify([x.text, x.size, x.bold, x.color, x.x, x.y, x.fonts]);
 function openBlock(pg, src) {
   hoverBlock = null;
   finishBlock();
@@ -1626,6 +1816,7 @@ function finishBlock() {
     same = blockSig(x) === openWas,
     isNew = openNew;
   fitBlock();
+  if (document.getElementById('fontSearch')) shell.closePop();
   openMark = null;
   openPg = null;
   blockBox.remove();
@@ -3068,6 +3259,40 @@ function panelInfo(body) {
   row('创建工具', meta_.producer);
   row('创建时间', meta_.created);
   body.appendChild(dl);
+  infoFonts(body);
+}
+// The fonts the document is written in: whether the file carries each one, and whether this computer has it. A font it
+// has is what an edited paragraph is written in (restyle.rs): installing a missing one is all it takes
+async function infoFonts(body) {
+  const sids = [...new Set(pages.map((p) => p.src.sid).filter((s) => s >= 0))];
+  let found = [];
+  try {
+    for (const s of sids)
+      for (const f of await own.docFonts(s)) if (!found.some((g) => g.name === f.name)) found.push(f);
+  } catch {
+    return;
+  }
+  if (!found.length || !body.isConnected) return;
+  const sec = el('div', 'info-fonts'),
+    list = el('div', 'lic-list');
+  // what this computer hasn't got first: those are the ones to install
+  found = found.sort((a, b) => !!a.installed - !!b.installed);
+  for (const f of found) {
+    const r = el('div', 'lic-row'),
+      n = el('span', 'lic-n'),
+      name = el('b', '', f.installed ? fontName(f.installed) : f.name);
+    if (f.installed) name.style.fontFamily = cssName(f.installed.name) + ', var(--font-text)';
+    name.dataset.file = '';
+    n.append(name, el('small', 'dyn', T(f.embedded ? '已嵌入' : '未嵌入')));
+    const here = el('span', 'lic-l dyn', T(f.installed ? '本机已安装' : '本机未安装'));
+    if (!f.installed) here.classList.add('miss');
+    r.append(n, here);
+    list.appendChild(r);
+  }
+  sec.append(label('字体'), list);
+  if (found.some((f) => !f.installed))
+    sec.appendChild(el('p', 'side-note dyn', T('安装缺少的字体后，编辑文字时将自动使用。')));
+  body.appendChild(sec);
 }
 function closePanels() {
   const was = tocPanel.classList.contains('on') || infoBtn.getAttribute('aria-pressed') === 'true';

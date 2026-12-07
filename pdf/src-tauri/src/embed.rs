@@ -124,7 +124,7 @@ impl Fonts {
     /// One of the computer's own fonts, by family (`fontnames::TARGETS`): its bold face when `bold` and the family has
     /// one. Answers the font and whether it is a real bold face (otherwise the caller draws the regular one heavier).
     pub fn system(&mut self, family: &str, bold: bool) -> Option<(usize, bool)> {
-        let t = crate::fontnames::target(family)?;
+        let Some(t) = crate::fontnames::target(family) else { return self.installed(family, bold) };
         let (spec, real_bold) = match (bold, t.bold) {
             (true, Some(b)) => (b, true),
             _ => (t.regular, false),
@@ -143,6 +143,35 @@ impl Fonts {
                 self.list.len() - 1
             });
         self.system.insert(spec.to_string(), found);
+        found.map(|i| (i, real_bold))
+    }
+
+    /// A family installed on this computer that isn't in the table (`sysfonts.rs`): one the PDF named, or one the
+    /// person picked. Its bold face when `bold` and it has one; a variable font is drawn at weight 700 for it.
+    fn installed(&mut self, family: &str, bold: bool) -> Option<(usize, bool)> {
+        let fam = crate::sysfonts::family(family)?;
+        let (face, real_bold) = match (bold, fam.bold()) {
+            (true, Some(b)) => (b.clone(), true),
+            _ => (fam.regular()?.clone(), false),
+        };
+        let wght = face.variable.then_some(if real_bold { 700.0 } else { 400.0 });
+        let spec = format!("{}#{}@{}", face.path.display(), face.index, wght.unwrap_or(0.0));
+        if let Some(found) = self.system.get(&spec) {
+            return found.map(|i| (i, real_bold));
+        }
+        let name = format!("{}{}", fam.name.replace(' ', ""), if real_bold { "-Bold" } else { "" });
+        let found = std::fs::read(&face.path)
+            .ok()
+            .filter(|data| {
+                Face::parse(data, face.index)
+                    .is_ok_and(|f| f.permissions() != Some(ttf_parser::Permissions::Restricted))
+            })
+            .and_then(|data| One::new(Arc::new(data), name, face.index, wght))
+            .map(|one| {
+                self.list.push(one);
+                self.list.len() - 1
+            });
+        self.system.insert(spec, found);
         found.map(|i| (i, real_bold))
     }
 
@@ -325,13 +354,26 @@ fn to_unicode(uni: &BTreeMap<u16, String>) -> Vec<u8> {
     s.into_bytes()
 }
 
-/// Whether one of the computer's own fonts (`fontnames::TARGETS`) is here and may be embedded, and if so whether its
-/// bold face is here too. Each file is read once per run of the program.
+/// Whether a family of the computer's own has Chinese, Japanese or Korean characters: a font without them goes first in
+/// a paragraph's list, as a page's CSS falls through to the next font for what one lacks.
+pub fn has_cjk(family: &str) -> bool {
+    match crate::fontnames::target(family) {
+        Some(t) => t.cjk,
+        None => crate::sysfonts::family(family).is_some_and(|f| f.cjk),
+    }
+}
+
+/// Whether one of the computer's own fonts (`fontnames::TARGETS`, or any family installed here: `sysfonts.rs`) is here
+/// and may be embedded, and if so whether its bold face is here too. Each table file is read once per run of the program.
 pub fn available(family: &str) -> Option<bool> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     static SEEN: OnceLock<Mutex<HashMap<&'static str, bool>>> = OnceLock::new();
-    let t = crate::fontnames::target(family)?;
+    let Some(t) = crate::fontnames::target(family) else {
+        let fam = crate::sysfonts::family(family)?;
+        fam.regular()?;
+        return Some(fam.bold().is_some());
+    };
     let usable = |spec: &'static str| -> bool {
         let seen = SEEN.get_or_init(Default::default);
         if let Some(ok) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(spec) {

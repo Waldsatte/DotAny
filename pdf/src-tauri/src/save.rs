@@ -687,8 +687,8 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
             // font list falls through them
             let mut first: Vec<(usize, bool)> = Vec::new();
             for f in fonts {
-                if let (Some((i, _)), Some(t)) = (w.fonts.system(f, *bold), crate::fontnames::target(f)) {
-                    first.push((i, t.cjk));
+                if let Some((i, _)) = w.fonts.system(f, *bold) {
+                    first.push((i, embed::has_cjk(f)));
                 }
             }
             first.sort_by_key(|(_, cjk)| *cjk);
