@@ -20,6 +20,8 @@ export const exportText = (path, text, overwrite) => invoke('export_text', { pat
 /** Word as Markdown: its pictures written beside it under `<name> 图1.png`… and linked from the text. */
 export const exportMarkdown = (path, text, pictures, word, overwrite) =>
   invoke('export_markdown', { path, text, pictures, word, overwrite });
+/** The page's print layout as a PDF at `path`, printed with no panel; this window stays on its file. */
+export const exportPdf = (path, overwrite) => invoke('export_pdf', { path, overwrite });
 export const reopenAs = (name) => invoke('reopen_as', { label: name });
 export const reloadDocument = () => invoke('reload_document');
 export const saveDocument = (text, encoding, eol) => invoke('save_document', { text, encoding, eol });

@@ -70,8 +70,16 @@ pub struct Line {
 pub enum Mark {
     #[serde(rename = "hl")]
     Hl { color: String, rects: Vec<[f32; 4]> },
+    /// `pts` is the stroke's centre line; `outline`, when the window drew it as handwriting (varying in width, narrowing
+    /// to a point), the closed run of points around it, which the appearance fills
     #[serde(rename = "brush")]
-    Brush { color: String, size: f32, pts: Vec<f32> },
+    Brush {
+        color: String,
+        size: f32,
+        pts: Vec<f32>,
+        #[serde(default)]
+        outline: Vec<f32>,
+    },
     #[serde(rename = "text")]
     Note {
         x: f32,
@@ -480,6 +488,39 @@ fn smooth_path(pts: &[f32], map: &dyn Fn(f32, f32) -> (f32, f32)) -> String {
     s
 }
 
+/// A closed run of points as a smooth closed path, as the window draws it (ink.js, `closedPath`): from midpoint to
+/// midpoint, each point a control point (a quadratic curve, written as the cubic PDF has).
+fn closed_path(pts: &[f32], map: &dyn Fn(f32, f32) -> (f32, f32)) -> String {
+    let n = pts.len() / 2;
+    if n < 3 {
+        return String::new();
+    }
+    let p = |i: usize| map(pts[2 * i], pts[2 * i + 1]);
+    let mid = |i: usize| {
+        let (a, b) = (p(i), p((i + 1) % n));
+        ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
+    };
+    let mut cur = mid(n - 1);
+    let mut s = format!("{} {} m ", fmt(cur.0), fmt(cur.1));
+    for i in 0..n {
+        let (q, end) = (p(i), mid(i));
+        let c1 = (cur.0 + 2.0 / 3.0 * (q.0 - cur.0), cur.1 + 2.0 / 3.0 * (q.1 - cur.1));
+        let c2 = (end.0 + 2.0 / 3.0 * (q.0 - end.0), end.1 + 2.0 / 3.0 * (q.1 - end.1));
+        s.push_str(&format!(
+            "{} {} {} {} {} {} c ",
+            fmt(c1.0),
+            fmt(c1.1),
+            fmt(c2.0),
+            fmt(c2.1),
+            fmt(end.0),
+            fmt(end.1)
+        ));
+        cur = end;
+    }
+    s.push_str("h ");
+    s
+}
+
 fn color_ops(c: [f32; 3], stroke: bool) -> String {
     format!("{} {} {} {} ", fmt(c[0]), fmt(c[1]), fmt(c[2]), if stroke { "RG" } else { "rg" })
 }
@@ -824,7 +865,7 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
                 };
                 annots.push(w.add(a));
             }
-            Mark::Brush { color, size, pts } if pts.len() >= 2 => {
+            Mark::Brush { color, size, pts, outline } if pts.len() >= 2 => {
                 let c = rgb(color);
                 let width = size * to_user.scale();
                 let mut ink = Vec::new();
@@ -838,6 +879,11 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
                     ink.push(Object::Real(uy));
                     bb = [bb[0].min(ux), bb[1].min(uy), bb[2].max(ux), bb[3].max(uy)];
                 }
+                // a stroke at its widest is a little wider than the brush (ink.js): its outline's points say how far
+                for p in outline.chunks_exact(2) {
+                    let (ux, uy) = to_user.apply(p[0], p[1]);
+                    bb = [bb[0].min(ux), bb[1].min(uy), bb[2].max(ux), bb[3].max(uy)];
+                }
                 let pad = width / 2.0 + 1.0;
                 let rect = vec![
                     Object::Real(bb[0] - pad),
@@ -846,7 +892,12 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
                     Object::Real(bb[3] + pad),
                 ];
                 let map = |x: f32, y: f32| to_user.apply(x, y);
-                let ap = format!("{}{} w 1 J 1 j {}S", color_ops(c, true), fmt(width), smooth_path(pts, &map));
+                let filled = closed_path(outline, &map);
+                let ap = if filled.is_empty() {
+                    format!("{}{} w 1 J 1 j {}S", color_ops(c, true), fmt(width), smooth_path(pts, &map))
+                } else {
+                    format!("{}{}f", color_ops(c, false), filled)
+                };
                 let form = Stream::new(
                     dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => rect.clone(), "Resources" => dictionary! {} },
                     ap.into_bytes(),

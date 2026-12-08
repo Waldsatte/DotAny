@@ -48,6 +48,7 @@
   "保持当前文件格式。": "Keeps the original file format.",
   "仅保留标题与列表等基础结构，字体颜色、字号与行距将被移除。": "Preserves basic document structure only. Colors, font sizes, and line spacing are removed.",
   "仅导出纯文字内容，图片、表格及所有排版样式将被移除。": "Exports plain text only. Images, tables, and all styling are removed.",
+  "导出为固定版式的定稿文档，不支持二次编辑。": "Exports a fixed-layout document meant for viewing and printing. Cannot be re-edited.",
   "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "Play audio feedback for actions and saves, keeping typing silent.",
   "文档": "Documents",
   "代码": "Code",

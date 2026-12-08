@@ -27,6 +27,11 @@ nothing under them is left, and change a paragraph's words in place. In the page
 dragging) and extract pages, add blank pages, and add pages from other PDFs and from JPG and PNG pictures. Undo and redo
 cover all of it. A file reopens at the page where you left it.
 
+The brush writes like a pen on paper: the line is steadied as it is drawn, so a mouse's or trackpad's shake doesn't show;
+its width follows a pen's pressure, or without one the hand's speed (thinner when fast); and its end narrows to a point
+where the pen lifts. Each stroke is saved as an ink annotation whose appearance is that same filled outline, with its
+centre line in `InkList` for programs that redraw ink themselves.
+
 When saving, the file's size is a choice of its own: the original quality, or the pictures inside written again as
 smaller JPEGs (two levels).
 
@@ -73,7 +78,8 @@ files, the watcher that notices when another program changes the file, fonts and
 
 - `main.js`: the window, the pages, the tools, find, the contents, the pages view and the plan each save sends.
   `backend.js`: the calls to the Rust side. `paragraphs.js`: how a page's lines are put together into paragraphs.
-  `links.js`: which web addresses may be opened. `jpx-guard.js`: the HTJ2K
+  `links.js`: which web addresses may be opened. `ink.js`: a brush stroke as handwriting (steadying, width, the
+  narrowing end, the outline). `jpx-guard.js`: the HTJ2K
   check. `lang/`: this tool's words in each language, added to the family's.
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings, the Save As card, the notice
   row, fonts, the text caret, keys, trackpad gestures, sound, and the family's words and licences.

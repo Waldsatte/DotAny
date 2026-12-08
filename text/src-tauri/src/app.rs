@@ -10,6 +10,7 @@ use crate::encoding::{self, TextEncoding};
 use crate::long::{FindHit, Level, Line, LongDoc};
 use dotany_base::RunFamily;
 use dotany_base::atomic::{WriteFailure, atomic_write};
+use dotany_base::print_pdf;
 use dotany_base::watcher::{self, FileWatch};
 use dotany_base::{Base, PerWindow, Tool, WindowSpec, lock, platform};
 use dotany_words::docx::{self, Block, Docx};
@@ -704,6 +705,31 @@ fn export_word(
     Saved::Exported
 }
 
+/// The document as a PDF: the page's print layout (`@media print` in styles.css) printed with no panel. On Windows the
+/// sheet is A4 with the same margins as the page's `@page` rule (25 mm top and bottom, 20 mm at the sides); the Mac
+/// prints on the paper Print… uses, with those margins. A PDF isn't a file Text opens, so it doesn't go on the recent
+/// list. This window stays on the file it has.
+#[tauri::command(async)]
+fn export_pdf(window: WebviewWindow, path: String, overwrite: bool) -> Saved {
+    const MM: f64 = 1.0 / 25.4;
+    let target = PathBuf::from(&path);
+    if target.exists() && !overwrite {
+        return Saved::Exists;
+    }
+    let a4 = print_pdf::Sheet {
+        width: 210.0 * MM,
+        height: 297.0 * MM,
+        top: 25.0 * MM,
+        right: 20.0 * MM,
+        bottom: 25.0 * MM,
+        left: 20.0 * MM,
+    };
+    match print_pdf::print_pdf(&window, &target, a4) {
+        Ok(_) => Saved::Exported,
+        Err(e) => Saved::Failed { kind: e.kind, detail: e.detail },
+    }
+}
+
 /// A doc, rtf or odt file as a Word document: the one shown, exactly. The original is never the target.
 #[tauri::command(async)]
 fn save_converted_as(
@@ -1115,6 +1141,7 @@ pub fn run() {
         save_converted_as,
         export_text,
         export_markdown,
+        export_pdf,
         open_path,
         pick_open,
         default_folder,

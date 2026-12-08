@@ -87,7 +87,32 @@ const PAGE_MARGINS: &str = r#"((w, h, rule) => {
 /// Print…: the system's print panel on the window, then the page on paper.
 pub fn print(window: &WebviewWindow) {
     let to_file = crate::lock(&TO_FILE).take();
-    let _ = window.with_webview(move |wv| {
+    start(window, to_file);
+}
+
+/// The page printed to a PDF at `path` without the panel, the same operation as Print… otherwise (a tool's PDF,
+/// `print_pdf`). Returns when the print has ended and the file is whole.
+pub fn print_to_file(window: &WebviewWindow, path: &std::path::Path) -> Result<(), String> {
+    let _ = std::fs::remove_file(path);
+    *crate::lock(&ENDED) = None;
+    if !start(window, Some(path.to_path_buf())) {
+        return Err("no web view".into());
+    }
+    // the operation runs on the main thread's loop and says when it has ended (`Printed`): only then is the file whole
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    loop {
+        match ended() {
+            Some(true) if path.is_file() => return Ok(()),
+            Some(_) => return Err("the print operation wrote nothing".into()),
+            None if std::time::Instant::now() > until => return Err("slow".into()),
+            None => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+}
+
+/// The page's `@page` margins asked of the page, then the print operation (`run`) on the main thread.
+fn start(window: &WebviewWindow, to_file: Option<PathBuf>) -> bool {
+    window.with_webview(move |wv| {
         let Some(web) = (unsafe { (wv.inner() as *const WKWebView).as_ref() }) else { return };
         let Some(ns) = web.window() else { return };
         let paper = NSPrintInfo::sharedPrintInfo().paperSize();
@@ -99,7 +124,8 @@ pub fn print(window: &WebviewWindow) {
         });
         let script = format!("{PAGE_MARGINS}({}, {}, {:?})", paper.width, paper.height, NO_EASING);
         unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(&script), Some(&asked)) };
-    });
+    })
+    .is_ok()
 }
 
 /// The print operation itself, on the main thread, the page's `@page` margins known (or not).

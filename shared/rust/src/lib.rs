@@ -29,6 +29,7 @@ pub mod locks;
 #[cfg(target_os = "macos")]
 mod mac_print;
 pub mod platform;
+pub mod print_pdf;
 #[cfg(target_os = "macos")]
 pub mod quickaction;
 mod quit;

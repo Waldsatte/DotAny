@@ -12,6 +12,7 @@
 //! - other processes: `process_running`
 //! - the family: `sibling_tool`, `launch`, `start_hub_update`
 //! - the system's browser: `open_url` (macOS: `open <url>`)
+//! - printing to a file: `print_to_pdf` (a page printed to a PDF with no panel)
 //! - the WebView: `shared_webview_dir`, `webview`, `browser_args`, `watch_webview`, `rest`, `wake`, `normal_place` (Windows: the family's one
 //!   WebView2; a platform without one gives its own window's WebView and does nothing for the rest)
 

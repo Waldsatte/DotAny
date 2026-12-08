@@ -733,23 +733,30 @@ function textMoved() {
 // ---------- printing goes through the system window; the page itself says what comes out on paper ----------
 const printCode = el('pre', 'print-code');
 document.body.appendChild(printCode);
-addEventListener('afterprint', () => {
-  printCode.textContent = '';
-  root.classList.remove('print-code-on');
-});
-export async function printFile() {
-  closePop();
-  if (!cur.kind) return;
+/** What isn't on paper as the screen shows it (a file in the code view, DOS text art) put in the print layer; false
+ * when the file is too large to print. Print… and Save As PDF both print the page this way. */
+export async function preparePrint() {
   if (isArt()) {
     printCode.textContent = art.text();
     root.classList.add('print-code-on');
   } else if (!isArticle()) {
-    if (cur.long && cur.size > SIZE_LIMIT) {
-      setState('文件体积过大，无法执行打印。');
-      return;
-    }
+    if (cur.long && cur.size > SIZE_LIMIT) return false;
     printCode.textContent = cur.long ? await be.long.text() : code.text();
     root.classList.add('print-code-on');
+  }
+  return true;
+}
+export function printDone() {
+  printCode.textContent = '';
+  root.classList.remove('print-code-on');
+}
+addEventListener('afterprint', printDone);
+export async function printFile() {
+  closePop();
+  if (!cur.kind) return;
+  if (!(await preparePrint())) {
+    setState('文件体积过大，无法执行打印。');
+    return;
   }
   be.printWindow();
 }

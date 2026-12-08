@@ -74,9 +74,12 @@ file reading and writing, its save formats and their options, and its own words 
 - **Links** (`links`): a web address a file names is opened in the system's browser only when it is plain `http` or
   `https`.
 - **Pictures beside Markdown** (`beside`): writing a Word document's pictures next to its Markdown file and linking them.
+- **A page as a PDF** (`print_pdf`): the window's page, as its `@media print` rules lay it out, printed with no panel
+  and written to a path the atomic way. On Windows WebView2 prints it on the sheet and margins the tool gives; on the
+  Mac WKWebView prints it on the paper Print… uses, with the page's `@page` margins (`mac_print`).
 - **The platform layer** (`platform`): everything that differs between systems lives under it and nothing outside it
   names one. It gives file operations (`create_temp`, `replace_file`, `place_file`, `is_read_only`, `lock_file`,
-  `write_failure`, `same_name`), per-user folders, the window's frame, the menu bar and the program's life, the system's
+  `write_failure`, `same_name`), printing a page to a PDF (`print_to_pdf`), per-user folders, the window's frame, the menu bar and the program's life, the system's
   browser, and the way one tool starts another that is installed beside it (`sibling_tool`, `launch`).
 
 ### On the page side (`@dotany/web`)

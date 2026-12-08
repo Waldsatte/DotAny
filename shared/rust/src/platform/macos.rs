@@ -1890,3 +1890,9 @@ mod tests {
         assert_eq!(title_action(None, false), TitleAction::Zoom);
     }
 }
+
+/// The page printed to a PDF at `temp` with no panel (`print_pdf`): the system's print operation sent to a file, on the
+/// paper the program prints on, with the page's own `@page` margins, as Print… prints here (`mac_print`).
+pub fn print_to_pdf(window: &WebviewWindow, temp: &Path, _sheet: crate::print_pdf::Sheet) -> Result<(), String> {
+    crate::mac_print::print_to_file(window, temp)
+}

@@ -5,7 +5,7 @@
 import { app } from '@dotany/web/shared.js';
 import * as be from './backend.js';
 import { baseName } from '@dotany/web/paths.js';
-import { currentText, cur, settleSaveAs, editStamp } from './files.js';
+import { currentText, cur, settleSaveAs, editStamp, preparePrint, printDone } from './files.js';
 import { view } from './doc-editor.js';
 import { docToBlocks, docToPlain, commentsOf } from './docx-view.js';
 import { serializeMarkdown, serializeText } from './markdown.js';
@@ -33,6 +33,7 @@ app.refreshSaveFormats = (made) => {
 function convert(path, F) {
   // DOS text art: its characters, as UTF-8 (an .ans without its colours)
   if (ART.includes(app.kind)) return be.exportText(path, app.artText(), true);
+  if (F.ext === '.pdf') return printPdf(path);
   const doc = view.state.doc;
   if (F.ext === '.docx' && cur.source) return be.saveConvertedAs(path, true);
   if (F.ext === '.docx') return be.exportWord(path, docToBlocks(doc, T), true, cur.dir);
@@ -41,6 +42,18 @@ function convert(path, F) {
     return be.exportMarkdown(path, serializeMarkdown(doc, null), picturesOf(doc), T('图{n}'), true);
   if (F.ext === '.md') return be.exportText(path, serializeMarkdown(doc, null), true);
   return be.exportText(path, docToPlain(doc), true);
+}
+// the page as it prints, as a PDF; the PDF's own title is the new file's name, as the window's is the open file's
+async function printPdf(path) {
+  if (!(await preparePrint())) return { status: 'failed', kind: 'other' };
+  const was = document.title;
+  document.title = baseName(path).replace(/\.pdf$/i, '');
+  try {
+    return await be.exportPdf(path, true);
+  } finally {
+    document.title = was;
+    printDone();
+  }
 }
 // a Word document's pictures, each once, in its order: the Rust side writes them beside the Markdown (报告 图1.png…)
 export function picturesOf(doc) {

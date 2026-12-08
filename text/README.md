@@ -140,6 +140,13 @@ written. If the disk holds something other than what was read, the save stops an
 format moves the window to the new file; Save As in another format writes a new file and leaves the window on the
 original.
 
+**PDF.** A Word, Markdown, doc, RTF or ODT document can be saved as a PDF. It is the page's print layout (the
+`@media print` rules in `styles.css`) printed with no panel by the base's `print_pdf`: on Windows WebView2 prints it on
+an A4 sheet with the same 25 mm and 20 mm margins as the page's `@page` rule; on the Mac WKWebView prints it on the
+paper Print… uses. The printer writes to a temporary file and only a whole PDF reaches the chosen path. A file shown in
+the code view prints as Print… prints it, as plain monospaced text. Text never opens a PDF, so it doesn't go on the
+recent list.
+
 **Markdown.** Every top-level block remembers the exact text it came from. Saving writes that text back for every block
 that is unchanged, and new Markdown only for blocks that were edited, so the bytes of everything else stay as they
 were, whatever style the file was written in. The article view draws headings 1 to 6, paragraphs with their line
@@ -162,8 +169,8 @@ goes after the table.
 
 **doc, RTF and ODT** are read, never written. A reader turns the file into the editor's blocks, those become a Word
 document in memory, and the window shows it locked, with a notice that offers Save As. Save As writes that Word
-document, as shown, as a new `.docx` and the window moves to it; Markdown and plain text are offered too and leave the
-window where it is. Which reader is used follows from the file's first bytes: an RTF or a Word 2007+ file named `.doc`
+document, as shown, as a new `.docx` and the window moves to it; Markdown, plain text and PDF are offered too and leave
+the window where it is. Which reader is used follows from the file's first bytes: an RTF or a Word 2007+ file named `.doc`
 opens too, and is just as read only. A file no reader can take is refused with a notice.
 
 What comes across, in all three: paragraphs and their words; bold, italic, underline, size and colour; alignment, line

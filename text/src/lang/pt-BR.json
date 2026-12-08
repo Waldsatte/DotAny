@@ -48,6 +48,7 @@
   "保持当前文件格式。": "Mantém o formato atual do arquivo.",
   "仅保留标题与列表等基础结构，字体颜色、字号与行距将被移除。": "Mantém apenas a estrutura básica, como títulos e listas; as cores da fonte, os tamanhos e o espaçamento entre linhas são removidos.",
   "仅导出纯文字内容，图片、表格及所有排版样式将被移除。": "Exporta apenas o texto; imagens, tabelas e toda a formatação são removidas.",
+  "导出为固定版式的定稿文档，不支持二次编辑。": "Exporta um documento de layout fixo para visualização e impressão. Não pode ser editado novamente.",
   "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "Reproduz um som ao clicar em botões ou ao salvar, sem nenhum som durante a digitação.",
   "文档": "Documentos",
   "代码": "Código",

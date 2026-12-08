@@ -39,7 +39,7 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
 | 工具 | 核心能力与内置格式转换 | 支持格式（含扩展格式） |
 | :--- | :--- | :--- |
 | [PDF](pdf/README.md) | 原位段落改字（自动嵌入子集字体）、不可逆涂黑脱敏、表单与签名、页面拖拽重排/合并拆页、两档压缩；可导出 Word（`.docx`）、PNG、JPG | pdf（可插入 jpg、png 页面） |
-| [Text](text/README.md) | Word（`.docx`）排版与批注、Markdown、代码与 JSON 大纲、500 MB+ 大日志实时追踪；`.doc`/`.rtf`/`.odt` 可转存 `.docx`/`.md`/`.txt` | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh，及 nfo、diz、ans |
+| [Text](text/README.md) | Word（`.docx`）排版与批注、Markdown、代码与 JSON 大纲、500 MB+ 大日志实时追踪；文档可存为 PDF；`.doc`/`.rtf`/`.odt` 可转存 `.docx`/`.md`/`.txt` | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh，及 nfo、diz、ans |
 | [Image](image/README.md) | 广色域 ICC 色彩管理、JPG 零重压缩旋转、动图 GIF/WebP 裁剪、调色画笔与批注；多格式本地互转 | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico，及 tga、qoi、pbm、pgm、ppm、pnm、pam、farbfeld、pcx、iff/ilbm |
 | [Sheets](sheets/README.md) | 80+ 公式引擎、保留原图表与透视表的 XLSX 增量写回、筛选排序与防乱码切编码；可直开并转换 SQLite / DBF / XLS / ODS 为 XLSX / CSV / TSV | xlsx、csv、tsv、xls、ods、xlsm，及 xlsb、fods、dbf、sqlite、sqlite3、db |
 | [Slides](slides/README.md) | 幻灯片编辑、动画转场、多屏演讲者视图与激光笔；可导出原生尺寸 PDF 与最高 4K PNG，`.pptm` 可去宏另存 `.pptx` | pptx、ppsx、potx、pptm，及 ppsm、potm |

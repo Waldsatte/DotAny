@@ -12,6 +12,14 @@ import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { isWebAddress } from './links.js';
 import { linesOf, paragraphs } from './paragraphs.js';
+import {
+  begin as inkBegin,
+  follow as inkFollow,
+  finish as inkFinish,
+  outline as inkOutline,
+  closedPath,
+  pressureOf,
+} from './ink.js';
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs';
 import { modKey, os, yRedoes, macEdge } from '@dotany/web/keys.js';
 import { mac, pinch, rescueScroll } from '@dotany/web/gestures.js';
@@ -1115,6 +1123,8 @@ const smooth = (a) => {
     d += `Q${a[i]} ${a[i + 1]} ${(a[i] + a[i + 2]) / 2} ${(a[i + 1] + a[i + 3]) / 2}`;
   return d + `L${a[a.length - 2]} ${a[a.length - 1]}`;
 };
+// a brush stroke drawn as handwriting (ink.js): its outline, filled; null for one with no widths, drawn as a plain line
+const inkOf = (m) => (m.w ? closedPath(inkOutline(m.pts, m.w, m.size)) : null);
 const svgEl = (t, attrs, parent) => {
   const e = document.createElementNS(svgNS, t);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -1151,6 +1161,7 @@ function drawMarks(pg) {
           pg.svg
         )
       );
+    else if (m.t === 'brush' && m.w) svgEl('path', { d: inkOf(m), fill: m.color, 'data-ink': m.color }, pg.svg);
     else if (m.t === 'brush')
       svgEl(
         'path',
@@ -1923,9 +1934,10 @@ list.addEventListener('pointerdown', (e) => {
   pick(null);
   if (tool === 'brush') {
     e.preventDefault();
-    const m = { t: 'brush', color: brush.color, size: brush.size, pts: [p.x, p.y] };
+    const s = inkBegin(p.x, p.y, e.timeStamp);
+    const m = { t: 'brush', color: brush.color, size: brush.size, pts: s.pts, w: s.w };
     pg.marks.push(m);
-    drag = { t: 'brush', pg, m };
+    drag = { t: 'brush', pg, m, s };
     drawMarks(pg);
     list.setPointerCapture(e.pointerId);
   } else if (tool === 'redact') {
@@ -2014,7 +2026,12 @@ list.addEventListener('pointermove', (e) => {
     return;
   }
   if (drag.t === 'brush') {
-    m.pts.push(p.x, p.y);
+    // every point the pointer reported since the last move: a pen reports many more than the screen draws
+    const all = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const c of all.length ? all : [e]) {
+      const q = toPage(drag.pg, c.clientX, c.clientY);
+      inkFollow(drag.s, q.x, q.y, c.timeStamp, pressureOf(c), zoom);
+    }
   } else if (drag.t === 'redact') {
     m.x = Math.min(p.x, drag.sx);
     m.y = Math.min(p.y, drag.sy);
@@ -2046,8 +2063,11 @@ function endDrag(e) {
     else openBlock(d.pg, d.src);
     return;
   }
-  if (d.t === 'brush') commit();
-  else if (d.t === 'redact') {
+  if (d.t === 'brush') {
+    inkFinish(d.s, d.m.size);
+    drawMarks(d.pg);
+    commit();
+  } else if (d.t === 'redact') {
     if (d.m.w < 4 || d.m.h < 4) {
       d.pg.marks = d.pg.marks.filter((x) => x !== d.m);
       drawMarks(d.pg);
@@ -3644,6 +3664,9 @@ async function pagePicture(pg, k, { white = true } = {}) {
       g.fillStyle = HL_HEX[m.color];
       m.rects.forEach((r) => g.fillRect(r[0], r[1], r[2], r[3]));
       g.restore();
+    } else if (m.t === 'brush' && m.w) {
+      g.fillStyle = m.color;
+      g.fill(new Path2D(inkOf(m)));
     } else if (m.t === 'brush') {
       g.strokeStyle = m.color;
       g.lineWidth = m.size;
@@ -3889,7 +3912,9 @@ async function rasterFor(pg) {
 }
 function markOut(m) {
   if (m.t === 'hl') return { t: 'hl', color: HL_HEX[m.color] || HL_HEX.green, rects: m.rects };
-  if (m.t === 'brush') return { t: 'brush', color: m.color, size: m.size, pts: m.pts };
+  // a stroke drawn as handwriting carries its outline: the file's appearance fills it, as the window does
+  if (m.t === 'brush')
+    return { t: 'brush', color: m.color, size: m.size, pts: m.pts, outline: m.w ? inkOutline(m.pts, m.w, m.size) : [] };
   if (m.t === 'text')
     return { t: 'text', x: m.x, y: m.y, words: m.words, size: m.size, bold: !!m.bold, color: m.color };
   if (m.t === 'sign')

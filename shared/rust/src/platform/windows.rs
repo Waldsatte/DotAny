@@ -30,6 +30,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 mod webview;
 pub use self::webview::*;
 
+// a page printed to a PDF with no panel (`print_pdf`)
+mod print;
+pub use self::print::*;
+
 fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
 }
