@@ -110,11 +110,47 @@ pub struct Cell {
     /// keeps their properties. Used only while there is still one for each row the cell covers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub below: Vec<String>,
+    /// Tables inside the cell, in order, each with the place among the cell's paragraphs where it stands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<Inner>,
 }
 
 impl Default for Cell {
     fn default() -> Self {
-        Cell { paras: Vec::new(), tcpr: String::new(), head: false, colspan: 1, rowspan: 1, below: Vec::new() }
+        Cell {
+            paras: Vec::new(),
+            tcpr: String::new(),
+            head: false,
+            colspan: 1,
+            rowspan: 1,
+            below: Vec::new(),
+            tables: Vec::new(),
+        }
+    }
+}
+
+/// A table inside a cell. It comes after the cell's first `at` paragraphs; Word ends every cell with a paragraph, so
+/// one after a last table is written when the cell has none.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Inner {
+    pub at: usize,
+    pub rows: Vec<Row>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tblpr: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grid: String,
+}
+
+/// How many tables deep a table may sit inside other tables' cells and still be edited; a form rarely goes past two.
+const DEEPEST_TABLE: u32 = 8;
+
+/// Every cell of a table, the cells of the tables inside them included.
+pub fn each_cell(rows: &mut [Row], f: &mut dyn FnMut(&mut Cell)) {
+    for c in rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
+        f(c);
+        for t in &mut c.tables {
+            each_cell(&mut t.rows, f);
+        }
     }
 }
 
@@ -777,6 +813,14 @@ impl Reading<'_> {
     /// and every cell that continues one above (`vMerge`) sitting right under it, as wide as it is. Anything else in
     /// the table's structure (cells merged the old way with `hMerge`, tracked changes to cells or rows) keeps it locked.
     fn table(&mut self, t: &El) -> Option<Block> {
+        self.table_in(t, 0)
+    }
+
+    /// `depth` counts the tables around this one; a table nested deeper than any form needs stays locked.
+    fn table_in(&mut self, t: &El, depth: u32) -> Option<Block> {
+        if depth > DEEPEST_TABLE {
+            return None;
+        }
         let mut rows: Vec<Row> = Vec::new();
         let mut tblpr = String::new();
         let mut grid = String::new();
@@ -842,7 +886,7 @@ impl Reading<'_> {
                                         merged_down = true;
                                     }
                                     merge => {
-                                        let mut cell = self.cell(c)?;
+                                        let mut cell = self.cell(c, depth)?;
                                         cell.colspan = span;
                                         for g in col..col + span as usize {
                                             down.remove(&g);
@@ -881,8 +925,9 @@ impl Reading<'_> {
         Some(Block::Table { id: None, rows, tblpr, grid })
     }
 
-    fn cell(&mut self, c: &El) -> Option<Cell> {
+    fn cell(&mut self, c: &El, depth: u32) -> Option<Cell> {
         let mut paras = Vec::new();
+        let mut tables = Vec::new();
         let mut tcpr = String::new();
         for k in &c.kids {
             let Node::El(e) = k else {
@@ -910,13 +955,17 @@ impl Reading<'_> {
                     para.id = None;
                     paras.push(para);
                 }
+                "w:tbl" => {
+                    let Block::Table { rows, tblpr, grid, .. } = self.table_in(e, depth + 1)? else { return None };
+                    tables.push(Inner { at: paras.len(), rows, tblpr, grid });
+                }
                 _ => return None,
             }
         }
-        if paras.is_empty() {
+        if paras.is_empty() && tables.is_empty() {
             return None;
         }
-        Some(Cell { paras, tcpr, ..Cell::default() })
+        Some(Cell { paras, tcpr, tables, ..Cell::default() })
     }
 }
 
@@ -978,9 +1027,7 @@ fn settle_lists(blocks: &mut [Block], stored: &mut HashMap<u32, Stored>) {
         let is_list = |b: &Block| matches!(b, Block::Para(Para { list: Some(_), .. }));
         if !is_list(&blocks[i]) {
             if let Block::Table { rows, .. } = &mut blocks[i] {
-                for c in rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
-                    c.paras.iter_mut().for_each(&unlist);
-                }
+                each_cell(rows, &mut |c| c.paras.iter_mut().for_each(&unlist));
             }
             if let Block::Table { id: Some(id), .. } = &blocks[i] {
                 if let Some(s) = stored.get_mut(id) {

@@ -260,7 +260,6 @@ const btn = (cls, text, id, run) => {
 const MAKES = [
   { key: 'doc', ic: 'doc', title: '文档', tool: 'text', ext: 'docx' },
   { key: 'sheet', ic: 'sheet', title: '表格', tool: 'sheets', ext: 'xlsx' },
-  { key: 'slide', ic: 'slide', title: '演示文稿', tool: 'slides', ext: 'pptx' },
   { key: 'zip', ic: 'archive', title: '压缩包', tool: 'archive', ext: 'zip' },
   { key: 'rec', ic: 'mic', title: '录音', tool: 'recorder', ext: 'wav' },
 ];
@@ -286,7 +285,6 @@ const NEW_GROUPS = [
       ['TSV', '.tsv', '表格 制表符 sheet'],
     ],
   },
-  { key: 'slide', label: '演示文稿', tool: 'slides', items: [['PowerPoint', '.pptx', '幻灯片 演示 ppt slides']] },
   {
     key: 'zip',
     label: '压缩包',

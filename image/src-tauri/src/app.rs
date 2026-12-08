@@ -398,7 +398,9 @@ fn reload_document(window: WebviewWindow, state: State<AppState>, base: State<Ba
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 enum Saved {
-    Saved { path: String, name: String, size: u64, whole: bool, route: Route },
+    /// `beside`: the pictures now in the file's folder, it included; the window steps through them once it follows the
+    /// file there (`whole`)
+    Saved { path: String, name: String, size: u64, whole: bool, route: Route, beside: usize },
     Exists,
     Nothing,
     Failed { kind: WriteFailure, detail: String },
@@ -487,7 +489,8 @@ fn save_as(
     } else {
         dotany_base::saved_in(app, label, &target);
     }
-    Saved::Saved { path: path.clone(), name: file_name(&target), size, whole, route: how }
+    let beside = if whole { folder::count_beside(&target) } else { 0 };
+    Saved::Saved { path: path.clone(), name: file_name(&target), size, whole, route: how, beside }
 }
 
 /// The picture as it is on screen, at the size asked for, as a PNG the page puts on the clipboard. Takes the drawing

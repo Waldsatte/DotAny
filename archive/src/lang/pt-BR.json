@@ -80,5 +80,6 @@
   "用 {who} 打开": "Abrir com {who}",
   "{n} 个文件已损坏": "{n, plural, one {# arquivo danificado} other {# arquivos danificados}}",
   " · 跳过 {n} 个": " · {n, plural, one {# ignorado} other {# ignorados}}",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Adicionar \"Abrir com o DotAny Archive\" e \"Comprimir com o DotAny Archive\" às Ações Rápidas do Finder."
+  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Adicionar \"Abrir com o DotAny Archive\" e \"Comprimir com o DotAny Archive\" às Ações Rápidas do Finder.",
+  "已打开临时副本，修改不会存回压缩包。": "Uma cópia temporária foi aberta. As alterações não serão salvas no arquivo compactado."
 }

@@ -42,13 +42,22 @@ impl Drop for Pcm {
     }
 }
 
-/// Clears what an earlier run left if it was killed.
+/// Clears what an earlier run left if it was killed. Every Audio window of every running Audio shares this folder, so
+/// a file is left only while the process named in it (`pcm-<pid>-<n>.tmp`) is still running.
 pub fn sweep(dir: &Path) {
     if let Ok(list) = fs::read_dir(dir) {
         for e in list.flatten() {
-            let _ = fs::remove_file(e.path());
+            let name = e.file_name();
+            if !owner(&name.to_string_lossy()).is_some_and(dotany_base::platform::process_running) {
+                let _ = fs::remove_file(e.path());
+            }
         }
     }
+}
+
+/// The process a spilled sound belongs to, from its name.
+fn owner(name: &str) -> Option<u32> {
+    name.strip_prefix("pcm-")?.split('-').next()?.parse().ok()
 }
 
 // ITU-R BS.1770's weighting, worked out for any sample rate
@@ -315,5 +324,18 @@ impl Pcm {
             return Some(lufs(mean));
         }
         Some(lufs(kept.iter().sum::<f64>() / kept.len() as f64))
+    }
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::owner;
+
+    #[test]
+    fn the_process_is_read_from_the_name() {
+        assert_eq!(owner("pcm-4120-0.tmp"), Some(4120));
+        assert_eq!(owner("pcm-4120-17.tmp"), Some(4120));
+        assert_eq!(owner("pcm-x-0.tmp"), None);
+        assert_eq!(owner("other-4120-0.tmp"), None);
     }
 }

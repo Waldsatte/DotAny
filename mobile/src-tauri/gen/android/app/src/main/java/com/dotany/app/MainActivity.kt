@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +34,8 @@ import java.io.File
 class MainActivity : TauriActivity() {
   private var web: WebView? = null
   private val pending = JSONArray()
+  // files shared through "Convert with DotAny": the page shows the converter for them instead of opening them
+  private val converting = JSONArray()
   private var saveFrom: String? = null
 
   private val pick = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -151,6 +154,15 @@ class MainActivity : TauriActivity() {
     // a film or a song starts on open, as the players do; without this the page must wait for a tap
     webView.settings.mediaPlaybackRequiresUserGesture = false
     webView.addJavascriptInterface(Bridge(), "DotAnyAndroid")
+    // the media card's and the headset's buttons, handed to the page that plays (lib/app.js routes them)
+    PlaybackService.send = { cmd, arg -> js("window.__dotanyMedia && window.__dotanyMedia('$cmd', $arg)") }
+  }
+
+  override fun onDestroy() {
+    // the page and its song are gone with the activity: so is the media card
+    PlaybackService.send = null
+    PlaybackService.update(this, null)
+    super.onDestroy()
   }
 
   private fun js(code: String) = runOnUiThread { web?.evaluateJavascript(code, null) }
@@ -164,7 +176,17 @@ class MainActivity : TauriActivity() {
       Intent.ACTION_SEND -> stream(intent)?.let { uris.add(it) }
     }
     if (uris.isEmpty()) return
+    // shared to, or opened with, the "Convert with DotAny" entry (the activity-alias .Convert): the file is only read,
+    // so its copy goes into a hidden folder that is cleared after a day, and is never written back
+    val convert = intent.component?.className?.endsWith(".Convert") == true
     intent.action = null
+    if (convert) {
+      Thread {
+        copyIn(uris[0], ".convert")?.let { synchronized(converting) { converting.put(it) } }
+        js("window.__dotanyConvert && window.__dotanyConvert()")
+      }.start()
+      return
+    }
     // an app that lets DotAny write (the Files app usually does, chats usually don't) gets its file changed in place;
     // otherwise the copy stays in DotAny's own folder
     val canWrite = (intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
@@ -183,24 +205,63 @@ class MainActivity : TauriActivity() {
 
   private fun home(): File = File(filesDir, "DotAny").apply { mkdirs() }
 
-  // copies a document the system gave us into the app's folder; a name already there gets " (2)", as the owner decided
-  private fun copyIn(uri: Uri): JSONObject? = try {
-    var name = "文件"
-    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-      if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
-    }
-    if (name == "文件") uri.lastPathSegment?.substringAfterLast('/')?.let { if (it.isNotBlank()) name = it }
-    name = name.replace('/', '_').replace('\\', '_')
-    val dir = File(home(), "Inbox").apply { mkdirs() }
-    var f = File(dir, name)
-    var n = 2
-    val dot = name.lastIndexOf('.')
-    val stem = if (dot > 0) name.substring(0, dot) else name
-    val ext = if (dot > 0) name.substring(dot) else ""
-    while (f.exists()) { f = File(dir, "$stem ($n)$ext"); n++ }
-    contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
+  // copies a document the system gave us into the app's folder; a name already there gets " (2)". The same file opened
+  // again (same name, same bytes) is the copy made the first time, not a new one beside it
+  private fun copyIn(uri: Uri, folder: String = "Inbox"): JSONObject? {
+    val dir = File(home(), folder).apply { mkdirs() }
+    val tmp = File(dir, ".incoming-" + System.nanoTime())
+    return try {
+      var name = "文件"
+      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
+      }
+      if (name == "文件") uri.lastPathSegment?.substringAfterLast('/')?.let { if (it.isNotBlank()) name = it }
+      name = name.replace('/', '_').replace('\\', '_')
+      if (name.isBlank() || name.all { it == '.' }) name = "文件"
+      val input = contentResolver.openInputStream(uri) ?: return null
+      input.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+      val dot = name.lastIndexOf('.')
+      val stem = if (dot > 0) name.substring(0, dot) else name
+      val ext = if (dot > 0) name.substring(dot) else ""
+      var f = File(dir, name)
+      var n = 2
+      while (f.exists()) {
+        if (sameBytes(f, tmp)) { tmp.delete(); return found(f) }
+        f = File(dir, "$stem ($n)$ext"); n++
+      }
+      if (!tmp.renameTo(f)) { tmp.delete(); return null }
+      found(f)
+    } catch (e: Exception) { tmp.delete(); null }
+  }
+
+  private fun found(f: File): JSONObject =
     JSONObject().put("path", f.absolutePath).put("name", f.name).put("size", f.length()).put("from", "inbox")
-  } catch (e: Exception) { null }
+
+  private fun sameBytes(a: File, b: File): Boolean {
+    if (!a.isFile || a.length() != b.length()) return false
+    a.inputStream().buffered().use { x ->
+      b.inputStream().buffered().use { y ->
+        val p = ByteArray(65536); val q = ByteArray(65536)
+        while (true) {
+          val n = x.readNBytesCompat(p); val m = y.readNBytesCompat(q)
+          if (n != m) return false
+          if (n <= 0) return true
+          for (i in 0 until n) if (p[i] != q[i]) return false
+        }
+      }
+    }
+  }
+
+  // fills the buffer as far as the stream allows (InputStream.readNBytes needs Android 13)
+  private fun java.io.InputStream.readNBytesCompat(buf: ByteArray): Int {
+    var got = 0
+    while (got < buf.size) {
+      val r = read(buf, got, buf.size - got)
+      if (r < 0) break
+      got += r
+    }
+    return got
+  }
 
   private fun mimeOf(path: String): String =
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(path.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
@@ -212,6 +273,21 @@ class MainActivity : TauriActivity() {
       val s = pending.toString()
       while (pending.length() > 0) pending.remove(0)
       s
+    }
+
+    @JavascriptInterface fun takeConvert(): String = synchronized(converting) {
+      val s = converting.toString()
+      while (converting.length() > 0) converting.remove(0)
+      s
+    }
+
+    // an HTML file (written by a page, its pictures inside it) laid out on pages of the given size in points and written
+    // as a PDF by the system's own printing, without the print dialog. The page hears back through __dotanyPrinted, with
+    // the number of pages written, or 0
+    @JavascriptInterface fun printPdf(html: String, out: String, width: Double, height: Double) = runOnUiThread {
+      HtmlToPdf.write(this@MainActivity, File(html), File(out), width, height) { pages ->
+        js("window.__dotanyPrinted && window.__dotanyPrinted($pages)")
+      }
     }
 
     @JavascriptInterface fun pickFile() = runOnUiThread { pick.launch(arrayOf("*/*")) }
@@ -320,6 +396,25 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface fun quit() = runOnUiThread { moveTaskToBack(true) }
+
+    // what the audio page plays (title, artist, album, path, playing, duration, position, rate, lone), or "" once nothing
+    // does: the system's media card and the service that keeps the song playing in the background follow it
+    @JavascriptInterface fun media(json: String) {
+      val info = if (json.isEmpty()) null else try { JSONObject(json) } catch (e: Exception) { null }
+      PlaybackService.update(this@MainActivity, info)
+    }
+
+    // the phone's media volume, from 0 to 1: a slide on a film's right half turns it, as the players do. It is set without
+    // the system's volume panel, for the page shows its own
+    private val audio by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    @JavascriptInterface fun mediaVolume(): Double {
+      val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+      return if (max > 0) audio.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max else 1.0
+    }
+    @JavascriptInterface fun setMediaVolume(v: Double) {
+      val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+      try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(v.coerceIn(0.0, 1.0) * max).toInt(), 0) } catch (e: Exception) { }
+    }
 
     // full screen in a film turns the phone on its side, as the players do; "auto" gives it back to the sensor
     @JavascriptInterface fun setOrientation(o: String) = runOnUiThread {

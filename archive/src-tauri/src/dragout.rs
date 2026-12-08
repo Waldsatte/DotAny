@@ -2,7 +2,8 @@
 //! temporary folder of its own (with the archive's "came from the internet" mark, as any extraction), and those files
 //! are then handed to the system's own drag and drop: on Windows the shell's data object for them, the one Explorer
 //! makes when its own files are dragged, so every program that takes dropped files takes them, and the shell draws the
-//! picture under the pointer. The drop target copies them from there.
+//! picture under the pointer; on the Mac a dragging session of their file URLs, as Finder starts for its own files, with
+//! each file's icon under the pointer. The drop target copies them from there.
 //!
 //! The temporary folders are not removed when the drag ends: a drop target may still be copying out of one on a thread
 //! of its own after the drag has returned. Each is removed once it is an hour old, when the next drag starts or the
@@ -96,4 +97,124 @@ pub fn drag(hwnd: *mut core::ffi::c_void, paths: &[PathBuf]) -> Result<bool, Str
         SHDoDragDrop(Some(HWND(hwnd)), &data, None::<&IDropSource>, DROPEFFECT_COPY).map_err(|e| e.to_string())?
     };
     Ok(effect != DROPEFFECT_NONE)
+}
+
+#[cfg(target_os = "macos")]
+pub use mac::drag;
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::cell::{Cell, RefCell};
+    use std::path::PathBuf;
+
+    use objc2::rc::Retained;
+    use objc2::runtime::ProtocolObject;
+    use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+    use objc2_app_kit::{
+        NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent,
+        NSEventModifierFlags, NSEventType, NSPasteboardWriting, NSWindow, NSWorkspace,
+    };
+    use objc2_foundation::{
+        NSArray, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo, NSRect, NSSize, NSString, NSURL,
+    };
+
+    /// Starts the system's drag and drop with `paths` from the window `ns_window` (its NSWindow), at the pointer, which
+    /// the person is still holding down. Must run on the main thread. The drag goes on in the window's event loop after
+    /// this returns; `done` is told whether something took the files once the session ends. When the button was let go
+    /// while the files were being extracted, there is nothing to drag: `done` hears no at once.
+    pub fn drag(
+        ns_window: *mut core::ffi::c_void,
+        paths: &[PathBuf],
+        done: Box<dyn FnOnce(bool)>,
+    ) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+        // SAFETY: Tauri hands out the window's own NSWindow, alive while the window is
+        let window = unsafe { (ns_window as *const NSWindow).as_ref() }.ok_or("no window")?;
+        let view = window.contentView().ok_or("no view")?;
+        if paths.is_empty() || NSEvent::pressedMouseButtons() & 1 == 0 {
+            done(false);
+            return Ok(());
+        }
+        let at_window = window.mouseLocationOutsideOfEventStream();
+        let at = view.convertPoint_fromView(at_window, None);
+        let side = 48.0;
+        let items: Vec<Retained<NSDraggingItem>> = paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let path = NSString::from_str(&p.to_string_lossy());
+                let url = NSURL::fileURLWithPath(&path);
+                let item = NSDraggingItem::initWithPasteboardWriter(
+                    NSDraggingItem::alloc(),
+                    ProtocolObject::<dyn NSPasteboardWriting>::from_ref(&*url),
+                );
+                // each file's own icon, a few points apart, centred on the pointer
+                let icon = NSWorkspace::sharedWorkspace().iconForFile(&path);
+                let shift = 6.0 * i.min(4) as f64;
+                let origin = NSPoint::new(at.x - side / 2.0 + shift, at.y - side / 2.0 - shift);
+                unsafe { item.setDraggingFrame_contents(NSRect::new(origin, NSSize::new(side, side)), Some(&icon)) };
+                item
+            })
+            .collect();
+        // the session starts from a drag of the button that is down now, where the pointer is
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::LeftMouseDragged,
+            at_window,
+            NSEventModifierFlags::empty(),
+            NSProcessInfo::processInfo().systemUptime(),
+            window.windowNumber(),
+            None,
+            0,
+            1,
+            1.0,
+        )
+        .ok_or("no event")?;
+        let source = Source::new(mtm, done);
+        let list = NSArray::from_retained_slice(&items);
+        view.beginDraggingSessionWithItems_event_source(&list, &event, ProtocolObject::from_ref(&*source));
+        // the session may not keep its source: the last one stays here until the next drag
+        SOURCE.with(|s| *s.borrow_mut() = Some(source));
+        Ok(())
+    }
+
+    thread_local! {
+        static SOURCE: RefCell<Option<Retained<Source>>> = const { RefCell::new(None) };
+    }
+
+    /// Who is told how the session ended.
+    struct Told(Cell<Option<Box<dyn FnOnce(bool)>>>);
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements, and Source has no Drop of its own.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "DotAnyArchiveDragSource"]
+        #[ivars = Told]
+        struct Source;
+
+        unsafe impl NSObjectProtocol for Source {}
+
+        /// What answers the session: the files are only ever copied out (they are copies made for this drag), and its
+        /// end says whether anything took them.
+        unsafe impl NSDraggingSource for Source {
+            #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+            fn mask(&self, _session: &NSDraggingSession, _context: NSDraggingContext) -> NSDragOperation {
+                NSDragOperation::Copy
+            }
+
+            #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+            fn ended(&self, _session: &NSDraggingSession, _at: NSPoint, operation: NSDragOperation) {
+                if let Some(done) = self.ivars().0.take() {
+                    done(operation != NSDragOperation::None);
+                }
+            }
+        }
+    );
+
+    impl Source {
+        fn new(mtm: MainThreadMarker, done: Box<dyn FnOnce(bool)>) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(Told(Cell::new(Some(done))));
+            unsafe { msg_send![super(this), init] }
+        }
+    }
 }

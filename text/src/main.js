@@ -7,7 +7,7 @@ import { T } from './i18n.js';
 import { icon, LUCIDE } from './icons.js';
 import { on, windowLabel } from './backend.js';
 import { shell, appEl, chrome, findBtn, scroller, closePop, saveAsBtn } from './shell.js';
-import { motion, onBars, resetBar, schedulePages, syncCount, view } from './doc-editor.js';
+import { motion, onBars, relabelBlocks, resetBar, schedulePages, syncCount, view } from './doc-editor.js';
 import { createDocFind } from './doc-find.js';
 import { createComments, AUTHOR_KEY, accountName } from './doc-comments.js';
 import { inkfall as fieldInk } from '@dotany/web/inkfall-input.js';
@@ -63,6 +63,7 @@ shell.onLang(() => {
     shell.translate(m.tbl);
   });
   view.dom.setAttribute('aria-label', T('正文编辑区'));
+  relabelBlocks();
   syncCount();
   resetBar();
   renameUntitled();

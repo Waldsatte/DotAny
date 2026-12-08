@@ -25,6 +25,15 @@
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用来把图片和视频存进相册。</string>
+	<!-- the camera a page's photo picker offers (a picture taken to put into a document); without this key iOS ends the app -->
+	<key>NSCameraUsageDescription</key>
+	<string>用来拍照并插入文档。</string>
+	<!-- a song plays on with the app in the background or the screen locked; its lock screen card comes from the page's
+	     navigator.mediaSession, which WebKit hands to the system -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
 	<!-- only the encryption the system itself does (HTTPS): no export papers to file for TestFlight -->

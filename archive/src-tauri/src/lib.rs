@@ -1,5 +1,5 @@
 pub mod app;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod dragout;
 mod extract;
 mod pack;

@@ -1,4 +1,6 @@
-# DotAny Archive
+# DotAny Archive — Streaming Archive Manager (ZIP, 7z, TAR, RAR, DEB, RPM)
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Archive opens an archive, lets you look inside it, change what it holds, extract it and save the result, and
 leaves the file alone until you save. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript,
@@ -24,7 +26,7 @@ TAR.GZ.
 
 Browse it as folders and a list, with a path along the top; search across every folder; preview a text file or a
 picture (Space); see what it holds, its size and what it saves; check every entry's checksum; extract everything or
-only what is picked, or drag entries out onto the desktop or into a folder to extract them there (Windows); add files
+only what is picked, or drag entries out onto the desktop or into a folder to extract them there; add files
 and folders by choosing them or dropping them on the window; make folders, rename, delete, drag entries into a folder
 or, in the archive's own order (a column heading's third click), into another place in it, undo and redo; start a new,
 empty archive; save with a compression level (fast, balanced, smallest) and an optional password; open an entry in
@@ -87,9 +89,10 @@ entries that were moved out of it are read out first into a temporary folder. A 
 `dotany_base::atomic::atomic_produce` into a temporary file beside the target.
 
 **Dragging out** (`dragout.rs`). What is dragged is extracted first into a folder of its own under the system's
-temporary folder, with the archive's internet mark, and those files are handed to the shell's own drag and drop, as
-Explorer's are; whatever takes the drop copies them from there. The folders are removed once they are an hour old,
-when the next drag starts or the program next starts, since a drop target may still be copying after the drag ends.
+temporary folder, with the archive's internet mark, and those files are handed to the system's own drag and drop, as
+Explorer's and Finder's are; whatever takes the drop copies them from there. The folders are removed once they are an
+hour old, when the next drag starts or the program next starts, since a drop target may still be copying after the drag
+ends.
 
 **Compressed files** (`codec.rs`). gzip, bzip2, xz and zstd are known by their first bytes, not their names, and read
 as a stream by pure-Rust decoders (flate2, bzip2, lzma-rust2, ruzstd). What is inside decides the rest: a TAR, a cpio,
@@ -143,4 +146,4 @@ libarchive cannot decrypt RAR, so encrypted RAR entries say so.
   composed (NFC), since the
   Mac's disks and libarchive's RAR reader hand them over decomposed; the Finder's `.DS_Store`, `._` files and a zip's
   `__MACOSX/` are never listed, extracted or packed. Unix permissions are kept on extraction, so a program stays
-  runnable and a ZIP's or 7z's symbolic links are links again.
+  runnable and a ZIP's, 7z's, TAR's or RAR's symbolic links are links again.

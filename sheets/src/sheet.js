@@ -147,6 +147,72 @@ export const lineEndOf = (text) => {
 const needsQuote = (s, d) => s.includes(d) || s.includes('"') || s.includes('\n') || s.includes('\r');
 export const quoteField = (s, d) => (needsQuote(s, d) ? '"' + s.replace(/"/g, '""') + '"' : s);
 /**
+ * The clipboard's tab-separated text as rows, the way spreadsheets put it there: a field that starts with a quote and
+ * whose closing quote ends it (a tab, a line break or the end follows) is quoted, so it can hold tabs and line breaks,
+ * and "" in it is one quote. Any other quote is just a character, so text copied from elsewhere ("Hi," she said.)
+ * comes in as it reads. One line break at the very end ends the last row and doesn't add an empty one.
+ */
+export function parseClipboard(text) {
+  const rows = [];
+  let row = [],
+    i = 0;
+  const n = text.length;
+  const lineEnd = (k) => text[k] === '\n' || text[k] === '\r';
+  // a quoted field starting at i: its text and where it ends, or null when the quotes don't close it
+  const quoted = () => {
+    let s = '',
+      k = i + 1;
+    while (k < n) {
+      if (text[k] === '"') {
+        if (text[k + 1] === '"') {
+          s += '"';
+          k += 2;
+          continue;
+        }
+        return k + 1 === n || text[k + 1] === '\t' || lineEnd(k + 1) ? { s, end: k + 1 } : null;
+      }
+      s += text[k++];
+    }
+    return null;
+  };
+  while (i < n) {
+    let field = null;
+    if (text[i] === '"') {
+      const q = quoted();
+      if (q) {
+        field = q.s;
+        i = q.end;
+      }
+    }
+    if (field === null) {
+      let k = i;
+      while (k < n && text[k] !== '\t' && !lineEnd(k)) k++;
+      field = text.slice(i, k);
+      i = k;
+    }
+    row.push(field);
+    if (text[i] === '\t') {
+      i++;
+      // a tab at the very end leaves one more, empty field
+      if (i < n) continue;
+      row.push('');
+    }
+    rows.push(row);
+    row = [];
+    if (text[i] === '\r' && text[i + 1] === '\n') i += 2;
+    else if (i < n) i++;
+  }
+  return rows;
+}
+/** Rows as the clipboard's tab-separated text, read back by parseClipboard and by other spreadsheets: a field with a
+ *  tab or a line break in it, or one that starts with a quote, is quoted. */
+export const clipboardText = (rows) =>
+  rows
+    .map((row) =>
+      row.map((v) => (/[\t\r\n]/.test(v) || v.startsWith('"') ? '"' + v.replace(/"/g, '""') + '"' : v)).join('\t')
+    )
+    .join('\r\n');
+/**
  * Rows back to text. `raw` is what parseDelimited gave for the rows that came from the file (undefined for new ones):
  * a row that still holds what it held is its old line again; in a changed row only the changed fields are written anew.
  */

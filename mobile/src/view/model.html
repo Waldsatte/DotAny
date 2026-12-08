@@ -5,12 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>DotAny 手机版 · 3D</title>
 <script src="../lib/app.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../fonts/fonts.css">
 <style>
-/* the family's Chinese face, the same file the desktop tools carry (shared/fonts), served from the app */
-@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 /* ===== the family's variables, exactly as the desktop tools have them ===== */
 :root {
   --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
@@ -186,6 +182,8 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 
 
 .toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 8px); padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+/* a long message wraps inside the screen instead of running off both sides */
+.toast { width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; white-space: normal; text-align: center; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* the page is the phone: the system keeps it inside its own bars, so there is no drawn status bar or home bar to clear */
@@ -210,214 +208,8 @@ body.live .phone { --safe-t: 0px; --safe-b: 8px; zoom: 1; width: 100%; max-width
 </head>
 <body class="live">
 <section class="frames" id="frames"></section>
-<script>
-// 落墨 Inkfall: the family's typing feel (its core and its input fields), kept apart from the page's own names
-window.Inkfall = (() => {
-// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
-
-const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
-const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
-const REST = 520;    // ms: still this long before the caret starts to blink
-const FRESH = 240;   // ms: how long a typed letter takes to settle
-const EASE = 'cubic-bezier(.2, .7, .2, 1)';
-
-// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
-function glideStep(cur, target, dt) {
-  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
-  let moving = false;
-  for (const key of Object.keys(target)) {
-    const v = cur[key] + (target[key] - cur[key]) * k;
-    if (Math.abs(target[key] - v) > 0.3) moving = true;
-    next[key] = v;
-  }
-  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
-}
-
-// a jump to another line or far along one lands at once: the glide is for writing and stepping
-const farJump = (cur, target, lineH) =>
-  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
-
-// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
-function changeOf(before, after) {
-  let s = 0;
-  const n = Math.min(before.length, after.length);
-  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
-  let e = 0;
-  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
-  return { from: s, oldTo: before.length - e, newTo: after.length - e };
-}
-
-// what typing added, or null
-function insertedRange(before, after) {
-  if (after.length <= before.length) return null;
-  const c = changeOf(before, after);
-  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
-}
-
-// a settling range carried across a later edit; null once the edit eats into it
-function mapRange(r, c) {
-  const d = (c.newTo - c.from) - (c.oldTo - c.from);
-  if (r.to <= c.from) return r;
-  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
-  return null;
-}
-
-// 落墨 Inkfall for native <input> fields — framework-free.
-// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
-// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
-// again, so a value changed from code while unfocused is never shown stale.
-//
-// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
-//    or:   inkfall(inputElement);                                                       // one field
-// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
-// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
-
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
-// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
-// root (Books' top bar) would otherwise go round forever
-const recolors = new Set();
-let shade = '';
-const recolorAll = () => {
-  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
-  if (s === shade) return;
-  shade = s; recolors.forEach((f) => f());
-};
-new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
-const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
-
-function inkfall(input) {
-  if (input._inkfall) return input._inkfall;
-  const wrap = input.parentElement;
-  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
-  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
-  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
-  ink.appendChild(tx); wrap.append(ink, caret);
-
-  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
-
-  function place() {
-    const cs = getComputedStyle(input);
-    for (const k of COPY) ink.style[k] = cs[k];
-    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
-    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
-    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
-  }
-  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
-  function draw() {
-    const now = performance.now();
-    fresh = fresh.filter(f => now - f.t < FRESH);
-    tx.textContent = '';
-    let at = 0;
-    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
-      if (f.from < at) continue;
-      if (f.from > at) tx.append(value.slice(at, f.from));
-      const s = document.createElement('span');
-      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
-      tx.appendChild(s); at = f.to;
-    }
-    if (at < value.length) tx.append(value.slice(at));
-    clearTimeout(settle);
-    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
-  }
-  function target() {
-    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
-    let off = input.selectionStart ?? value.length, x = 0, node;
-    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
-    while ((node = walker.nextNode())) {
-      if (off <= node.length) {
-        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
-        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
-        break;
-      }
-      off -= node.length;
-    }
-    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
-    const h = Math.min(box.h, box.fs * 1.25);
-    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
-  }
-  function frame(now) {
-    raf = 0;
-    if (!wrap.classList.contains('is-inkfall')) return;
-    const dt = Math.min(64, now - last); last = now;
-    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
-    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
-    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
-    const t = target();
-    caret.classList.toggle('on', !!t);
-    if (t) {
-      const was = cur;
-      let moving = false;
-      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
-      else ({ pos: cur, moving } = glideStep(cur, t, dt));
-      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
-      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
-      caret.style.height = cur.h + 'px';
-      caret.classList.toggle('is-blink', now - movedAt > REST);
-    } else cur = null;
-    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
-  }
-  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
-
-  input.addEventListener('input', (e) => {
-    const c = changeOf(value, input.value);
-    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
-    // typed letters settle in; pastes, deletions and text still being composed do not
-    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
-      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
-    }
-    value = input.value; draw(); kick();
-  });
-  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
-  input.addEventListener('compositionend', () => {
-    const from = compFrom; compFrom = -1;
-    setTimeout(() => {
-      value = input.value;
-      const to = input.selectionStart;
-      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
-      draw(); kick();
-    }, 0);
-  });
-  input.addEventListener('keydown', kick);
-  input.addEventListener('pointerdown', kick);
-  input.addEventListener('focus', on);
-  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
-  function on() {
-    if (input.readOnly || input.disabled) return;
-    value = input.value; fresh = []; sig = ''; cur = null;
-    color();
-    place(); draw();
-    wrap.classList.add('is-inkfall');
-    kick();
-  }
-  // the field's own color, read while it is still showing it, where any transition will land
-  function color() {
-    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
-    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
-    ink.style.color = getComputedStyle(input).color;
-    input.style.transition = tr;
-    if (was) wrap.classList.add('is-inkfall');
-  }
-  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
-  input._inkfall = on;
-  if (document.activeElement === input) on();
-  return on;
-}
-
-// attach lazily to every matching text field the first time it is focused, including ones added later
-function inkfallAuto(selector = 'input') {
-  document.addEventListener('focusin', (e) => {
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
-  });
-}
-
-return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
-})();
-</script>
+<script src="../lib/inkfall.js"></script>
+<script src="../lib/kit.js"></script>
 <script type="module">
 // LIMIT: 在 AR 中查看 needs the system's AR viewer (Scene Viewer), which a page cannot open: the button is not shown.
 // LIMIT: an OBJ is shown in the family's clay: its MTL and pictures beside it are not read.
@@ -439,44 +231,16 @@ import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
-// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything; on the phone the motor taps with it
-const playTik = (() => {
-  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
-  let ctx = null, lastAt = -1;
-  return () => {
-    DotAny.haptic();
-    try {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
-      lastAt = ctx.currentTime;
-      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
-      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
-      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
-    } catch { /* no sound is always acceptable */ }
-  };
-})();
-const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
-const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
-// Lucide (ISC): chevron-left, chevron-down, Text's save as, share-2, ruler, play, pause, image-down, circle-check, triangle-alert
+const { tikTap, icon, p, el, btn, esc, clamp, reduce, sizeText, clock, ICON: KIT_ICON } = DotAnyKit;
+const playTik = tikTap;
+// Lucide (ISC): chevron-left, chevron-down, Text's save as, share, share-2, ruler, play, pause, image-down, circle-check, triangle-alert
 const ICON = {
-  back: icon(p('m15 18-6-6 6-6')),
-  chevron: icon(p('m6 9 6 6 6-6')),
-  saveAs: icon(p('M4.226 20.925A2 2 0 0 0 6 22h12a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v3.127', 'M14 2v5a1 1 0 0 0 1 1h5', 'm5 11-3 3', 'm5 17-3-3h10')),
-  // the share icon follows the platform: on Android it is Lucide share-2 (three dots)
-  share: icon('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>' + p('m8.59 13.51 6.83 3.98', 'm15.41 6.51-6.82 3.98')),
+  ...KIT_ICON,
   ruler: icon(p('M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z', 'm14.5 12.5 2-2', 'm11.5 9.5 2-2', 'm8.5 6.5 2-2', 'm17.5 15.5 2-2')),
-  play: icon(p('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z')),
-  pause: icon('<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>'),
   snap: icon(p('M10.3 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10l-3.1-3.1a2 2 0 0 0-2.814.014L6 21', 'm14 19 3 3v-5.5', 'm17 22 3-3') + '<circle cx="9" cy="9" r="2"/>'),
   ok: icon('<circle cx="12" cy="12" r="10"/>' + p('m16 9-5.5 5.5L8 12')),
   warn: icon(p('m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3', 'M12 9v4', 'M12 17h.01')),
 };
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const root = document.documentElement;
 const EASE = 'cubic-bezier(.2, .7, .2, 1)';
 const { inkfall } = window.Inkfall;
@@ -487,13 +251,8 @@ const NEW = {
   open: (n) => `非封闭 · ${n} 条破边`, openNote: '切片前通常需先修复模型，且无法计算几何体积。',
   size: '边界尺寸', volume: '几何体积', unsupported: '暂不支持该文件格式。',
 };
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
-const money = (b) => (b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 // 12 400: groups of three, split by a space that never breaks, from five figures up
 const grouped = (n) => (n >= 10000 ? String(n).replace(/\B(?=(\d{3})+$)/g, String.fromCharCode(160)) : String(n));
-const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const base = (n) => n.replace(/\.[^.]+$/, '');
 // what a model can be saved as: the converter's own list and notes, word for word. A file's own format is not listed
 const SAVE = [
@@ -505,7 +264,6 @@ const SAVE = [
 const num = (mm) => String(+mm.toFixed(Math.abs(mm) < 10 ? 2 : 1));
 const len = (mm) => num(mm) + ' mm';
 const vol = (mm3) => { const k = mm3 / 1000; return (+k.toFixed(k < 10 ? 2 : 1)).toLocaleString('en-US') + ' cm³'; };
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 const LONGTAP = 300; // ms: a press longer than this is not a tap
 const LONG = 450;    // ms: a press held this long without moving is a long press, a little before the system's own
@@ -841,7 +599,7 @@ function makePhone() {
   function fillFile() {
     const m = name.match(/^(.*?)(\.[^.]+)?$/);
     fsIn.value = m[1]; fs.querySelector('.fs-name .ext').textContent = m[2] || ''; fitName();
-    const parts = [money(bytes), folder()];
+    const parts = [sizeText(bytes), folder()];
     if (file) parts.unshift(`${num(file.dim.x)} × ${num(file.dim.z)} × ${num(file.dim.y)} mm`);
     fs.querySelector('.fs-state').textContent = parts.join(' · ');
   }
@@ -876,6 +634,7 @@ function makePhone() {
     const f = dFmts[dFmt], out = (dlgIn.value.trim() || base(name)) + f.ext, path = DotAny.sibling(out);
     const data = await exportAs(f.label);
     if (typeof data === 'string') await DotAny.writeText(data, path); else await DotAny.writeBytes(data, path);
+    await DotAny.made(path);
     return { path, out };
   }
   dSend.addEventListener('click', () => shrink(async () => { try { const { path } = await writeCopy(); DotAny.share(path); } catch (e) { console.warn(e); } }));
@@ -986,7 +745,8 @@ function makePhone() {
   // ---- the hand on the model: one finger turns it, two pinch and move it, two quick taps put it back, one tap clears the screen,
   // a long press offers to save the picture ----
   const pts = new Map();
-  let downAt = 0, downX = 0, downY = 0, moved = false, last = null, tapT = 0, lastTap = 0, vel = { dt: 0, dp: 0 }, pressT = 0, pressed = false;
+  // multi: a second finger came down in this gesture; until every finger is up, the one left neither turns nor spins it
+  let downAt = 0, downX = 0, downY = 0, moved = false, last = null, tapT = 0, lastTap = 0, vel = { dt: 0, dp: 0 }, pressT = 0, pressed = false, multi = false;
   const local = (e) => { const r = stageEl.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const pair = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
   stageEl.addEventListener('pointerdown', (e) => {
@@ -996,15 +756,16 @@ function makePhone() {
     stage.spin = null; stage.tw = null;
     clearTimeout(pressT);
     if (pts.size === 1) {
-      downAt = performance.now(); downX = q.x; downY = q.y; moved = false; pressed = false; last = q; vel = { dt: 0, dp: 0 };
+      downAt = performance.now(); downX = q.x; downY = q.y; moved = false; pressed = false; multi = false; last = q; vel = { dt: 0, dp: 0 };
       if (e.button === 0) pressT = setTimeout(() => { if (!moved && pts.size === 1) { pressed = true; showBar(downX, downY); } }, LONG);
-    } else { moved = true; last = pair(); }
+    } else { moved = true; multi = true; vel = { dt: 0, dp: 0 }; last = pair(); }
   });
   stageEl.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId)) return;
     const q = local(e); q.btn = pts.get(e.pointerId).btn; pts.set(e.pointerId, q);
     if (pressed) return;
     if (pts.size === 1) {
+      if (multi) return;
       if (!moved && Math.hypot(q.x - downX, q.y - downY) < MOVE) return;
       moved = true; clearTimeout(pressT);
       const dx = q.x - last.x, dy = q.y - last.y; last = q;
@@ -1023,6 +784,7 @@ function makePhone() {
     if (pts.size === 1) { last = [...pts.values()][0]; return; }
     if (pts.size) return;
     clearTimeout(pressT);
+    if (multi) { multi = false; return; }
     if (pressed) return;
     const quick = performance.now() - downAt < LONGTAP;
     if (!moved && quick) tap();
@@ -1097,8 +859,9 @@ function makePhone() {
   phone.retheme = () => { if (stage) stage.syncTheme(); };
 
   phone.start = async () => {
-    setTimeout(() => phone.classList.remove('still'), 60);
-    if (!DotAny.file) { toast(NEW.unsupported, true); return; }
+    // the page counts as ready once the model is drawn, or once it is known it can't be
+    const shown = () => phone.classList.remove('still');
+    if (!DotAny.file) { toast(NEW.unsupported, true); shown(); return; }
     try {
       const buf = await DotAny.readBytes();
       bytes = buf.byteLength;
@@ -1108,6 +871,18 @@ function makePhone() {
       if (!(e instanceof Unsupported)) console.warn(e);
       file = null; bDims.hidden = true; rSave.hidden = true;
       toast(NEW.unsupported, true);
+    }
+    shown();
+    // opened out of sight to be converted: STL, OBJ or GLB, as save as writes them, into a passing file
+    if (DotAny.converting) {
+      DotAny.convertible(file ? {
+        async make(key, out) {
+          const label = key.toUpperCase();
+          const made = await exportAs(label);
+          await DotAny.writePassing(typeof made === 'string' ? new TextEncoder().encode(made) : made, out);
+          return { details: label };
+        },
+      } : null);
     }
   };
   return phone;

@@ -1,0 +1,7 @@
+/* The family's faces, carried inside the app: the pages never wait on a font from the network. A weight a face does
+   not have falls to the nearest one it has (HarmonyOS Sans SC: Regular for 400–500, Bold for 600 and up). */
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "HarmonyOS Sans SC"; src: url("HarmonyOS_SansSC_Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Stack Sans Text"; src: url("StackSansText-wght.ttf") format("truetype"); font-weight: 200 700; font-display: swap; }
+@font-face { font-family: "Stack Sans Headline"; src: url("StackSansHeadline-wght.ttf") format("truetype"); font-weight: 200 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("JetBrainsMono-wght.ttf") format("truetype"); font-weight: 100 800; font-display: swap; }

@@ -102,6 +102,8 @@ const shell = createShell({
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r, fmt) => afterSave(r, fmt),
   keys: (e) => keyDown(e),
+  beforeGuard: () => settleTyping(),
+  beforeSaveAs: () => settleTyping(),
   // in the page view, dropped PDFs and pictures are added; anything else opens as a file
   drop: (paths) => {
     const add = pagesMode && rights.assemble ? paths.filter((x) => /\.(pdf|jpe?g|png)$/i.test(x)) : [];
@@ -2214,6 +2216,16 @@ function syncHist() {
   redoBtn.disabled = hAt >= history.length - 1;
 }
 const dirty = () => opened && history[hAt] !== savedSnap;
+/** What's still being typed goes into the file before closing asks about unsaved work and before Save As: a form
+ *  field's text is taken on its change event, which leaving the field fires at once; a note or a text box being
+ *  written is finished outright, since a note's own blur handler waits a tick. (The top bar's and the window's buttons
+ *  don't take the focus, so the field is still focused when they're clicked.) */
+function settleTyping() {
+  const a = document.activeElement;
+  if (a && a !== document.body && typeof a.blur === 'function') a.blur();
+  if (editing) finishEdit();
+  finishBlock();
+}
 
 // ---------- the pages view: the same sheets of paper draw back into a grid ----------
 const settleFlip = () =>
@@ -3290,19 +3302,39 @@ async function runFind() {
       const w = document.createTreeWalker(pg.tl, NodeFilter.SHOW_TEXT);
       let text = '';
       const map = [];
+      // an edited paragraph's words stand where its old words were (they're gone from the text layer), so a match
+      // is found in them in the order the page reads; one whose old words aren't found there comes last
+      const edits = pg.marks.filter((m) => m.t === 'edit' && m.text),
+        put = new Set();
+      const putEdit = (m) => {
+        put.add(m);
+        for (let i = 0; i < m.text.length; i++) map.push([m, i]);
+        text += m.text;
+      };
       for (let n = w.nextNode(); n; n = w.nextNode()) {
-        if (n.parentElement.classList.contains('gone')) continue;
+        if (n.parentElement.classList.contains('gone')) {
+          const m = put.size < edits.length ? editAt(pg, n.parentElement, edits) : null;
+          if (m && !put.has(m)) putEdit(m);
+          continue;
+        }
         for (let i = 0; i < n.nodeValue.length; i++) map.push([n, i]);
         text += n.nodeValue;
       }
+      edits.forEach((m) => put.has(m) || putEdit(m));
       const hay = text.toLowerCase();
       for (let at = hay.indexOf(q); at >= 0; at = hay.indexOf(q, at + q.length)) {
-        const r = document.createRange(),
-          a = map[at],
+        const a = map[at],
           b = map[at + q.length - 1];
-        r.setStart(a[0], a[1]);
-        r.setEnd(b[0], b[1] + 1);
-        findHits.push({ pg, rects: textRects(r, pg) });
+        let rects;
+        if (a[0] instanceof Node && b[0] instanceof Node) {
+          const r = document.createRange();
+          r.setStart(a[0], a[1]);
+          r.setEnd(b[0], b[1] + 1);
+          rects = textRects(r, pg);
+        } else if (a[0] === b[0]) rects = editRects(a[0], a[1], b[1] + 1);
+        // a match running from an edited paragraph into the page's own words isn't one
+        else continue;
+        findHits.push({ pg, rects });
         was.add(pg);
       }
       // what's found is kept as places on the page; the words of a page far from the view needn't stay built
@@ -3468,6 +3500,32 @@ const blobOf = (c, type, q) => new Promise((ok) => c.toBlob(ok, type, q));
 // A replaced paragraph's lines, as the window lays them out: where each line starts and where its baseline sits, so the
 // file has the same lines in the same places
 const meter = el('div', 'm-edit m-measure');
+// the edited paragraph whose old words a struck-out text-layer word sat in
+function editAt(pg, span, edits) {
+  const r = span.getBoundingClientRect(),
+    c = toPage(pg, r.left + r.width / 2, r.top + r.height / 2);
+  return edits.find((x) => c.x >= x.ox && c.x <= x.ox + x.ow && c.y >= x.oy && c.y <= x.oy + x.oh) || null;
+}
+// where characters from..to of a replaced paragraph sit on the page, laid out as it's drawn
+function editRects(m, from, to) {
+  Object.assign(meter.style, { width: m.w + 2 + 'px', ...editStyle(m) });
+  meter.textContent = m.text;
+  document.body.appendChild(meter);
+  const node = meter.firstChild,
+    box = meter.getBoundingClientRect(),
+    out = [];
+  if (node) {
+    const r = document.createRange();
+    r.setStart(node, from);
+    r.setEnd(node, to);
+    for (const c of r.getClientRects()) {
+      if (c.width < 0.5) continue;
+      out.push([m.x + c.left - box.left, m.y + c.top - box.top, c.width, c.height]);
+    }
+  }
+  meter.remove();
+  return out;
+}
 function blockLines(m) {
   Object.assign(meter.style, { width: m.w + 2 + 'px', ...editStyle(m) });
   meter.textContent = m.text;

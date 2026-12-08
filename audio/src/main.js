@@ -217,6 +217,8 @@ const selbar = el('div', 'selbar'),
   tip = el('div', 'tip');
 selbar.id = 'selbar';
 shell.place(pill, selbar, tip);
+// with the side panel open the dock moves left, into the room beside it; its width says how far it can go
+new ResizeObserver(() => pill.style.setProperty('--pill-w', pill.offsetWidth + 'px')).observe(pill);
 
 // ---------- the wave: bars that grow into whatever the sound now is ----------
 const g = canvas.getContext('2d');

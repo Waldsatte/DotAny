@@ -2,7 +2,7 @@
 name = "dotany-video"
 version = "1.0.3"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.82"
 publish = false
 
 [lib]
@@ -25,6 +25,8 @@ serde_json = "1"
 dotany-base = { path = "../../shared/rust" }
 # the subtitle and cover dialogs
 rfd = { version = "0.15", default-features = false, features = ["common-controls-v6"] }
+# undoes the zlib packing an MKV subtitle track may use; nothing to do with sound or pictures
+miniz_oxide = "0.8"
 
 # only the platform module uses these. `windows` is for Media Foundation's media engine, which plays AVI and WMV with Windows' own
 # decoders; its functions are looked up at run time, so nothing links to Media Foundation. `webview2-com` (already under wry) shares

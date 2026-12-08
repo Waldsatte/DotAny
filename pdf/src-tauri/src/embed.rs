@@ -358,12 +358,25 @@ pub fn available(family: &str) -> Option<bool> {
 }
 
 /// A font file of the computer's own: Windows' Fonts folder, then the one fonts installed for this user alone go to.
+#[cfg(not(target_os = "macos"))]
 fn system_file(name: &str) -> Option<Vec<u8>> {
     let windir =
         std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("Fonts");
     let user = std::env::var_os("LOCALAPPDATA")
         .map(|d| std::path::PathBuf::from(d).join("Microsoft").join("Windows").join("Fonts"));
     std::iter::once(windir).chain(user).find_map(|dir| std::fs::read(dir.join(name)).ok())
+}
+
+/// A font file of the computer's own: the system's Fonts folders (the Western faces from Office are in Supplemental),
+/// then the ones fonts installed for every user and for this user alone go to.
+#[cfg(target_os = "macos")]
+fn system_file(name: &str) -> Option<Vec<u8>> {
+    let user = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/Fonts"));
+    ["/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .chain(user)
+        .find_map(|dir| std::fs::read(dir.join(name)).ok())
 }
 
 /// Noto Serif SC, which Windows installs with its Chinese language features: only used when it's on this computer.
@@ -377,4 +390,15 @@ fn serif_from_windows() -> Option<Arc<Vec<u8>>> {
         return None;
     }
     Some(Arc::new(data))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    /// every face the Mac's table names comes with macOS and may be embedded, its bold face too
+    #[test]
+    fn the_macs_own_fonts_are_found() {
+        for t in crate::fontnames::TARGETS {
+            assert_eq!(super::available(t.family), Some(t.bold.is_some()), "{}", t.family);
+        }
+    }
 }

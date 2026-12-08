@@ -1,4 +1,6 @@
-# DotAny PDF
+# DotAny PDF — Lightweight Offline PDF Editor (Tauri + Rust + PDF.js)
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny PDF opens a PDF, lets you read it, mark it, change its words, rearrange its pages and save the result, and
 leaves the file alone until you save. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain
@@ -126,4 +128,6 @@ and words, and keeps a small picture of itself for the moment it takes to be dra
   system's momentum, a pinch zooms about the fingers, and smart zoom (a two-finger double tap) fits the page's width and
   goes back to the earlier zoom. WebKit's canvas has no colour filter, so the page's night colours (when paper dimming
   is on) are worked on the pixels after the page is drawn. The shortcuts use the Mac's keys (⌘↑ and ⌘↓ for the first
-  and last page).
+  and last page). The computer's own fonts an edited paragraph is written in are the Mac's: Songti SC for a Song face,
+  Heiti SC or Hiragino Sans GB for a Hei face, and the Western ones such as Arial from its Supplemental folder; macOS
+  installs no Kai or Fang face, so those paragraphs are written in Songti SC.

@@ -1,4 +1,6 @@
-# DotAny Books
+# DotAny Books — Distraction-Free EPUB, Comic & DjVu Reader
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Books opens an e-book or a comic and lets you read it: pages that turn over or a scroll, a contents list, notes
 where you are, find across the whole book, page numbers and bookmarks. A book is only ever read; nothing is unsaved, so

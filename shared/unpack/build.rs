@@ -34,6 +34,10 @@ const LIBARCHIVE: &[&str] = &[
 ];
 
 fn main() {
+    // built without the `libarchive` feature: nothing of libarchive is compiled or linked (src/libarchive_none.rs)
+    if std::env::var_os("CARGO_FEATURE_LIBARCHIVE").is_none() {
+        return;
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_macos();
         return;

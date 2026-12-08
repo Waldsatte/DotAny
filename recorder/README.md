@@ -1,4 +1,6 @@
-# DotAny Recorder
+# DotAny Recorder — Crash-Safe Local Audio Recorder (WAV, FLAC, MP3)
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Recorder records from the microphone, pauses, marks moments, and keeps what it hears on disk as it goes, so a
 crash loses almost nothing. It plays a take back, saves a copy as WAV, FLAC or MP3, and hands a take to DotAny Audio for

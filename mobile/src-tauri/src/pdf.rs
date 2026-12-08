@@ -26,10 +26,14 @@ fn fonts(app: &AppHandle) -> &'static embed::Files {
     })
 }
 
+/// The bytes of the file as this opening of the page first read it. The session alone decides: a file renamed while
+/// open is the same file, and reading it again from its new name would start from bytes that already hold the marks,
+/// so every mark would be written a second time.
 fn opened(session: &str, path: &str) -> Result<Arc<Vec<u8>>, String> {
     let mut held = OPENED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((s, p, bytes)) = held.as_ref() {
-        if s == session && p == path {
+    if let Some((s, p, bytes)) = held.as_mut() {
+        if s == session {
+            *p = path.to_string();
             return Ok(bytes.clone());
         }
     }

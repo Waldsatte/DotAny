@@ -6,39 +6,52 @@
 
 适用于几乎所有文件的开源编辑器。
 
-[官网](https://dotany.app) · [下载](https://github.com/Waldsatte/DotAny/releases) · [问题反馈](https://github.com/Waldsatte/DotAny/issues) · [English](README.md)
+[官网](https://dotany.app/zh-cn/) · [在线试玩](https://dotany.app/zh-cn/#formats) · [下载](https://github.com/Waldsatte/DotAny/releases) · [问题反馈](https://github.com/Waldsatte/DotAny/issues) · [English](README.md)
 
 <br />
 
 <img src=".github/readme/demo.webp" alt="DotAny 演示" width="800" />
 
+<details>
+<summary>界面预览（自动跟随 GitHub 浅色 / 深色主题）</summary>
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/home-dark-zh.png" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/readme/home-light-zh.png" />
+  <img src=".github/readme/home-light-zh.png" alt="DotAny 界面预览" width="800" />
+</picture>
+</details>
+
 </div>
 
-DotAny 将 11 款原生工具与 74 种文件格式整合于同一桌面套件。专注 95% 的核心需求，通过摒弃 5% 的低频冗余，换取每款工具的
-瞬时启动与直观体验。
+DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 11 款独立原生工具整合于同一安装包中，覆盖 74+ 种常见格式（含扩展与专业格式共百余种），内置格式转换，全程离线运行。
 
-- 60 MB 安装包，完整安装约 164 MB
-- 本地离线运行，免登录、无追踪，仅在检查更新时联网
-- 支持 macOS（已通过苹果签名与公证）及 Windows
-- 内置 9 种界面语言
+- **界面简洁美观**：11 款工具采用统一的现代设计，支持明暗主题，无广告与冗余控件
+- **极其轻量**：60 MB 安装包，完整安装约 166 MB，瞬时启动，Windows 安装时可按需单装所需工具
+- **内置格式转换**：各工具保存时可直接切换格式，中枢亦支持本地离线批量转换，无需在线工具
+- **纯粹本地离线**：免登录、无追踪，仅在检查更新时联网
+- **跨平台与多语言**：支持 macOS（Apple 芯片，已签名并公证）与 Windows，内置 9 种界面语言
 
-## 支持格式（74 种）
+## 工具与支持格式
 
-| 工具 | 格式 |
-| :--- | :--- |
-| Text | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh |
-| Image | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico |
-| Books | epub、fb2、cbz、djvu、mobi |
-| Video | mp4、mkv、mov、avi、wmv |
-| Audio | mp3、flac、wav、aiff、ogg、m4a |
-| PDF | pdf |
-| Archive | zip、7z、tar、gz、rar |
-| Sheets | xlsx、csv、tsv、xls、ods、xlsm |
-| Slides | pptx、ppsx、potx、pptm |
-| 3D | glb、gltf、obj、stl、fbx、3mf |
-| Recorder | 录制为 wav，可导出 wav、flac、mp3 |
+点击工具名可查看各模块的完整功能与技术说明。
 
-部分格式仅支持查看（doc、rtf、odt、rar、xls、xlsm、pptm、m4a、avi、wmv）。各工具另兼容若干旧式与小众格式。
+| 工具 | 核心能力与内置格式转换 | 支持格式（含扩展格式） |
+| :--- | :--- | :--- |
+| [PDF](pdf/README.md) | 原位段落改字（自动嵌入子集字体）、不可逆涂黑脱敏、表单与签名、页面拖拽重排/合并拆页、两档压缩；可导出 Word（`.docx`）、PNG、JPG | pdf（可插入 jpg、png 页面） |
+| [Text](text/README.md) | Word（`.docx`）排版与批注、Markdown、代码与 JSON 大纲、500 MB+ 大日志实时追踪；`.doc`/`.rtf`/`.odt` 可转存 `.docx`/`.md`/`.txt` | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh，及 nfo、diz、ans |
+| [Image](image/README.md) | 广色域 ICC 色彩管理、JPG 零重压缩旋转、动图 GIF/WebP 裁剪、调色画笔与批注；多格式本地互转 | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico，及 tga、qoi、pbm、pgm、ppm、pnm、pam、farbfeld、pcx、iff/ilbm |
+| [Sheets](sheets/README.md) | 80+ 公式引擎、保留原图表与透视表的 XLSX 增量写回、筛选排序与防乱码切编码；可直开并转换 SQLite / DBF / XLS / ODS 为 XLSX / CSV / TSV | xlsx、csv、tsv、xls、ods、xlsm，及 xlsb、fods、dbf、sqlite、sqlite3、db |
+| [Slides](slides/README.md) | 幻灯片编辑、动画转场、多屏演讲者视图与激光笔；可导出原生尺寸 PDF 与最高 4K PNG，`.pptm` 可去宏另存 `.pptx` | pptx、ppsx、potx、pptm，及 ppsm、potm |
+| [Video](video/README.md) | 调用系统原生解码播放、零重编码关键帧无损剪辑、改标题与封面、外挂字幕和片内字幕轨 | mp4、m4v、mkv、mov、webm、avi、wmv，及 srt、vtt、ass、ssa 字幕 |
+| [Audio](audio/README.md) | 32 位浮点非破坏剪辑、BS.1770 响度均衡（-16 LUFS）、混响与淡入淡出、标签封面编辑；支持互转 MP3/FLAC/WAV/AIFF/OGG | mp3、flac、wav、aiff、aifc、ogg、oga、m4a，及 mod、xm、s3m、it、au、snd、voc |
+| [Archive](archive/README.md) | 单趟流式解压与重组、ZIP/7z AES-256 加密、空格直览包内文件、拖出解压、乱码文件名切编码；只读包可转存 ZIP / TAR.GZ | zip、7z、tar、gz、rar，及 tar.bz2、tar.xz、tar.zst、bz2、xz、zst、lzh/lha、cpio、ar、deb、rpm |
+| [Books](books/README.md) | 翻页与长卷阅读、按字频分片的思源宋体排版、固定字数页码、脚注弹窗、全文搜索与书签 | epub、fb2、fbz、cbz、cbt、cb7、djvu、mobi、prc、txt |
+| [3D](model/README.md) | 材质/白模/线框预览、点对点吸附测距、三轴剖切、动画回放、流形闭合与体积计算、最高 8K 透明背景出图；支持互转 GLB/OBJ/STL | glb、gltf、obj、stl、fbx、3mf，及 ply、off、vox、gcode、gco、nc |
+| [Recorder](recorder/README.md) | 每 10 ms 实时落盘防丢录（崩溃自动修复）、录音打点，一键转交 Audio 剪辑；导出 WAV/FLAC/MP3 | 录制为 16-bit WAV，导出 wav、flac、mp3 |
+| [离线转换](shared/convert/README.md) | 通过主程序或系统右键菜单批量本地转换图片、音频、表格/数据库、文档、PDF 转图、3D 模型与压缩包 | 覆盖 7 大类本地离线批量互转 |
+
+部分旧式与专有格式为只读（doc、rtf、odt、rar、xls、xlsm、pptm、m4a、avi、wmv 等），多数可在另存为或转换器中直接转为可编辑的开放格式。
 
 ## 下载
 

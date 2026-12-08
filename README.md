@@ -6,40 +6,52 @@
 
 An open-source editor for almost any file.
 
-[Website](https://dotany.app) · [Download](https://github.com/Waldsatte/DotAny/releases) · [Issues](https://github.com/Waldsatte/DotAny/issues) · [简体中文](README.zh-CN.md)
+[Website](https://dotany.app) · [Try Live in Browser](https://dotany.app/#formats) · [Download](https://github.com/Waldsatte/DotAny/releases) · [Issues](https://github.com/Waldsatte/DotAny/issues) · [简体中文](README.zh-CN.md)
 
 <br />
 
 <img src=".github/readme/demo.webp" alt="DotAny demo" width="800" />
 
+<details>
+<summary>Interface preview (adapts to your GitHub light / dark theme)</summary>
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/home-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/readme/home-light.png" />
+  <img src=".github/readme/home-light.png" alt="DotAny interface preview" width="800" />
+</picture>
+</details>
+
 </div>
 
-DotAny brings 11 native tools and 74 file formats into a single desktop suite. Built for the 95%. By leaving out the
-bloated 5%, every tool launches instantly and stays intuitive.
+DotAny is a free, open-source, ultra-lightweight desktop suite with a clean, beautiful interface. It brings 11 standalone native tools into a single installer covering 74+ everyday formats (100+ extensions including legacy and specialist formats) with built-in offline format conversion.
 
-- 60 MB installer (~164 MB installed)
-- Runs offline, with no accounts or tracking; connects only to check for updates
-- Signed and notarized on macOS; available for Windows
-- Localized in 9 languages
+- **Clean, beautiful interface**: Unified modern light/dark design across all 11 tools—zero ads, zero clutter
+- **Ultra-lightweight**: 60 MB installer (~166 MB full install), instant launch, and optional per-tool install on Windows
+- **Built-in format conversion**: Switch formats directly on Save As in each tool, or batch-convert offline via the launcher and context menu
+- **100% local & private**: No accounts, no tracking, zero cloud uploads; connects only over HTTPS to check for updates
+- **Cross-platform & localized**: Signed and notarized on macOS (Apple silicon) and available for Windows, in 9 languages
 
-## Supported Formats (74)
+## Tools & Supported Formats
 
-| Tool | Formats |
-| :--- | :--- |
-| Text | txt, md, docx, doc, rtf, odt, json, yaml, toml, ini, xml, log, srt, vtt, ass, ssa, html, css, js, ts, py, java, c, cpp, go, rs, sh |
-| Image | jpg, jpeg, png, webp, gif, svg, bmp, tiff, ico |
-| Books | epub, fb2, cbz, djvu, mobi |
-| Video | mp4, mkv, mov, avi, wmv |
-| Audio | mp3, flac, wav, aiff, ogg, m4a |
-| PDF | pdf |
-| Archive | zip, 7z, tar, gz, rar |
-| Sheets | xlsx, csv, tsv, xls, ods, xlsm |
-| Slides | pptx, ppsx, potx, pptm |
-| 3D | glb, gltf, obj, stl, fbx, 3mf |
-| Recorder | Records to wav; exports wav, flac, mp3 |
+Click any tool name for its full feature list and technical notes.
 
-Some formats are view-only (doc, rtf, odt, rar, xls, xlsm, pptm, m4a, avi, wmv). Each tool also reads a range of legacy
-and niche formats.
+| Tool | Highlights & Built-in Conversion | Supported Formats (including extended) |
+| :--- | :--- | :--- |
+| [PDF](pdf/README.md) | In-place paragraph editing (subset font embedding), permanent 200 DPI redaction, forms, signatures, drag reorder/merge/split, 2-level compression; exports Word (`.docx`), PNG, JPG | pdf (insert jpg, png as pages) |
+| [Text](text/README.md) | Rich Word (`.docx`) & comments, Markdown, code/JSON outline, 500 MB+ virtualized log viewer with live tail; converts `doc`/`rtf`/`odt` to `docx`/`md`/`txt` | txt, md, docx, doc, rtf, odt, json, yaml, toml, ini, xml, log, srt, vtt, ass, ssa, html, css, js, ts, py, java, c, cpp, go, rs, sh; plus nfo, diz, ans |
+| [Image](image/README.md) | Wide-gamut ICC color management, lossless JPG rotation, animated GIF/WebP crop & rotate, adjustments, brush & text; converts across image formats | jpg, jpeg, png, webp, gif, svg, bmp, tiff, ico; plus tga, qoi, pbm, pgm, ppm, pnm, pam, farbfeld, pcx, iff/ilbm |
+| [Sheets](sheets/README.md) | 80+ Excel formulas, chart/pivot-preserving XLSX patching, filtering, sorting, CSV encoding switcher; opens & converts SQLite / DBF / XLS / ODS to XLSX / CSV / TSV | xlsx, csv, tsv, xls, ods, xlsm; plus xlsb, fods, dbf, sqlite, sqlite3, db |
+| [Slides](slides/README.md) | Slide editing, animations & transitions, multi-screen presenter view with laser pointer; exports native-size PDF and up to 4K PNG; strips macros from `pptm` to `pptx` | pptx, ppsx, potx, pptm; plus ppsm, potm |
+| [Video](video/README.md) | Native OS playback with zero bundled codecs, container-level lossless keyframe trimming, title/cover editing, external subtitles and the film's own subtitle tracks | mp4, m4v, mkv, mov, webm, avi, wmv; plus srt, vtt, ass, ssa subtitles |
+| [Audio](audio/README.md) | 32-bit float non-destructive trimming, ITU-R BS.1770 loudness normalization (-16 LUFS), stereo reverb, fades, tags & cover; converts to MP3/FLAC/WAV/AIFF/OGG | mp3, flac, wav, aiff, aifc, ogg, oga, m4a; plus mod, xm, s3m, it, au, snd, voc |
+| [Archive](archive/README.md) | Streaming extract/repack, AES-256 ZIP/7z encryption, Spacebar preview, drag-out extraction, encoding fix for garbled names; converts read-only archives to ZIP/TAR.GZ | zip, 7z, tar, gz, rar; plus tar.bz2, tar.xz, tar.zst, bz2, xz, zst, lzh/lha, cpio, ar, deb, rpm |
+| [Books](books/README.md) | Page-turn & scroll reading, frequency-split Noto Serif SC, stable word-count page numbers, footnote popups, full-book search & bookmarks | epub, fb2, fbz, cbz, cbt, cb7, djvu, mobi, prc, txt |
+| [3D](model/README.md) | Material/clay/wireframe modes, corner-snapping measurement, 3-axis section cut, animations, manifold & volume calculation, 8K transparent PNG snapshots; converts to GLB/OBJ/STL | glb, gltf, obj, stl, fbx, 3mf; plus ply, off, vox, gcode, gco, nc |
+| [Recorder](recorder/README.md) | Crash-safe real-time disk streaming (10 ms flush, auto header repair), live markers, handoff to Audio; exports WAV/FLAC/MP3 | Records 16-bit WAV; exports wav, flac, mp3 |
+| [Batch Converter](shared/convert/README.md) | Offline batch conversion via the hub or system right-click menu across 7 format families with live size estimation | Images, audio, tables/databases, documents, PDF→PNG, 3D models, archives |
+
+Some legacy and proprietary formats are view-only (`doc`, `rtf`, `odt`, `rar`, `xls`, `xlsm`, `pptm`, `m4a`, `avi`, `wmv`, etc.); most can be saved or converted directly into editable open formats.
 
 ## Download
 

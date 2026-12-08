@@ -362,7 +362,7 @@ setImageResolver((src) =>
   src.startsWith('data:')
     ? src
     : src.startsWith('docx:')
-      ? be.fileSrc(be.windowLabel + '/' + src.slice(5), 'dotmedia')
+      ? be.fileSrc(src.slice(5), 'dotmedia')
       : be.fileSrc(localImage(src) ?? '')
 );
 

@@ -322,6 +322,29 @@ impl Work<'_> {
         list.extend(ids.into_iter().map(Object::Reference));
         self.page(page).set("Annots", Object::Array(list));
     }
+    /// A form copied with words taken out (`textcut::NewForm`), added to the file with the copies it draws itself named
+    /// in its own resources. Answers its name and where it is.
+    fn add_form(&mut self, f: textcut::NewForm) -> (Vec<u8>, ObjectId) {
+        let textcut::NewForm { name, mut stream, inner } = f;
+        if !inner.is_empty() {
+            let mut res = stream
+                .dict
+                .get(b"Resources")
+                .ok()
+                .and_then(|o| get(&self.doc, o).as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            let mut xobjects =
+                res.get(b"XObject").ok().and_then(|o| get(&self.doc, o).as_dict().ok()).cloned().unwrap_or_default();
+            for f in inner {
+                let (n, id) = self.add_form(f);
+                xobjects.set(n, Object::Reference(id));
+            }
+            res.set("XObject", Object::Dictionary(xobjects));
+            stream.dict.set("Resources", Object::Dictionary(res));
+        }
+        (name, self.add(stream))
+    }
     fn name(&mut self, kind: &str) -> String {
         self.serial += 1;
         format!("DotAny{kind}{}", self.serial)
@@ -623,21 +646,23 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
             .collect();
         let content = w.doc.get_page_content(page);
         let res = w.page_resources(page);
-        let fonts =
-            res.get(b"Font").map(|o| get(&w.doc, o)).ok().and_then(|o| o.as_dict().ok()).cloned().unwrap_or_default();
         let inside = |x: f32, y: f32| -> Option<usize> {
             let (vx, vy) = to_view.apply(x, y);
             rects.iter().position(|r| {
                 vx >= r[0] - 1.0 && vx <= r[0] + r[2] + 1.0 && vy >= r[1] - 1.0 && vy <= r[1] + r[3] + 1.0
             })
         };
-        let cut = textcut::cut(&w.doc, &content, &fonts, &inside, rects.len());
+        let cut = textcut::cut(&w.doc, &content, &res, &inside, rects.len());
         let found = match cut {
-            Some((bytes, found, _)) => {
+            Some((bytes, found, _, forms)) => {
                 let mut s = Stream::new(dictionary! {}, bytes);
                 let _ = s.compress();
                 let id = w.add(s);
                 w.page(page).set("Contents", Object::Reference(id));
+                for f in forms {
+                    let (name, id) = w.add_form(f);
+                    xobjects.set(name, Object::Reference(id));
+                }
                 found
             }
             None => vec![0; rects.len()],
@@ -646,7 +671,7 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
             let Mark::Edit { ox, oy, ow, oh, size, bold, serif, color, lines, fonts, stroke, tc, tw } = m else {
                 continue;
             };
-            // words the content didn't give up (inside a form, say) are covered the way the window covers them
+            // words the content didn't give up are covered the way the window covers them
             if found[k] == 0 {
                 overlay.push_str(&format!(
                     "{}{} {} {} {} re f\n",

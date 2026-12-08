@@ -3,7 +3,7 @@
 //! A new file is laid out as: header, seek table, info, tracks, chapters, attachments, tags, clusters, cues.
 
 use crate::formats::Container;
-use crate::media::{Cover, Edit, Facts, Plan};
+use crate::media::{Cover, Cue, Edit, Facts, MOST_CUE_BYTES, MOST_CUES, Plan, SubTrack, finish_cues};
 use dotany_base::limits;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -124,6 +124,8 @@ fn uint_element(id: u32, v: u64) -> Vec<u8> {
 }
 
 struct ClusterAt {
+    /// Where the cluster element starts: what a cue point names, counted from the segment's start.
+    start: u64,
     payload: u64,
     end: u64,
     time: u64,
@@ -134,6 +136,31 @@ struct Attached {
     data: (u64, u64),
     is_cover: bool,
 }
+
+/// How a subtitle track's blocks are packed.
+enum Packing {
+    Plain,
+    Zlib,
+    /// The same first bytes were taken off every block; they go back in front.
+    Strip(Vec<u8>),
+    /// Encrypted, or packed some other way.
+    Unknown,
+}
+
+struct SubtitleTrack {
+    number: u64,
+    name: Option<String>,
+    language: Option<String>,
+    kind: &'static str,
+    default: bool,
+    forced: bool,
+    packing: Packing,
+    /// How long each block lasts when it doesn't say, in nanoseconds.
+    default_duration: Option<u64>,
+}
+
+/// The biggest block of words a subtitle track may hold.
+const LARGEST_SUBTITLE_BLOCK: u64 = 1 << 20;
 
 pub struct Matroska {
     doc: Vec<u8>,
@@ -156,6 +183,10 @@ pub struct Matroska {
     height: u32,
     title: Option<String>,
     encrypted: bool,
+    subtitles: Vec<SubtitleTrack>,
+    /// The cue list as the file has it, and where the segment's contents start, which its places count from.
+    cue_list: Option<Vec<u8>>,
+    segment_at: u64,
     /// The Mac: where each Attachments element is (start, end): WKWebView's WebM player hangs on one that comes before
     /// the clusters (`attachment_places`).
     #[cfg(target_os = "macos")]
@@ -268,7 +299,8 @@ impl Matroska {
             let Ok((size, b)) = read_size(&mut r) else { break };
             let body = at + a + b;
             if id == CLUSTER {
-                let Some(c) = read_cluster(&mut r, body, size, segment_end)? else { break };
+                let Some(mut c) = read_cluster(&mut r, body, size, segment_end)? else { break };
+                c.start = at;
                 at = c.end;
                 clusters.push(c);
                 continue;
@@ -306,6 +338,7 @@ impl Matroska {
 
         let (mut video_track, mut video_codec, mut audio_codec, mut width, mut height, mut encrypted) =
             (None, None, None, 0, 0, false);
+        let mut subtitles = Vec::new();
         for (id, entry) in children(&tracks) {
             if id != 0xAE {
                 continue;
@@ -334,6 +367,26 @@ impl Matroska {
                     }
                 }
                 Some(2) if audio_codec.is_none() => audio_codec = codec,
+                Some(0x11) => {
+                    let text = |b: &[u8]| String::from_utf8_lossy(b).trim_end_matches('\0').trim().to_string();
+                    let packing = packing(get(0x6D80));
+                    let kind = match (subtitle_kind(codec.as_deref().unwrap_or("")), &packing) {
+                        ("srt" | "ass" | "vtt", Packing::Unknown) => "other",
+                        (k, _) => k,
+                    };
+                    // a track that doesn't name its language is English, as the format says; "und" names none
+                    let language = get(0x22B59D).or(get(0x22B59C)).map_or_else(|| "eng".to_string(), text);
+                    subtitles.push(SubtitleTrack {
+                        number: get(0xD7).map_or(0, uint),
+                        name: get(0x536E).map(text).filter(|n| !n.is_empty()),
+                        language: Some(language).filter(|l| !l.is_empty() && l != "und"),
+                        kind,
+                        default: get(0x88).is_none_or(|b| uint(b) != 0),
+                        forced: get(0x55AA).is_some_and(|b| uint(b) != 0),
+                        packing,
+                        default_duration: get(0x23E383).map(uint).filter(|d| *d > 0),
+                    });
+                }
                 _ => {}
             }
         }
@@ -398,6 +451,9 @@ impl Matroska {
             height,
             title,
             encrypted,
+            subtitles,
+            cue_list: cues,
+            segment_at,
             #[cfg(target_os = "macos")]
             attachment_places,
         })
@@ -430,7 +486,56 @@ impl Matroska {
             can_trim: !self.encrypted && self.video_track.is_some() && !self.clusters.is_empty(),
             can_tag: !self.encrypted && !self.clusters.is_empty(),
             system: false,
+            subtitles: self
+                .subtitles
+                .iter()
+                .map(|s| SubTrack {
+                    name: s.name.clone(),
+                    language: s.language.clone(),
+                    kind: s.kind,
+                    default: s.default,
+                    forced: s.forced,
+                })
+                .collect(),
         }
+    }
+
+    /// The words of the `track`th subtitle track. The cue list may name the clusters that hold its blocks, and then only
+    /// those are walked; otherwise every cluster is, which in a long film takes a moment.
+    pub fn cues(&self, path: &Path, track: usize) -> Result<Vec<Cue>, String> {
+        let s = self.subtitles.get(track).ok_or("no such track")?;
+        if !matches!(s.kind, "srt" | "ass" | "vtt") {
+            return Err("not a track of words".into());
+        }
+        let named: std::collections::HashSet<u64> = self
+            .cue_list
+            .as_deref()
+            .map(|c| cue_clusters(c, s.number).into_iter().map(|p| self.segment_at.saturating_add(p)).collect())
+            .unwrap_or_default();
+        let mut r = BufReader::with_capacity(8 * 1024, File::open(path).map_err(|e| e.to_string())?);
+        let (mut list, mut bytes) = (Vec::new(), 0usize);
+        for c in self.clusters.iter().filter(|c| named.is_empty() || named.contains(&c.start)) {
+            let mut too_many = false;
+            subtitle_blocks(&mut r, c.payload, c.end, s.number, |relative, duration, payload| {
+                let Some(words) = unpack(&s.packing, payload) else { return true };
+                let a = self.seconds((c.time as i64 + relative as i64).max(0) as u64);
+                let b = match (duration, s.default_duration) {
+                    (Some(d), _) => Some(a + self.seconds(d)),
+                    (None, Some(ns)) => Some(a + ns as f64 / 1e9),
+                    _ => None,
+                };
+                let text = String::from_utf8_lossy(&words).trim_end_matches('\0').to_string();
+                bytes += text.len();
+                list.push((a, b, text));
+                too_many = list.len() > MOST_CUES || bytes > MOST_CUE_BYTES;
+                !too_many
+            })
+            .map_err(|e| e.to_string())?;
+            if too_many {
+                return Err("too many subtitles".into());
+            }
+        }
+        Ok(finish_cues(list))
     }
 
     pub fn cover(&self, path: &Path) -> Option<Vec<u8>> {
@@ -745,7 +850,148 @@ fn read_cluster(r: &mut (impl Read + Seek), body: u64, size: Option<u64>, limit:
     }
     let Some(time) = time else { return Ok(None) };
     let end = known_end.unwrap_or(at.min(limit));
-    Ok(Some(ClusterAt { payload: payload.unwrap_or(end), end, time }))
+    Ok(Some(ClusterAt { start: 0, payload: payload.unwrap_or(end), end, time }))
+}
+
+fn subtitle_kind(codec: &str) -> &'static str {
+    match codec {
+        "S_TEXT/UTF8" | "S_TEXT/ASCII" => "srt",
+        "S_TEXT/ASS" | "S_TEXT/SSA" | "S_ASS" | "S_SSA" => "ass",
+        "S_TEXT/WEBVTT" => "vtt",
+        c if c.starts_with("D_WEBVTT/") => "vtt",
+        "S_HDMV/PGS" | "S_VOBSUB" | "S_DVBSUB" | "S_IMAGE/BMP" => "picture",
+        _ => "other",
+    }
+}
+
+/// A track's ContentEncodings: one compression of the blocks is understood, anything more is not.
+fn packing(encodings: Option<&[u8]>) -> Packing {
+    let Some(e) = encodings else { return Packing::Plain };
+    let list: Vec<&[u8]> = children(e).into_iter().filter(|(i, _)| *i == 0x6240).map(|(_, b)| b).collect();
+    let one = match list.as_slice() {
+        [] => return Packing::Plain,
+        [one] => children(one),
+        _ => return Packing::Unknown,
+    };
+    let get = |want: u32| one.iter().find(|(i, _)| *i == want).map(|(_, b)| *b);
+    // the scope's first bit says the blocks are packed; otherwise only the track's private data is
+    if get(0x5032).map_or(1, uint) & 1 == 0 {
+        return Packing::Plain;
+    }
+    if get(0x5033).map_or(0, uint) != 0 || get(0x5035).is_some() {
+        return Packing::Unknown;
+    }
+    let Some(c) = get(0x5034) else { return Packing::Unknown };
+    let kids = children(c);
+    match kids.iter().find(|(i, _)| *i == 0x4254).map_or(0, |(_, b)| uint(b)) {
+        0 => Packing::Zlib,
+        3 => Packing::Strip(kids.iter().find(|(i, _)| *i == 0x4255).map(|(_, b)| b.to_vec()).unwrap_or_default()),
+        _ => Packing::Unknown,
+    }
+}
+
+fn unpack(packing: &Packing, block: Vec<u8>) -> Option<Vec<u8>> {
+    match packing {
+        Packing::Plain => Some(block),
+        Packing::Zlib => {
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&block, LARGEST_SUBTITLE_BLOCK as usize).ok()
+        }
+        Packing::Strip(head) => Some([head.as_slice(), &block].concat()),
+        Packing::Unknown => None,
+    }
+}
+
+/// Where the cue list says this track's blocks are: each cluster's place, counted from the segment's start.
+fn cue_clusters(cues: &[u8], track: u64) -> Vec<u64> {
+    let mut out = Vec::new();
+    for (id, point) in children(cues) {
+        if id != 0xBB {
+            continue;
+        }
+        for (k, pos) in children(point) {
+            let kids = children(pos);
+            let on = kids.iter().any(|(i, b)| *i == 0xF7 && uint(b) == track);
+            if let (0xB7, true, Some((_, at))) = (k, on, kids.iter().find(|(i, _)| *i == 0xF1)) {
+                out.push(uint(at));
+            }
+        }
+    }
+    out
+}
+
+/// The blocks of one track in a stretch of a cluster: when each shows (against the cluster's time), how long it lasts if
+/// its group says, and its bytes. Laced blocks hold several frames at once, which a subtitle track never needs; they're
+/// passed over.
+fn subtitle_blocks(
+    r: &mut (impl Read + Seek),
+    from: u64,
+    to: u64,
+    track: u64,
+    mut on: impl FnMut(i16, Option<u64>, Vec<u8>) -> bool,
+) -> io::Result<()> {
+    let mut at = from;
+    while at < to {
+        r.seek(SeekFrom::Start(at))?;
+        let (id, a) = read_id(r)?;
+        let (size, b) = read_size(r)?;
+        let body = at + a + b;
+        let end = body.saturating_add(size.unwrap_or(0)).min(to);
+        let found = match id {
+            SIMPLE_BLOCK => read_subtitle_block(r, body, end, track)?.map(|(t, bytes)| (t, None, bytes)),
+            BLOCK_GROUP => {
+                let (mut inner, mut block, mut duration) = (body, None, None);
+                while inner < end {
+                    r.seek(SeekFrom::Start(inner))?;
+                    let (kid, x) = read_id(r)?;
+                    let (kid_size, y) = read_size(r)?;
+                    let kid_end = (inner + x + y).saturating_add(kid_size.unwrap_or(0)).min(end);
+                    if kid == BLOCK {
+                        block = Some((inner + x + y, kid_end));
+                    } else if kid == 0x9B {
+                        let mut v = vec![0u8; kid_end.saturating_sub(inner + x + y).min(8) as usize];
+                        r.read_exact(&mut v)?;
+                        duration = Some(uint(&v));
+                    }
+                    inner = kid_end.max(inner + 1);
+                }
+                match block {
+                    Some((b, e)) => read_subtitle_block(r, b, e, track)?.map(|(t, bytes)| (t, duration, bytes)),
+                    None => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some((relative, duration, bytes)) = found {
+            if !on(relative, duration, bytes) {
+                return Ok(());
+            }
+        }
+        at = end.max(at + 1);
+    }
+    Ok(())
+}
+
+/// A block's bytes, if it belongs to `track` and isn't laced.
+fn read_subtitle_block(
+    r: &mut (impl Read + Seek),
+    at: u64,
+    end: u64,
+    track: u64,
+) -> io::Result<Option<(i16, Vec<u8>)>> {
+    let head = read_block_head(r, at)?;
+    let start = head.relative_at + 3;
+    if head.track != track || end <= start || end - start > LARGEST_SUBTITLE_BLOCK {
+        return Ok(None);
+    }
+    let mut flags = [0u8; 1];
+    r.seek(SeekFrom::Start(head.relative_at + 2))?;
+    r.read_exact(&mut flags)?;
+    if flags[0] & 0x06 != 0 {
+        return Ok(None);
+    }
+    let mut bytes = vec![0u8; (end - start) as usize];
+    r.read_exact(&mut bytes)?;
+    Ok(Some((head.relative, bytes)))
 }
 
 fn read_attachments(r: &mut (impl Read + Seek), body: u64, end: u64) -> io::Result<Vec<Attached>> {
@@ -928,5 +1174,95 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert!(found[0].is_cover);
         assert_eq!(found[0].data.1, 2);
+    }
+
+    /// A block of `track`, `relative` ticks into its cluster.
+    fn block(track: u8, relative: i16, words: &[u8]) -> Vec<u8> {
+        [&[0x80 | track][..], &relative.to_be_bytes(), &[0], words].concat()
+    }
+
+    fn subtitle_entry(number: u8, codec: &str, more: &[Vec<u8>]) -> Vec<u8> {
+        let mut kids =
+            [uint_element(0xD7, number as u64), uint_element(0x83, 0x11), element(0x86, codec.as_bytes())].concat();
+        for m in more {
+            kids.extend_from_slice(m);
+        }
+        element(0xAE, &kids)
+    }
+
+    #[test]
+    fn subtitle_tracks_are_listed_and_their_words_read() {
+        let zlib = element(0x6D80, &element(0x6240, &element(0x5034, &uint_element(0x4254, 0))));
+        let tracks = [
+            subtitle_entry(
+                1,
+                "S_TEXT/UTF8",
+                &[element(0x536E, "简体中文".as_bytes()), element(0x22B59C, b"chi"), uint_element(0x88, 0)],
+            ),
+            // no language: English, as the format says; no default flag: default
+            subtitle_entry(2, "S_TEXT/ASS", &[zlib]),
+            subtitle_entry(3, "S_HDMV/PGS", &[element(0x22B59C, b"und"), uint_element(0x55AA, 1)]),
+        ]
+        .concat();
+        let info = [uint_element(SCALE, 1_000_000), element(DURATION, &20_000f64.to_be_bytes())].concat();
+        let ass = r"0,0,Default,,0,0,0,,{\i1}船在{\i0}".as_bytes().to_vec();
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(&ass, 6);
+        let cluster = [
+            uint_element(TIMESTAMP, 1000),
+            // with a duration
+            element(
+                BLOCK_GROUP,
+                &[element(BLOCK, &block(1, 0, "船在午后靠岸。".as_bytes())), uint_element(0x9B, 4000)].concat(),
+            ),
+            element(BLOCK_GROUP, &[element(BLOCK, &block(2, 500, &packed)), uint_element(0x9B, 1000)].concat()),
+            element(SIMPLE_BLOCK, &block(3, 0, &[1, 2, 3])),
+            // without one: until the next, at most five seconds
+            element(SIMPLE_BLOCK, &block(1, 12_000, "远处有一只小船。".as_bytes())),
+        ]
+        .concat();
+        // a cue list that names the cluster for track 1, as mkvmerge writes one: only that cluster is walked for it
+        let (info, tracks) = (element(INFO, &info), element(TRACKS, &tracks));
+        let place = (info.len() + tracks.len()) as u64;
+        let cues = element(
+            CUES,
+            &element(
+                0xBB,
+                &[
+                    uint_element(0xB3, 1000),
+                    element(0xB7, &[uint_element(0xF7, 1), uint_element(0xF1, place)].concat()),
+                ]
+                .concat(),
+            ),
+        );
+        let segment = [info, tracks, element(CLUSTER, &cluster), cues].concat();
+        let file = [element(EBML, &element(0x4282, b"matroska")), element(SEGMENT, &segment)].concat();
+
+        let dir = std::env::temp_dir().join(format!("dotany-video-mkv-subs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tracks.mkv");
+        std::fs::write(&path, file).unwrap();
+        let m = Matroska::open(&path, Container::Matroska).unwrap();
+        let list = m.facts().subtitles;
+        let seen: Vec<_> =
+            list.iter().map(|t| (t.name.as_deref(), t.language.as_deref(), t.kind, t.default, t.forced)).collect();
+        assert_eq!(
+            seen,
+            [
+                (Some("简体中文"), Some("chi"), "srt", false, false),
+                (None, Some("eng"), "ass", true, false),
+                (None, None, "picture", true, true)
+            ]
+        );
+        assert_eq!(
+            m.cues(&path, 0).unwrap(),
+            [
+                Cue { a: 1.0, b: 5.0, text: "船在午后靠岸。".into() },
+                Cue { a: 13.0, b: 18.0, text: "远处有一只小船。".into() }
+            ]
+        );
+        assert_eq!(m.cues(&path, 1).unwrap(), [Cue { a: 1.5, b: 2.5, text: String::from_utf8(ass).unwrap() }]);
+        assert!(m.cues(&path, 2).is_err());
+        assert!(m.cues(&path, 3).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

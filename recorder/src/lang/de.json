@@ -32,6 +32,7 @@
   "未检测到 DotAny Audio 组件。": "DotAny Audio ist nicht installiert.",
   "无法唤起 DotAny Audio。": "DotAny Audio konnte nicht gestartet werden.",
   "无法启动录音。": "Die Aufnahme kann nicht gestartet werden.",
+  "麦克风权限未开启，请在「系统设置 › 隐私与安全性 › 麦克风」中允许 DotAny Recorder。": "Der Zugriff auf das Mikrofon ist aus. Abhilfe: Unter „Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon“ DotAny Recorder erlauben.",
   "无法写入磁盘，已录制部分已保存。": "Auf den Datenträger kann nicht geschrieben werden. Das bisher Aufgenommene ist gespeichert.",
   "不完整": "Unvollständig",
   "录音 {time}": "Aufnahme {time}",

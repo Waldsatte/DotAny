@@ -26,6 +26,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 dotany-base-lite = { path = "../base-lite" }
 # Word files read and written by the same library as Text on the desktop
 dotany-words = { path = "../../shared/words" }
+# 7z, bzip2, xz and locked ZIPs, read by the crate the desktop's Archive reads with; without libarchive (RAR, LHA, cpio,
+# ar), whose C sources are built for Windows and the Mac only
+dotany-unpack = { path = "../../shared/unpack", default-features = false }
+# Video's MKV reader (compiled in by path, see src/lib.rs) undoes the zlib packing a subtitle track may use
+miniz_oxide = "0.8"
 
 [profile.release]
 codegen-units = 1

@@ -1,4 +1,6 @@
-# DotAny Text
+# DotAny Text — Lightweight Word, Markdown, Code & Large Log Editor
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Text opens a text file, a Markdown file, a Word document or a log of any size, lets you read and change it, and
 leaves everything it was not asked to change exactly as it found it. It is a [Tauri 2](https://tauri.app) program: a
@@ -30,8 +32,9 @@ shown read only, and the encoding can be chosen.
 
 - Write and edit in the article view: paragraph styles (headings 1 to 3), bold and italic, lists and tables, pictures,
   and for Word also underline, size, colour, alignment and line spacing, and comments (read, add, answer and remove
-  them). Find and replace across a paragraph's formatting, a word count, and a page view that lays a Word file out on
-  A4 sheets. Saving a Word file as Markdown writes its pictures beside the new file.
+  them), and for Markdown ticking a task's box and copying a code block. Find and replace across a paragraph's
+  formatting, a word count, and a page view that lays a Word file out on A4 sheets. Saving a Word file as Markdown
+  writes its pictures beside the new file.
 - Edit code and data in the code view: line numbers, syntax colours, folding, find and replace (a regular expression
   if you want one), go to a line, a choice of indent and of wrapping, rectangular selection, and for JSON a format
   command, an outline of the structure and a mark on a syntax error.
@@ -140,10 +143,11 @@ original.
 **Markdown.** Every top-level block remembers the exact text it came from. Saving writes that text back for every block
 that is unchanged, and new Markdown only for blocks that were edited, so the bytes of everything else stay as they
 were, whatever style the file was written in. The article view draws headings 1 to 6, paragraphs with their line
-breaks, bold and italic, inline code, lists, simple tables, dividers and pictures alone on a line. Inline links and bare
-addresses are shown and edited as the text they are, character for character. Anything else (code blocks, quotes,
-reference links, HTML, front matter, line breaks written with two trailing spaces or a backslash and so on) sends the
-whole file to the code view. A picture whose path names another computer or a device
+breaks, bold and italic, inline code, lists and task lists, quotes and GitHub's alerts (`> [!NOTE]` and the other four),
+fenced code blocks, simple tables, dividers and pictures alone on a line. Inline links and bare addresses are shown and
+edited as the text they are, character for character. Anything else (a code block left open, a quote holding a list or
+another quote, reference links, HTML, front matter, line breaks written with two trailing spaces or a backslash and so
+on) sends the whole file to the code view. A picture whose path names another computer or a device
 (`\\host\share\…`, `//host/…`, `\\?\…`, `\\.\…`) is not read, because merely looking at such a path makes Windows
 connect and sign in to that server; it shows as a missing picture. The one exception is a document opened from a
 network share: pictures on that same `\\server\share` show as they would on a local disk.

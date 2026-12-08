@@ -5,12 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>DotAny · 压缩包</title>
 <script src="../lib/app.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../fonts/fonts.css">
 <style>
-/* the family's Chinese face, the same file the desktop tools carry */
-@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 /* ===== the family's variables ===== */
 :root {
   --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
@@ -137,6 +133,15 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .sheet.on { opacity: 1; pointer-events: auto; }
 .sheet.top-s { bottom: auto; top: calc(var(--safe-t) + 2px); }
 /* the file's card, out of the name: Text's. The name first (a tap renames the archive), one line of what matters, then share */
+/* the password: a card riding on the keyboard, asked once per archive */
+.sheet.pw { padding: 18px 20px 16px; transform: translateY(16px); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
+.sheet.pw.on { transform: translateY(calc(var(--safe-b) - var(--kbd-h) - 8px)); }
+.pw h3 { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 600; line-height: 1.3; }
+.pw .which { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.warn { margin: 10px 0 0; min-height: 18px; font-size: 12px; line-height: 1.5; color: var(--c-red); }
+.warn.swap { animation: fresh 240ms var(--e-out) both; }
+.dlg-foot { display: flex; gap: 6px; margin-top: 8px; }
+.dlg-foot .btn { flex: 1 1 0; }
 .fs-name { display: flex; align-items: center; gap: 10px; margin: 0 4px; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; }
 .fs-name span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fs-name .field { flex: 1; min-width: 0; height: 40px; margin: 0; font: inherit; }
@@ -169,6 +174,7 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .field .field-in { position: relative; flex: 1; min-width: 0; height: 100%; }
 .field input { box-sizing: border-box; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); letter-spacing: 0; }
 .field input::placeholder { color: var(--muted); }
+.field input[type="password"]:not(:placeholder-shown) { letter-spacing: .14em; }
 .field-in { position: relative; }
 /* 落墨 for fields, as in Text: while focused the words are drawn by a layer, so letters can settle in */
 .is-inkfall > input { position: relative; z-index: 1; color: transparent !important; caret-color: transparent !important; }
@@ -195,6 +201,8 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .fi input::placeholder { color: var(--muted); }
 
 .toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 8px); padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+/* a long message wraps inside the screen instead of running off both sides */
+.toast { width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; white-space: normal; text-align: center; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* the page is the phone: the system's status bar, home bar and keyboard are real, so nothing is drawn for them */
@@ -218,220 +226,15 @@ body.live .phone { --safe-t: 0px; --safe-b: 8px; --kbd-h: 0px; zoom: 1; width: 1
 </head>
 <body class="live">
 <section class="frames" id="frames"></section>
-<script>
-// 落墨 Inkfall: the family's typing feel for single-line fields (the shared core and its input binding), kept apart from the page's own names
-window.Inkfall = (() => {
-// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
-
-const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
-const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
-const REST = 520;    // ms: still this long before the caret starts to blink
-const FRESH = 240;   // ms: how long a typed letter takes to settle
-const EASE = 'cubic-bezier(.2, .7, .2, 1)';
-
-// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
-function glideStep(cur, target, dt) {
-  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
-  let moving = false;
-  for (const key of Object.keys(target)) {
-    const v = cur[key] + (target[key] - cur[key]) * k;
-    if (Math.abs(target[key] - v) > 0.3) moving = true;
-    next[key] = v;
-  }
-  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
-}
-
-// a jump to another line or far along one lands at once: the glide is for writing and stepping
-const farJump = (cur, target, lineH) =>
-  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
-
-// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
-function changeOf(before, after) {
-  let s = 0;
-  const n = Math.min(before.length, after.length);
-  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
-  let e = 0;
-  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
-  return { from: s, oldTo: before.length - e, newTo: after.length - e };
-}
-
-// what typing added, or null
-function insertedRange(before, after) {
-  if (after.length <= before.length) return null;
-  const c = changeOf(before, after);
-  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
-}
-
-// a settling range carried across a later edit; null once the edit eats into it
-function mapRange(r, c) {
-  const d = (c.newTo - c.from) - (c.oldTo - c.from);
-  if (r.to <= c.from) return r;
-  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
-  return null;
-}
-
-// 落墨 Inkfall for native <input> fields — framework-free.
-// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
-// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
-// again, so a value changed from code while unfocused is never shown stale.
-//
-// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
-//    or:   inkfall(inputElement);                                                       // one field
-// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
-// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
-
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
-// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
-// root (Books' top bar) would otherwise go round forever
-const recolors = new Set();
-let shade = '';
-const recolorAll = () => {
-  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
-  if (s === shade) return;
-  shade = s; recolors.forEach((f) => f());
-};
-new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
-const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
-
-function inkfall(input) {
-  if (input._inkfall) return input._inkfall;
-  const wrap = input.parentElement;
-  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
-  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
-  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
-  ink.appendChild(tx); wrap.append(ink, caret);
-
-  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
-
-  function place() {
-    const cs = getComputedStyle(input);
-    for (const k of COPY) ink.style[k] = cs[k];
-    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
-    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
-    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
-  }
-  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
-  function draw() {
-    const now = performance.now();
-    fresh = fresh.filter(f => now - f.t < FRESH);
-    tx.textContent = '';
-    let at = 0;
-    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
-      if (f.from < at) continue;
-      if (f.from > at) tx.append(value.slice(at, f.from));
-      const s = document.createElement('span');
-      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
-      tx.appendChild(s); at = f.to;
-    }
-    if (at < value.length) tx.append(value.slice(at));
-    clearTimeout(settle);
-    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
-  }
-  function target() {
-    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
-    let off = input.selectionStart ?? value.length, x = 0, node;
-    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
-    while ((node = walker.nextNode())) {
-      if (off <= node.length) {
-        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
-        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
-        break;
-      }
-      off -= node.length;
-    }
-    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
-    const h = Math.min(box.h, box.fs * 1.25);
-    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
-  }
-  function frame(now) {
-    raf = 0;
-    if (!wrap.classList.contains('is-inkfall')) return;
-    const dt = Math.min(64, now - last); last = now;
-    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
-    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
-    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
-    const t = target();
-    caret.classList.toggle('on', !!t);
-    if (t) {
-      const was = cur;
-      let moving = false;
-      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
-      else ({ pos: cur, moving } = glideStep(cur, t, dt));
-      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
-      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
-      caret.style.height = cur.h + 'px';
-      caret.classList.toggle('is-blink', now - movedAt > REST);
-    } else cur = null;
-    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
-  }
-  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
-
-  input.addEventListener('input', (e) => {
-    const c = changeOf(value, input.value);
-    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
-    // typed letters settle in; pastes, deletions and text still being composed do not
-    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
-      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
-    }
-    value = input.value; draw(); kick();
-  });
-  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
-  input.addEventListener('compositionend', () => {
-    const from = compFrom; compFrom = -1;
-    setTimeout(() => {
-      value = input.value;
-      const to = input.selectionStart;
-      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
-      draw(); kick();
-    }, 0);
-  });
-  input.addEventListener('keydown', kick);
-  input.addEventListener('pointerdown', kick);
-  input.addEventListener('focus', on);
-  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
-  function on() {
-    if (input.readOnly || input.disabled) return;
-    value = input.value; fresh = []; sig = ''; cur = null;
-    color();
-    place(); draw();
-    wrap.classList.add('is-inkfall');
-    kick();
-  }
-  // the field's own color, read while it is still showing it, where any transition will land
-  function color() {
-    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
-    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
-    ink.style.color = getComputedStyle(input).color;
-    input.style.transition = tr;
-    if (was) wrap.classList.add('is-inkfall');
-  }
-  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
-  input._inkfall = on;
-  if (document.activeElement === input) on();
-  return on;
-}
-
-// attach lazily to every matching text field the first time it is focused, including ones added later
-function inkfallAuto(selector = 'input') {
-  document.addEventListener('focusin', (e) => {
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
-  });
-}
-
-return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
-})();
-</script>
+<script src="../lib/inkfall.js"></script>
+<script src="../lib/kit.js"></script>
 <script type="module">
-// The archive page: lists what is inside a ZIP, TAR, TAR.GZ / TGZ or GZ without unpacking it, opens one entry in the page of its
-// own kind, and unpacks some or all of it into a folder named after the archive, next to the files the phone hands to DotAny.
-// LIMIT: 7z, RAR, .bz2 and .xz have no reader here: the page says 暂不支持该文件格式。 and only back, renaming and sharing the archive work.
-// LIMIT: encrypted ZIP entries (ZipCrypto and WinZip AES) cannot be decrypted, so no password is asked: they carry the lock, opening one says 此压缩包受密码保护, and unpacking leaves them out.
-// LIMIT: ZIP entries packed with anything but store or deflate (deflate64, bzip2, LZMA, zstd …) cannot be read: opening one says 暂不支持该文件格式。 and unpacking leaves them out.
+// The archive page: lists what is inside a ZIP, 7z, TAR (bare or in gzip, bzip2 or xz) or one gzipped, bzip2'd or xz'd
+// file without unpacking it, opens one entry in the page of its own kind, and unpacks some or all of it into a folder
+// named after the archive, next to the files the phone hands to DotAny.
+// LIMIT: RAR has no reader here: the page says 暂不支持该文件格式。 and only back, renaming and sharing the archive work.
+// LIMIT: 7z, bzip2, xz, and a ZIP with locked entries or entries packed in other ways than store and deflate, are read by the app's side (src-tauri/src/archive.rs); in a desktop browser there is none, so a 7z, .bz2 or .xz says 暂不支持该文件格式。 and such a ZIP's entries keep their lock.
+// LIMIT: one password per archive, checked on its smallest locked file: entries locked with another one fail to open and are left out of unpacking.
 // LIMIT: 解压至… has no folder to choose (there is no folder picker): like 解压全部 it unpacks into 下载 › <the archive's name>, keeping the folders inside.
 // LIMIT: 分享… hands one file to the system at a time: with several files or a folder picked it stays dimmed.
 // LIMIT: unpacking writes files only; a folder that is empty inside the archive is listed but not made.
@@ -441,39 +244,15 @@ return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfa
 import { inflateSync, gunzipSync } from '../lib/fflate.js';
 
 const { inkfall } = window.Inkfall;
-// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything
-const playTik = (() => {
-  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
-  let ctx = null, lastAt = -1;
-  return () => {
-    try {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
-      lastAt = ctx.currentTime;
-      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
-      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
-      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
-    } catch { /* no sound is always acceptable */ }
-  };
-})();
+const { tikSound, icon, p, el, btn, esc, reduce, sizeText, dateText, MB, ICON: KIT_ICON } = DotAnyKit;
+const playTik = tikSound;
 // the tik and, on the phone, a light tap of the motor
 const tik = () => { playTik(); DotAny.haptic(); };
-const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
-const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
 const FILE_P = 'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z';
 const FOLDER_P = 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z';
-// Lucide (ISC): the file icons, and chevron-left, chevron-down, x, share, search, square-check-big, package-open and lock
+// Lucide (ISC): the file icons, and chevron-left, chevron-down, x, share, share-2, search, square-check-big, package-open, lock, eye and eye-off
 const ICON = {
-  back: icon(p('m15 18-6-6 6-6')),
-  chevron: icon(p('m6 9 6 6 6-6')),
-  x: icon(p('M18 6 6 18', 'm6 6 12 12')),
-  share: icon(p('M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8')),
-  search: icon(p('m21 21-4.34-4.34') + '<circle cx="11" cy="11" r="8"/>'),
+  ...KIT_ICON,
   select: icon(p('M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344', 'm9 11 3 3L22 4')),
   unpack: icon(p('M12 22v-9', 'M15.17 2.21a1.67 1.67 0 0 1 1.63 0L21 4.57a1.93 1.93 0 0 1 0 3.36L8.82 14.79a1.655 1.655 0 0 1-1.64 0L3 12.43a1.93 1.93 0 0 1 0-3.36z', 'M20 13v3.87a2.06 2.06 0 0 1-1.11 1.83l-6 3.08a1.93 1.93 0 0 1-1.78 0l-6-3.08A2.06 2.06 0 0 1 4 16.87V13', 'M21 12.43a1.93 1.93 0 0 0 0-3.36L8.83 2.2a1.64 1.64 0 0 0-1.63 0L3 4.57a1.93 1.93 0 0 0 0 3.36l12.18 6.86a1.636 1.636 0 0 0 1.63 0z')),
   lock: icon('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>' + p('M7 11V7a5 5 0 0 1 10 0v4')),
@@ -483,21 +262,13 @@ const ICON = {
   text: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'M10 9H8', 'M16 13H8', 'M16 17H8')),
   sheet: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'M8 13h2', 'M14 13h2', 'M8 17h2', 'M14 17h2')),
   video: icon(p(FILE_P, 'M14 2v5a1 1 0 0 0 1 1h5', 'M15.033 13.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56v-4.704a.645.645 0 0 1 .967-.56z')),
+  eye: icon(p('M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0') + '<circle cx="12" cy="12" r="3"/>'),
+  eyeOff: icon(p('M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49', 'M14.084 14.158a3 3 0 0 1-4.242-4.242', 'M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143', 'm2 2 20 20')),
   pack: icon(p('M13.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v11.5', 'M14 2v5a1 1 0 0 0 1 1h5', 'M8 12v-1', 'M8 18v-2', 'M8 7V6') + '<circle cx="8" cy="20" r="2"/>'),
 };
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(.2, .7, .2, 1)';
 
-// ---- sizes, dates and names, in the family's words ----
-const KB = 1024, MB = 1048576, GB = 1073741824;
-const money = (b) => (b >= GB ? (b / GB).toFixed(1) + ' GB' : b >= MB ? (b / MB).toFixed(b >= 10 * MB ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / KB)) + ' KB');
-// 「11 月 19 日」 this year, 「2011 年 5 月 3 日」 any other
-const dateOf = (ms) => {
-  if (!ms) return '';
-  const d = new Date(ms);
-  const md = `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
-  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()} 年 ${md}`;
-};
+// ---- names and sums ----
 // an archive's name without what makes it an archive: 笔记.tar.gz is 笔记
 const stem = (s) => s.replace(/\.tar\.(gz|bz2|xz)$/i, '').replace(/\.[^.]+$/, '');
 const sum = (list, k) => list.reduce((a, n) => a + (n[k] || 0), 0);
@@ -599,7 +370,7 @@ function octal(b, at, len) {
   if (b[at] & 0x80) { let v = 0; for (let i = at + 1; i < at + len; i++) v = v * 256 + b[i]; return v; } // base-256 for big numbers
   let s = '';
   for (let i = at; i < at + len && b[i]; i++) s += String.fromCharCode(b[i]);
-  return parseInt(s.trim(), 8) || 0;
+  return Math.max(0, parseInt(s.trim(), 8) || 0); // a size is never negative: a made-up one would turn the reader back
 }
 const cstr = (a) => { const z = a.indexOf(0); return z < 0 ? a : a.subarray(0, z); };
 function paxOf(b) {
@@ -607,7 +378,7 @@ function paxOf(b) {
   for (let o = 0; o < b.length;) {
     let sp = o; while (sp < b.length && b[sp] !== 32) sp++;
     const len = parseInt(td.decode(b.subarray(o, sp)), 10);
-    if (!len) break;
+    if (!(len > 0) || o + len > b.length) break;
     const kv = td.decode(b.subarray(sp + 1, o + len - 1)), eq = kv.indexOf('=');
     if (eq > 0) rec[kv.slice(0, eq)] = kv.slice(eq + 1);
     o += len;
@@ -627,7 +398,7 @@ function readTar(b) {
     if (type === 'L') { long = cstr(b.subarray(at, at + hsize)); continue; }
     if (type === 'K') continue;
     const px = { ...gpax, ...pax }; pax = {};
-    const size = px.size != null ? +px.size : hsize;
+    const size = px.size != null && +px.size >= 0 ? +px.size : hsize;
     if (px.size != null) o = at + Math.ceil(size / 512) * 512;
     let raw = null;
     if (px.path == null) {
@@ -693,13 +464,31 @@ function build(entries) {
   return { tree: top.kids, all, files: all.filter((n) => !n.dir) };
 }
 
-// what this page can read, from the name first and then the bytes
-async function load(file) {
+// an entry as the app's side lists it, as this page lists its own: a name it doesn't know the encoding of comes as bytes
+const b64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const fromApp = (e) => ({
+  i: e.i, name: e.n ?? null, raw: e.r != null ? b64(e.r) : null, utf8: e.n != null, dir: e.d, size: e.s, csize: e.c, lock: e.l,
+  // seconds since 1970, or a DOS time that is already local
+  mtime: e.u != null ? e.u * 1000 : e.t ? new Date(e.t.replace(' ', 'T')).getTime() || 0 : 0,
+});
+// what the app's side reads (src-tauri/src/archive.rs), by the name's last extension: a.tar.xz ends in xz
+const BY_APP = ['7z', 'bz2', 'xz'];
+
+// what this page can read, from the name first and then the bytes. An archive the app's side reads rejects with its
+// answer: "locked" (its names need the password), "wrong" or "damaged"
+async function load(file, password = null) {
   const ext = file.ext, name = file.name;
   const size = (await DotAny.info(file.path).catch(() => null))?.size || 0;
+  const byApp = async () => {
+    const got = await DotAny.archiveList(file.path, password);
+    return { type: got.kind, app: true, size, entries: got.entries.map(fromApp) };
+  };
+  if (BY_APP.includes(ext)) return byApp();
   if (ext === 'zip') {
     const src = await openSource(file.path, size);
     const entries = await readZip(src);
+    // locked entries, or ones packed in a way this page does not undo: the app's side reads the whole archive
+    if (DotAny.inApp && entries.some((e) => !e.dir && (e.lock || (e.method !== 0 && e.method !== 8)))) return byApp();
     return { type: 'zip', size: src.size, entries, read: (n) => readZipEntry(src, n) };
   }
   if (ext === 'tar' || ext === 'tgz' || ext === 'gz') {
@@ -718,9 +507,6 @@ async function load(file) {
   throw new Error('unsupported');
 }
 
-const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
-const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const LONG = 450;     // ms: a press held this long without moving is a long press, a little before the system's own
 const NEW = { select: '选择', all: '全选', unpack: '解压全部', send: '分享…', saveTo: '解压至…' };
 const UNSUPPORTED = '暂不支持该文件格式。', LOCKED = '此压缩包受密码保护';
@@ -741,11 +527,36 @@ function makePhone() {
   const A = { name: file ? file.name : '', where: file && /[\\/]Inbox[\\/]/.test(file.path) ? '下载' : 'DotAny', size: 0, tree: [], all: [], files: [], ok: false, type: '' };
   let cwd = null, mode = 'browse', picked = new Set(), rowOf = new Map(), busy = false;
   const here = () => (cwd ? cwd.kids : A.tree);
-  const readable = (n) => !n.lock && (A.type !== 'zip' || n.method === 0 || n.method === 8);
+  // the password that opened this archive's locked files, once one has
+  let pass = null;
+  // an archive the app's side reads: everything but a locked file whose password isn't known yet. This page's own:
+  // what is not locked and is stored or deflated
+  const readable = (n) => (A.app ? !n.lock || pass != null : !n.lock && (A.type !== 'zip' || n.method === 0 || n.method === 8));
+  // a locked file whose password can still be asked for
+  const askable = (n) => A.app && n.lock && pass == null;
   // where a file from inside is written: a folder named after the archive, beside the files the phone hands to DotAny
-  const outDir = () => `${DotAny.inbox()}/${stem(A.name)}`;
+  // the folder is named after the archive; a name that is only dots (`...zip`) would climb out of the inbox, so it is
+  // made safe the way an entry name is
+  const outDir = () => `${DotAny.inbox()}/${stem(A.name).replace(/^\.+$/, (d) => '_'.repeat(d.length)) || '_'}`;
   const outPath = (n) => `${outDir()}/${n.path}`;
   const outLabel = () => `下载 › ${stem(A.name)}`;
+  // a file only looked at is written aside, not into the folder things are taken out to, and kept off the recent list
+  const passingPath = (n) => `${DotAny.dir()}/.passing/${outDir().split('/').pop()}/${n.path}`;
+
+  // ---- what the app's side takes out (src-tauri/src/archive.rs): [node, path] pairs, in one walk of the archive ----
+  // each run has a number of its own, by which unpacking is called off
+  const newJob = () => (Math.random() * 2 ** 31) >>> 0;
+  function takeOut(list, passing, onStep, pw = pass, id = newJob()) {
+    return DotAny.archiveExtract(DotAny.file.path, pw, list.map(([n, to]) => ({ i: n.i, to })), id, onStep, passing);
+  }
+  // one file from inside, written to `path`; rejects with why it could not be ("password", "unsupported", "damaged")
+  async function writeOne(n, path, passing, pw = pass) {
+    if (!A.app) { const b = await A.read(n); await (passing ? DotAny.writePassing(b, path) : DotAny.writeBytes(b, path)); return; }
+    let st = null;
+    await takeOut([[n, path]], passing, (x) => { st = x; }, pw);
+    if (!st || !st.ok) throw (st && st.why) || 'damaged';
+  }
+  const failSay = (e) => (e === 'password' ? LOCKED : UNSUPPORTED);
 
   // ---- the top row: back, the name, find and select; picking: select all, how many, done ----
   const top = el('div', 'top');
@@ -785,15 +596,27 @@ function makePhone() {
   async function pump() {
     if (pumping) return; pumping = true;
     while (queue.length) {
-      const ic = queue.shift(), n = ic._n;
-      if (!thumbs.has(n)) {
-        try { thumbs.set(n, URL.createObjectURL(new Blob([await A.read(n)], { type: THUMB[DotAny.extOf(n.name)] }))); } catch { thumbs.set(n, null); }
+      // the app's side takes what has come into view out in one walk (a solid 7z is decoded from its start on every
+      // walk) and the pictures are read back from where they were written; this page reads its own one at a time
+      const batch = A.app ? queue.splice(0, 24) : [queue.shift()];
+      const todo = [...new Set(batch.map((ic) => ic._n))].filter((n) => !thumbs.has(n));
+      const blob = (n, b) => URL.createObjectURL(new Blob([b], { type: THUMB[DotAny.extOf(n.name)] }));
+      if (A.app && todo.length) {
+        const got = new Set();
+        try { await takeOut(todo.map((n) => [n, passingPath(n)]), true, (st) => { if (st.ok) got.add(st.i); }); } catch { /* none came out */ }
+        for (const n of todo) {
+          try { if (!got.has(n.i)) throw new Error('not out'); thumbs.set(n, blob(n, await DotAny.readBytes(passingPath(n)))); } catch { thumbs.set(n, null); }
+        }
+      } else {
+        for (const n of todo) { try { thumbs.set(n, blob(n, await A.read(n))); } catch { thumbs.set(n, null); } }
       }
-      const u = thumbs.get(n);
-      if (u && ic.isConnected) {
-        const img = new Image(); img.alt = '';
-        img.onload = () => ic.replaceChildren(img);
-        img.src = u;
+      for (const ic of batch) {
+        const u = thumbs.get(ic._n);
+        if (u && ic.isConnected) {
+          const img = new Image(); img.alt = '';
+          img.onload = () => ic.replaceChildren(img);
+          img.src = u;
+        }
       }
     }
     pumping = false;
@@ -804,8 +627,8 @@ function makePhone() {
   const lockMark = (n) => (n.lock ? `<i class="lk" aria-label="已加密">${ICON.lock}</i>` : '');
   function rowEl(n, list, meta) {
     const u = thumbs.get(n);
-    const sub = meta != null ? meta : n.dir ? [`${n.kids.length} 项`, dateOf(n.mtime)].filter(Boolean).join(' · ') : dateOf(n.mtime);
-    const r = btn('row', `<span class="ic">${u ? `<img src="${u}" alt="">` : ICON[iconOf(n)]}</span><span class="nm"><b><span>${esc(n.name)}</span>${lockMark(n)}</b><small>${esc(sub)}</small></span><span class="sz"><span>${money(n.size)}</span><i class="ar-bar"><i style="width:${shareOf(n, list)}%"></i></i></span>`);
+    const sub = meta != null ? meta : n.dir ? [`${n.kids.length} 项`, dateText(n.mtime)].filter(Boolean).join(' · ') : dateText(n.mtime);
+    const r = btn('row', `<span class="ic">${u ? `<img src="${u}" alt="">` : ICON[iconOf(n)]}</span><span class="nm"><b><span>${esc(n.name)}</span>${lockMark(n)}</b><small>${esc(sub)}</small></span><span class="sz"><span>${sizeText(n.size)}</span><i class="ar-bar"><i style="width:${shareOf(n, list)}%"></i></i></span>`);
     if (!u && canThumb(n)) { const ic = r.querySelector('.ic'); ic._n = n; seen.observe(ic); }
     pressable(r, n); rowOf.set(n, r);
     return r;
@@ -834,6 +657,7 @@ function makePhone() {
     const out = [];
     if (!A.ok) {
       if (A.failed) out.push(el('p', 'none', UNSUPPORTED));
+      else if (A.whole) out.push(el('p', 'none', LOCKED));
     } else if (mode === 'find' && q) {
       const hits = A.all.filter((n) => n.name.toLowerCase().includes(q));
       if (!hits.length) out.push(el('p', 'none', '无匹配结果'));
@@ -849,7 +673,7 @@ function makePhone() {
       out.push(box);
       if (!items.length) out.push(el('p', 'none', '此文件夹为空。'));
       const fs = items.filter((n) => !n.dir).length, ds = items.length - fs;
-      out.push(el('p', 'foot', `${counted(fs, ds)} · 原始大小 ${money(sum(items, 'size'))}`));
+      out.push(el('p', 'foot', `${counted(fs, ds)} · 原始大小 ${sizeText(sum(items, 'size'))}`));
     }
     pane.replaceChildren(...out);
     refreshPicks();
@@ -881,7 +705,7 @@ function makePhone() {
   function refreshPicks() {
     rowOf.forEach((r, n) => r.classList.toggle('on', mode === 'select' && picked.has(n)));
     const s = sum([...picked], 'size');
-    const t = picked.size ? `已选 ${picked.size} 项 · ${money(s)}` : `已选 0 项`;
+    const t = picked.size ? `已选 ${picked.size} 项 · ${sizeText(s)}` : `已选 0 项`;
     if (ttlS.textContent !== t) { ttlS.textContent = t; if (mode === 'select' && !phone.classList.contains('still')) { ttlS.classList.remove('swap'); void ttlS.offsetWidth; ttlS.classList.add('swap'); } }
     const files = pickedFiles();
     sSave.disabled = !files.length;
@@ -893,10 +717,11 @@ function makePhone() {
   sShare.addEventListener('click', async () => {
     const [n] = pickedFiles();
     if (!n || busy) return;
-    if (n.lock) { toast(LOCKED); return; }
+    if (askable(n)) { askPw(() => sShare.click()); return; }
+    if (n.lock && !A.app) { toast(LOCKED); return; }
     if (!readable(n)) { toast(UNSUPPORTED); return; }
     busy = true;
-    try { const path = outPath(n); await DotAny.writeBytes(await A.read(n), path); exitSelect(); DotAny.share(path); } catch { toast(UNSUPPORTED); }
+    try { const path = outPath(n); await writeOne(n, path, false); exitSelect(); DotAny.share(path); } catch (e) { toast(failSay(e)); }
     busy = false;
   });
   sSave.addEventListener('click', () => { const list = pickedFiles(); exitSelect(); unpack(list); });
@@ -907,7 +732,7 @@ function makePhone() {
     tS.classList.toggle('on', mode === 'select');
     const lay = mode === 'select' ? 'sel' : 'main';
     Object.entries(L).forEach(([k, l]) => l.classList.toggle('on', k === lay));
-    phone.classList.toggle('typing', mode === 'find' && document.activeElement === findIn);
+    phone.classList.toggle('typing', (mode === 'find' && document.activeElement === findIn) || !!phone.querySelector('.sheet.pw.on'));
     // nothing to find, pick or unpack in an archive this page cannot read
     bFind.hidden = bSelect.hidden = !A.ok;
     dock.hidden = !A.ok || !A.files.length;
@@ -972,7 +797,7 @@ function makePhone() {
   const extOfA = () => A.name.slice(stem(A.name).length);
   function fillFile() {
     fsIn.value = stem(A.name); fs.querySelector('.fs-name .ext').textContent = extOfA(); fitName();
-    fs.querySelector('.fs-state').textContent = (A.ok ? `${A.files.length} 个文件 · ` : '') + `${money(A.size)} · ${A.where}`;
+    fs.querySelector('.fs-state').textContent = (A.ok ? `${A.files.length} 个文件 · ` : '') + `${sizeText(A.size)} · ${A.where}`;
   }
   // renaming: the archive gets the new name as soon as the field is left, its extension kept; an empty name keeps the old one
   const fitName = () => { const c = fitName.c || (fitName.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(fsIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; fsIn.style.width = Math.min(260, Math.ceil(c.measureText(fsIn.value).width) + 3) + 'px'; };
@@ -990,6 +815,64 @@ function makePhone() {
   inkfall(fsIn);
   fchip.addEventListener('click', () => { fillFile(); grow(fs, 44); });
 
+  // ---- the password: once per archive, on a card riding on the keyboard ----
+  const pw = el('div', 'sheet pw'); pw.setAttribute('role', 'alertdialog'); pw.setAttribute('aria-label', '输入密码');
+  pw.innerHTML = `<h3></h3><p class="which"></p><label class="field"><span class="field-in"><input type="password" placeholder="输入密码" aria-label="密码" spellcheck="false" autocomplete="off"></span></label><p class="warn"></p><div class="dlg-foot"></div>`;
+  phone.appendChild(pw);
+  const pwIn = pw.querySelector('input'), pwWarn = pw.querySelector('.warn'), pwEye = btn('tb', ICON.eye, '显示密码');
+  pw.querySelector('.field').appendChild(pwEye);
+  const pwNo = btn('btn soft', '取消'), pwOk = btn('btn primary', '打开');
+  pw.querySelector('.dlg-foot').append(pwNo, pwOk);
+  inkfall(pwIn);
+  // what to do once the password is right, and whether it opens the archive's names (a 7z that hides them) or its files
+  let pwThen = null, pwWhole = false, trying = false;
+  function askPw(then, whole = false) {
+    pwThen = then; pwWhole = whole;
+    if (whole) {
+      pw.querySelector('h3').textContent = LOCKED;
+      pw.querySelector('.which').textContent = A.name;
+    } else {
+      const ls = A.files.filter((n) => n.lock), shown = ls.slice(0, 2).map((n) => n.name).join('、');
+      pw.querySelector('h3').textContent = `${ls.length} 个文件需要密码`;
+      pw.querySelector('.which').textContent = shown + (ls.length > 2 ? ' 等' : '');
+    }
+    pwIn.value = ''; pwIn.type = 'password'; pwEye.innerHTML = ICON.eye; pwEye.setAttribute('aria-label', '显示密码'); pwWarn.textContent = '';
+    pw.classList.add('on'); sync();
+    setTimeout(() => pwIn.focus({ preventScroll: true }), 30);
+  }
+  function closePw() { pw.classList.remove('on'); pwIn.blur(); sync(); }
+  // a cancelled password leaves an archive whose names it hides unopened, as on the desktop: back to the recent files
+  function cancelPw() { pwThen = null; closePw(); if (pwWhole) { pwWhole = false; DotAny.back(); } }
+  pwEye.addEventListener('pointerdown', (e) => e.preventDefault());
+  pwEye.addEventListener('click', () => { const show = pwIn.type === 'password'; pwIn.type = show ? 'text' : 'password'; pwEye.innerHTML = show ? ICON.eyeOff : ICON.eye; pwEye.setAttribute('aria-label', show ? '隐藏密码' : '显示密码'); if (document.activeElement === pwIn && pwIn._inkfall) pwIn._inkfall(); });
+  pwNo.addEventListener('click', cancelPw);
+  // right: the names are listed with it, or the smallest locked file with something in it comes out with it (an empty
+  // one decrypts to nothing and proves nothing). A file that fails for another reason doesn't make the password wrong
+  async function test(v) {
+    if (pwWhole) {
+      try { show(await load(file, v)); return true; } catch (e) { return e !== 'wrong' && e !== 'locked'; }
+    }
+    const ls = A.files.filter((n) => n.lock);
+    const probe = ls.filter((n) => n.size > 0).sort((x, y) => x.size - y.size)[0] || ls[0];
+    try { await writeOne(probe, passingPath(probe), true, v); return true; } catch (e) { return e !== 'password'; }
+  }
+  async function tryPw() {
+    if (trying) return;
+    trying = true;
+    const v = pwIn.value, ok = await test(v);
+    trying = false;
+    if (!ok) {
+      pwWarn.textContent = '密码不正确，请重试。'; pwWarn.classList.remove('swap'); void pwWarn.offsetWidth; pwWarn.classList.add('swap');
+      pwIn.focus({ preventScroll: true }); pwIn.select(); return;
+    }
+    pass = v; pwWhole = false;
+    const then = pwThen; pwThen = null; closePw(); render();
+    if (then) setTimeout(then, reduce ? 0 : 240);
+  }
+  pwOk.addEventListener('click', tryPw);
+  pwIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); tik(); tryPw(); } });
+  pwIn.addEventListener('input', () => { if (pwWarn.textContent) pwWarn.textContent = ''; });
+
   // ---- unpacking: into the folder named after the archive; the dock grows into the progress ----
   const prog = el('div', 'sheet prog'); prog.setAttribute('role', 'status');
   prog.innerHTML = `<div class="pg-top"><span class="pg-name"><b></b><small></small></span><span class="pg-pct"></span></div><div class="pg-line"><i class="pg-fill"></i><i class="pg-now"></i></div>`;
@@ -1006,7 +889,7 @@ function makePhone() {
   function finish(written) {
     prog.classList.add('done');
     pgFill.style.transform = 'scaleX(1)'; pgNow.style.left = '100%';
-    pgB.textContent = `已解压至 ${outLabel()}`; pgS.textContent = `${written.length} 个文件 · ${money(sum(written, 'size'))}`;
+    pgB.textContent = `已解压至 ${outLabel()}`; pgS.textContent = `${written.length} 个文件 · ${sizeText(sum(written, 'size'))}`;
     if (!reduce) { pgName.classList.remove('swap'); void pgName.offsetWidth; pgName.classList.add('swap'); }
     pgBtn.className = 'btn primary'; pgBtn.textContent = '完成';
   }
@@ -1015,36 +898,61 @@ function makePhone() {
   // every file in turn, read out of the archive and written; what cannot be read (locked, packed in a way this page cannot
   // undo, or damaged) is left out and not counted
   async function unpack(all) {
-    const files = all.filter(readable);
+    if (all.some(askable)) { askPw(() => unpack(all)); return; }
+    let files = all.filter(readable);
     if (!files.length) { if (all.length) toast(all.some((n) => n.lock) ? LOCKED : UNSUPPORTED); return; }
     const my = ++job, total = sum(files, 'size') || 1, written = [];
+    // the app's side walks the archive once, in its own order: the line follows that order
+    if (A.app) files = [...files].sort((x, y) => x.i - y.i);
     prog.classList.remove('done'); pgBtn.className = 'btn soft'; pgBtn.textContent = '取消';
     setProgress(files[0], 0, files.length, 0); grow(prog, 54);
     let done = 0;
+    if (A.app) {
+      const byI = new Map(files.map((n) => [n.i, n]));
+      let k = 0;
+      unpackJob = newJob();
+      try {
+        await takeOut(files.map((n) => [n, outPath(n)]), false, (st) => {
+          const n = byI.get(st.i);
+          if (!n || my !== job) return;
+          if (st.ok) written.push(n);
+          done += n.size; k++;
+          setProgress(files[Math.min(k, files.length - 1)], Math.min(k, files.length - 1), files.length, done / total);
+        }, pass, unpackJob);
+      } catch { /* what was written before it failed is kept and counted */ }
+      if (my !== job) return;
+      finish(written);
+      return;
+    }
     for (let i = 0; i < files.length; i++) {
       const n = files[i];
       setProgress(n, i, files.length, done / total);
       await paint();
       if (my !== job) return;
-      try { await DotAny.writeBytes(await A.read(n), outPath(n)); written.push(n); } catch { /* left out */ }
+      try { await writeOne(n, outPath(n), false); written.push(n); } catch { /* left out */ }
       if (my !== job) return;
       done += n.size;
     }
     finish(written);
   }
-  pgBtn.addEventListener('click', () => { job++; closeAll(); });
+  // calling it off: the app's side stops after the piece it is writing, and removes that unfinished file
+  let unpackJob = 0;
+  function stopUnpack() { job++; if (unpackJob) DotAny.archiveStop(unpackJob); }
+  pgBtn.addEventListener('click', () => { if (!prog.classList.contains('done')) stopUnpack(); closeAll(); });
 
   // ---- a file from inside: written out, then opened in the page of its own kind ----
   async function openFile(n) {
     if (busy) return;
-    if (n.lock) { toast(LOCKED); return; }
+    if (askable(n)) { askPw(() => openFile(n)); return; }
+    if (n.lock && !A.app) { toast(LOCKED); return; }
     if (!readable(n) || !kindKey(n.name)) { toast(UNSUPPORTED); return; }
     busy = true;
     try {
-      const path = outPath(n);
-      await DotAny.writeBytes(await A.read(n), path);
-      DotAny.open(path, n.name, { size: n.size });
-    } catch { toast(UNSUPPORTED); }
+      // it is only being looked at: written aside and kept off the recent list; back from its page returns here
+      const path = passingPath(n);
+      await writeOne(n, path, true);
+      DotAny.open(path, n.name, { size: n.size, passing: true });
+    } catch (e) { toast(failSay(e)); }
     busy = false;
   }
 
@@ -1057,7 +965,8 @@ function makePhone() {
   });
   // the system's back closes what is open first, then steps out of folders, then leaves
   DotAny.setBack(() => {
-    if (sheetOn) { if (sheetOn === prog) job++; closeAll(); return true; }
+    if (pw.classList.contains('on')) { cancelPw(); return true; }
+    if (sheetOn) { if (sheetOn === prog && !prog.classList.contains('done')) stopUnpack(); closeAll(); return true; }
     if (mode === 'select') { exitSelect(); return true; }
     if (mode === 'find') { endFind(); return true; }
     if (cwd) { go(cwd.parent, -1); return true; }
@@ -1069,15 +978,21 @@ function makePhone() {
 
   phone.start = async () => {
     sync(); render();
-    setTimeout(() => phone.classList.remove('still'), 60);
-    if (!file) { A.failed = true; render(); return; }
-    try {
-      const got = await load(file);
-      Object.assign(A, build(got.entries), { type: got.type, size: got.size, read: got.read, ok: true });
-    } catch { A.failed = true; }
+    // the page counts as ready once the archive's list is drawn, or once it is known it can't be
+    if (!file) { A.failed = true; render(); phone.classList.remove('still'); return; }
+    let whole = false;
+    try { show(await load(file)); } catch (e) { if (e === 'locked') whole = A.whole = true; else A.failed = true; }
     if (!A.size) A.size = (await DotAny.info().catch(() => null))?.size || 0;
     sync(); render();
+    phone.classList.remove('still');
+    // a 7z that hides its names: nothing to list until the password is given
+    if (whole) askPw(null, true);
   };
+  // what was read becomes the list
+  function show(got) {
+    Object.assign(A, build(got.entries), { type: got.type, app: !!got.app, size: got.size || A.size, read: got.read, ok: true, whole: false });
+    sync(); render();
+  }
   return phone;
 }
 

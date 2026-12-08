@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# The pages call these by name through window.DotAnyAndroid: the shrinker must keep them as they are
+-keepclassmembers class com.dotany.app.MainActivity$Bridge {
+    @android.webkit.JavascriptInterface <methods>;
+}

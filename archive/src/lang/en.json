@@ -80,5 +80,6 @@
   "用 {who} 打开": "Open in {who}",
   "{n} 个文件已损坏": "{n} damaged",
   " · 跳过 {n} 个": " · {n} skipped",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Add \"Open with DotAny Archive\" and \"Compress with DotAny Archive\" to Finder Quick Actions."
+  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Add \"Open with DotAny Archive\" and \"Compress with DotAny Archive\" to Finder Quick Actions.",
+  "已打开临时副本，修改不会存回压缩包。": "Opened a temporary copy. Changes won't be saved back to the archive."
 }

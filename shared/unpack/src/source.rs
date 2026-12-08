@@ -96,6 +96,9 @@ pub struct Source {
     header_password: Option<String>,
     /// a bare TAR: where each entry's data starts, so one can be read without the rest
     tar_offsets: Vec<u64>,
+    /// a TAR's or a libarchive format's symbolic links, by index, and where each leads: listed and extracted as links
+    /// only on the Mac and other Unix systems (a zip's and a 7z's carry their text as data, unix_modes says which)
+    links: std::collections::HashMap<usize, String>,
     zip: Option<zip::ZipArchive<BufReader<File>>>,
 }
 
@@ -347,6 +350,12 @@ impl Source {
         &self.path
     }
 
+    /// The password a 7z whose names are encrypted was opened with. Its entries are always read with this one, whatever
+    /// password a read is given.
+    pub fn header_password(&self) -> Option<&str> {
+        self.header_password.as_deref()
+    }
+
     pub fn open(path: &Path, password: Option<&str>) -> Result<Source, OpenError> {
         let kind = sniff_kind(path).ok_or(OpenError::Damaged)?;
         let mut src = Source {
@@ -355,6 +364,7 @@ impl Source {
             entries: Vec::new(),
             header_password: None,
             tar_offsets: Vec::new(),
+            links: Default::default(),
             zip: None,
         };
         match kind {
@@ -465,15 +475,24 @@ impl Source {
             let e = e.map_err(|_| OpenError::Damaged)?;
             let kind = e.header().entry_type();
             let dir = kind.is_dir();
-            // links and devices are listed nowhere and never extracted
-            if !dir && !kind.is_file() && kind != tar::EntryType::Continuous {
+            // a symbolic link, where links can be made: listed, its text the entry's data
+            let link = if cfg!(unix) && kind == tar::EntryType::Symlink {
+                e.link_name_bytes().and_then(|b| String::from_utf8(b.into_owned()).ok()).filter(|t| !t.is_empty())
+            } else {
+                None
+            };
+            // other links and devices are listed nowhere and never extracted
+            if !dir && !kind.is_file() && kind != tar::EntryType::Continuous && link.is_none() {
                 i += 1;
                 self.tar_offsets.push(e.raw_file_position());
                 continue;
             }
             let raw = e.path_bytes().into_owned();
             let (n, r) = name_of(&raw, false);
-            let size = e.size();
+            let size = link.as_ref().map_or(e.size(), |t| t.len() as u64);
+            if let Some(t) = link {
+                self.links.insert(i, t);
+            }
             self.tar_offsets.push(e.raw_file_position());
             self.entries.push(Entry {
                 i,
@@ -540,7 +559,14 @@ impl Source {
             match r.next() {
                 Ok(Some(e)) => {
                     if !e.special {
-                        let size = if e.dir { 0 } else { e.size };
+                        let size = match &e.link {
+                            Some(t) => t.len() as u64,
+                            None if e.dir => 0,
+                            None => e.size,
+                        };
+                        if let Some(t) = e.link.clone() {
+                            self.links.insert(i, t);
+                        }
                         let (n, raw) = match (e.name, e.raw) {
                             (_, Some(raw)) => name_of(&raw, false),
                             (n, None) => (Some(n.unwrap_or_default()), None),
@@ -684,6 +710,12 @@ impl Source {
                 for i in indexes {
                     let entry = self.entries.iter().find(|e| e.i == i).cloned();
                     let Some(entry) = entry else { continue };
+                    if let Some(t) = self.links.get(&i) {
+                        if !each(i, Ok(&mut t.as_bytes()))? {
+                            break;
+                        }
+                        continue;
+                    }
                     f.seek(SeekFrom::Start(self.tar_offsets[i]))?;
                     let mut part = (&mut f).take(entry.s);
                     if !each(i, Ok(&mut part))? {
@@ -702,7 +734,11 @@ impl Source {
                     if !wanted(i) {
                         continue;
                     }
-                    if !each(i, Ok(&mut e))? {
+                    let go = match self.links.get(&i) {
+                        Some(t) => each(i, Ok(&mut t.as_bytes()))?,
+                        None => each(i, Ok(&mut e))?,
+                    };
+                    if !go {
                         break;
                     }
                 }
@@ -720,7 +756,11 @@ impl Source {
                 let mut i = 0;
                 while let Some(e) = r.next()? {
                     if wanted(i) {
-                        let go = if e.locked { each(i, Err(EntryError::Unsupported))? } else { each(i, Ok(&mut r))? };
+                        let go = match self.links.get(&i) {
+                            Some(t) => each(i, Ok(&mut t.as_bytes()))?,
+                            None if e.locked => each(i, Err(EntryError::Unsupported))?,
+                            None => each(i, Ok(&mut r))?,
+                        };
                         if !go {
                             break;
                         }
@@ -733,9 +773,9 @@ impl Source {
     }
 
     /// The Unix permissions entries were packed with, by index: zip made on a Mac or Linux, 7z made by p7zip, any TAR.
-    /// What keeps a program runnable when it is extracted, and says which zip and 7z entries are symbolic links
-    /// (`S_IFLNK`, their data being the link's text). Only the Mac and other Unix systems have use for it; formats that
-    /// don't record it, and entries made on Windows, have none.
+    /// What keeps a program runnable when it is extracted, and says which entries are symbolic links
+    /// (`S_IFLNK`, their data being the link's text; a TAR's and libarchive's formats' handed over so by walk). Only the
+    /// Mac and other Unix systems have use for it; formats that don't record it, and entries made on Windows, have none.
     #[cfg(unix)]
     pub fn unix_modes(&self) -> std::collections::HashMap<usize, u32> {
         let mut out = std::collections::HashMap::new();
@@ -770,13 +810,17 @@ impl Source {
                 let Ok(entries) = ar.entries() else { return out };
                 for (i, e) in entries.enumerate() {
                     let Ok(e) = e else { break };
-                    // permissions only: a TAR says what is a link by the entry's type, and its links aren't listed
+                    // permissions only: a TAR says what is a link by the entry's type (marked below)
                     if let Ok(m) = e.header().mode() {
                         out.insert(i, m & 0o7777);
                     }
                 }
             }
             _ => {}
+        }
+        // TAR's and libarchive's links, their text handed over as their data by walk
+        for &i in self.links.keys() {
+            out.insert(i, 0o120777);
         }
         out
     }
@@ -834,6 +878,8 @@ impl Source {
 }
 
 #[cfg(test)]
+// the builders of cpio, ar, RPM and LHA samples serve only the tests read through libarchive
+#[cfg_attr(not(feature = "libarchive"), allow(dead_code))]
 mod tests {
     use super::*;
 
@@ -932,6 +978,11 @@ mod tests {
 
     /// cpio's "new" format (070701), as the kernel's initramfs and RPM use it.
     fn cpio_of(files: &[(&[u8], &[u8])]) -> Vec<u8> {
+        cpio_with_links(files, &[])
+    }
+
+    /// The same, with symbolic links after the files: (name, where it leads).
+    fn cpio_with_links(files: &[(&[u8], &[u8])], links: &[(&[u8], &[u8])]) -> Vec<u8> {
         let mut out = Vec::new();
         let pad = |out: &mut Vec<u8>| {
             while out.len() % 4 != 0 {
@@ -964,6 +1015,9 @@ mod tests {
             let dir = name.ends_with(b"/");
             let name = if dir { &name[..name.len() - 1] } else { name };
             put(name, if dir { 0o040755 } else { 0o100644 }, data, k as u32 + 1);
+        }
+        for (k, (name, to)) in links.iter().enumerate() {
+            put(name, 0o120777, to, (files.len() + k) as u32 + 1);
         }
         put(b"TRAILER!!!", 0, b"", 0);
         out
@@ -1126,6 +1180,8 @@ mod tests {
         }
     }
 
+    // read through libarchive
+    #[cfg(feature = "libarchive")]
     #[test]
     fn cpio_bare_and_compressed() {
         let s = Scratch::new("cpio");
@@ -1147,6 +1203,47 @@ mod tests {
         }
     }
 
+    /// A TAR's symbolic link, and one in a format libarchive reads (cpio here, RAR the same way): on the Mac listed, marked
+    /// as a link, its text handed over as its data; on Windows, which makes no links, listed nowhere.
+    // read through libarchive
+    #[cfg(feature = "libarchive")]
+    #[test]
+    fn tar_and_libarchive_links_are_listed_where_links_can_be_made() {
+        let s = Scratch::new("links");
+        let mut b = tar::Builder::new(Vec::new());
+        let mut h = tar::Header::new_gnu();
+        h.set_size(3);
+        h.set_mode(0o644);
+        h.set_cksum();
+        b.append_data(&mut h, "dir/a.txt", &b"abc"[..]).unwrap();
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        h.set_mode(0o777);
+        b.append_link(&mut h, "dir/to-a", "a.txt").unwrap();
+        let tar = s.file("links.tar", &b.into_inner().unwrap());
+        let cpio = s.file(
+            "links.cpio",
+            &cpio_with_links(&[(b"dir/", b""), (b"dir/a.txt", b"abc")], &[(b"dir/to-a", b"a.txt")]),
+        );
+        for p in [tar, cpio] {
+            let src = Source::open(&p, None).unwrap();
+            let listed = names(&src).contains(&"dir/to-a".to_string());
+            assert_eq!(listed, cfg!(unix), "{p:?}: {:?}", names(&src));
+            #[cfg(unix)]
+            {
+                let mut src = src;
+                let i = entry(&src, "dir/to-a").i;
+                assert_eq!(src.unix_modes()[&i] & 0o170000, 0o120000, "{p:?}");
+                assert_eq!(read_all(&mut src, i), b"a.txt", "{p:?}");
+                let a = entry(&src, "dir/a.txt").i;
+                assert_eq!(read_all(&mut src, a), b"abc", "{p:?}");
+            }
+        }
+    }
+
+    // read through libarchive
+    #[cfg(feature = "libarchive")]
     #[test]
     fn a_deb_shows_its_three_members_and_ar_hides_its_symbol_table() {
         let s = Scratch::new("ar");
@@ -1171,6 +1268,8 @@ mod tests {
         assert_eq!(read_all(&mut src, two), b"object 2");
     }
 
+    // read through libarchive
+    #[cfg(feature = "libarchive")]
     #[test]
     fn an_rpm_shows_the_files_of_its_payload() {
         let s = Scratch::new("rpm");
@@ -1188,6 +1287,8 @@ mod tests {
         assert!(matches!(Source::open(&p, None), Err(OpenError::Damaged)));
     }
 
+    // read through libarchive
+    #[cfg(feature = "libarchive")]
     #[test]
     fn lha_lists_and_reads_keeping_the_names_bytes() {
         let s = Scratch::new("lha");
@@ -1234,6 +1335,8 @@ mod tests {
             .unwrap_or_else(|| panic!("{name}: {:?}", names(src)))
     }
 
+    // read through libarchive
+    #[cfg(feature = "libarchive")]
     #[test]
     fn rar_7z_and_zip_made_elsewhere_list_and_read() {
         if samples().is_none() {
@@ -1252,9 +1355,8 @@ mod tests {
         // here has no letter that decomposes)
         let src = Source::open(&sample("rar_unicode.rar"), None).unwrap();
         assert!(names(&src).iter().any(|n| n.contains("長いファイル名long-filename-in-")), "{:?}", names(&src));
-        // and a name stored as UTF-8 bytes without RAR's Unicode mark: read as written where names are UTF-8 (Windows
-        // reads it in its own code page)
-        #[cfg(target_os = "macos")]
+        // and a name stored as UTF-8 bytes without RAR's Unicode mark: read as UTF-8 everywhere (on Windows too, where
+        // libarchive would read it in the system's code page)
         assert_eq!(entry(&src, "abcdefghijklmnopqrsテスト.txt").s, 16);
         let src = Source::open(&sample("rar5_unicode.rar"), None).unwrap();
         let all = names(&src);
@@ -1290,6 +1392,52 @@ mod tests {
                 Err(e) => assert!(matches!(e, OpenError::Locked | OpenError::Damaged), "{name}: {e:?}"),
             }
         }
+    }
+
+    #[test]
+    fn a_7z_and_a_zip_with_a_password() {
+        if samples().is_none() {
+            return;
+        }
+        // 7z whose names are encrypted too: nothing is listed without the password, and a wrong one is told apart
+        let p = sample("7zip_encryption_header.7z");
+        assert!(matches!(Source::open(&p, None), Err(OpenError::Locked)));
+        assert!(matches!(Source::open(&p, Some("not it")), Err(OpenError::WrongPassword)));
+        let mut src = Source::open(&p, Some("12345678")).unwrap();
+        assert_eq!(src.header_password(), Some("12345678"));
+        let files: Vec<usize> = src.entries.iter().filter(|e| !e.d).map(|e| e.i).collect();
+        assert!(!files.is_empty());
+        // its entries are read with the password it was opened with, whatever a read is given
+        assert!(src.copy_one(files[0], None, &mut Vec::new()).is_ok());
+        // 7z whose names are open and whose data is locked: listed with the lock, read only with the password
+        let mut src = Source::open(&sample("7zip_encryption.7z"), None).unwrap();
+        let locked: Vec<usize> = src.entries.iter().filter(|e| e.l && !e.d).map(|e| e.i).collect();
+        assert!(!locked.is_empty(), "{:?}", names(&src));
+        assert_eq!(src.copy_one(locked[0], None, &mut Vec::new()), Err(EntryError::Password));
+        assert!(src.copy_one(locked[0], Some("not it"), &mut Vec::new()).is_err());
+        let mut v = Vec::new();
+        src.copy_one(locked[0], Some("12345678"), &mut v).unwrap();
+        assert_eq!(v.len() as u64, src.entries[locked[0]].s);
+        // ZIP: ZipCrypto and WinZip AES, the lock on the entry, the password per read
+        for (name, pw) in [("zip_traditional_encryption_data.zip", "12345678"), ("zip_winzip_aes256.zip", "password")] {
+            let mut src = Source::open(&sample(name), None).unwrap();
+            let i = src.entries.iter().find(|e| e.l && !e.d).unwrap_or_else(|| panic!("{name}: a locked entry")).i;
+            assert_eq!(src.copy_one(i, None, &mut Vec::new()), Err(EntryError::Password), "{name}");
+            assert!(src.copy_one(i, Some("not it"), &mut Vec::new()).is_err(), "{name}");
+            let mut v = Vec::new();
+            src.copy_one(i, Some(pw), &mut v).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            assert_eq!(v.len() as u64, src.entries[i].s, "{name}");
+        }
+    }
+
+    // a program built without libarchive (the phone app) says a RAR is damaged rather than failing to build or link
+    #[cfg(not(feature = "libarchive"))]
+    #[test]
+    fn without_libarchive_a_rar_is_damaged() {
+        if samples().is_none() {
+            return;
+        }
+        assert!(matches!(Source::open(&sample("rar.rar"), None), Err(OpenError::Damaged)));
     }
 
     #[test]

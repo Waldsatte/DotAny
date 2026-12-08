@@ -683,6 +683,7 @@ version = "1.0.3"
 dependencies = [
  "dotany-base",
  "dotany-repack",
+ "miniz_oxide 0.8.9",
  "rfd",
  "serde",
  "serde_json",

@@ -2,7 +2,7 @@
 name = "dotany-convert"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.82"
 publish = false
 description = "The hub's converter: one file format to another, beside the original, never over it"
 
@@ -42,7 +42,7 @@ encoding_rs = "0.8"
 dotany-words = { path = "../words" }
 quick-xml = "0.41"
 cfb = "0.14"
-regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat"] }
 
 # archives: read by DotAny Archive's own reader (shared/unpack), written as Archive packs them
 dotany-unpack = { path = "../unpack" }

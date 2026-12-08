@@ -2,19 +2,21 @@
 // /dev/samples. Open http://localhost:1450/view/pdf.html?p=/dev/samples/pdf/some.pdf to see a page with a file in it.
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { dirname, join, normalize, extname } from 'node:path';
+import { dirname, join, normalize, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, '..', 'src');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm' };
 const port = Number(process.argv[2]) || 1450;
 createServer((req, res) => {
-  const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let p;
+  try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.statusCode = 400; return res.end('bad path'); }
   const base = p.startsWith('/dev/') ? join(here, '..') : src;
   let f = normalize(join(base, p));
   if (existsSync(f) && statSync(f).isDirectory()) f = join(f, 'index.html');
-  if (!f.startsWith(base) || !existsSync(f)) { res.statusCode = 404; return res.end('not found'); }
+  // inside the served folder itself, not merely a sibling whose name starts the same way
+  if (!(f === base || f.startsWith(base + sep)) || !existsSync(f)) { res.statusCode = 404; return res.end('not found'); }
   res.setHeader('content-type', TYPES[extname(f).toLowerCase()] || 'application/octet-stream');
   res.setHeader('cache-control', 'no-store');
   res.setHeader('accept-ranges', 'bytes');

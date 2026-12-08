@@ -797,6 +797,7 @@ dependencies = [
  "dotany-base",
  "dotany-unpack",
  "flate2",
+ "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "rfd",

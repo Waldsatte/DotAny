@@ -11,6 +11,8 @@
 // Files and folders outside the app are reached through security-scoped bookmarks, kept in UserDefaults: a bookmark
 // opens the file or folder again after the app is restarted. The app's own paths change when the app is updated (its
 // container moves), so a copy is remembered by its path below the home folder, not by its full path.
+import AVFoundation
+import MediaPlayer
 import Photos
 import Tauri
 import UIKit
@@ -33,6 +35,14 @@ struct BarsArgs: Decodable {
   let dark: Bool
 }
 struct TurnArgs: Decodable { let o: String }
+struct VolumeArgs: Decodable { let v: Double }
+struct PrintArgs: Decodable {
+  let html: String
+  let path: String
+  let width: Double
+  let height: Double
+  let margin: Double
+}
 
 struct FileOut: Encodable {
   let path: String
@@ -54,6 +64,8 @@ struct FolderOut: Encodable {
 }
 struct DirOut: Encodable { let path: String }
 struct OkOut: Encodable { let ok: Bool }
+struct VolumeOut: Encodable { let v: Double }
+struct PagesOut: Encodable { let pages: Int }
 
 // a document picker's answer: the chosen URLs, or nil when cancelled
 final class Picked: NSObject, UIDocumentPickerDelegate {
@@ -61,6 +73,70 @@ final class Picked: NSObject, UIDocumentPickerDelegate {
   init(_ done: @escaping ([URL]?) -> Void) { self.done = done }
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls) }
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done(nil) }
+}
+
+// A page's document as a PDF: the HTML file is loaded into a web view of its own and drawn page by page by the system's
+// printing (the layout Print uses), without the print sheet. Sizes are in points. Printing lays out only a web view
+// that is in a window, so it waits in the app's window, behind everything and out of sight, until it is done.
+final class Printer: NSObject, WKNavigationDelegate {
+  let args: PrintArgs
+  let done: (Int) -> Void
+  var web: WKWebView?
+  init(_ args: PrintArgs, _ done: @escaping (Int) -> Void) {
+    self.args = args
+    self.done = done
+  }
+
+  func start(in window: UIWindow?) {
+    let config = WKWebViewConfiguration()
+    // the HTML and its pictures are the app's own files; nothing in it runs
+    config.defaultWebpagePreferences.allowsContentJavaScript = false
+    let w = WKWebView(frame: CGRect(x: -args.width * 2, y: 0, width: args.width, height: args.height), configuration: config)
+    w.isUserInteractionEnabled = false
+    w.navigationDelegate = self
+    window?.insertSubview(w, at: 0)
+    web = w
+    let url = URL(fileURLWithPath: args.html)
+    w.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    // a moment for the pictures to be decoded before the pages are laid out
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.draw() }
+  }
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(0) }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    finish(0)
+  }
+
+  func draw() {
+    guard let web = web else { return }
+    let r = UIPrintPageRenderer()
+    r.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
+    let paper = CGRect(x: 0, y: 0, width: args.width, height: args.height)
+    // the renderer has no setters for these: they are read through key-value coding, as a print job sets them
+    r.setValue(NSValue(cgRect: paper), forKey: paperRect)
+    r.setValue(NSValue(cgRect: paper.insetBy(dx: args.margin, dy: args.margin)), forKey: printableRect)
+    let data = NSMutableData()
+    UIGraphicsBeginPDFContextToData(data, paper, nil)
+    let n = r.numberOfPages
+    r.prepare(forDrawingPages: NSRange(location: 0, length: n))
+    for i in 0..<n {
+      UIGraphicsBeginPDFPage()
+      r.drawPage(at: i, in: UIGraphicsGetPDFContextBounds())
+    }
+    UIGraphicsEndPDFContext()
+    let out = URL(fileURLWithPath: args.path)
+    try? FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+    finish(n > 0 && data.write(to: out, atomically: true) ? n : 0)
+  }
+
+  func finish(_ pages: Int) {
+    guard let w = web else { return }
+    web = nil
+    w.removeFromSuperview()
+    done(pages)
+  }
 }
 
 class DotAnyPlugin: Plugin {
@@ -101,15 +177,13 @@ class DotAnyPlugin: Plugin {
     try? fm.createDirectory(at: url, withIntermediateDirectories: true)
     return url
   }
-  // a name not yet taken in a folder: "a.pdf", then "a (2).pdf", "a (3).pdf" …
-  func unique(_ dir: URL, _ name: String) -> URL {
-    let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-    var url = dir.appendingPathComponent(name), n = 2
-    while fm.fileExists(atPath: url.path) {
-      url = dir.appendingPathComponent(ext.isEmpty ? "\(stem) (\(n))" : "\(stem) (\(n)).\(ext)")
-      n += 1
-    }
-    return url
+  // a folder for a copy tied to a file elsewhere; it is left out of backups, since the file itself is backed up where it is
+  func linked(_ key: String) -> URL {
+    var dir = made(home.appendingPathComponent("Linked/\(stableHash(key))", isDirectory: true))
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? dir.setResourceValues(values)
+    return dir
   }
   // the same short name for the same text on every run (Swift's own hashValue changes from run to run)
   func stableHash(_ s: String) -> String {
@@ -178,27 +252,42 @@ class DotAnyPlugin: Plugin {
     return resolve(mark)
   }
 
+  // moves a file the app already holds into Documents under its name: when a file of that name (or "name (2)" and so
+  // on) has the very same bytes, it is the same file opened again, and that one is used instead of a new copy
+  func settle(_ src: URL, as name: String) -> URL? {
+    let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+    var url = documents.appendingPathComponent(name), n = 2
+    while fm.fileExists(atPath: url.path) {
+      if fm.contentsEqual(atPath: url.path, andPath: src.path) {
+        try? fm.removeItem(at: src)
+        return url
+      }
+      url = documents.appendingPathComponent(ext.isEmpty ? "\(stem) (\(n))" : "\(stem) (\(n)).\(ext)")
+      n += 1
+    }
+    return (try? fm.moveItem(at: src, to: url)) != nil ? url : nil
+  }
+
   // a file handed to DotAny (picked, or opened from another app): a copy tied to it when it can be written back,
   // otherwise a copy of its own in Documents
   func take(_ url: URL) -> FileOut? {
     let docs = documents.resolvingSymlinksInPath().path, path = url.resolvingSymlinksInPath().path
     if path.hasPrefix(docs + "/Inbox/") {
-      let dst = unique(documents, url.lastPathComponent)
-      guard (try? fm.moveItem(at: url, to: dst)) != nil else { return nil }
-      return out(dst)
+      return settle(url, as: url.lastPathComponent).map(out)
     }
     if path.hasPrefix(docs + "/") { return out(url) }
     return access(url) { () -> FileOut? in
       let name = url.lastPathComponent
       if fm.isWritableFile(atPath: url.path), let mark = try? url.bookmarkData() {
-        let dst = made(home.appendingPathComponent("Linked/\(stableHash(url.absoluteString))", isDirectory: true))
-          .appendingPathComponent(name)
+        let dst = linked(url.absoluteString).appendingPathComponent(name)
         guard copy(url, to: dst) else { return nil }
         setLink(dst.path, ["bookmark": mark])
         return out(dst)
       }
-      let dst = unique(documents, name)
-      return copy(url, to: dst) ? out(dst) : nil
+      let tmp = made(fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true))
+        .appendingPathComponent(name)
+      guard copy(url, to: tmp) else { return nil }
+      return settle(tmp, as: name).map(out)
     }
   }
 
@@ -267,7 +356,8 @@ class DotAnyPlugin: Plugin {
               at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants])
           else { return }
           for case let url as URL in walk {
-            guard files.count < 3000, let v = try? url.resourceValues(forKeys: Set(keys)) else { break }
+            if files.count >= 3000 { break }
+            guard let v = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             if v.isDirectory == true {
               if walk.level >= 3 { walk.skipDescendants() }
               continue
@@ -294,8 +384,7 @@ class DotAnyPlugin: Plugin {
       guard let root = self.folderRoot(id) else { return invoke.resolve() }
       let got = self.access(root) { () -> FileOut? in
         let src = root.appendingPathComponent(rel)
-        let dst = self.made(self.home.appendingPathComponent("Linked/\(self.stableHash(args.uri))", isDirectory: true))
-          .appendingPathComponent(src.lastPathComponent)
+        let dst = self.linked(args.uri).appendingPathComponent(src.lastPathComponent)
         guard self.copy(src, to: dst) else { return nil }
         self.setLink(dst.path, ["folder": id, "rel": rel])
         return self.out(dst)
@@ -388,6 +477,41 @@ class DotAnyPlugin: Plugin {
     invoke.resolve()
   }
 
+  // ---- the phone's volume ----
+
+  // iOS has no call that sets the volume. Its own volume control, MPVolumeView, does: moving its slider turns the volume
+  // as the side buttons do. The control sits in the window but off the screen, nearly see-through rather than hidden (a
+  // hidden one hands the volume panel back to the system), so iOS shows no panel of its own and the page shows the level.
+  var volumeView: MPVolumeView?
+  func volumeSlider() -> UISlider? {
+    if volumeView == nil, let window = manager.viewController?.view.window {
+      let view = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 120, height: 40))
+      view.alpha = 0.01
+      window.addSubview(view)
+      volumeView = view
+    }
+    return volumeView?.subviews.compactMap { $0 as? UISlider }.first
+  }
+
+  // the volume now, from 0 to 1
+  @objc public func volume(_ invoke: Invoke) throws {
+    invoke.resolve(VolumeOut(v: Double(AVAudioSession.sharedInstance().outputVolume)))
+  }
+
+  @objc public func setVolume(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(VolumeArgs.self)
+    DispatchQueue.main.async {
+      let level = Float(min(1, max(0, args.v)))
+      if let slider = self.volumeSlider() {
+        slider.value = level
+      } else {
+        // a control just put in the window has no slider until it is laid out: one moment later it has
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.volumeSlider()?.value = level }
+      }
+      invoke.resolve()
+    }
+  }
+
   // ---- the screen ----
 
   // the page sits between the status bar and the home indicator, like on Android; those strips take the page's
@@ -452,6 +576,26 @@ class DotAnyPlugin: Plugin {
     invoke.resolve()
   }
 
+  // ---- a page's document as a PDF ----
+
+  // the printers at work: nothing else holds them until they are done
+  var printers: [Printer] = []
+
+  // An HTML file (written by a page, with its pictures inside it) as a PDF on pages of the given size in points.
+  // Answers the number of pages written, 0 when nothing could be.
+  @objc public func printPdf(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(PrintArgs.self)
+    DispatchQueue.main.async {
+      var p: Printer!
+      p = Printer(args) { pages in
+        self.printers.removeAll { $0 === p }
+        invoke.resolve(PagesOut(pages: pages))
+      }
+      self.printers.append(p)
+      p.start(in: self.webview?.window)
+    }
+  }
+
   // ---- files opened with DotAny from other apps ----
 
   @objc public func takeIncoming(_ invoke: Invoke) throws {
@@ -462,8 +606,16 @@ class DotAnyPlugin: Plugin {
     invoke.resolve(FilesOut(files: files))
   }
 
+  // one file can be handed over twice on a cold start (in the launch options, then to application(_:open:options:))
+  private var lastArrived: (path: String, at: Date)?
+
   func arrived(_ url: URL) {
     guard url.isFileURL else { return }
+    lock.lock()
+    let twice = lastArrived.map { $0.path == url.path && Date().timeIntervalSince($0.at) < 5 } ?? false
+    if !twice { lastArrived = (url.path, Date()) }
+    lock.unlock()
+    if twice { return }
     DispatchQueue.global(qos: .userInitiated).async {
       guard let f = self.take(url) else { return }
       self.lock.lock()
@@ -497,7 +649,19 @@ class DotAnyPlugin: Plugin {
   }
 }
 
+// The plugin is made while the app is starting, before its web view exists. When the app is started by opening a file
+// with it, the system hands the file over during launch, before load(webview:) has wrapped application(_:open:options:):
+// so the end of launching is watched here, the wrapper is put in place then, and a file given in the launch options is
+// taken at once.
 @_cdecl("init_plugin_dotany")
 func initPlugin() -> Plugin {
-  return DotAnyPlugin()
+  let plugin = DotAnyPlugin()
+  DotAnyPlugin.shared = plugin
+  NotificationCenter.default.addObserver(
+    forName: UIApplication.didFinishLaunchingNotification, object: nil, queue: .main
+  ) { note in
+    plugin.hookOpenURL()
+    if let url = note.userInfo?[UIApplication.LaunchOptionsKey.url] as? URL { plugin.arrived(url) }
+  }
+  return plugin
 }

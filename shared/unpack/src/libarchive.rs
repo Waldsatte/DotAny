@@ -21,6 +21,8 @@ const ARCHIVE_FATAL: c_int = -30;
 const AE_IFMT: u32 = 0o170000;
 const AE_IFDIR: u32 = 0o040000;
 const AE_IFREG: u32 = 0o100000;
+#[cfg(unix)]
+const AE_IFLNK: u32 = 0o120000;
 
 type ReadCallback = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut *const c_void) -> la_ssize_t;
 
@@ -52,6 +54,8 @@ extern "C" {
     fn archive_entry_pathname(e: *mut c_void) -> *const c_char;
     fn archive_entry_pathname_utf8(e: *mut c_void) -> *const c_char;
     fn archive_entry_hardlink(e: *mut c_void) -> *const c_char;
+    #[cfg(unix)]
+    fn archive_entry_symlink(e: *mut c_void) -> *const c_char;
     fn archive_entry_size(e: *mut c_void) -> i64;
     fn archive_entry_mtime(e: *mut c_void) -> i64;
     fn archive_entry_mtime_is_set(e: *mut c_void) -> c_int;
@@ -77,8 +81,11 @@ pub struct LaEntry {
     pub size: u64,
     pub mtime: Option<i64>,
     pub locked: bool,
-    /// a link, a device, a second name for a file already given, or ar's symbol table: listed nowhere, extracted never
+    /// a device, a second name for a file already given, ar's symbol table, or a link where links can't be made:
+    /// listed nowhere, extracted never
     pub special: bool,
+    /// a symbolic link's text, where it leads (the Mac and other Unix systems, which make links)
+    pub link: Option<String>,
 }
 
 /// What the stream callback reads from, and the error it last met (libarchive only learns "it failed").
@@ -164,6 +171,61 @@ unsafe fn wide_name(e: *mut c_void) -> Option<String> {
 #[cfg(not(windows))]
 unsafe fn wide_name(_e: *mut c_void) -> Option<String> {
     None
+}
+
+/// A RAR entry's name. On Windows a name stored without RAR's Unicode mark is plain bytes, which libarchive reads
+/// byte by byte or in the system's code page; archivers elsewhere write UTF-8 there. When those bytes are UTF-8 beyond
+/// ASCII and the wide name is just the same bytes read one of those ways, the UTF-8 reading is the name. GBK, Shift-JIS
+/// and the other legacy pages almost never form valid UTF-8, so their names stay as the code page reads them, and a name
+/// with RAR's Unicode mark (its wide form is not a reading of its bytes) is never touched.
+#[cfg(windows)]
+unsafe fn rar_name(e: *mut c_void) -> Option<String> {
+    let wide = wide_name(e);
+    if let Some(raw) = c_bytes(archive_entry_pathname(e)) {
+        if let (false, Ok(utf8)) = (raw.is_ascii(), std::str::from_utf8(&raw)) {
+            let from_page = |page| code_page(&raw, page);
+            // without a locale of its own libarchive maps each byte to the character of the same number
+            let byte_wise: String = raw.iter().map(|&b| char::from(b)).collect();
+            if wide.is_none()
+                || wide.as_deref() == Some(byte_wise.as_str())
+                || [CP_ACP, CP_OEMCP].into_iter().any(|p| from_page(p).as_deref() == wide.as_deref())
+            {
+                return Some(utf8.to_owned());
+            }
+        }
+    }
+    wide.or_else(|| c_bytes(archive_entry_pathname_utf8(e)).map(|b| String::from_utf8_lossy(&b).into_owned()))
+}
+
+#[cfg(not(windows))]
+unsafe fn rar_name(e: *mut c_void) -> Option<String> {
+    text_name(e)
+}
+
+#[cfg(windows)]
+const CP_ACP: u32 = 0;
+#[cfg(windows)]
+const CP_OEMCP: u32 = 1;
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn MultiByteToWideChar(page: u32, flags: u32, s: *const u8, n: i32, w: *mut u16, wn: i32) -> i32;
+}
+
+/// `bytes` read in a Windows code page, as libarchive reads a name that has no encoding of its own.
+#[cfg(windows)]
+fn code_page(bytes: &[u8], page: u32) -> Option<String> {
+    let n = i32::try_from(bytes.len()).ok()?;
+    unsafe {
+        let len = MultiByteToWideChar(page, 0, bytes.as_ptr(), n, std::ptr::null_mut(), 0);
+        if len <= 0 {
+            return None;
+        }
+        let mut w = vec![0u16; len as usize];
+        MultiByteToWideChar(page, 0, bytes.as_ptr(), n, w.as_mut_ptr(), len);
+        Some(String::from_utf16_lossy(&w))
+    }
 }
 
 /// While it lives, this thread's C locale reads and writes UTF-8 (the rest of the program is not touched).
@@ -294,7 +356,7 @@ impl LaReader {
             }
             let kind = archive_entry_filetype(e) & AE_IFMT;
             let (name, raw) = if self.format == Format::Rar {
-                let n = text_name(e)
+                let n = rar_name(e)
                     .or_else(|| c_bytes(archive_entry_pathname(e)).map(|b| String::from_utf8_lossy(&b).into_owned()));
                 (Some(n.unwrap_or_default().replace('\\', "/")), None)
             } else {
@@ -318,6 +380,13 @@ impl LaReader {
                     || shown.starts_with("__.SYMDEF"));
             // cpio gives a hard link's second name with no data: the file is listed once, under the name holding it
             let alias = !archive_entry_hardlink(e).is_null() && size == 0;
+            #[cfg(unix)]
+            let link = (kind == AE_IFLNK)
+                .then(|| c_bytes(archive_entry_symlink(e)))
+                .flatten()
+                .and_then(|b| String::from_utf8(b).ok());
+            #[cfg(not(unix))]
+            let link: Option<String> = None;
             Ok(Some(LaEntry {
                 name,
                 raw,
@@ -325,7 +394,8 @@ impl LaReader {
                 size,
                 mtime: (archive_entry_mtime_is_set(e) != 0).then(|| archive_entry_mtime(e)),
                 locked: archive_entry_is_data_encrypted(e) != 0 || archive_entry_is_encrypted(e) != 0,
-                special: kind != AE_IFDIR && kind != AE_IFREG || index || alias,
+                special: (kind != AE_IFDIR && kind != AE_IFREG && link.is_none()) || index || alias,
+                link,
             }))
         }
     }

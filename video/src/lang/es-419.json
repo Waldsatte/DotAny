@@ -39,5 +39,11 @@
   "字幕文件": "Archivos de subtítulos",
   "图像": "Imágenes",
   "视频": "Video",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "字幕轨": "Pistas de subtítulos",
+  "字幕轨 {n}": "Pista {n}",
+  "图片字幕": "Imagen",
+  "图片字幕暂不能显示": "Aún no se admiten subtítulos de imagen",
+  "暂不能显示这种字幕": "Aún no se admite este tipo de subtítulo",
+  "未能读取该字幕轨。": "No se pudo leer esta pista de subtítulos."
 }

@@ -405,6 +405,26 @@ pub fn ms_since_process_start() -> f64 {
     (to(now).saturating_sub(to(created))) as f64 / 10_000.0
 }
 
+// ---------- other processes ----------
+
+/// Whether a process with this number is still there. One the system won't let this program look at is there.
+pub fn process_running(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: a handle asked for by number, checked for null, and closed before returning
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        let mut code = 0u32;
+        // an ended process stays openable while something holds a handle to it; its exit code tells
+        let alive = GetExitCodeProcess(handle, &mut code) == 0 || code == STILL_ACTIVE as u32;
+        CloseHandle(handle);
+        alive
+    }
+}
+
 // ---------- the family ----------
 
 /// Another DotAny tool, if it is installed beside this one.

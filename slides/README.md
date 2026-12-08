@@ -1,4 +1,6 @@
-# DotAny Slides
+# DotAny Slides — Lightweight PPTX Presentation Editor & Presenter
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny Slides opens a presentation, shows it, lets you change it and play it, and leaves the file alone until you save.
 It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript, built with esbuild) and a Rust program

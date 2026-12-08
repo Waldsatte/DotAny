@@ -39,11 +39,12 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 # Already in Tauri's tree, the same version
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 
-# the Mac (src/platform.rs): Show in Finder with the file chosen, and names composed (NFC).
-# Already in Tauri's tree there
+# the Mac (src/platform.rs): Show in Finder with the file chosen, and names composed (NFC); dragging entries out to
+# Finder (src/dragout.rs): a dragging session of file URLs. Already in Tauri's tree there
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSURL"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSURL", "NSGeometry", "NSObject", "NSProcessInfo"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSResponder", "NSView", "NSWindow", "NSEvent", "NSGraphicsContext", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSImage", "NSPasteboard"] }
 
 [profile.release]
 codegen-units = 1

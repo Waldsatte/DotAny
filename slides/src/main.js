@@ -145,6 +145,8 @@ const shell = createShell({
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r, fmt) => afterSave(r, fmt),
   keys: (e) => keyDown(e),
+  beforeGuard: () => settleTyping(),
+  beforeSaveAs: () => settleTyping(),
   // from one panel to the next the glass morphs
   sideMorph: true,
 });
@@ -2661,6 +2663,11 @@ const mediaPort = (bytes, ext) => ({
 // into a film it plays, kept per part of the deck for the next time it's played
 const macWindowsOnly = (ext) => platform === 'mac' && /^(wmv|wma|asf)$/i.test(ext);
 const macFilms = new Map();
+// the films are kept by part name, which the next deck reuses, so they go with the deck they were made from
+function dropFilms() {
+  for (const u of macFilms.values()) URL.revokeObjectURL(u);
+  macFilms.clear();
+}
 async function macFilm(bytes, ext) {
   if (macWindowsOnly(ext)) return null;
   try {
@@ -3886,6 +3893,7 @@ function holdDeck(d, r) {
   if (showing) endShow();
   stopMedia();
   if (deck) for (const u of deck.urls.values()) if (u) URL.revokeObjectURL(u);
+  dropFilms();
   deck = d;
   fileName = r.name;
   fileSize = r.size;
@@ -3947,6 +3955,7 @@ function goEmpty() {
   if (showing) endShow();
   stopMedia();
   if (deck) for (const u of deck.urls.values()) if (u) URL.revokeObjectURL(u);
+  dropFilms();
   opened = false;
   deck = null;
   pages = [];
@@ -3983,6 +3992,18 @@ const showLock = () => lock.show(),
 
 // ---------- keys ----------
 let nudgeT = 0;
+/** What's still being typed or nudged goes into the deck before closing asks about unsaved work and before Save As:
+ *  the notes (otherwise written half a second after the last key), the text being typed in a slide, and a move by the
+ *  arrow keys (otherwise taken once they've rested). */
+function settleTyping() {
+  flushNotes();
+  if (editingText) finishText();
+  if (nudgeT) {
+    clearTimeout(nudgeT);
+    nudgeT = 0;
+    commit();
+  }
+}
 // before the family's: typing in a slide and the show own every key while they last
 addEventListener(
   'keydown',
@@ -4112,7 +4133,10 @@ function keyDown(e) {
       E_setBox(selEl._node, b2);
       deck.touched.add(curSlide().part);
       clearTimeout(nudgeT);
-      nudgeT = setTimeout(commit, 400);
+      nudgeT = setTimeout(() => {
+        nudgeT = 0;
+        commit();
+      }, 400);
       return;
     }
   }

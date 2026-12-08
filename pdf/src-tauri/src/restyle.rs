@@ -117,8 +117,8 @@ fn hex(c: [f32; 3]) -> String {
 }
 
 /// Page `n` (from 1) of the open file; `vt` is the window's viewport transform at scale 1 and `h` the page's height,
-/// as a save's plan gives them. One answer per paragraph, None for one whose words weren't found in the page's own
-/// content (inside a form, say).
+/// as a save's plan gives them. One answer per paragraph, None for one whose words weren't found in the page's content
+/// or the forms it draws.
 pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Result<Vec<Option<ParaStyle>>, Fail> {
     let doc = parsed(src)?;
     let page = *doc.get_pages().get(&n).ok_or_else(|| Fail::Other(format!("no page {n}")))?;
@@ -133,13 +133,11 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
         .and_then(|o| o.as_dict().ok())
         .cloned()
         .unwrap_or_default();
-    let fonts =
-        res.get(b"Font").map(|o| deref(&doc, o)).ok().and_then(|o| o.as_dict().ok()).cloned().unwrap_or_default();
     let inside = |x: f32, y: f32| -> Option<usize> {
         let (vx, vy) = to_view.apply(x, y);
         paras.iter().position(|r| vx >= r.x - 1.0 && vx <= r.x + r.w + 1.0 && vy >= r.y - 1.0 && vy <= r.y + r.h + 1.0)
     };
-    let Some((_, _, seen)) = textcut::cut(&doc, &content, &fonts, &inside, paras.len()) else {
+    let Some((_, _, seen, _)) = textcut::cut(&doc, &content, &res, &inside, paras.len()) else {
         return Ok(paras.iter().map(|_| None).collect());
     };
     Ok(seen
@@ -150,10 +148,8 @@ pub fn styles(src: &Source, n: u32, vt: &[f32], h: f32, paras: &[Para]) -> Resul
             let cjk = p.text.chars().any(is_cjk);
             let mut families: Vec<&'static str> = Vec::new();
             let mut bold = false;
-            for (k, (res_name, _)) in s.fonts.iter().enumerate() {
-                let Some(font) = fonts.get(res_name).ok().map(|o| deref(&doc, o)).and_then(|o| o.as_dict().ok()) else {
-                    continue;
-                };
+            for (k, used) in s.fonts.iter().enumerate() {
+                let Some(font) = &used.font else { continue };
                 let (names, serif, fixed, b) = describe(&doc, font);
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 // the weight of the paragraph is its first, most used font's

@@ -1,4 +1,6 @@
-# dotany-convert
+# dotany-convert — Offline Batch File Format Converter Library (Rust)
+
+> Part of [DotAny](../../README.md) · [Website](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 The converter of the DotAny hub, as a Rust library. Files go in; the same thing comes out in another format, saved
 beside each original under a name that is free, and the original is never opened for writing. The hub's page and its
@@ -36,7 +38,7 @@ work in Rust or leaves the format out. The table below says which.
 | csv, tsv | xlsx, csv, tsv | A typed number is a number; `007` and long IDs stay text. CSV to TSV and back keeps the source's encoding (GBK stays GBK). |
 | pdf | png | One picture per page, drawn by the system's own PDF renderer on white at twice the page's size in points ("Exports each page as an individual image."). |
 | docx, doc, rtf, odt | docx, md, txt | doc, rtf and odt to docx give the Word document Text shows. To Markdown: headings, lists, tables, bold and italic are kept; colours, sizes and spacing are dropped. The pictures are written beside the Markdown as `<name> 图1.png`… in their own format, linked by relative paths; they are not among the outputs `convert` returns. To text: the words, a line per paragraph, table cells separated by tabs. |
-| md | docx, txt | A file shown as an article keeps its headings, lists, tables and pictures; a file that holds code blocks, quotes or HTML goes to Word a line per paragraph, its words unchanged. |
+| md | docx, txt | A file shown as an article keeps its headings, lists and task lists, quotes and GitHub's alerts, code blocks, tables and pictures; a file Text would show as code (HTML, front matter, reference links, …) goes to Word a line per paragraph, its words unchanged. |
 | txt | docx, md | To docx a paragraph per line; to md the same words with the extension changed. |
 | glb, gltf, obj, stl, 3mf, ply, off | glb, obj, stl | Each format keeps its own unit and up axis (glTF Y up in metres, STL Z up in millimetres, OBJ Y up in centimetres, 3MF Z up in the unit it names). STL holds triangles only ("Preserves 3D geometry only, excluding colors and animations."). OBJ holds shapes, normals and texture coordinates, no materials. GLB carries colours and pictures. A gltf becomes a glb by packing its buffers and pictures into one file without decoding them, so animations, skins and Draco or Meshopt shapes survive. A PLY of points alone has no shape to write and is refused. |
 | zip, 7z, tar, tar.gz, tar.bz2, tar.xz, tar.zst, rar, lzh, cpio, ar, deb, rpm, gz, bz2, xz, zst | zip, 7z, tar | Every entry, folders and times included, in one pass. The compression levels are Fast / Balanced / Ultra. RAR, LHA, cpio and ar are read by libarchive's readers and never written. Names an old zip keeps in a local code page (GBK, Shift-JIS) are decoded with one `chardetng` guess over all of them. An encrypted entry or name stops the file with `Locked`. |

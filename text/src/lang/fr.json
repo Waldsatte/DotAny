@@ -29,6 +29,8 @@
   "插入列": "Insérer une colonne",
   "删除当前行": "Supprimer la ligne",
   "删除当前列": "Supprimer la colonne",
+  "合并单元格": "Fusionner les cellules",
+  "拆分单元格": "Fractionner la cellule",
   "删除表格": "Supprimer le tableau",
   "墨黑（默认）": "Encre (par défaut)",
   "石墨灰": "Graphite",
@@ -133,5 +135,14 @@
   "匿名": "Anonyme",
   "这条批注在表格或无法编辑的内容里，只能查看。": "Ce commentaire se trouve dans un tableau ou dans un contenu non modifiable : il peut seulement être consulté.",
   "批注署名": "Auteur des commentaires",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Les nouveaux commentaires et réponses sont signés de ce nom. Laissez vide pour utiliser le nom de votre compte."
+  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Les nouveaux commentaires et réponses sont signés de ce nom. Laissez vide pour utiliser le nom de votre compte.",
+  "说明::提示框": "Remarque",
+  "提示::提示框": "Astuce",
+  "重要::提示框": "Important",
+  "警告::提示框": "Avertissement",
+  "注意::提示框": "Attention",
+  "复制": "Copier",
+  "拷贝": "Copier",
+  "已复制": "Copié",
+  "已拷贝": "Copié"
 }

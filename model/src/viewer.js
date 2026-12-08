@@ -369,7 +369,9 @@ export class Viewer {
     }
     this.root = null;
     this.section = null;
-    this.helpers.clear();
+    // the helpers (the parts panel's hover and selection boxes) are made once by the page and serve every
+    // model, so they stay in the scene; they only stop showing until a part of the next model is framed
+    for (const h of this.helpers.children) h.visible = false;
     this.mixer = null;
     this.dirty = true;
   }

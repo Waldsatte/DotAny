@@ -39,5 +39,11 @@
   "字幕文件": "Untertiteldateien",
   "图像": "Bilder",
   "视频": "Video",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "字幕轨": "Untertitelspuren",
+  "字幕轨 {n}": "Spur {n}",
+  "图片字幕": "Bild",
+  "图片字幕暂不能显示": "Bilduntertitel noch nicht anzeigbar",
+  "暂不能显示这种字幕": "Untertitelformat noch nicht anzeigbar",
+  "未能读取该字幕轨。": "Diese Untertitelspur konnte nicht gelesen werden."
 }

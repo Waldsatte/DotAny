@@ -28,29 +28,54 @@ function readAss(text) {
     // the words are the last column and may hold commas of their own
     const parts = rest.split(','),
       field = (name) => parts[cols.indexOf(name)] || '';
-    const raw = parts.slice(cols.length - 1).join(',');
-    // a drawing ({\p1} … {\p0}) is a shape, not words; other {…} are styling; \N is a new line, \h a space that doesn't break
-    const words = raw
-      .replace(/\{[^}]*\\p[1-9][^}]*\}.*?(\{[^}]*\\p0[^}]*\}|$)/g, '')
-      .replace(/\{[^}]*\}/g, '')
-      .replace(/\\[Nn]/g, '\n')
-      .replace(/\\h/g, ' ')
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join('\n');
+    const words = assWords(parts.slice(cols.length - 1).join(','));
     const a = time(field('start')),
       b = time(field('end'));
     if (words && Number.isFinite(a) && Number.isFinite(b) && b > a) out.push({ a, b, words });
   }
-  // lines on screen at the same time, often a sign above the speech, show together, one under the other
+  return sameTime(out);
+}
+
+// the words of one ASS line: a drawing ({\p1} … {\p0}) is a shape, not words; other {…} are styling; \N is a new line, \h
+// a space that doesn't break
+function assWords(raw) {
+  return raw
+    .replace(/\{[^}]*\\p[1-9][^}]*\}.*?(\{[^}]*\\p0[^}]*\}|$)/g, '')
+    .replace(/\{[^}]*\}/g, '')
+    .replace(/\\[Nn]/g, '\n')
+    .replace(/\\h/g, ' ')
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+// lines on screen at the same time, often a sign above the speech, show together, one under the other
+function sameTime(list) {
   const merged = [];
-  for (const c of out.sort((x, y) => x.a - y.a || x.b - y.b)) {
+  for (const c of list.sort((x, y) => x.a - y.a || x.b - y.b)) {
     const same = merged.find((m) => m.a === c.a && m.b === c.b);
     if (!same) merged.push({ ...c });
     else if (!same.words.split('\n').includes(c.words)) same.words += '\n' + c.words;
   }
   return merged;
+}
+
+// a subtitle track inside a film: each cue's text as the track holds it ({ a, b, text }), made into the words shown. An
+// ASS line in a film starts with ReadOrder, Layer, Style, Name, the three margins and Effect; the words come after. The
+// other kinds are plain lines, which may carry <i>-style tags or an ASS-style {\an8}.
+export function trackCues(cues, kind) {
+  const plain = (t) =>
+    t
+      .replace(/\r/g, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\{\\[^}]*\}/g, '')
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join('\n');
+  const words = (t) => (kind === 'ass' ? assWords(t.split(',').slice(8).join(',')) : plain(t));
+  return sameTime(cues.map((c) => ({ a: c.a, b: c.b, words: words(c.text) })).filter((c) => c.words && c.b > c.a));
 }
 
 // subtitle files: .srt and .vtt are close enough to read with one routine; .ass and .ssa have their own

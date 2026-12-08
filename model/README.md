@@ -1,4 +1,6 @@
-# DotAny 3D
+# DotAny 3D — 3D Model Viewer, Measurer & Converter (GLB, OBJ, STL, 3MF, FBX, G-code)
+
+> Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
 DotAny 3D opens a 3D model and lets you look at it: turn it, measure it, cut through it, play its animation, take its
 parts apart, read its facts, and save it in an open format or as a picture. The file is left alone until you save. It is

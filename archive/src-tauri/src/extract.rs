@@ -308,7 +308,7 @@ pub fn extract(
                                     return Ok(false);
                                 }
                             }
-                            // a link (a zip's or 7z's from a Mac or Linux): its data is where it leads; made at the end
+                            // a link (a zip's or 7z's from a Mac or Linux, any TAR's or RAR's): its data is where it leads; made at the end
                             #[cfg(unix)]
                             if modes.get(&i).is_some_and(|m| m & 0o170000 == S_IFLNK) {
                                 match link_text(r) {

@@ -1698,6 +1698,18 @@ pub fn ms_since_process_start() -> f64 {
     std::time::SystemTime::now().duration_since(started).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
 }
 
+// ---------- other processes ----------
+
+/// Whether a process with this number is still there. One the system won't let this program signal is there.
+pub fn process_running(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    if pid <= 0 {
+        return false;
+    }
+    // SAFETY: signal 0 sends nothing; it only asks whether the process exists
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+}
+
 // ---------- the family ----------
 
 /// The `.app` this program runs in, if it is one: `…/DotAny Text.app` for `…/DotAny Text.app/Contents/MacOS/dotany-text`.

@@ -3,7 +3,7 @@
 /* the top line: which file, how many beside it */
 .count { margin-right: 8px; }
 .save-now { flex: none; height: 24px; max-width: 0; padding: 0; margin-left: -10px; overflow: hidden; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; opacity: 0; pointer-events: none; transition: max-width var(--t-3) var(--e-out), padding var(--t-3) var(--e-out), margin var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out), transform var(--t-1) var(--e-out); }
-.save-now.on { max-width: 6em; padding: 0 10px; margin-left: 0; opacity: 1; pointer-events: auto; }
+.save-now.on { max-width: max(6em, calc(var(--save-text, 0px) + 20px)); padding: 0 10px; margin-left: 0; opacity: 1; pointer-events: auto; }
 .save-now:active { transform: scale(.96); }
 
 /* save as: the same glass, the same sliding pill */

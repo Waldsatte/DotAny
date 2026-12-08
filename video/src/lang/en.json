@@ -39,5 +39,11 @@
   "字幕文件": "Subtitle Files",
   "图像": "Images",
   "视频": "Video",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "字幕轨": "Subtitle Tracks",
+  "字幕轨 {n}": "Track {n}",
+  "图片字幕": "Picture",
+  "图片字幕暂不能显示": "Can't show picture subtitles yet",
+  "暂不能显示这种字幕": "Can't show this subtitle type yet",
+  "未能读取该字幕轨。": "Couldn't read this subtitle track."
 }

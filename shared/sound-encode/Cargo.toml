@@ -2,7 +2,7 @@
 name = "dotany-sound-encode"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.82"
 publish = false
 description = "MP3 and FLAC writing as DotAny Audio does it, for Audio, Recorder and the hub's converter: LAME as its own DLL, libFLAC built in"
 

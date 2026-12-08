@@ -44,7 +44,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Text (md, markdown, jsonc, toml, ini, mjs, ts, tsx, jsx, srt, vtt, nfo, diz, ans)</string>
+			<string>Text (md, markdown, jsonc, toml, ini, mjs, tsx, jsx, srt, vtt, nfo, diz, ans)</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -57,7 +57,6 @@
 				<string>toml</string>
 				<string>ini</string>
 				<string>mjs</string>
-				<string>ts</string>
 				<string>tsx</string>
 				<string>jsx</string>
 				<string>srt</string>
@@ -89,6 +88,18 @@
 				<string>com.netscape.javascript-source</string>
 				<string>public.html</string>
 				<string>public.css</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Text (ts)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>ts</string>
 			</array>
 		</dict>
 	</array>

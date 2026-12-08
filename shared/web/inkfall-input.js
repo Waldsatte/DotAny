@@ -12,7 +12,8 @@ import { REST, FRESH, glideStep, farJump, changeOf, mapRange } from './core.js';
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
 // counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
-// root (Books' top bar) would otherwise go round forever
+// root (Books' top bar) would otherwise go round forever. A field taken out of the page leaves this list the next time
+// it is asked, and comes back to it when it is focused again
 const recolors = new Set();
 let shade = '';
 const recolorAll = () => {
@@ -128,20 +129,24 @@ export function inkfall(input) {
     if (!wrap.classList.contains('is-inkfall')) return;
     const dt = Math.min(64, now - last);
     last = now;
+    let changed = false;
     if (input.value !== value) {
       const c = changeOf(value, input.value);
       fresh = fresh.map((f) => mapRange(f, c)).filter(Boolean);
       value = input.value;
       draw();
+      changed = true;
     }
     const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
     if (s !== sig) {
       sig = s;
       place();
       tx.style.transform = `translateX(${-input.scrollLeft}px)`;
+      changed = true;
     }
     const t = target();
     caret.classList.toggle('on', !!t);
+    let resting = true;
     if (t) {
       const was = cur;
       let moving = false;
@@ -151,16 +156,23 @@ export function inkfall(input) {
       caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
       caret.style.height = cur.h + 'px';
       caret.classList.toggle('is-blink', now - movedAt > REST);
+      resting = !moving && now - movedAt > REST;
     } else cur = null;
-    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
+    // nothing left to move: the blink is CSS's, and the frames start again with whatever can change the field (typing,
+    // the selection, its scroll or size, a value set from code: `wake`)
+    if (resting && !changed) return;
+    raf = requestAnimationFrame(frame);
+  }
+  function wake() {
+    if (!raf && wrap.classList.contains('is-inkfall')) {
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
   }
   function kick() {
     movedAt = performance.now();
     caret.classList.remove('is-blink');
-    if (!raf) {
-      last = performance.now();
-      raf = requestAnimationFrame(frame);
-    }
+    wake();
   }
 
   input.addEventListener('input', (e) => {
@@ -195,8 +207,36 @@ export function inkfall(input) {
   });
   input.addEventListener('keydown', kick);
   input.addEventListener('pointerdown', kick);
+  // what changes the field while the caret rests, without a key or a click in it. What is watched outside the field
+  // is watched only while it has focus, so a field taken out of the page isn't kept by it
+  input.addEventListener('select', wake);
+  input.addEventListener('selectionchange', wake);
+  input.addEventListener('scroll', wake);
+  const sized = new ResizeObserver(wake),
+    selected = () => {
+      if (document.activeElement === input) wake();
+    };
+  function watch(on) {
+    const how = on ? 'addEventListener' : 'removeEventListener';
+    document[how]('selectionchange', selected);
+    document.fonts?.[how]('loadingdone', wake);
+    if (on) sized.observe(input);
+    else sized.disconnect();
+  }
+  const own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  Object.defineProperty(input, 'value', {
+    configurable: true,
+    get() {
+      return own.get.call(this);
+    },
+    set(v) {
+      own.set.call(this, v);
+      wake();
+    },
+  });
   input.addEventListener('focus', on);
   input.addEventListener('blur', () => {
+    watch(false);
     wrap.classList.remove('is-inkfall');
     cancelAnimationFrame(raf);
     raf = 0;
@@ -205,6 +245,7 @@ export function inkfall(input) {
   });
   function on() {
     if (input.readOnly || input.disabled) return;
+    recolors.add(recolor);
     value = input.value;
     fresh = [];
     sig = '';
@@ -213,6 +254,7 @@ export function inkfall(input) {
     place();
     draw();
     wrap.classList.add('is-inkfall');
+    watch(true);
     kick();
   }
   // the field's own color, read while it is still showing it, where any transition will land
@@ -225,9 +267,11 @@ export function inkfall(input) {
     input.style.transition = tr;
     if (was) wrap.classList.add('is-inkfall');
   }
-  recolors.add(() => {
-    if (wrap.classList.contains('is-inkfall')) color();
-  });
+  const recolor = () => {
+    if (!input.isConnected) recolors.delete(recolor);
+    else if (wrap.classList.contains('is-inkfall')) color();
+  };
+  recolors.add(recolor);
   input._inkfall = on;
   if (document.activeElement === input) on();
   return on;

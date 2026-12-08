@@ -5,12 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>DotAny 手机版 · 演示</title>
 <script src="../lib/app.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Stack+Sans+Headline:wght@600;700&family=Stack+Sans+Text:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../fonts/fonts.css">
 <style>
-/* the family's Chinese face, the same file the desktop tools carry */
-@font-face { font-family: "HarmonyOS Sans SC"; src: url("../fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 /* ===== the family's variables, the same in every DotAny page ===== */
 :root {
   --bg: #ECEBE7; --tool: #E2E0DA; --text: #151413; --accent: #FF6A00;
@@ -133,8 +129,9 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .ink-caret.is-off { opacity: 0; }
 .ink-caret.is-blink { animation: blink 1.06s linear infinite; }
 
-/* ===== changing the words on a slide: the family's element frame (1.5px, Sheets' round handles) around one block of words, and the
-   words typed in place over it, in the slide's own face, size and colour. Only the words change: the block keeps its place ===== */
+/* ===== changing the words on a slide: the family's element frame (1.5px) around one block of words, and the words typed in place
+   over it, in the slide's own face, size and colour. Only the words change: the block keeps its place and size, so the frame has
+   no handles that would offer to move or stretch it ===== */
 .item .sl { touch-action: manipulation; }
 /* Keynote zooms in to the words being changed: a copy of the slide, larger, over the reading view, that can be dragged about.
    The glass behind the top bar stays while it is open, for the slide is under it */
@@ -145,9 +142,6 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .zoom-in { width: max-content; padding: calc(var(--safe-t) + 64px) 16px calc(var(--kbd-h) + 110px); }
 .zooming .veil { opacity: 1; }
 .tx-ed { position: absolute; z-index: 2; padding: 4px; border: 1.5px solid var(--text); outline: 1px solid var(--bg); border-radius: 1px; pointer-events: none; }
-.ed-h { position: absolute; width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
-.ed-nw { left: -5.5px; top: -5.5px; } .ed-n { left: calc(50% - 4.5px); top: -5.5px; } .ed-ne { right: -5.5px; top: -5.5px; } .ed-e { right: -5.5px; top: calc(50% - 4.5px); }
-.ed-se { right: -5.5px; bottom: -5.5px; } .ed-s { left: calc(50% - 4.5px); bottom: -5.5px; } .ed-sw { left: -5.5px; bottom: -5.5px; } .ed-w { left: -5.5px; top: calc(50% - 4.5px); }
 /* while words are being changed, a small piece of the family's glass over the keyboard holds undo (Text's bottom glass) */
 .dock { position: absolute; z-index: 10; left: 8px; right: 8px; bottom: var(--safe-b); width: fit-content; height: 54px; margin: 0 auto; box-sizing: border-box; padding: 6px; display: flex; align-items: center; gap: 2px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); transition: transform var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
 .editing .dock { transform: translateY(calc(var(--safe-b) - var(--kbd-h) - 8px)); }
@@ -195,7 +189,6 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .tb { position: relative; flex: none; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border-radius: 10px; color: var(--body); font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
 .tb:active { background: var(--glass-hover); transform: scale(.92); }
 /* Done in a bar is a word, as the iPhone writes it */
-.tb.done { padding: 0 12px; font-weight: 500; color: var(--text); }
 .sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--glass-edge); }
 .fi { position: relative; flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding-left: 12px; color: var(--muted); }
 .fi input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; caret-color: var(--accent); }
@@ -280,6 +273,18 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .dlg .fs-state { margin: 6px 0 0; }
 .dlg-foot { display: flex; gap: 6px; margin-top: 14px; }
 .dlg-foot .btn { flex: 1 1 0; }
+/* save as: the formats run down the card, the chosen one on the dark block with its note under it (as in Text) */
+.fmts { position: relative; display: grid; gap: 2px; margin: 0 -10px; }
+.fmt-pl { position: absolute; left: 0; right: 0; top: 0; height: 40px; border-radius: 7px; background: var(--text); transition: transform var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); }
+.fmt { position: relative; z-index: 1; display: grid; grid-template-rows: 40px 0fr; transition: grid-template-rows var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] { grid-template-rows: 40px 1fr; }
+.fmt-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px; font-size: 13px; line-height: 1; color: var(--body); transition: color var(--t-2) var(--e-out); }
+.fmt-x { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] .fmt-h { color: var(--bg); font-weight: 500; }
+.fmt[aria-checked="true"] .fmt-x { color: color-mix(in srgb, var(--bg) 72%, var(--text)); }
+.fmt-d { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--t-2) var(--e-out); }
+.fmt[aria-checked="true"] .fmt-d { opacity: 1; }
+.fmt-d span { display: block; padding: 6px 10px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 .btn { flex: none; height: 40px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 7px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--text); white-space: nowrap; transition: background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
 .btn:active { transform: scale(.96); }
 .btn.primary { background: var(--text); color: var(--bg); }
@@ -292,6 +297,11 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .field input { box-sizing: border-box; flex: 0 1 auto; min-width: 3px; max-width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); }
 .field .ext { flex: none; color: var(--muted); font-weight: 400; }
 .field-in { position: relative; flex: 0 1 auto; min-width: 3px; height: 100%; }
+
+.toast { position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 8px); padding: 12px 20px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* a long message wraps inside the screen instead of running off both sides */
+.toast { width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; white-space: normal; text-align: center; }
 
 /* the page is the phone, held the way the real screen is. The system keeps the page inside its bars and above its keyboard */
 html:has(body.live), body.live { height: 100%; overflow: hidden; }
@@ -321,220 +331,14 @@ body.live .phone.land { max-width: none; }
 </head>
 <body class="live">
 <main class="frames" id="frames"></main>
-<script>
-// 落墨 Inkfall: the family's typing feel for text fields (its numbers, pure functions and the <input> layer), kept apart from the page's own names
-window.Inkfall = (() => {
-// 落墨 Inkfall — the numbers and the pure functions every surface shares. No DOM; unit-test these directly.
-
-const TAU = 38;      // ms: caret ease-out time constant (~30ms halfway, ~110ms to land)
-const FOLLOW = 320;  // ms: keep re-measuring the caret target this long after a change (marks widen in 140ms)
-const REST = 520;    // ms: still this long before the caret starts to blink
-const FRESH = 240;   // ms: how long a typed letter takes to settle
-const EASE = 'cubic-bezier(.2, .7, .2, 1)';
-
-// one frame of the glide: cover 1 - e^(-dt/τ) of what is left; land exactly once within 0.3px
-function glideStep(cur, target, dt) {
-  const k = 1 - Math.exp(-Math.max(0, dt) / TAU), next = {};
-  let moving = false;
-  for (const key of Object.keys(target)) {
-    const v = cur[key] + (target[key] - cur[key]) * k;
-    if (Math.abs(target[key] - v) > 0.3) moving = true;
-    next[key] = v;
-  }
-  return moving ? { pos: next, moving } : { pos: { ...target }, moving };
-}
-
-// a jump to another line or far along one lands at once: the glide is for writing and stepping
-const farJump = (cur, target, lineH) =>
-  !cur || Math.abs(target.y - cur.y) > lineH * 2.2 || Math.abs(target.x - cur.x) > 360;
-
-// the one stretch that changed between two values: before[from, oldTo) became after[from, newTo)
-function changeOf(before, after) {
-  let s = 0;
-  const n = Math.min(before.length, after.length);
-  while (s < n && before.charCodeAt(s) === after.charCodeAt(s)) s++;
-  let e = 0;
-  while (e < n - s && before.charCodeAt(before.length - 1 - e) === after.charCodeAt(after.length - 1 - e)) e++;
-  return { from: s, oldTo: before.length - e, newTo: after.length - e };
-}
-
-// what typing added, or null
-function insertedRange(before, after) {
-  if (after.length <= before.length) return null;
-  const c = changeOf(before, after);
-  return c.newTo > c.from ? { from: c.from, to: c.newTo } : null;
-}
-
-// a settling range carried across a later edit; null once the edit eats into it
-function mapRange(r, c) {
-  const d = (c.newTo - c.from) - (c.oldTo - c.from);
-  if (r.to <= c.from) return r;
-  if (r.from >= c.oldTo) return { ...r, from: r.from + d, to: r.to + d };
-  return null;
-}
-
-// 落墨 Inkfall for native <input> fields — framework-free.
-// While a field has focus, its words are drawn by a layer laid exactly over it (so letters can settle in) with a caret
-// that glides; the native field keeps the value, the selection and all keyboard behaviour. On blur it shows its own text
-// again, so a value changed from code while unfocused is never shown stale.
-//
-// Usage:   import { inkfallAuto } from './inkfall-input.js'; inkfallAuto('input.field');   // every matching field
-//    or:   inkfall(inputElement);                                                       // one field
-// Requirements: the input sits in a wrapper with `position: relative` (the label/field container). Single-line inputs;
-// for <textarea>, render the layer with `white-space: pre-wrap`, the same width, and measure with a Range the same way.
-
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// the theme can change while a field is in use (from settings, or from the system): its ink follows. Only a real change
-// counts: reading the ink again touches the field's classes, and a page that answers class changes by setting its own on the
-// root (Books' top bar) would otherwise go round forever
-const recolors = new Set();
-let shade = '';
-const recolorAll = () => {
-  const r = document.documentElement, s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
-  if (s === shade) return;
-  shade = s; recolors.forEach((f) => f());
-};
-new MutationObserver(recolorAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
-const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'textTransform', 'lineHeight', 'fontVariantNumeric', 'fontFeatureSettings'];
-
-function inkfall(input) {
-  if (input._inkfall) return input._inkfall;
-  const wrap = input.parentElement;
-  const ink = document.createElement('span'), tx = document.createElement('span'), caret = document.createElement('i');
-  ink.className = 'inkfall-layer'; caret.className = 'inkfall-caret';
-  ink.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
-  ink.appendChild(tx); wrap.append(ink, caret);
-
-  let value = input.value, fresh = [], compFrom = -1, cur = null, raf = 0, last = 0, movedAt = 0, sig = '', box = null, settle = 0;
-
-  function place() {
-    const cs = getComputedStyle(input);
-    for (const k of COPY) ink.style[k] = cs[k];
-    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), pt = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
-    const w = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const h = input.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    box = { left: input.offsetLeft + pl, top: input.offsetTop + pt, w, h, fs: parseFloat(cs.fontSize) };
-    Object.assign(ink.style, { left: box.left + 'px', top: box.top + 'px', width: w + 'px', height: h + 'px', lineHeight: h + 'px' });
-  }
-  // the words; fresh ones wrapped, their age as a negative delay so a redraw continues instead of restarting
-  function draw() {
-    const now = performance.now();
-    fresh = fresh.filter(f => now - f.t < FRESH);
-    tx.textContent = '';
-    let at = 0;
-    for (const f of [...fresh].sort((a, b) => a.from - b.from)) {
-      if (f.from < at) continue;
-      if (f.from > at) tx.append(value.slice(at, f.from));
-      const s = document.createElement('span');
-      s.className = 'inkfall-fresh'; s.style.animationDelay = `-${Math.round(now - f.t)}ms`; s.textContent = value.slice(f.from, f.to);
-      tx.appendChild(s); at = f.to;
-    }
-    if (at < value.length) tx.append(value.slice(at));
-    clearTimeout(settle);
-    if (fresh.length) settle = setTimeout(() => { if (wrap.classList.contains('is-inkfall')) draw(); }, FRESH + 20);
-  }
-  function target() {
-    if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
-    let off = input.selectionStart ?? value.length, x = 0, node;
-    const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
-    while ((node = walker.nextNode())) {
-      if (off <= node.length) {
-        const r = document.createRange(); r.setStart(node, off); r.setEnd(node, off);
-        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
-        break;
-      }
-      off -= node.length;
-    }
-    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
-    const h = Math.min(box.h, box.fs * 1.25);
-    return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
-  }
-  function frame(now) {
-    raf = 0;
-    if (!wrap.classList.contains('is-inkfall')) return;
-    const dt = Math.min(64, now - last); last = now;
-    if (input.value !== value) { const c = changeOf(value, input.value); fresh = fresh.map(f => mapRange(f, c)).filter(Boolean); value = input.value; draw(); }
-    const s = `${value.length}|${input.selectionStart}|${input.selectionEnd}|${input.scrollLeft}|${input.clientWidth}`;
-    if (s !== sig) { sig = s; place(); tx.style.transform = `translateX(${-input.scrollLeft}px)`; }
-    const t = target();
-    caret.classList.toggle('on', !!t);
-    if (t) {
-      const was = cur;
-      let moving = false;
-      if (reduce || farJump(cur, t, t.h)) cur = { ...t };
-      else ({ pos: cur, moving } = glideStep(cur, t, dt));
-      if (moving || !was || was.x !== cur.x || was.y !== cur.y) movedAt = now;
-      caret.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
-      caret.style.height = cur.h + 'px';
-      caret.classList.toggle('is-blink', now - movedAt > REST);
-    } else cur = null;
-    raf = requestAnimationFrame(frame); // a field is small: watch it while focused (values set from code, scroll, selection)
-  }
-  function kick() { movedAt = performance.now(); caret.classList.remove('is-blink'); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
-
-  input.addEventListener('input', (e) => {
-    const c = changeOf(value, input.value);
-    fresh = fresh.map(f => mapRange(f, c)).filter(Boolean);
-    // typed letters settle in; pastes, deletions and text still being composed do not
-    if (!reduce && !e.isComposing && /^insert(Text|ReplacementText)$/.test(e.inputType || 'insertText') && c.newTo > c.from) {
-      fresh.push({ from: c.from, to: c.newTo, t: performance.now() });
-    }
-    value = input.value; draw(); kick();
-  });
-  input.addEventListener('compositionstart', () => { compFrom = input.selectionStart; });
-  input.addEventListener('compositionend', () => {
-    const from = compFrom; compFrom = -1;
-    setTimeout(() => {
-      value = input.value;
-      const to = input.selectionStart;
-      if (!reduce && from >= 0 && to > from) fresh.push({ from, to, t: performance.now() });
-      draw(); kick();
-    }, 0);
-  });
-  input.addEventListener('keydown', kick);
-  input.addEventListener('pointerdown', kick);
-  input.addEventListener('focus', on);
-  input.addEventListener('blur', () => { wrap.classList.remove('is-inkfall'); cancelAnimationFrame(raf); raf = 0; cur = null; fresh = []; });
-  function on() {
-    if (input.readOnly || input.disabled) return;
-    value = input.value; fresh = []; sig = ''; cur = null;
-    color();
-    place(); draw();
-    wrap.classList.add('is-inkfall');
-    kick();
-  }
-  // the field's own color, read while it is still showing it, where any transition will land
-  function color() {
-    const was = wrap.classList.contains('is-inkfall'), tr = input.style.transition;
-    wrap.classList.remove('is-inkfall'); input.style.transition = 'none';
-    ink.style.color = getComputedStyle(input).color;
-    input.style.transition = tr;
-    if (was) wrap.classList.add('is-inkfall');
-  }
-  recolors.add(() => { if (wrap.classList.contains('is-inkfall')) color(); });
-  input._inkfall = on;
-  if (document.activeElement === input) on();
-  return on;
-}
-
-// attach lazily to every matching text field the first time it is focused, including ones added later
-function inkfallAuto(selector = 'input') {
-  document.addEventListener('focusin', (e) => {
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.matches(selector) && /^(text|search|email|url|tel|)$/.test(t.getAttribute('type') || '') && !t._inkfall) inkfall(t);
-  });
-}
-
-return { TAU, FOLLOW, REST, FRESH, glideStep, farJump, changeOf, mapRange, inkfall };
-})();
-</script>
+<script src="../lib/inkfall.js"></script>
+<script src="../lib/kit.js"></script>
 <script type="module">
 // A presentation on the phone: the file is read in the page (lib/slides: deck.js reads the parts, paint.js draws each slide
 // as real elements with its words as text), then shown upright one slide under another with each slide's speaker notes on
 // demand, one slide per screen on its side, as a grid of every slide, and as a show. Words on a slide and in the notes can be
 // changed in place; saving writes them back into the paragraph's own runs and leaves every other byte of the file as it was.
-// LIMIT: no Save as PDF: the page has no PDF writer, so the file card keeps only 分享… of the original.
+// LIMIT: 另存为… makes a PDF only: every slide drawn as on the screen, a page each at the slide's size, laid out by the system's printing (in the system's fonts where the deck's are not on the phone); films keep their poster. In a desktop browser no PDF is written.
 // LIMIT: a paragraph holding a line break, a field (slide number, date) or anything but plain runs stays read-only, as do words that come from the layout or master, SmartArt and charts.
 // LIMIT: a .pptm is shown but never written, as in the desktop Slides, so its macros are never touched.
 // LIMIT: a film plays only in a format the phone's web engine plays (MP4, WebM); a WMV, an AVI or a linked film shows its poster picture.
@@ -547,49 +351,16 @@ import { paintSlide } from '../lib/slides/paint.js';
 import { zipSync, strToU8 } from 'fflate';
 
 const { inkfall, glideStep, farJump, changeOf, FOLLOW: I_FOLLOW, REST: I_REST, FRESH: I_FRESH } = window.Inkfall;
-// DotAny's one sound: a soft tik of filtered noise, synthesized, the same for everything; on the phone the motor taps with it
-const playTik = (() => {
-  const CENTER = 2600, Q = 0.8, ATTACK = 0.001, DECAY = 0.014, PEAK = 0.09;
-  let ctx = null, lastAt = -1, buzzAt = -1;
-  return () => {
-    const now = performance.now();
-    if (now - buzzAt > 40) { buzzAt = now; DotAny.haptic(); }
-    try {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      if (ctx.currentTime - lastAt < 0.04) return; // one action through two handlers still makes one sound
-      lastAt = ctx.currentTime;
-      const t = ctx.currentTime, len = Math.ceil((ATTACK + DECAY + 0.01) * ctx.sampleRate);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
-      src.buffer = buf; fl.type = 'bandpass'; fl.frequency.value = CENTER; fl.Q.value = Q;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(PEAK, t + ATTACK); g.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
-      src.connect(fl).connect(g).connect(ctx.destination); src.start(t);
-    } catch { /* no sound is always acceptable */ }
-  };
-})();
-const icon = (inner) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
-const p = (...ds) => ds.map((d) => `<path d="${d}"/>`).join('');
+const { tikTap, icon, p, el, btn, clamp, reduce, ICON: KIT_ICON } = DotAnyKit;
+const playTik = tikTap;
 // Lucide (ISC licence)
 const ICON = {
-  back: icon(p('m15 18-6-6 6-6')),
+  ...KIT_ICON,
   prev: icon(p('m15 18-6-6 6-6')),
   next: icon(p('m9 18 6-6-6-6')),
-  play: icon(p('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z')),
-  pause: icon('<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>'),
-  chevron: icon(p('m6 9 6 6 6-6')),
   notes: icon(p('M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z', 'M7 11h10', 'M7 15h6', 'M7 7h8')),
   close: icon(p('M18 6 6 18', 'm6 6 12 12')),
-  undo: icon(p('M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11')),
-  // the share icon follows the platform: on Android it is Lucide share-2
-  share: icon('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>' + p('M8.59 13.51l6.83 3.98', 'M15.41 6.51l-6.82 3.98')),
-  search: icon(p('m21 21-4.34-4.34') + '<circle cx="11" cy="11" r="8"/>'),
-  up: icon(p('m18 15-6-6-6 6')),
-  down: icon(p('m6 9 6 6 6-6')),
 };
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const EASE = 'cubic-bezier(.2, .7, .2, 1)';
 const RNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const rid = (n, a) => (n ? n.getAttributeNS(RNS, a) || n.getAttribute('r:' + a) : null);
@@ -605,7 +376,7 @@ try {
 const N = deck ? deck.slides.length : 0;
 // a .pptm carries macros: as in the desktop Slides it is shown and never written
 const CAN_EDIT = !!deck && FILE.ext !== 'pptm';
-const NEW = { send: '分享…', all: '所有页面', page: (n) => `第 ${n} 页`, notes: '备注', end: '放映结束', none: '暂不支持该文件格式。' };
+const NEW = { send: '分享…', saveAs: '另存为…', saveTo: '保存至…', pdf: '导出为固定版式的定稿文档，不支持二次编辑。', noPdf: '暂不支持保存为 PDF 格式。', all: '所有页面', page: (n) => `第 ${n} 页`, notes: '备注', end: '放映结束', none: '暂不支持该文件格式。' };
 const REST = 2200;  // ms: the show's bar, the slide number while reading, and a playing film's pause step aside this long after the last touch
 
 // ---- the file's words, as its XML holds them ----
@@ -663,20 +434,25 @@ function setParaText(aP, next, part) {
   });
   return true;
 }
-// the whole file again: every part as it came, the changed ones as they are now. Nothing is written if a changed part would
-// not read back
-async function saveFile() {
+// the whole file again: every part as it came, the changed ones as they are now; null when a changed part would not
+// read back, so nothing broken is ever written or shared
+function deckBytes() {
   const out = {};
   for (const part of Object.keys(deck.files)) {
     let v = deck.files[part];
     if (saved.has(part)) {
       const t = toXml(deck.xml(part));
-      if (new DOMParser().parseFromString(t, 'application/xml').querySelector('parsererror')) return false;
+      if (new DOMParser().parseFromString(t, 'application/xml').querySelector('parsererror')) return null;
       v = strToU8(t);
     }
     out[part] = [v, { level: /\.(png|jpe?g|gif|mp4|m4v|mov|mp3|m4a|wma|wmv|avi)$/i.test(part) ? 0 : 6 }];
   }
-  try { await DotAny.writeBytes(zipSync(out)); } catch { return false; }
+  return zipSync(out);
+}
+async function saveFile() {
+  const bytes = deckBytes();
+  if (!bytes) return false;
+  try { await DotAny.writeBytes(bytes); } catch { return false; }
   for (const part of saved.keys()) saved.set(part, toXml(deck.xml(part)));
   return true;
 }
@@ -720,8 +496,6 @@ function writable(n, on) {
   else n.removeAttribute('contenteditable');
 }
 
-const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-const btn = (cls, html, label) => { const b = el('button', cls, html); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
 
 // on a phone the screen's turn decides (the keyboard shortens the page without turning it); in a desktop window, its shape
 const coarse = matchMedia('(pointer: coarse)').matches;
@@ -739,11 +513,12 @@ function makePhone() {
     <div class="top"></div>
     <div class="pno"></div>
     <div class="show" role="region" aria-label="放映"><div class="show-hold"></div><div class="show-end"><span>${NEW.end}</span></div><div class="hud"></div></div>
-    <div class="dock" role="toolbar" aria-label="编辑文字"></div>`;
+    <div class="dock" role="toolbar" aria-label="编辑文字"></div>
+    <div class="toast" role="status"></div>`;
   if (!deck) phone.appendChild(el('p', 'unsup', NEW.none));
   const $ = (s) => phone.querySelector(s);
   const scroll = $('.scroll'), deckEl = $('.deck'), reel = $('.reel'), track = $('.track'), thumbs = $('.thumbs'), top = $('.top'), pno = $('.pno');
-  const show = $('.show'), hold = $('.show-hold'), endCard = $('.show-end'), hud = $('.hud');
+  const show = $('.show'), hold = $('.show-hold'), endCard = $('.show-end'), hud = $('.hud'), toastEl = $('.toast');
   let land = false, mode = 'doc', cur = 0, name = FILE ? FILE.name : '', hits = [], hitAt = 0, ed = null;
   const dims = () => ({ w: phone.clientWidth, h: phone.clientHeight });
   const local = (e) => { const r = phone.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -885,10 +660,10 @@ function makePhone() {
   L.view.append(topL, topR);
   L.find = el('div', 'tlay');
   const fi = el('label', 'fi', ICON.search + '<input type="text" placeholder="查找" aria-label="查找" spellcheck="false" autocomplete="off" enterkeyhint="search">');
-  const fCount = el('span', 'f-count'), fUp = btn('tb', ICON.up, '上一个'), fDown = btn('tb', ICON.down, '下一个'), findDone = btn('tb done', '完成');
+  const fCount = el('span', 'f-count'), fUp = btn('tb', ICON.up, '上一个'), fDown = btn('tb', ICON.down, '下一个'), findDone = btn('tb', ICON.check, '完成');
   L.find.append(fi, fCount, fUp, fDown, findDone);
   L.thumbs = el('div', 'tlay');
-  const thumbsDone = btn('tb done', '完成');
+  const thumbsDone = btn('tb', ICON.check, '完成');
   L.thumbs.append(el('i', 'gap'), thumbsDone);
   Object.values(L).forEach((l) => top.appendChild(l));
   const pnoB = btn('tb', '', NEW.all); pno.appendChild(pnoB);
@@ -1130,7 +905,14 @@ function makePhone() {
   phone.appendChild(fs);
   const fsRows = fs.querySelector('.rows');
   const fRow = (ic, t, f) => { const b = btn('row-b', ic + `<span>${t}</span>`); b.addEventListener('click', f); fsRows.appendChild(b); return b; };
-  fRow(ICON.share, NEW.send, () => { closeAll(); DotAny.share(); });
+  fRow(ICON.saveAs, NEW.saveAs, () => openSaveAs());
+  // changes not saved yet go along: a copy holding them is shared, and the file waits for the question on leaving
+  fRow(ICON.share, NEW.send, async () => {
+    closeAll();
+    const bytes = CAN_EDIT && dirty() ? deckBytes() : null;
+    if (!bytes) { DotAny.share(); return; }
+    try { await DotAny.shareCopy(bytes); } catch (e) { console.error(e); toast(NOT_SAVED); }
+  });
   const fsIn = fs.querySelector('.fs-name input');
   function fillFile() {
     const m = name.match(/^(.*?)(\.[^.]+)?$/);
@@ -1154,6 +936,39 @@ function makePhone() {
   fchip.addEventListener('click', () => { fillFile(); grow(fs, 44); });
   findB.addEventListener('click', () => { if (N) openFind(); });
 
+  // ---- save as: the family's card, grown out of the file card. Here a deck becomes a PDF, beside the file ----
+  const dlg = el('div', 'sheet dlg top-s'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-label', '另存为');
+  dlg.innerHTML = `<label class="field"><span class="field-in"><input type="text" aria-label="文件名" spellcheck="false" autocomplete="off"></span><span class="ext">.pdf</span></label>
+    <div class="fmts" role="radiogroup" aria-label="格式"><i class="fmt-pl"></i></div><div class="dlg-foot"></div>`;
+  phone.appendChild(dlg);
+  const dlgIn = dlg.querySelector('input');
+  const pdfRow = btn('fmt', `<span class="fmt-h"><span>PDF</span><span class="fmt-x">.pdf</span></span><span class="fmt-d"><span>${NEW.pdf}</span></span>`);
+  pdfRow.setAttribute('role', 'radio'); pdfRow.setAttribute('aria-checked', 'true');
+  dlg.querySelector('.fmts').appendChild(pdfRow);
+  const dlgSend = btn('btn soft', ICON.share + `<span>${NEW.send}</span>`), dlgTo = btn('btn primary', NEW.saveTo);
+  dlg.querySelector('.dlg-foot').append(dlgSend, dlgTo);
+  // written beside the deck under a name nothing there has yet, then handed to the system
+  async function writePdf() {
+    const base = dlgIn.value.trim().replace(/[\\/]/g, '') || name.replace(/\.[^.]+$/, '');
+    let path = DotAny.sibling(base + '.pdf');
+    for (let n = 2; n < 100 && await DotAny.exists(path); n++) path = DotAny.sibling(`${base} (${n}).pdf`);
+    try { await pdfOf(path); } catch { toast(NEW.noPdf); return null; }
+    await DotAny.written(path);
+    await DotAny.made(path);
+    return { path, name: path.split(/[\\/]/).pop() };
+  }
+  dlgSend.addEventListener('click', async () => { closeAll(); const w = await writePdf(); if (w) DotAny.share(w.path); });
+  dlgTo.addEventListener('click', async () => { closeAll(); const w = await writePdf(); if (w) await DotAny.saveTo(w.path, w.name); });
+  const fitSave = () => { const c = fitSave.c || (fitSave.c = document.createElement('canvas').getContext('2d')); const cs = getComputedStyle(dlgIn); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; dlgIn.style.width = Math.ceil(c.measureText(dlgIn.value).width) + 3 + 'px'; };
+  dlgIn.addEventListener('input', fitSave);
+  inkfall(dlgIn);
+  function openSaveAs() {
+    if (!deck) return;
+    const from = sheetOn ? sheetOn.offsetHeight : 44;
+    dlgIn.value = name.replace(/\.[^.]+$/, '');
+    fitSave(); grow(dlg, from);
+  }
+
   // ---- changes stay on the screen until they are saved; going back with any asks first, with the family's question and its three answers ----
   let askThen = null;
   const askS = el('div', 'sheet top-s'); askS.setAttribute('role', 'alertdialog');
@@ -1167,8 +982,8 @@ function makePhone() {
     grow(askS, sheetOn ? sheetOn.offsetHeight : 44);
   }
   const answered = () => { const then = askThen; askThen = null; closeAll(then); };
-  // save: the file takes the changes; if it could not be written, the card goes and the changes stay on the screen
-  askSaveB.addEventListener('click', async () => { if (await saveFile()) answered(); else { askThen = null; closeAll(); } });
+  // save: the file takes the changes; if it could not be written, the card goes, the changes stay on the screen and a line says so
+  askSaveB.addEventListener('click', async () => { if (await saveFile()) answered(); else { askThen = null; closeAll(); toast(NOT_SAVED); } });
   // don't save: the file stays as it was, and the changes go with the page
   askDrop.addEventListener('click', () => answered());
   // cancel, or a tap outside: the card goes and reading goes on
@@ -1239,7 +1054,7 @@ function makePhone() {
   const dock = $('.dock'), undoB = btn('tb', ICON.undo, '撤销');
   dock.appendChild(undoB);
   dock.addEventListener('pointerdown', (e) => e.preventDefault()); // undo does not take the keyboard away
-  const txEd = el('div', 'tx-ed', ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((h) => `<i class="ed-h ed-${h}"></i>`).join(''));
+  const txEd = el('div', 'tx-ed');
   const zoomv = $('.zoomv');
   // a tap beside the words in the larger slide ends the change; a drag only looks about
   zoomv.addEventListener('click', (e) => { if (ed && ed.kind === 'tx' && !ed.el.contains(e.target)) { swallow = performance.now(); endEdit(); } });
@@ -1534,6 +1349,10 @@ function makePhone() {
     setTimeout(done, 480);
   }
   function closeAll(then) { shrink(then); }
+  // a short line at the top that goes by itself (Sheets')
+  let toastT = 0;
+  function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1800); }
+  const NOT_SAVED = '缺少写入权限，未能保存。当前编辑仍完整保留在此窗口中。';
   phone.addEventListener('pointerdown', (e) => {
     if (!sheetOn || sheetOn.contains(e.target)) return;
     playTik(); swallow = performance.now(); askThen = null; closeAll(); e.preventDefault(); e.stopPropagation();
@@ -1589,12 +1408,54 @@ function makePhone() {
   return phone;
 }
 
+// The deck as a PDF: every slide drawn by the painter, one to a page the slide's own size, laid out by the system's
+// printing. The painter's rules are this page's own (.slide …), so a slide looks as it does on the screen; films keep
+// their poster. `progress` hears how far the drawing has got
+function slideRules() {
+  const out = [];
+  for (const s of document.styleSheets) {
+    let rules;
+    try { rules = s.cssRules; } catch { continue; }
+    for (const r of rules) if (r.selectorText && /^\.slide\b/.test(r.selectorText)) out.push(r.cssText);
+  }
+  return out.join('\n');
+}
+async function pdfOf(out, progress) {
+  const box = el('div');
+  for (let i = 0; i < N; i++) {
+    let page;
+    try { page = paintSlide(deck, i); } catch { page = el('div', 'slide'); }
+    box.appendChild(page);
+    if (progress) progress(i / N * .5);
+    // a long deck lets the screen breathe between slides
+    if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0));
+  }
+  box.querySelectorAll('.x-play').forEach((p) => p.remove());
+  const copy = await DotAny.standalone(box);
+  const css = `html, body { margin: 0; }
+.slide { position: relative; overflow: hidden; width: ${deck.w}px; height: ${deck.h - 1}px !important; color: #000; font-size: 18px; line-height: 1.2; text-align: left; break-after: page; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.slide:last-child { break-after: auto; }
+${slideRules()}`;
+  const pages = await DotAny.printPdf(`<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${copy.innerHTML}</body></html>`, out, { width: deck.w * .75, height: deck.h * .75, margin: 0 });
+  if (!pages) throw new Error('no pdf');
+  return pages;
+}
+
 const phone = makePhone();
 document.getElementById('frames').appendChild(phone);
+// opened out of sight to be converted: the deck can become a PDF, written as a passing file
+if (DotAny.converting) DotAny.convertible(deck ? { make: async (key, out, progress) => ({ details: `PDF · ${await pdfOf(out, progress)} 页` }) } : null);
 // laid out first, so the type the slides use is asked for; they are shown once it is here
 void phone.offsetHeight;
 document.fonts.ready.then(() => phone.start(), () => phone.start());
 addEventListener('resize', () => phone.resized());
+if (window.visualViewport) {
+  // what rides on the keyboard (the editing bar, the room under the text being edited) follows the real keyboard: its
+  // height is what the visual viewport loses at the bottom
+  const vv = window.visualViewport;
+  const fit = () => phone.style.setProperty('--kbd-h', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px');
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+}
 if (screen.orientation) screen.orientation.addEventListener('change', () => phone.resized());
 </script>
 </body>

@@ -97,6 +97,10 @@
 .ar-open { justify-content: center; }
 .ar-open:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
 .chips.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* the filename encoding can't be changed once the archive is edited: the choices fade as the panel's buttons do, the one
+   in use stays marked */
+.chip:disabled { pointer-events: none; }
+.chip:disabled:not([aria-pressed="true"]) { color: color-mix(in srgb, var(--text) 34%, transparent); }
 .chips.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .chips.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .side-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
