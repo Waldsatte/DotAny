@@ -2,12 +2,12 @@
 // window and drop sheet come from shared/web; the pages, the tools on the left, the dock, the panels' insides, find, the
 // contents and the pages view are written here. PDF.js reads and draws the pages; the Rust side (src-tauri/src/save.rs)
 // writes the file.
-import { createShell } from '@dotany/web/shell.js';
+import { createShell, morph } from '@dotany/web/shell.js';
 import { el, root, reduce, icon, sound, EASE, store } from '@dotany/web/shared.js';
 import { T, size as sizeText, lang } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { slider as familySlider } from '@dotany/web/parts.js';
-import { fileSrc, on as hear } from '@dotany/web/backend.js';
+import { fileSrc, on as hear, printWindow } from '@dotany/web/backend.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { isWebAddress } from './links.js';
@@ -19,6 +19,7 @@ import {
   outline as inkOutline,
   closedPath,
   pressureOf,
+  touches as inkTouches,
 } from './ink.js';
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs';
 import { modKey, os, yRedoes, macEdge } from '@dotany/web/keys.js';
@@ -68,7 +69,17 @@ let zoom = 1,
   pickedPages = new Set(),
   pagesMode = false;
 // what the file allows (an encrypted file's permissions); everything, for a file without them
-const ALL = { encrypted: false, modify: true, copy: true, annotate: true, fill: true, assemble: true, writable: true };
+const ALL = {
+  encrypted: false,
+  modify: true,
+  copy: true,
+  annotate: true,
+  fill: true,
+  assemble: true,
+  print: true,
+  print_hq: true,
+  writable: true,
+};
 let rights = ALL;
 // a file that has been read but not yet shown: the shell shows it once Rust has adopted the file
 let pending = null;
@@ -111,6 +122,7 @@ const shell = createShell({
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r, fmt) => afterSave(r, fmt),
   keys: (e) => keyDown(e),
+  print: () => printFile(),
   beforeGuard: () => settleTyping(),
   beforeSaveAs: () => settleTyping(),
   // in the page view, dropped PDFs and pictures are added; anything else opens as a file
@@ -1161,20 +1173,24 @@ function drawMarks(pg) {
           pg.svg
         )
       );
-    else if (m.t === 'brush' && m.w) svgEl('path', { d: inkOf(m), fill: m.color, 'data-ink': m.color }, pg.svg);
+    else if (m.t === 'brush' && m.w)
+      inkEls.set(m, svgEl('path', { d: inkOf(m), fill: m.color, 'data-ink': m.color }, pg.svg));
     else if (m.t === 'brush')
-      svgEl(
-        'path',
-        {
-          d: smooth(m.pts),
-          fill: 'none',
-          stroke: m.color,
-          'stroke-width': m.size,
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          'data-ink': m.color,
-        },
-        pg.svg
+      inkEls.set(
+        m,
+        svgEl(
+          'path',
+          {
+            d: smooth(m.pts),
+            fill: 'none',
+            stroke: m.color,
+            'stroke-width': m.size,
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+            'data-ink': m.color,
+          },
+          pg.svg
+        )
       );
     else if (m.t === 'text') {
       const t = svgEl(
@@ -1259,6 +1275,28 @@ const hlAt = (pg, p) =>
   pg.marks.find(
     (m) => m.t === 'hl' && m.rects.some((r) => p.x >= r[0] && p.x <= r[0] + r[2] && p.y >= r[1] && p.y <= r[1] + r[3])
   );
+
+// the brush's eraser: a stroke it passes over goes whole. Each stroke's drawn path, so an erased one fades out where it is
+const inkEls = new WeakMap();
+/** The eraser's ring on screen (px). */
+const ERASER = 16;
+function eraseAt(pg, cx, cy) {
+  const p = toPage(pg, cx, cy),
+    r = ERASER / 2 / zFor(pg),
+    // a handwritten stroke is at most 1.2 brush sizes wide (ink.js)
+    gone = pg.marks.filter((m) => m.t === 'brush' && inkTouches(m.pts, p.x, p.y, r + m.size * 0.6));
+  if (!gone.length) return 0;
+  pg.marks = pg.marks.filter((m) => !gone.includes(m));
+  gone.forEach((m) => inkEls.get(m)?.classList.add('m-gone'));
+  clearTimeout(pg.goneSoon);
+  pg.goneSoon = setTimeout(() => drawMarks(pg), reduce ? 0 : 160);
+  return gone.length;
+}
+// the page under a point while the pointer is captured (the event's own target is then the list)
+const pageUnder = (cx, cy) => {
+  const c = document.elementFromPoint(cx, cy)?.closest('.pg');
+  return c ? c.__pg : null;
+};
 
 let picked = null,
   editing = null,
@@ -1385,6 +1423,10 @@ function markFor(pg, src) {
     bold: src.bold,
     color: src.color,
     justify: src.lines > 1,
+    // a line on its own (a heading, a label, a table's cell) grows to the right as it's typed into, up to the page's
+    // margin, before it breaks; a paragraph of several lines keeps its width and breaks where it did
+    one: src.lines === 1,
+    w0: src.w,
     // a first line set in from the rest stays set in (a paragraph's indent; not one centred line among others)
     indent: src.lines > 1 && src.first - src.x > 0.5 && src.first - src.x < src.size * 4 ? src.first - src.x : 0,
     // the first line's baseline on the page, where the words go back
@@ -1772,11 +1814,29 @@ let hoverBlock = null,
   openNew = false;
 const blockBox = document.createElement('textarea');
 blockBox.className = 'block-edit';
+// one row to start with: the height follows the words (fitBlock), and a textarea's own two rows left a line on its own
+// an empty second one
+blockBox.rows = 1;
 blockBox.id = 'blockText';
 blockBox.spellcheck = false;
+// How wide a line on its own wants to be: its longest line unbroken, from where it starts to the page's right margin (the
+// page's left one, read from its paragraphs), and never narrower than it was
+function lineWidth(x, pg) {
+  Object.assign(meter.style, { ...editStyle(x), width: 'max-content', whiteSpace: 'pre', textIndent: '0px' });
+  meter.textContent = x.text || ' ';
+  document.body.appendChild(meter);
+  const want = Math.ceil(meter.getBoundingClientRect().width) + 1;
+  meter.style.whiteSpace = '';
+  meter.remove();
+  const left = pg.blocks && pg.blocks.length ? Math.min(...pg.blocks.map((b) => b.x)) : 36,
+    room = pg.w - Math.max(left, 18) - x.x;
+  return Math.max(x.w0, Math.min(want, room));
+}
 function fitBlock() {
   const x = openMark;
   if (!x) return;
+  x.text = blockBox.value;
+  if (x.one) x.w = lineWidth(x, openPg);
   Object.assign(blockBox.style, {
     left: x.x + 'px',
     top: x.y + 'px',
@@ -1847,7 +1907,7 @@ blockBox.addEventListener('keydown', (e) => {
     finishBlock();
   }
 });
-const brush = { color: '#B3261E', size: 2 },
+const brush = { color: '#B3261E', size: 2, erase: false },
   words = { color: INK, size: 12, bold: false };
 let hlColor = 'green',
   signature = null;
@@ -1874,7 +1934,9 @@ function removePicked() {
 }
 
 list.addEventListener('pointerdown', (e) => {
-  if (e.button || pagesMode) return;
+  // a pen's eraser end reports button 5: with the brush it erases, as the panel's eraser does
+  const penErase = tool === 'brush' && e.pointerType === 'pen' && e.button === 5;
+  if ((e.button && !penErase) || pagesMode) return;
   if (e.target.closest('.fld, .fld-c, .lnk, .txt-edit')) return;
   const pg = pageAt(e);
   if (editing) finishEdit();
@@ -1932,7 +1994,11 @@ list.addEventListener('pointerdown', (e) => {
     return;
   }
   pick(null);
-  if (tool === 'brush') {
+  if (tool === 'brush' && (brush.erase || penErase)) {
+    e.preventDefault();
+    drag = { t: 'erase', gone: eraseAt(pg, e.clientX, e.clientY) };
+    list.setPointerCapture(e.pointerId);
+  } else if (tool === 'brush') {
     e.preventDefault();
     const s = inkBegin(p.x, p.y, e.timeStamp);
     const m = { t: 'brush', color: brush.color, size: brush.size, pts: s.pts, w: s.w };
@@ -1980,10 +2046,20 @@ list.addEventListener('pointerdown', (e) => {
 });
 list.addEventListener('pointermove', (e) => {
   if (tool === 'brush') {
+    const erasing = brush.erase || (drag && drag.t === 'erase');
     ring.classList.add('on');
     ring.style.left = e.clientX + 'px';
     ring.style.top = e.clientY + 'px';
-    ring.style.width = ring.style.height = Math.max(4, brush.size * zoom) + 'px';
+    ring.style.width = ring.style.height = (erasing ? ERASER : Math.max(4, brush.size * zoom)) + 'px';
+  }
+  if (drag && drag.t === 'erase') {
+    // every point the pointer passed, so a quick swipe misses nothing between two moves
+    const all = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const c of all.length ? all : [e]) {
+      const pg = pageUnder(c.clientX, c.clientY);
+      if (pg) drag.gone += eraseAt(pg, c.clientX, c.clientY);
+    }
+    return;
   }
   if (!drag && tool === 'edit') {
     const pg = pageAt(e),
@@ -2054,6 +2130,10 @@ function endDrag(e) {
   if (!drag) return;
   const d = drag;
   drag = null;
+  if (d.t === 'erase') {
+    if (d.gone) commit();
+    return;
+  }
   if (d.t === 'move' && !d.moved && d.m.t === 'redact' && e) {
     showSelBar(e.clientX, e.clientY, [['redactDelete', 'trash', '删除', () => removePicked()]]);
     return;
@@ -3016,6 +3096,8 @@ function setTool(k) {
   if (k && !allowed(k)) return;
   if (k && pagesMode) leavePages();
   if (k && findBox.classList.contains('on')) closeFind();
+  // the brush button always starts drawing: the eraser is a choice made in its panel each time
+  if (k === 'brush' && tool !== 'brush') brush.erase = false;
   tool = k;
   pick(null);
   ['edit', 'hl', 'brush', 'text', 'sign', 'redact'].forEach((t) => root.classList.toggle('tool-' + t, t === k));
@@ -3071,6 +3153,28 @@ function panelHl(body) {
   body.append(c);
 }
 function panelBrush(body) {
+  // drawing or erasing: the eraser takes a stroke it passes over away whole, so it has nothing to set
+  const modes = el('div', 'chips two brush-mode');
+  [
+    ['pen', '画笔'],
+    ['erase', '橡皮擦'],
+  ].forEach(([k, t]) => {
+    const b = el('button', 'chip dyn', T(t));
+    b.type = 'button';
+    b.id = 'brush-' + k;
+    b.setAttribute('aria-pressed', String((k === 'erase') === brush.erase));
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      if ((k === 'erase') === brush.erase) return;
+      sound();
+      brush.erase = k === 'erase';
+      ring.classList.remove('on');
+      morph(side, renderPanel, () => [...side.querySelectorAll('.side-body > :not(.brush-mode)')]);
+    });
+    modes.appendChild(b);
+  });
+  body.append(modes);
+  if (brush.erase) return;
   const c = el('div');
   c.append(
     label('色彩'),
@@ -3720,6 +3824,56 @@ async function pagePicture(pg, k, { white = true } = {}) {
   return t;
 }
 const blobOf = (c, type, q) => new Promise((ok) => c.toBlob(ok, type, q));
+
+// ---------- printing goes through the system window: each page drawn whole as a picture, as PNG and JPG are ----------
+// What is on screen goes on paper: the marks, the form's values, the edited words, redactions black. A file that may only
+// be printed roughly (its permissions) is drawn at 150 dots to the inch instead of 200. The pictures are only loaded, not
+// decoded here: a long file decoded at once would hold every page's pixels in memory
+const printSheet = el('div', 'print-sheet'),
+  printPage = document.createElement('style');
+document.body.appendChild(printSheet);
+document.head.appendChild(printPage);
+let printing = false;
+const clearPrint = () => {
+  printSheet.querySelectorAll('img').forEach((i) => URL.revokeObjectURL(i.src));
+  printSheet.textContent = '';
+};
+addEventListener('afterprint', clearPrint);
+async function printFile() {
+  if (!opened || printing) return;
+  if (!rights.print) {
+    say('该文档的权限设置不允许打印。');
+    return;
+  }
+  settleTyping();
+  printing = true;
+  if (pages.length > 8) say('正在准备打印…');
+  const k = (rights.print_hq ? 200 : 150) / 72;
+  let wide = 0;
+  try {
+    clearPrint();
+    for (const pg of pages) {
+      const c = await pagePicture(pg, k);
+      if (c.width > c.height) wide++;
+      const img = new Image();
+      img.src = URL.createObjectURL(await blobOf(c, 'image/jpeg', 0.92));
+      c.width = c.height = 0;
+      await new Promise((ok) => {
+        img.onload = img.onerror = ok;
+      });
+      printSheet.appendChild(img);
+    }
+  } catch {
+    clearPrint();
+    say('无法准备打印。');
+    return;
+  } finally {
+    printing = false;
+  }
+  // the paper turns for a file of mostly wide pages; the print window can still turn it back
+  printPage.textContent = `@media print { @page { size: ${wide * 2 > pages.length ? 'landscape' : 'auto'}; } }`;
+  printWindow();
+}
 
 // A replaced paragraph's lines, as the window lays them out: where each line starts and where its baseline sits, so the
 // file has the same lines in the same places

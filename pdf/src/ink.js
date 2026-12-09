@@ -146,3 +146,21 @@ export function closedPath(a) {
   }
   return d + 'Z';
 }
+
+/** Whether a stroke's centre line `pts` (x, y, x, y…) passes within `r` of (x, y): the eraser's test, in page units.
+ *  The caller adds the stroke's own half width to `r`. */
+export function touches(pts, x, y, r) {
+  const r2 = r * r;
+  if (pts.length < 4) return (pts[0] - x) ** 2 + (pts[1] - y) ** 2 <= r2;
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const ax = pts[i],
+      ay = pts[i + 1],
+      dx = pts[i + 2] - ax,
+      dy = pts[i + 3] - ay,
+      len = dx * dx + dy * dy;
+    // the nearest point of this piece of the line: its start, its end or somewhere between
+    const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
+    if ((ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2 <= r2) return true;
+  }
+  return false;
+}

@@ -140,6 +140,8 @@ fn adopt_pdf(window: WebviewWindow, held: State<Held>, path: String, password: O
                 annotate: false,
                 fill: false,
                 assemble: false,
+                print: false,
+                print_hq: false,
                 writable: false,
             },
         }
@@ -565,7 +567,8 @@ pub fn run() {
             save_docx,
             save_bytes,
             memory,
-            dotany_base::commands::open_web_link
+            dotany_base::commands::open_web_link,
+            dotany_base::commands::print_window
         ])
         .run_family(tauri::generate_context!())
         .expect("error while running DotAny PDF");

@@ -187,6 +187,9 @@ pub struct Rights {
     pub annotate: bool,
     pub fill: bool,
     pub assemble: bool,
+    /// it may be printed; `print_hq` too: printed as sharp as the screen shows it, not only in a rougher form
+    pub print: bool,
+    pub print_hq: bool,
     /// lopdf read it; otherwise only an untouched copy can be saved
     pub writable: bool,
 }
@@ -199,6 +202,8 @@ pub fn rights(src: &Source) -> Rights {
         annotate: true,
         fill: true,
         assemble: true,
+        print: true,
+        print_hq: true,
         writable: w,
     };
     let Ok(doc) = load(src) else { return all(false) };
@@ -229,6 +234,9 @@ pub fn rights(src: &Source) -> Rights {
         annotate: bit(6),
         fill: bit(6) || bit(9),
         assemble: bit(4) || bit(11),
+        print: bit(3),
+        // bit 12 only counts with bit 3: without it a permitted print is the degraded one
+        print_hq: bit(3) && bit(12),
         writable: true,
     }
 }

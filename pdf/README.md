@@ -25,12 +25,20 @@ Read it with zoom, a page box, a table of contents and find. Select, copy and lo
 Highlight, draw with a brush, add notes, sign (by drawing, or with a picture of a signature), black out parts so that
 nothing under them is left, and change a paragraph's words in place. In the pages view, turn, delete, reorder (by
 dragging) and extract pages, add blank pages, and add pages from other PDFs and from JPG and PNG pictures. Undo and redo
-cover all of it. A file reopens at the page where you left it.
+cover all of it. Print, through the system's print window. A file reopens at the page where you left it.
 
 The brush writes like a pen on paper: the line is steadied as it is drawn, so a mouse's or trackpad's shake doesn't show;
 its width follows a pen's pressure, or without one the hand's speed (thinner when fast); and its end narrows to a point
 where the pen lifts. Each stroke is saved as an ink annotation whose appearance is that same filled outline, with its
-centre line in `InkList` for programs that redraw ink themselves.
+centre line in `InkList` for programs that redraw ink themselves. The brush panel's eraser (or a pen's eraser end) takes
+away a stroke it passes over, whole, among the strokes drawn since the file was opened.
+
+A paragraph opened for editing keeps its width and breaks its lines where they fit. A line on its own (a heading, a
+label, a table's cell) grows to the right as it is typed into, up to the page's margin, and only then breaks.
+
+Printing draws each page whole as a picture, as PNG and JPG are (marks, the form's values and changed words in it,
+redactions black), at 200 dots to the inch, or 150 when the file only allows a rough print; a file that doesn't allow
+printing says so. The paper turns to landscape when most pages are wide.
 
 When saving, the file's size is a choice of its own: the original quality, or the pictures inside written again as
 smaller JPEGs (two levels).
@@ -39,7 +47,7 @@ A file that limits what may be done (no changes, no copying and so on) turns the
 so. The file's owner password lifts the limits; the password to open it does not. When copying is not allowed, Word, PNG
 and JPG are not offered either.
 
-**Not done:** OCR, certificate signatures, XFA, and printing.
+**Not done:** OCR, certificate signatures, and XFA.
 
 ## Building
 
@@ -79,7 +87,7 @@ files, the watcher that notices when another program changes the file, fonts and
 - `main.js`: the window, the pages, the tools, find, the contents, the pages view and the plan each save sends.
   `backend.js`: the calls to the Rust side. `paragraphs.js`: how a page's lines are put together into paragraphs.
   `links.js`: which web addresses may be opened. `ink.js`: a brush stroke as handwriting (steadying, width, the
-  narrowing end, the outline). `jpx-guard.js`: the HTJ2K
+  narrowing end, the outline) and the eraser's test of which strokes it passes over. `jpx-guard.js`: the HTJ2K
   check. `lang/`: this tool's words in each language, added to the family's.
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings, the Save As card, the notice
   row, fonts, the text caret, keys, trackpad gestures, sound, and the family's words and licences.

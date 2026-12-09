@@ -95,6 +95,8 @@
 /* a replaced block: the old words are gone from under it, the new ones sit in the same place */
 .m-cover { fill: #fff; }
 .dim-paper .m-cover { fill: var(--tool); }
+/* a stroke the eraser took: it fades where it was, then the page is drawn without it */
+.m-gone { opacity: 0; transition: opacity var(--t-1) var(--e-out); }
 .m-edit { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dim-paper .m-edit { color: #E6E6E6 !important; }
 .block-edit { position: absolute; z-index: 4; box-sizing: content-box; display: block; margin: 0; padding: 0; border: 0; outline: 1px solid var(--text); outline-offset: 2px; border-radius: 1px; background: #fff; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--accent); }
@@ -291,6 +293,7 @@
 .side-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .side-note[hidden] { display: none; }
 .chips.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.chips.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* a form's other kinds: a radio button is the check box's own look; a list of choices opens the family's menu */
 .fld textarea { box-sizing: border-box; display: block; width: 100%; height: 100%; padding: 1px 2px; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; line-height: 1.2; caret-color: var(--accent); }
 .fld-ch { display: flex; align-items: center; padding: 0 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
@@ -327,3 +330,16 @@
   .stage { padding-left: 12px; padding-right: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* printing: only the pages, each drawn as a picture (main.js), one to a sheet. A narrow margin for the printer's own edge;
+   the page keeps its own margins inside it */
+.print-sheet { display: none; }
+@media print {
+  @page { margin: 5mm; }
+  html, body { height: auto; overflow: visible; background: white; }
+  body > *:not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; }
+  .print-sheet img { display: block; width: 100%; height: calc(100vh - 1px); object-fit: contain; break-after: page; }
+  .print-sheet img:last-child { break-after: auto; }
+  /* the Mac: WebKit's vh is the window's height when printing; the base gives the sheet's (mac_print.rs) */
+  [data-platform="mac"] .print-sheet img { height: calc(var(--print-h, 100vh) - 1px); }
+}
