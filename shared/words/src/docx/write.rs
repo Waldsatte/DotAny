@@ -119,6 +119,38 @@ pub struct Context<'a> {
     pub styles: &'a Styles,
     /// New list keys to the numbers given to them.
     pub new_lists: &'a HashMap<u32, u32>,
+    /// The links' tags as the file has them, with where each goes and whether its words had the link style
+    /// (`Docx::links`).
+    pub links: &'a [(String, String, bool)],
+    /// A new link's address to the relationship it goes through.
+    pub link_rels: &'a HashMap<String, String>,
+    pub notes: &'a super::notes::Notes,
+    pub note_looks: &'a super::notes::Looks,
+    /// The simple fields as the file has them (`Docx::fields`).
+    pub fields: &'a [String],
+}
+
+const HYPERLINK_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/// A link as the file has it, while it still goes where it went: its tag and whether its words had the link style.
+fn kept<'a>(link: &super::Link, links: &'a [(String, String, bool)]) -> Option<(&'a str, bool)> {
+    let (tag, href, styled) = links.get(link.tag?)?;
+    (*href == link.href).then_some((tag.as_str(), *styled))
+}
+
+/// The tag a link starts with: as the file had it, or a new one to a bookmark or through a relationship.
+fn link_tag(link: &super::Link, ctx: &Context) -> String {
+    if let Some((tag, _)) = kept(link, ctx.links) {
+        return tag.to_string();
+    }
+    match link.href.strip_prefix('#') {
+        Some(name) => format!("<w:hyperlink w:anchor=\"{}\" w:history=\"1\">", escape_attr(name)),
+        None => {
+            let rel = ctx.link_rels.get(&link.href).map(String::as_str).unwrap_or_default();
+            format!("<w:hyperlink xmlns:r=\"{R_NS}\" r:id=\"{}\" w:history=\"1\">", escape_attr(rel))
+        }
+    }
 }
 
 fn style_id(styles: &Styles, name: &str) -> String {
@@ -181,11 +213,54 @@ fn run_props(run: &Run, ctx: &Context) -> String {
     if run.u {
         set(&mut items, "u", "<w:u w:val=\"single\"/>".into());
     }
+    if run.s {
+        set(&mut items, "strike", "<w:strike/>".into());
+    }
+    if let Some(va) = &run.va {
+        set(&mut items, "vertAlign", format!("<w:vertAlign w:val=\"{}\"/>", escape_attr(va)));
+    }
+    if let Some(hl) = &run.hl {
+        set(&mut items, "highlight", format!("<w:highlight w:val=\"{}\"/>", escape_attr(hl)));
+    }
     if let Some(sz) = run.sz {
         set(&mut items, "sz", format!("<w:sz w:val=\"{sz}\"/>"));
     }
     if let Some(color) = &run.color {
         set(&mut items, "color", format!("<w:color w:val=\"{}\"/>", escape_attr(color)));
+    }
+    // fonts picked here: the run's own `w:rFonts` keeps all that didn't change (its hint, a theme font still named)
+    let old = items.iter().find(|(n, _)| n == "rFonts").and_then(|(_, raw)| xml::parse(raw));
+    let had = old.as_ref().map(|e| ctx.styles.theme.of(e)).unwrap_or_default();
+    let now = run.font.clone().unwrap_or_default();
+    if had != now {
+        let mut attrs = old.as_ref().map(|e| e.attrs.clone()).unwrap_or_default();
+        let name = |attrs: &mut String, was: &Option<String>, is: &Option<String>, drop: &[&str], set: &[&str]| {
+            if was != is {
+                *attrs = super::xml_attrs_without(attrs, drop);
+                for a in set.iter().filter(|_| is.is_some()) {
+                    attrs.push_str(&format!(" {a}=\"{}\"", escape_attr(is.as_deref().unwrap_or_default())));
+                }
+            }
+        };
+        name(
+            &mut attrs,
+            &had.latin,
+            &now.latin,
+            &["w:ascii", "w:hAnsi", "w:cs", "w:asciiTheme", "w:hAnsiTheme", "w:cstheme"],
+            &["w:ascii", "w:hAnsi", "w:cs"],
+        );
+        name(&mut attrs, &had.east, &now.east, &["w:eastAsia", "w:eastAsiaTheme"], &["w:eastAsia"]);
+        items.retain(|(n, _)| n != "rFonts");
+        if !attrs.trim().is_empty() {
+            items.push(("rFonts".into(), format!("<w:rFonts{attrs}/>")));
+        }
+    }
+    // linked words carry the file's link style as they did (the reader takes it off them), and words linked here take it
+    let styled = run.link.as_ref().is_some_and(|l| kept(l, ctx.links).is_none_or(|(_, styled)| styled));
+    if let (true, Some(style)) = (styled, ctx.styles.named.get("hyperlink")) {
+        if !items.iter().any(|(n, _)| n == "rStyle") {
+            items.push(("rStyle".into(), format!("<w:rStyle w:val=\"{}\"/>", escape_attr(style))));
+        }
     }
     if items.is_empty() {
         return String::new();
@@ -231,7 +306,57 @@ pub fn para_xml(para: &Para, p_attrs: &str, anchors: &[(usize, String)], ctx: &C
     out.push_str(&para_props(para, ctx));
     let mut anchors = anchors.iter().peekable();
     let mut at = 0usize;
+    // the link being written: one `w:hyperlink` holds every run after another with the same link
+    let mut open: Option<&super::Link> = None;
     for run in &para.runs {
+        let link = run.link.as_ref().filter(|_| run.math.is_none() && run.note.is_none() && run.field.is_none());
+        if link != open {
+            if open.is_some() {
+                out.push_str("</w:hyperlink>");
+            }
+            if let Some(l) = link {
+                out.push_str(&link_tag(l, ctx));
+            }
+            open = link;
+        }
+        if let Some(n) = &run.note {
+            while let Some((offset, raw)) = anchors.peek() {
+                if *offset > at {
+                    break;
+                }
+                out.push_str(raw);
+                anchors.next();
+            }
+            out.push_str(&ctx.notes.reference(n.id, ctx.note_looks));
+            at += 1;
+            continue;
+        }
+        if let Some(f) = &run.field {
+            // a field takes one place, as an equation does, and is written exactly as the file had it
+            while let Some((offset, raw)) = anchors.peek() {
+                if *offset > at {
+                    break;
+                }
+                out.push_str(raw);
+                anchors.next();
+            }
+            out.push_str(ctx.fields.get(f.tag).map_or("", String::as_str));
+            at += 1;
+            continue;
+        }
+        if let Some(m) = &run.math {
+            // an equation takes one place: anchors at it go before it
+            while let Some((offset, raw)) = anchors.peek() {
+                if *offset > at {
+                    break;
+                }
+                out.push_str(raw);
+                anchors.next();
+            }
+            out.push_str(&m.omml);
+            at += 1;
+            continue;
+        }
         let props = run_props(run, ctx);
         let chars: Vec<char> = run.t.chars().collect();
         let mut from = 0usize;
@@ -249,6 +374,9 @@ pub fn para_xml(para: &Para, p_attrs: &str, anchors: &[(usize, String)], ctx: &C
         }
         run_xml(&chars[from..].iter().collect::<String>(), &props, &mut out);
         at += chars.len();
+    }
+    if open.is_some() {
+        out.push_str("</w:hyperlink>");
     }
     for (_, raw) in anchors {
         out.push_str(raw);
@@ -561,31 +689,45 @@ pub fn same_as_read(docx: &Docx, src: &str) -> Option<()> {
 }
 
 /// What a paragraph reads back as once written anew must be what it was.
-pub fn regenerates(
-    para: &Para,
-    anchors: &[(usize, String)],
-    reader_extras: &[String],
-    styles: &Styles,
-    numbering: &super::Numbering,
-    p_attrs: &str,
-) -> bool {
+pub(crate) fn regenerates(para: &Para, anchors: &[(usize, String)], reader: &super::Reading, p_attrs: &str) -> bool {
     let empty = HashMap::new();
-    let ctx = Context { extras: reader_extras, styles, new_lists: &empty };
+    let mut notes = reader.notes.clone();
+    notes.refs = reader.note_refs.clone();
+    let looks = super::notes::Looks { reference: None, text: None };
+    let ctx = Context {
+        extras: &reader.extras,
+        styles: reader.styles,
+        new_lists: &empty,
+        links: &reader.links,
+        link_rels: &HashMap::new(),
+        notes: &notes,
+        note_looks: &looks,
+        fields: &reader.fields,
+    };
     let written = para_xml(para, p_attrs, anchors, &ctx);
     let wrapped = format!("<x>{written}</x>");
     let Some(root) = xml::parse(&wrapped) else { return false };
     let Some(p) = root.child("w:p") else { return false };
-    let rels = HashMap::new();
     let mut again = super::Reading {
         src: &wrapped,
-        styles,
-        numbering,
-        rels: &rels,
-        extras: reader_extras.to_vec(),
-        extra_index: reader_extras.iter().enumerate().map(|(i, s)| (s.clone(), i)).collect(),
+        styles: reader.styles,
+        numbering: reader.numbering,
+        rels: reader.rels,
+        extras: reader.extras.clone(),
+        extra_index: reader.extra_index.clone(),
+        links: reader.links.clone(),
+        link_index: reader.link_index.clone(),
+        notes: reader.notes,
+        note_refs: HashMap::new(),
+        fields: reader.fields.clone(),
+        field_index: reader.field_index.clone(),
     };
     let Some((back, back_anchors)) = again.para(p, para.id.unwrap_or(0)) else { return false };
-    normalized(&back) == normalized(para) && back_anchors == anchors && again.extras.len() == reader_extras.len()
+    normalized(&back) == normalized(para)
+        && back_anchors == anchors
+        && again.extras.len() == reader.extras.len()
+        && again.links.len() == reader.links.len()
+        && again.fields.len() == reader.fields.len()
 }
 
 /// Extra properties may come back in file order, which is the same set of things.
@@ -619,6 +761,18 @@ impl Docx {
         comments: Option<&[CommentIn]>,
         base_dir: Option<&Path>,
     ) -> Result<Prepared, String> {
+        self.prepare_all(blocks, comments, None, None, base_dir)
+    }
+
+    /// The same, with the header's and the footer's words as the page has them (`None`: as they are).
+    pub fn prepare_all(
+        &self,
+        blocks: &[Block],
+        comments: Option<&[CommentIn]>,
+        header: Option<&super::MarginIn>,
+        footer: Option<&super::MarginIn>,
+        base_dir: Option<&Path>,
+    ) -> Result<Prepared, String> {
         // a file with no blocks shows one empty paragraph to type in; left empty, it isn't part of the file
         let blocks = match blocks {
             [Block::Para(p)]
@@ -636,16 +790,115 @@ impl Docx {
         };
         let present: HashSet<u32> = blocks.iter().filter_map(block_id).collect();
         // the guarantee, enforced here too: a locked block can't be left out
+        // a paragraph whose tracked changes were settled comes back as a paragraph; nothing else locked can
+        for b in blocks {
+            if let Block::Para(super::Para { id: Some(id), .. }) = b {
+                if self.stored.get(id).is_some_and(|s| s.is_locked) && !self.settleable.contains(id) {
+                    return Err("a locked block is missing".into());
+                }
+            }
+        }
         for (id, s) in &self.stored {
             if s.is_locked && !present.contains(id) {
                 return Err("a locked block is missing".into());
             }
         }
+        // an equation is written as the page sent it, so it must be one, and nothing but one. One exactly as the file
+        // has it is the file's own and goes back as it was, whatever Word put inside it (a numbered equation's number
+        // is a field, with a bookmark around it for cross-references)
+        let mut read_math: HashSet<String> = HashSet::new();
+        for s in self.stored.values() {
+            if let Some(model) = &s.model {
+                each_para(std::slice::from_ref(model), &mut |p| {
+                    read_math.extend(p.runs.iter().filter_map(|r| r.math.as_ref()).map(|m| m.omml.clone()));
+                });
+            }
+        }
+        let mut bad_math = false;
+        each_para(blocks, &mut |p| {
+            bad_math |= p.runs.iter().any(|r| {
+                r.math.as_ref().is_some_and(|m| !read_math.contains(&m.omml) && !super::math::omml_ok(&m.omml))
+            });
+        });
+        if bad_math {
+            return Err("an equation is not well formed".into());
+        }
+        // links and footnotes: each address one a file can hold, each footnote in one place, each one's words on a line
+        let mut problem = None;
+        let mut held: Vec<(i64, String)> = Vec::new();
+        let mut seen_notes = HashSet::new();
+        let mut new_hrefs: Vec<String> = Vec::new();
+        let mut new_link = false;
+        each_para(blocks, &mut |p| {
+            for r in &p.runs {
+                if let Some(l) = &r.link {
+                    if l.href.is_empty() || l.href.len() > 4096 || l.href.chars().any(char::is_control) {
+                        problem = Some("a link's address is not one a file can hold");
+                    }
+                    if kept(l, &self.links).is_none() {
+                        new_link = true;
+                        if !l.href.starts_with('#') && !new_hrefs.contains(&l.href) {
+                            new_hrefs.push(l.href.clone());
+                        }
+                    }
+                }
+                if r.va.as_deref().is_some_and(|v| v != "superscript" && v != "subscript")
+                    || r.hl.as_deref().is_some_and(|h| !super::HIGHLIGHTS.contains(&h))
+                {
+                    problem = Some("a look a file can't hold");
+                }
+                let font = r.font.iter().flat_map(|f| [&f.latin, &f.east]).flatten();
+                if font.into_iter().any(|n| n.trim().is_empty() || n.len() > 256 || n.chars().any(char::is_control)) {
+                    problem = Some("a font's name is not one a file can hold");
+                }
+                if r.field.as_ref().is_some_and(|f| f.tag >= self.fields.len()) {
+                    problem = Some("a field is not one the file has");
+                }
+                if let Some(n) = &r.note {
+                    if !seen_notes.insert(n.id) {
+                        problem = Some("a footnote is in two places");
+                    }
+                    let entry = self.notes.entries.get(&n.id);
+                    if entry.is_some() && !self.notes.refs.contains_key(&n.id) {
+                        problem = Some("a footnote is not one the editor holds");
+                    }
+                    let editable = entry.is_none_or(|e| e.editable);
+                    if editable && n.text.chars().any(char::is_control) {
+                        problem = Some("a footnote's words are not on one line");
+                    }
+                    held.push((n.id, n.text.clone()));
+                }
+            }
+        });
+        if let Some(problem) = problem {
+            return Err(problem.into());
+        }
+        let new_note = held.iter().any(|(id, _)| !self.notes.entries.contains_key(id));
         let mut parts = Parts::new(self);
         let new_lists = parts.allocate_lists(blocks)?;
         parts.need_headings(blocks);
+        parts.need_named(new_link, new_note);
+        parts.need_toc_styles(blocks.iter().any(|b| matches!(b, Block::Toc { id: None, .. }) || matches!(b, Block::Toc { id: Some(i), .. } if self.stored.get(i).is_none_or(|s| s.model.as_ref() != Some(&clean(b))))));
+        let mut link_rels = HashMap::new();
+        for href in new_hrefs {
+            let id = parts.add_link_relationship(&href)?;
+            link_rels.insert(href, id);
+        }
         let styles = parts.styles_after();
-        let ctx = Context { extras: &self.extras, styles: &styles, new_lists: &new_lists };
+        let looks = super::notes::Looks {
+            reference: styles.named.get("footnote reference").cloned(),
+            text: styles.named.get("footnote text").cloned(),
+        };
+        let ctx = Context {
+            extras: &self.extras,
+            styles: &styles,
+            new_lists: &new_lists,
+            links: &self.links,
+            link_rels: &link_rels,
+            notes: &self.notes,
+            note_looks: &looks,
+            fields: &self.fields,
+        };
 
         // what was attached to a removed block moves to the next one that remains
         let mut orphan_lead: HashMap<u32, String> = HashMap::new();
@@ -691,8 +944,10 @@ impl Docx {
             }
             let lead = format!("{extra_lead}{lead}");
             body.push_str(&lead);
-            let same =
-                old.is_some_and(|s| s.is_locked || (s.model.as_ref() == Some(&clean(block)) && s.marks == marks));
+            let same = old.is_some_and(|s| {
+                (s.is_locked && !matches!(block, Block::Para(_)))
+                    || (s.model.as_ref() == Some(&clean(block)) && s.marks == marks)
+            });
             let (raw, entry) = if same && pending_anchors.is_empty() || (same && !matches!(block, Block::Para(_))) {
                 let s = old.unwrap();
                 (s.raw.clone(), Stored { lead: lead.clone(), ..s.clone() })
@@ -749,6 +1004,21 @@ impl Docx {
                             },
                         )
                     }
+                    Block::Toc { title, entries, .. } => {
+                        let raw = toc_xml(title, entries, &styles, text_width(&self.tail));
+                        (
+                            raw.clone(),
+                            Stored {
+                                raw,
+                                lead: lead.clone(),
+                                model: Some(clean(block)),
+                                p_attrs: String::new(),
+                                anchors: Vec::new(),
+                                marks: Vec::new(),
+                                is_locked: false,
+                            },
+                        )
+                    }
                     Block::Locked { .. } => return Err("unknown locked block".into()),
                 }
             };
@@ -771,8 +1041,12 @@ impl Docx {
         {
             body.push_str("<w:p/>");
         }
-        let document = format!("{}{}{}", self.head, body, self.tail);
+        let mut document = format!("{}{}{}", self.head, body, self.tail);
+        let named = |n: &str| styles.named.get(n).cloned();
+        self.margins.write(header, footer, &mut document, &named, &mut parts)?;
         self.comments.write(&plan, &mut parts, &document)?;
+        self.notes.write(&held, &document, &looks, &mut parts)?;
+        let refs: HashMap<i64, String> = held.iter().map(|(id, _)| (*id, self.notes.reference(*id, &looks))).collect();
         let changed_doc = package::read_part(&self.bytes, &self.main).is_none_or(|b| b != document.as_bytes());
         if changed_doc {
             parts.set(&self.main, document.into_bytes());
@@ -785,13 +1059,22 @@ impl Docx {
         next.stored = stored;
         next.comments = plan.next;
         next.comments.reread(&next.bytes);
+        next.notes = super::notes::Notes::read(&next.bytes);
+        next.notes.refs = refs;
         next.refresh();
+        if let Some(doc) = package::read_part(&next.bytes, &next.main).and_then(|b| String::from_utf8(b).ok()) {
+            let settings = text_part(&next.bytes, "word/settings.xml").unwrap_or_default();
+            let doc = doc.trim_start_matches('\u{feff}');
+            next.margins = super::margins::Margins::read(&next.bytes, doc, &next.rels, &settings);
+        }
         Ok(Prepared { next, changed, assigned })
     }
 
     fn refresh(&mut self) {
         if let Some(s) = package::read_part(&self.bytes, "word/styles.xml").and_then(|b| String::from_utf8(b).ok()) {
-            self.styles = super::read_styles(&s);
+            let theme =
+                package::read_part(&self.bytes, "word/theme/theme1.xml").and_then(|b| String::from_utf8(b).ok());
+            self.styles = super::read_styles(&s, theme.as_deref());
         }
         if let Some(s) = package::read_part(&self.bytes, "word/numbering.xml").and_then(|b| String::from_utf8(b).ok()) {
             self.numbering = super::read_numbering(&s);
@@ -809,12 +1092,72 @@ fn block_id(b: &Block) -> Option<u32> {
         Block::Para(p) => p.id,
         Block::Table { id, .. } | Block::Image { id, .. } => *id,
         Block::Locked { id, .. } => Some(*id),
+        Block::Toc { id, .. } => *id,
     }
 }
 
 /// The copy of a block kept to compare the next save against: as it is, with its id (a table's cells never have one).
-fn clean(b: &Block) -> Block {
-    b.clone()
+/// A block as an edit is told from no edit: a table of contents' page numbers are the file's or the page's own guess,
+/// and change nothing by themselves.
+pub(crate) fn clean(b: &Block) -> Block {
+    match b {
+        Block::Toc { id, title, entries } => Block::Toc {
+            id: *id,
+            title: title.clone(),
+            entries: entries.iter().map(|e| super::TocEntry { page: None, ..e.clone() }).collect(),
+        },
+        _ => b.clone(),
+    }
+}
+
+/// A table of contents as Word writes one: its control, an optional title, and a `TOC` field over headings 1 to 3 whose
+/// result is the entries, each with a dotted tab to its page number at the right margin.
+fn toc_xml(title: &Option<String>, entries: &[super::TocEntry], styles: &Styles, width: u32) -> String {
+    let style = |name: &str| {
+        styles.named.get(name).map(|id| format!("<w:pStyle w:val=\"{}\"/>", escape_attr(id))).unwrap_or_default()
+    };
+    let mut out = String::from(
+        "<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val=\"Table of Contents\"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>",
+    );
+    if let Some(t) = title {
+        out.push_str(&format!(
+            "<w:p><w:pPr>{}</w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
+            style("toc heading"),
+            escape_text(t)
+        ));
+    }
+    let begin = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-3\" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>";
+    let end = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+    if entries.is_empty() {
+        out.push_str(&format!("<w:p>{begin}{end}</w:p>"));
+    }
+    for (i, e) in entries.iter().enumerate() {
+        let level = e.level.clamp(1, 3);
+        let page = e.page.map(|n| format!("<w:r><w:tab/></w:r><w:r><w:t>{n}</w:t></w:r>")).unwrap_or_default();
+        out.push_str(&format!(
+            "<w:p><w:pPr>{}<w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"{width}\"/></w:tabs></w:pPr>{}<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r>{page}{}</w:p>",
+            style(&format!("toc {level}")),
+            if i == 0 { begin } else { "" },
+            escape_text(&e.text),
+            if i + 1 == entries.len() { end } else { "" }
+        ));
+    }
+    out.push_str("</w:sdtContent></w:sdt>");
+    out
+}
+
+/// The width the text runs across, in twentieths of a point: the last section's page width less its side margins (A4
+/// with Word's margins when it doesn't say).
+fn text_width(tail: &str) -> u32 {
+    let num = |tag: &str, attr: &str| {
+        let at = tail.find(tag)?;
+        let end = at + tail[at..].find('>')?;
+        xml::attr_in(&tail[at + tag.len()..end], attr).and_then(|v| v.parse::<u32>().ok())
+    };
+    let w = num("<w:pgSz", "w:w").unwrap_or(11906);
+    let l = num("<w:pgMar", "w:left").unwrap_or(1800);
+    let r = num("<w:pgMar", "w:right").unwrap_or(1800);
+    w.saturating_sub(l + r).max(1440)
 }
 
 // ---------- the other parts an edit can need ----------
@@ -823,6 +1166,8 @@ pub(crate) struct Parts<'a> {
     docx: &'a Docx,
     changed: BTreeMap<String, Vec<u8>>,
     new_headings: Vec<u32>,
+    /// Styles added by name (`Styles::named`), with their ids.
+    new_named: Vec<(&'static str, String)>,
 }
 
 fn text_part(bytes: &[u8], name: &str) -> Option<String> {
@@ -836,7 +1181,7 @@ fn insert_before(text: &str, closing: &str, what: &str) -> Option<String> {
 
 impl<'a> Parts<'a> {
     fn new(docx: &'a Docx) -> Self {
-        Parts { docx, changed: BTreeMap::new(), new_headings: Vec::new() }
+        Parts { docx, changed: BTreeMap::new(), new_headings: Vec::new(), new_named: Vec::new() }
     }
 
     pub(crate) fn current(&self, name: &str) -> Option<String> {
@@ -947,7 +1292,147 @@ impl<'a> Parts<'a> {
         for level in &self.new_headings {
             s.id_of.insert(*level, format!("Heading{level}"));
         }
+        for (name, id) in &self.new_named {
+            s.named.insert(name.to_string(), id.clone());
+        }
         s
+    }
+
+    /// The styles a new link and a new footnote are written with, added when the file has none of its own: Word's own,
+    /// as it adds them when it makes the first link or footnote in a document.
+    fn need_named(&mut self, link: bool, note: bool) {
+        let mut wanted = Vec::new();
+        if link {
+            wanted.push((
+                "hyperlink",
+                "character",
+                "Hyperlink",
+                "<w:rPr><w:color w:val=\"0563C1\" w:themeColor=\"hyperlink\"/><w:u w:val=\"single\"/></w:rPr>",
+            ));
+        }
+        if note {
+            wanted.push((
+                "footnote reference",
+                "character",
+                "FootnoteReference",
+                "<w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>",
+            ));
+            wanted.push(("footnote text", "paragraph", "FootnoteText", "<w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr>"));
+        }
+        wanted.retain(|(name, ..)| !self.docx.styles.named.contains_key(*name));
+        if wanted.is_empty() {
+            return;
+        }
+        let existing = self.current("word/styles.xml").unwrap_or_default();
+        let mut defs = String::new();
+        for (name, kind, id, props) in wanted {
+            // an id the file already uses for another style takes a suffix
+            let mut id = id.to_string();
+            while existing.contains(&format!("w:styleId=\"{id}\"")) {
+                id.push_str("DA");
+            }
+            let word_name = if name == "hyperlink" { "Hyperlink" } else { name };
+            defs.push_str(&format!("<w:style w:type=\"{kind}\" w:styleId=\"{id}\"><w:name w:val=\"{word_name}\"/><w:uiPriority w:val=\"99\"/><w:unhideWhenUsed/>{props}</w:style>"));
+            self.new_named.push((name, id));
+        }
+        let text = insert_before(&existing, "</w:styles>", &defs).unwrap_or_else(|| format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"{WML}\">{defs}</w:styles>"));
+        let existed = package::read_part(&self.docx.bytes, "word/styles.xml").is_some() || !existing.is_empty();
+        self.set("word/styles.xml", text.into_bytes());
+        if !existed {
+            let _ = self.content_type_override(
+                "word/styles.xml",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+            );
+            let _ = self.add_relationship(
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
+                "styles.xml",
+            );
+        }
+    }
+
+    /// The styles a table of contents is written in, added when the file has none of its own: Word's own `toc 1` to
+    /// `toc 3`, each further in, and `TOC Heading` for its title.
+    fn need_toc_styles(&mut self, wanted: bool) {
+        if !wanted {
+            return;
+        }
+        let mut defs = String::new();
+        let existing = self.current("word/styles.xml").unwrap_or_default();
+        let add = |name: &'static str,
+                   id: &str,
+                   props: &str,
+                   defs: &mut String,
+                   new: &mut Vec<(&'static str, String)>| {
+            if self.docx.styles.named.contains_key(name) {
+                return;
+            }
+            let mut id = id.to_string();
+            while existing.contains(&format!("w:styleId=\"{id}\"")) {
+                id.push_str("DA");
+            }
+            defs.push_str(&format!("<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{name}\"/><w:uiPriority w:val=\"39\"/><w:unhideWhenUsed/>{props}</w:style>"));
+            new.push((name, id));
+        };
+        let mut new = Vec::new();
+        add(
+            "toc heading",
+            "TOCHeading",
+            "<w:pPr><w:spacing w:before=\"240\" w:after=\"120\"/><w:outlineLvl w:val=\"9\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr>",
+            &mut defs,
+            &mut new,
+        );
+        add("toc 1", "TOC1", "<w:pPr><w:spacing w:after=\"100\"/></w:pPr>", &mut defs, &mut new);
+        add("toc 2", "TOC2", "<w:pPr><w:spacing w:after=\"100\"/><w:ind w:left=\"420\"/></w:pPr>", &mut defs, &mut new);
+        add("toc 3", "TOC3", "<w:pPr><w:spacing w:after=\"100\"/><w:ind w:left=\"840\"/></w:pPr>", &mut defs, &mut new);
+        if defs.is_empty() {
+            return;
+        }
+        let text = insert_before(&existing, "</w:styles>", &defs).unwrap_or_else(|| format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"{WML}\">{defs}</w:styles>"));
+        let existed = !existing.is_empty();
+        self.set("word/styles.xml", text.into_bytes());
+        self.new_named.extend(new);
+        if !existed {
+            let _ = self.content_type_override(
+                "word/styles.xml",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+            );
+            let _ = self.add_relationship(
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
+                "styles.xml",
+            );
+        }
+    }
+
+    /// The relationship a new link to a web or mail address goes through: one the file has for it, or a new one.
+    pub(crate) fn add_link_relationship(&mut self, href: &str) -> Result<String, String> {
+        const RELS: &str = "word/_rels/document.xml.rels";
+        let rels = self.current(RELS).unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".to_string());
+        if let Some(root) = xml::parse(&rels) {
+            let same = root.els().find(|r| {
+                r.attr("Type").as_deref() == Some(HYPERLINK_REL)
+                    && r.attr("TargetMode").as_deref() == Some("External")
+                    && r.attr("Target").as_deref() == Some(href)
+            });
+            if let Some(id) = same.and_then(|r| r.attr("Id")) {
+                return Ok(id);
+            }
+        }
+        let mut n = 1000;
+        while rels.contains(&format!("\"rIdDA{n}\"")) {
+            n += 1;
+        }
+        let id = format!("rIdDA{n}");
+        let next = insert_before(
+            &rels,
+            "</Relationships>",
+            &format!(
+                "<Relationship Id=\"{id}\" Type=\"{HYPERLINK_REL}\" Target=\"{}\" TargetMode=\"External\"/>",
+                escape_attr(href)
+            ),
+        )
+        .ok_or("bad relationships")?;
+        self.set(RELS, next.into_bytes());
+        Ok(id)
     }
 
     fn allocate_lists(&mut self, blocks: &[Block]) -> Result<HashMap<u32, u32>, String> {

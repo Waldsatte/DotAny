@@ -27,9 +27,9 @@ function licenceFiles(dir, license) {
  * root: the tool's folder. name: its name, for its own licence at the top of the page (own-licence.mjs). before: notices
  * printed ahead of the fonts, each { title, text, on } (LAME's, libFLAC's: what a licence asks to be said about how it
  * ships; on, 'windows' or 'mac', for one system's build alone). fonts: more font licence files in shared/fonts beyond
- * Stack Sans's.
+ * Stack Sans's. entries: the page's other scripts beside src/main.js (build.mjs), whose libraries are counted too.
  */
-export async function generate({ root, name, before = [], fonts = [] }) {
+export async function generate({ root, name, before = [], fonts = [], entries = [] }) {
   const packages = [];
   const target = join(root, 'src/notices.generated.js');
   // the bundle below imports this file, so it has to exist the first time
@@ -42,7 +42,7 @@ export async function generate({ root, name, before = [], fonts = [] }) {
   const { bundleOptions, fromTool } = await import('./build.mjs');
   const { build } = await fromTool(root, 'esbuild');
   const bundle = await build({
-    entryPoints: [join(root, 'src/main.js')],
+    entryPoints: [join(root, 'src/main.js'), ...entries.map((e) => join(root, e))],
     bundle: true,
     splitting: true,
     format: 'esm',

@@ -7,13 +7,23 @@ export * from '@dotany/web/backend.js';
 export const windowLabel = window.__TAURI_INTERNALS__.metadata.currentWindow.label;
 
 export const openPath = (path) => invoke('open_path', { path });
+/** The window's file renamed where it is (its whole name): answers the new path; rejects with 'exists' or 'refused'. */
+export const renameDocument = (name) => invoke('rename_document', { name });
 export const pickOpen = () => invoke('pick_open');
 export const newDocument = () => invoke('new_document');
 export const newWordDocument = () => invoke('new_word_document');
 export const commentAuthor = () => invoke('comment_author');
-export const saveWord = (blocks, comments) => invoke('save_word', { blocks, comments });
-export const saveWordAs = (path, blocks, overwrite, comments) =>
-  invoke('save_word_as', { path, blocks, comments, overwrite });
+export const saveWord = (blocks, comments, margins = {}) =>
+  invoke('save_word', { blocks, comments, header: margins.header ?? null, footer: margins.footer ?? null });
+export const saveWordAs = (path, blocks, overwrite, comments, margins = {}) =>
+  invoke('save_word_as', {
+    path,
+    blocks,
+    comments,
+    overwrite,
+    header: margins.header ?? null,
+    footer: margins.footer ?? null,
+  });
 export const exportWord = (path, blocks, overwrite, base) => invoke('export_word', { path, blocks, overwrite, base });
 export const saveConvertedAs = (path, overwrite) => invoke('save_converted_as', { path, overwrite });
 export const exportText = (path, text, overwrite) => invoke('export_text', { path, text, overwrite });
@@ -29,6 +39,10 @@ export const saveDocumentAs = (path, text, overwrite, encoding, eol) =>
   invoke('save_document_as', { path, text, overwrite, encoding, eol });
 export const copyLongAs = (path, overwrite) => invoke('copy_long_as', { path, overwrite });
 export const allowImages = (paths) => invoke('allow_images', { paths });
+// a link's web address, in the system's browser (http and https only)
+export const openWebLink = (url) => invoke('open_web_link', { url });
+/** The families installed on this computer: [{ name, local: { zh, 'zh-Hant', ja, ko }, cjk, bold }]. */
+export const installedFonts = () => invoke('installed_fonts');
 export const newWindow = (format, path) => invoke('new_window', { format, path });
 export const long = {
   lines: (start, count) => invoke('long_lines', { start, count }),

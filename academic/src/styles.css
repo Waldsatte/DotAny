@@ -1,0 +1,218 @@
+/* DotAny Academic's own sheet, after the family's (shared/web/family.css). The code view, its status line, the outline,
+   find and the format bar are DotAny Text's; the pages beside the source, the formula beside the caret and the list of
+   what can be written next are Academic's own. Colours and motion only from the family's variables. */
+
+/* every font ships in the program; nothing is fetched. The code view's face is Text's */
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-wght.ttf") format("truetype"); font-weight: 100 800; font-display: block; }
+
+/* the bar: paragraph styles on a track whose pill slides, then the groups */
+.bar { flex: none; position: relative; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 2px; height: 48px; padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
+.seg .sg[data-k="p"] { padding-top: 1px; }
+.grp { display: flex; gap: 2px; flex: none; }
+svg.i .dt { stroke-width: 3; }
+
+/* code: the same window, a mono face, one ink in several tones */
+:root { --code-soft: color-mix(in srgb, var(--text) 68%, var(--bg)); --code-faint: color-mix(in srgb, var(--text) 44%, var(--bg)); --status-h: 30px; --tree-w: 272px; --head-h: 53px; }
+.codehost { display: none; position: absolute; inset: 0; transition: right var(--t-3) var(--e-out); }
+.code .codehost { display: block; animation: fade-in var(--t-2) var(--e-out); }
+.tree-on .codehost { right: var(--tree-w); }
+.codehost .cm-editor { height: 100%; background: transparent; color: var(--text); }
+.codehost .cm-editor.cm-focused { outline: none; }
+.codehost .cm-scroller { padding-block: var(--head-h) var(--status-h); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; font-variant-ligatures: none; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; overflow: auto; }
+.codehost .cm-content { padding-block: 16px 40vh; caret-color: transparent; }
+.codehost .cm-line { padding: 0 24px 0 6px; }
+.codehost .cm-gutters { background: transparent; border: 0; color: var(--code-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.codehost .cm-lineNumbers .cm-gutterElement { min-width: 30px; padding: 0 2px 0 18px; }
+.codehost .cm-activeLine { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.codehost .cm-activeLineGutter { background: transparent; color: var(--text); }
+.codehost .cm-foldGutter .cm-gutterElement { display: flex; align-items: center; justify-content: center; width: 18px; cursor: pointer; }
+.cm-foldm { display: grid; place-items: center; color: var(--code-faint); opacity: 0; transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.cm-foldm svg.i { width: 14px; height: 14px; }
+.cm-foldm.open { transform: rotate(90deg); }
+.cm-foldm:not(.open) { opacity: 1; }
+.codehost .cm-gutters:hover .cm-foldm { opacity: 1; }
+.codehost .cm-foldPlaceholder { padding: 0 6px; margin: 0 2px; border: 0; border-radius: 4px; background: var(--tool); color: var(--muted); }
+.codehost .cm-cursor-primary { display: none !important; }
+.cm-dcaret { position: absolute; left: 0; top: 0; z-index: 200; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; will-change: transform; }
+.cm-dcaret.is-off { opacity: 0; }
+.cm-dcaret.is-blink { animation: blink 1.06s linear infinite; }
+.measuring .inkfall-fresh { top: 0 !important; }
+.codehost .cm-selectionBackground, .codehost .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--sel) !important; transition: left var(--t-1) var(--e-out), top var(--t-1) var(--e-out), width var(--t-1) var(--e-out), height var(--t-1) var(--e-out); border-radius: 2px; }
+.codehost .cm-matchingBracket, .codehost .cm-focused .cm-matchingBracket { background: var(--sel); color: var(--text); font-weight: 500; outline: 0; }
+.codehost .cm-nonmatchingBracket { background: transparent; color: var(--c-red) !important; }
+.codehost .cm-selectionMatch { background: color-mix(in srgb, var(--text) 9%, transparent); border-radius: 2px; }
+.codehost .cm-searchMatch { background: color-mix(in srgb, var(--text) 12%, transparent); outline: 0; border-radius: 2px; }
+.codehost .cm-searchMatch-selected { background: var(--text); color: var(--bg); }
+.codehost .cm-searchMatch-selected * { color: var(--bg) !important; }
+.codehost .cm-panels { display: none; }
+.codehost .cm-lintRange-error { background: none; text-decoration: underline wavy var(--c-red) 1px; text-underline-offset: 3px; padding: 0; }
+.cm-tooltip.cm-tooltip-lint { padding: 6px 10px; border: 1px solid var(--glass-edge); border-radius: 8px; background: var(--bg); color: var(--text); box-shadow: var(--glass-shadow); font-family: var(--font-text); font-size: 12px; line-height: 1.5; }
+.cm-tooltip-lint .cm-diagnostic { padding: 0; border: 0; }
+
+/* the line below: position and file facts, on the same glass as the top */
+.cstatus { display: none; position: absolute; inset: auto 0 0; z-index: 5; box-sizing: border-box; height: var(--status-h); padding-left: var(--gutter-l); padding-right: max(8px, var(--gutter-r)); align-items: center; justify-content: space-between; gap: 16px; background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-top: 1px solid var(--glass-edge); font-size: 12px; line-height: 1; color: var(--muted); }
+.code .cstatus { display: flex; }
+.cs-l { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cs-r { display: flex; align-items: center; gap: 2px; flex: none; }
+.cs-valid { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 2px; cursor: default; color: var(--muted); }
+.cs-valid::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--code-faint); transition: background-color var(--t-1) var(--e-out); }
+.cs-valid.bad { color: var(--c-red); cursor: pointer; }
+.cs-valid.go { cursor: pointer; transition: color var(--t-1) var(--e-out); }
+.cs-valid.go:hover { color: var(--text); }
+.cs-valid.bad::before { background: var(--c-red); }
+.cs-b, .cs-lang { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cs-b { transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
+.cs-b:hover { background: var(--glass-hover); color: var(--text); }
+
+/* outline: the shape of the file, beside it */
+.ctree { display: none; position: absolute; top: var(--head-h); right: 0; bottom: var(--status-h); z-index: 4; box-sizing: border-box; width: var(--tree-w); flex-direction: column; border-left: 1px solid var(--glass-edge); transform: translateX(100%); opacity: 0; transition: transform var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out); }
+.tree-on .ctree { transform: none; opacity: 1; }
+.ct-head { flex: none; padding: 16px 16px 8px; font-family: var(--font-display); font-size: 13px; font-weight: 600; line-height: 1.2; }
+.ct-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 16px; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+.ct-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; box-sizing: border-box; padding: 4px 8px; border-radius: 6px; font-size: 12px; line-height: 1.5; transition: background-color var(--t-1) var(--e-out); }
+.ct-row:hover { background: var(--glass-hover); }
+.ct-row.on { background: var(--text); color: var(--bg); }
+.ct-k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ct-k.idx { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ct-row.on .ct-k.idx, .ct-row.on .ct-v { color: color-mix(in srgb, var(--bg) 72%, var(--text)); }
+.ct-v { flex: none; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+
+/* find: glass that floats at the top right of the text */
+.cfind { position: absolute; top: calc(var(--head-h) + 10px); right: 16px; z-index: 6; box-sizing: border-box; width: min(480px, calc(100% - 32px)); padding: 6px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); opacity: 0; pointer-events: none; transform: translateY(-6px) scale(.98); transform-origin: 100% 0; transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.cfind.on { opacity: 1; pointer-events: auto; transform: none; }
+.tree-on .cfind { right: calc(var(--tree-w) + 16px); }
+.f-row { display: flex; align-items: center; gap: 2px; }
+.fi { position: relative; flex: 1; min-width: 40px; height: 28px; font-size: 13px; }
+.fi input { box-sizing: border-box; display: block; width: 100%; height: 100%; padding: 0 6px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); }
+.fi input::placeholder { color: var(--code-faint); }
+.f-count { flex: none; padding: 0 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cfind.none .f-count { color: var(--c-red); }
+.f-b { flex: none; position: relative; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.f-b:hover { background: var(--glass-hover); color: var(--text); }
+.f-b[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.f-more[aria-pressed="true"] { background: transparent; color: var(--text); transform: rotate(90deg); }
+.f-repbox { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-3) var(--e-out); }
+.cfind.rep .f-repbox { grid-template-rows: 1fr; }
+.f-rep { min-height: 0; overflow: hidden; padding-left: 30px; gap: 4px; }
+.cfind.rep .f-rep { padding-top: 2px; }
+.f-t.btn { height: 26px; padding: 0 9px; font-size: 12px; flex: none; }
+
+@media (max-width: 1040px) { .code .meta .lab { max-width: 0; opacity: 0; margin-left: -5px; } .code .meta [data-tip]::after { display: block !important; } }
+@media (max-width: 720px) { .tree-on .codehost { right: 0; } .ctree { background: var(--bg); } }
+/* words on glass: glass can sit over any picture, so they stay dark enough to read on it */
+.chrome, .set, .dlg, .pop, .ask, .cfind, .cstatus, .ctree { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+.set-tab, .card, .opt, .lic-back, .tb, .f-b, .cs-b, .seg .sg { color: var(--body); }
+
+
+/* Layout: the source on the left in DotAny Text's code view, the pages on the right in the place of Text's outline */
+html, body { height: 100%; }
+#app { overflow: hidden; --head-h: 53px; }
+/* DotAny Text's format bar under the head, over the source and the pages; while the caret is in a formula, Text's
+   formula tools stand in its place */
+:root:not(.is-empty):not(.no-bar) #app { --head-h: 101px; }
+.is-empty .bar, .no-bar .bar { display: none; }
+.bar > .eq-tools { display: none; align-items: center; gap: 2px; }
+.eq-editing .bar > :not(.eq-tools) { display: none; }
+.eq-editing .bar > .eq-tools { display: flex; animation: eq-tools-in var(--t-2) var(--e-out); }
+@keyframes eq-tools-in { from { opacity: 0; } }
+/* the headings' track on a line that can't be a heading: dimmed as the family dims a locked bar */
+.bar .seg { transition: opacity var(--t-1) var(--e-out); }
+.bar .seg.off { opacity: .4; pointer-events: none; }
+/* a narrow window: the bar starts at the left and slides sideways, as DotAny Text's does */
+@media (max-width: 860px) {
+  .bar { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  [data-tip]::after { display: none; }
+  .sep { margin: 0 6px; }
+}
+/* a table's size, picked on a grid of cells in the menu under the table button */
+.pop .tgrid { display: grid; grid-template-columns: repeat(8, 14px); gap: 3px; padding: 6px 6px 2px; }
+.tgrid i { width: 14px; height: 14px; box-sizing: border-box; border-radius: 2px; border: 1px solid var(--glass-edge); transition: background-color var(--t-1) var(--e-out), border-color var(--t-1) var(--e-out); }
+.tgrid i.on { background: var(--text); border-color: var(--text); }
+.pop .tgrid-n { padding: 4px 6px 2px; font-size: 12px; line-height: 1.4; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+/* a file being renamed in the outline: its row holds the name to edit */
+.ct-row.edit { background: var(--glass-hover); }
+.ct-name { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-weight: 500; }
+
+
+:root { --view-w: 50%; }
+.is-empty .codehost, .is-empty .tx-view, .is-empty .cstatus { display: none !important; }
+.codehost { right: 0; }
+.view-on .codehost { right: var(--view-w); }
+.tx-view { position: absolute; top: var(--head-h); right: 0; bottom: var(--status-h); z-index: 4; box-sizing: border-box; width: var(--view-w); border-left: 1px solid var(--glass-edge); transform: translateX(100%); opacity: 0; transition: transform var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out), right var(--t-3) var(--e-out), width var(--t-3) var(--e-out); }
+.view-on .tx-view { transform: none; opacity: 1; }
+.tx-scroll { height: 100%; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+/* the outline keeps DotAny Text's place at the right edge; the pages sit between it and the text */
+.code .ctree { display: flex; }
+.is-empty .ctree { display: none !important; }
+.tree-on { --view-w: calc((100% - var(--tree-w)) / 2); }
+.tree-on .tx-view { right: var(--tree-w); }
+.view-on.tree-on .codehost { right: calc(var(--view-w) + var(--tree-w)); }
+.cs-valid { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* find floats over the text, not over the pages beside it */
+.view-on .cfind { right: calc(var(--view-w) + 16px); width: min(480px, calc(100% - var(--view-w) - 32px)); }
+.view-on.tree-on .cfind { right: calc(var(--view-w) + var(--tree-w) + 16px); width: min(480px, calc(100% - var(--view-w) - var(--tree-w) - 32px)); }
+
+/* the formula the caret is in, beside it as it will be set: the family's glass, the page's ink. It opens and closes
+   as the family's menus do (opacity --t-1, movement --t-2), and moves and changes size in --t-2. */
+.codehost .cm-tooltip.math-tip { box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--glass-edge); border-radius: 10px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); color: var(--text); }
+.math-tip { font-size: 15px; max-width: min(560px, 70vw); overflow: hidden; transform-origin: 0 0; transition: opacity var(--t-1) var(--e-out); }
+.math-tip.up { transform-origin: 0 100%; }
+.math-tip.glide { transition: opacity var(--t-1) var(--e-out), top var(--t-2) var(--e-out), left var(--t-2) var(--e-out); }
+.codehost .cm-tooltip-autocomplete { transform-origin: 0 0; }
+.codehost .cm-tooltip-autocomplete.cm-tooltip-above { transform-origin: 0 100%; }
+.codehost .cm-tooltip-autocomplete, .codehost .math-tip { animation: tip-fade var(--t-1) var(--e-out), tip-drop var(--t-2) var(--e-out); }
+.codehost .cm-tooltip-autocomplete.cm-tooltip-above, .codehost .math-tip.up { animation-name: tip-fade, tip-rise; }
+.codehost .cm-tooltip.gone { pointer-events: none; animation: tip-vanish var(--t-1) var(--e-out) forwards, tip-lift var(--t-2) var(--e-out) forwards; }
+.codehost .cm-tooltip.gone.cm-tooltip-above { animation-name: tip-vanish, tip-sink; }
+@keyframes tip-fade { from { opacity: 0; } }
+@keyframes tip-drop { from { transform: translateY(-5px) scale(.97); } }
+@keyframes tip-rise { from { transform: translateY(5px) scale(.97); } }
+@keyframes tip-vanish { to { opacity: 0; } }
+@keyframes tip-lift { to { transform: translateY(-5px) scale(.97); } }
+@keyframes tip-sink { to { transform: translateY(5px) scale(.97); } }
+.math-tip .katex-display { margin: 0; }
+.math-tip.stale { opacity: .34; }
+/* the boxes a completed command leaves to fill */
+.codehost .cm-snippetField { background: color-mix(in srgb, var(--text) 9%, transparent); border-radius: 2px; }
+
+/* what can be written next: the family's menu, under the caret */
+.cm-tooltip.cm-tooltip-autocomplete { padding: 4px; border: 1px solid var(--glass-edge); border-radius: 10px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); }
+.cm-tooltip-autocomplete > ul { max-height: 240px; font-family: var(--font-text) !important; font-size: 13px; }
+.cm-tooltip-autocomplete > ul > li { display: flex; align-items: baseline; gap: 12px; padding: 6px 10px !important; border-radius: 6px; color: var(--body); }
+.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--text) !important; color: var(--bg) !important; }
+.cm-completionLabel { font-family: var(--font-mono); }
+.cm-completionDetail { margin-left: auto; font-style: normal !important; font-size: 12px; color: var(--muted); }
+li[aria-selected] .cm-completionDetail { color: color-mix(in srgb, var(--bg) 70%, var(--text)); }
+.cm-completionMatchedText { text-decoration: none !important; font-weight: 600; }
+
+
+@media (max-width: 720px) {
+  .view-on .codehost, .tree-on .codehost, .view-on.tree-on .codehost { right: 0; }
+  .tx-view, .tree-on .tx-view { left: 0; right: 0; width: auto; background: var(--bg); border-left: 0; }
+  .ctree { background: var(--bg); }
+}
+@media (max-width: 640px) {
+  .meta .lab { max-width: 0; opacity: 0; margin-left: -5px; }
+  .meta [data-tip]::after { display: none; }
+}
+
+/* the typesetting kit coming down, the first time the program opens: DotAny Archive's progress line, on the family's
+   floating glass at the foot of the window, above the status line when a paper is open */
+.kit { position: absolute; z-index: 6; left: 50%; bottom: 16px; display: flex; flex-direction: column; gap: 10px; width: 480px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 6px 6px 10px 10px; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 8px); transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out), visibility 0s linear var(--t-2), bottom var(--t-3) var(--e-out); }
+.kit-on .kit { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition-delay: 0s; }
+.code .kit { bottom: calc(var(--status-h) + 16px); }
+.code.view-on .kit { left: calc((100% - var(--view-w)) / 2); max-width: calc(100% - var(--view-w) - 24px); }
+.code.view-on.tree-on .kit { left: calc((100% - var(--view-w) - var(--tree-w)) / 2); max-width: calc(100% - var(--view-w) - var(--tree-w) - 24px); }
+@media (max-width: 720px) { .code.view-on .kit, .code.view-on.tree-on .kit { left: 50%; max-width: calc(100% - 24px); } }
+.ar-prog-top { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: 13px; line-height: 1; }
+.ar-prog-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; color: var(--text); font-variant-numeric: tabular-nums; }
+.ar-prog-pct { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ar-prog-pct:empty { display: none; }
+.ar-prog-btns { flex: none; display: flex; gap: 6px; }
+.ar-prog-btns:empty { display: none; }
+.ar-prog-btns .btn { white-space: nowrap; }
+.ar-line { position: relative; height: 16px; margin: 0 4px 0 0; }
+.ar-line::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 2px; border-radius: 1px; background: var(--glass-edge); }
+.ar-fill { position: absolute; left: 0; right: 0; top: 7px; height: 2px; border-radius: 1px; background: var(--text); transform: scaleX(0); transform-origin: 0 50%; will-change: transform; }
+.ar-now { position: absolute; left: 0; top: 0; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--accent); will-change: transform; transition: opacity var(--t-2) var(--e-out); }
+.kit.done .ar-now { opacity: 0; }

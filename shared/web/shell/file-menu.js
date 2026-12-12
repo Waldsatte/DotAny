@@ -115,6 +115,8 @@ export function fileMenu(ctx) {
     closeSaveAs(true);
     closeSettings();
     const others = ctx.recents.filter((p) => !ctx.doc || p !== ctx.doc.path).slice(0, 5);
+    // a file that is on disk can be renamed where it is (rename.js); a new one has no name there yet
+    const renameItem = ctx.canRename() ? [{ value: 'rename', label: '重命名…', id: 'menuRename' }] : [];
     const printItem = cfg.print ? [{ value: 'print', label: '打印…', hint: T('{Mod+P}'), id: 'menuPrint' }] : [];
     const newItem = NF ? [{ value: 'new', label: NF.menuLabel || NF.label, hint: T('{Mod+N}'), id: 'menuNew' }] : [];
     const recentItems = others.length
@@ -137,6 +139,7 @@ export function fileMenu(ctx) {
                 { sep: true },
                 { value: 'save', label: '保存', hint: T('{Mod+S}'), id: 'menuSave' },
                 { value: 'as', label: '另存为…', hint: T('{Mod+Shift+S}') },
+                ...renameItem,
                 ...printItem,
                 { sep: true },
                 { value: 'close', label: '关闭文件' },
@@ -151,6 +154,7 @@ export function fileMenu(ctx) {
           ...(ctx.doc
             ? [
                 { value: 'as', label: '另存为…', hint: T('{Mod+S}') },
+                ...renameItem,
                 ...printItem,
                 { sep: true },
                 { value: 'close', label: '关闭文件' },
@@ -165,7 +169,10 @@ export function fileMenu(ctx) {
       else if (v === 'new') newFile();
       else if (v === 'save') saveByHand();
       else if (v === 'as') openSaveAs(fileBtn);
-      else if (v === 'print') cfg.print();
+      else if (v === 'rename') {
+        ctx.renameOpen();
+        return;
+      } else if (v === 'print') cfg.print();
       else if (v === 'close') guard(goEmpty);
       else openRequest(v.slice(7));
       if (!cardOpen()) focusWork();

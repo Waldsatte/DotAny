@@ -550,7 +550,19 @@ fn page_extra() -> serde_json::Value {
     serde_json::json!({ "still": still })
 }
 
+/// Rename…: the film is read by its path for every stretch the player asks for (and for its cover, its tracks and a
+/// save), so the window's path follows the file. A film the system plays by its path (AVI, WMV on Windows) holds the
+/// file: the system refuses the rename while it does.
+fn renamed(app: &AppHandle, label: &str, from: &Path, to: &Path) {
+    let Some(win) = app.state::<AppState>().windows.get(label) else { return };
+    let mut doc = lock(&win.doc);
+    if doc.path.as_deref() == Some(from) {
+        doc.path = Some(to.to_path_buf());
+    }
+}
+
 pub fn run() {
+    dotany_base::set_rename_hooks(dotany_base::RenameHooks { check: dotany_base::rename_allowed, done: renamed });
     dotany_base::builder_per_window(&TOOL, FileWindows { forget, extra: page_extra })
         // the asking window's film and nothing else, a stretch at a time, off the main thread
         .register_asynchronous_uri_scheme_protocol("dotfilm", |ctx, request, responder| {
@@ -564,6 +576,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             dotany_base::commands::set_setting,
             dotany_base::commands::forget_recent,
+            dotany_base::commands::rename_open,
             dotany_base::commands::pick_open,
             dotany_base::commands::pick_save,
             dotany_base::commands::default_folder,

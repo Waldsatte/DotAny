@@ -77,9 +77,9 @@
   "{f} 个文件，{d} 个文件夹": "{f, plural, one {# Datei} other {# Dateien}}, {d, plural, one {# Ordner} other {# Ordner}}",
   "{n} 个文件需要密码": "{n, plural, one {# Datei benötigt ein Kennwort} other {# Dateien benötigen ein Kennwort}}",
   " 等": " und weitere",
-  "用 {who} 打开": "In {who} öffnen",
+  "在 {who} 中打开": "In {who} öffnen",
   "{n} 个文件已损坏": "{n, plural, one {# Datei ist beschädigt} other {# Dateien sind beschädigt}}",
   " · 跳过 {n} 个": " · {n} übersprungen",
   "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "„Mit DotAny Archive öffnen“ und „Mit DotAny Archive komprimieren“ zu den Finder-Schnellaktionen hinzufügen.",
-  "已打开临时副本，修改不会存回压缩包。": "Eine temporäre Kopie wurde geöffnet. Änderungen werden nicht ins Archiv zurückgeschrieben."
+  "当前为临时副本；修改不会写回原压缩包。": "Als temporäre Kopie geöffnet; Änderungen werden nicht in das Archiv zurückgeschrieben."
 }

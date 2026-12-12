@@ -26,7 +26,7 @@
   "高": "High",
   "极高": "Maximum",
   "音频编码": "Encoding",
-  "触发按钮操作时播放提示音，录音期间保持绝对静默。": "Play audio feedback for actions, staying silent while recording.",
+  "触发按钮操作时播放提示音，录音期间保持静默。": "Play audio feedback for actions, staying silent while recording.",
   "未检测到可用的麦克风设备。": "No microphone detected.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "Microphone disconnected. Audio recorded up to that point has been saved.",
   "未检测到 DotAny Audio 组件。": "DotAny Audio is not installed.",

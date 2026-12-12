@@ -148,6 +148,15 @@ pub fn close_document(window: WebviewWindow) {
     crate::close_file_in(tauri::Manager::app_handle(&window), window.label());
 }
 
+/// Rename…: the window's open file renamed where it is, to `name` (its whole name; the page keeps the extension).
+/// Answers the new path, or fails with "exists" or "refused" (`rename_open_in`).
+#[tauri::command(async)]
+pub fn rename_open(window: WebviewWindow, name: String) -> Result<String, String> {
+    crate::rename_open_in(tauri::Manager::app_handle(&window), window.label(), &name)
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(str::to_string)
+}
+
 /// "Keep mine": this window carries on with what it has. A save still checks the file hasn't changed under it. (A tool
 /// that answers Keep Current Edits itself calls `keep_mine_in`, or `keep_mine` for a tool with one window.)
 #[tauri::command(async)]
@@ -284,6 +293,13 @@ pub fn print_window(window: WebviewWindow) {
 pub fn close_window(window: WebviewWindow, state: State<Base>) {
     lock(&state.closing).insert(window.label().to_string());
     let _ = window.destroy();
+}
+
+/// The families installed on this computer that words can be set in (`sysfonts.rs`), for the list a person picks a
+/// font from. Read from the fonts' headers on a worker thread; a list a few seconds old is answered at once.
+#[tauri::command(async)]
+pub fn installed_fonts() -> Vec<crate::sysfonts::Listed> {
+    std::panic::catch_unwind(crate::sysfonts::listing).unwrap_or_default()
 }
 
 /// A web address a file links to, opened by the system's browser: http and https only (`links::open_web_link`).

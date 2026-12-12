@@ -1,5 +1,5 @@
 //! dotany-base: what every DotAny tool shares on the Rust side. Atomic saves, settings and recent files, the file
-//! watcher, the shared fonts, the files beside this one, the platform layer (Windows and macOS), and the window with its
+//! watcher, the shared fonts and the computer's own (`sysfonts`), the files beside this one, the platform layer (Windows and macOS), and the window with its
 //! frame, buttons and family commands.
 //!
 //! A tool describes itself once in a `static TOOL: Tool`, builds with `dotany_base::builder(&TOOL)`, lists its commands
@@ -22,6 +22,7 @@ pub mod crash;
 pub mod family;
 mod files;
 pub mod folder;
+pub mod fontnames;
 mod fonts;
 pub mod limits;
 pub mod links;
@@ -36,6 +37,7 @@ mod quit;
 pub mod settings;
 #[cfg(target_os = "macos")]
 mod smart_zoom;
+pub mod sysfonts;
 #[cfg(target_os = "macos")]
 mod testdrive;
 // the test driver's rules for who may reach it: plain functions, so they are tested on every system
@@ -335,6 +337,114 @@ pub fn close_file_in(app: &AppHandle, label: &str) {
 pub fn untitled_in(app: &AppHandle, label: &str) {
     let watch = lock(&app.state::<Base>().files).closed(label, true);
     drop(watch);
+}
+
+/// What a tool does around Rename… (`rename_open_in`), set once before the window opens (`set_rename_hooks`), each
+/// given (window, old path, new path):
+/// - `check`, before anything moves: an error refuses the rename with that word. A file with companions beside it that
+///   share its name (a database's journal, a recording's details) would be parted from them.
+/// - `done`, after: the tool's own record of the path follows (a path it keeps in its own state, a companion moved too).
+pub struct RenameHooks {
+    pub check: fn(&AppHandle, &str, &Path, &Path) -> Result<(), &'static str>,
+    pub done: fn(&AppHandle, &str, &Path, &Path),
+}
+
+static RENAME_HOOKS: std::sync::OnceLock<RenameHooks> = std::sync::OnceLock::new();
+
+pub fn set_rename_hooks(hooks: RenameHooks) {
+    let _ = RENAME_HOOKS.set(hooks);
+}
+
+/// `RenameHooks::check` for a tool with nothing to check.
+pub fn rename_allowed(_: &AppHandle, _: &str, _: &Path, _: &Path) -> Result<(), &'static str> {
+    Ok(())
+}
+
+/// Why a name can't be a file's, wherever the program runs: empty, a folder's step, a path rather than a name, or (on
+/// Windows) a character or an ending the system refuses.
+fn bad_name(name: &str) -> bool {
+    let windows_bad = cfg!(windows)
+        && (name.contains([':', '*', '?', '"', '<', '>', '|'])
+            || name.ends_with([' ', '.'])
+            || name.chars().any(char::is_control));
+    name.trim().is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) || windows_bad
+}
+
+/// Where `from` would be renamed to `name` in its folder, after the checks every rename makes: a name the system takes,
+/// and "exists" when another file has it (a name that differs only in its case is this same file on a system that
+/// ignores case). For a tool that keeps its own open files (Text); the others' windows use `rename_open_in`.
+pub fn rename_target(from: &Path, name: &str) -> Result<PathBuf, &'static str> {
+    if bad_name(name) {
+        return Err("refused");
+    }
+    let to = from.with_file_name(name);
+    if to != from && to.exists() && !same_file(from, &to) {
+        return Err("exists");
+    }
+    Ok(to)
+}
+
+/// The word a failed rename is said with.
+pub fn rename_failed(e: &std::io::Error) -> &'static str {
+    if e.kind() == std::io::ErrorKind::AlreadyExists { "exists" } else { "refused" }
+}
+
+/// The tool's `RenameHooks::check`, for a tool that renames its own files (Text).
+pub fn rename_check(app: &AppHandle, label: &str, from: &Path, to: &Path) -> Result<(), &'static str> {
+    RENAME_HOOKS.get().map_or(Ok(()), |h| (h.check)(app, label, from, to))
+}
+
+/// The recent lists follow a file renamed where it is: it keeps its place under its new name, and every window hears.
+pub fn renamed_recent(app: &AppHandle, from: &Path, to: &Path) {
+    let state = app.state::<Base>();
+    let (was, now) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
+    family::rename_recent(&state.family_dir, &was, &now);
+    #[cfg(target_os = "macos")]
+    platform::note_recent(app, to);
+    {
+        let mut settings = state.settings.lock().unwrap();
+        family::rename_in(&mut settings.recents, |p| p, &was, &now);
+        settings::store(&state.data_dir, &settings);
+    }
+    let _ = app.emit("recents", state.recents());
+}
+
+/// The window's open file, renamed in its folder to `name` (its whole name, extension included). The family follows it:
+/// the window's file, the watcher, the recent lists; around it the tool's own hooks (`set_rename_hooks`). Errors with
+/// "exists" when another file has that name, "refused" for anything else (no file open, a name the tool doesn't open,
+/// a name the system won't take, a file another program holds, the tool's own check).
+pub fn rename_open_in(app: &AppHandle, label: &str, name: &str) -> Result<PathBuf, &'static str> {
+    let state = app.state::<Base>();
+    let Some(from) = state.current_in(label) else { return Err("refused") };
+    if !state.tool.allowed_name(name) {
+        return Err("refused");
+    }
+    let to = rename_target(&from, name)?;
+    if to == from {
+        return Ok(to);
+    }
+    rename_check(app, label, &from, &to)?;
+    // watched under the new name from the moment it has it: the old watcher's look at the file waits for the lock held
+    // across the rename, and then finds the row under the new name, unchanged
+    let watch = {
+        let (handle, label) = (app.clone(), label.to_string());
+        watcher::watch(&to, move || file_touched(&handle, &label))
+    };
+    let unwanted = {
+        let mut files = lock(&state.files);
+        if let Err(e) = std::fs::rename(&from, &to) {
+            drop(files);
+            drop(watch);
+            return Err(rename_failed(&e));
+        }
+        files.moved(label, &to, watch)
+    };
+    drop(unwanted);
+    renamed_recent(app, &from, &to);
+    if let Some(h) = RENAME_HOOKS.get() {
+        (h.done)(app, label, &from, &to);
+    }
+    Ok(to)
 }
 
 /// Only puts `path` first on the recent lists, the family's and the tool's own, and tells every window. For a tool
@@ -1163,7 +1273,7 @@ macro_rules! handler {
             ::dotany_base::commands::set_snap_button, ::dotany_base::commands::set_title, ::dotany_base::commands::window_ready,
             ::dotany_base::commands::startup_done, ::dotany_base::commands::close_window, ::dotany_base::commands::print_window,
             ::dotany_base::commands::set_menu_words, ::dotany_base::commands::set_edited,
-            ::dotany_base::commands::open_update,
+            ::dotany_base::commands::open_update, ::dotany_base::commands::rename_open,
             $($cmd),*
         ]
     };
@@ -1172,6 +1282,21 @@ macro_rules! handler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_that_is_a_path_or_nothing_cant_be_renamed_to() {
+        for bad in ["", "  ", ".", "..", "a/b.pdf", "a\\b.pdf"] {
+            assert!(bad_name(bad), "{bad:?}");
+        }
+        for good in ["report.pdf", "年度报告 2026.pdf", ".hidden.txt"] {
+            assert!(!bad_name(good), "{good:?}");
+        }
+        if cfg!(windows) {
+            for bad in ["a:b.pdf", "a?.pdf", "a.pdf.", "a.pdf "] {
+                assert!(bad_name(bad), "{bad:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_new_window_opens_at_the_size_one_was_last_left_at_and_always_fits() {

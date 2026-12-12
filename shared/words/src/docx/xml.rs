@@ -40,6 +40,10 @@ impl El {
     pub fn attr(&self, name: &str) -> Option<String> {
         attr_in(&self.attrs, name)
     }
+    /// The first element of this name at any depth, in document order.
+    pub fn find(&self, name: &str) -> Option<&El> {
+        self.els().find_map(|e| if e.name == name { Some(e) } else { e.find(name) })
+    }
     /// Any element of this name, at any depth.
     pub fn has_deep(&self, name: &str) -> bool {
         self.els().any(|e| e.name == name || e.has_deep(name))

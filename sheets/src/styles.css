@@ -7,8 +7,13 @@
 .meta .count { white-space: nowrap; color: var(--body); font-size: 13px; line-height: 1; font-variant-numeric: tabular-nums; margin-right: 6px; }
 .tb:disabled, .pill .tb:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
 .sh-tabs[hidden] { display: none; }
-.sh-tabs { flex: 0 1 auto; min-width: 0; margin-left: 2px; }
-.sh-tabs .sg { white-space: nowrap; }
+/* Short of room, the sheets give way before the file's name (the family lets the name go first, but a bar with sheets
+   in it would lose the name altogether): the row of sheets keeps each at its own width and scrolls sideways under its
+   capsule, so no sheet's name is squeezed under its neighbour's. Below 720 px the sheets go (the media rule below). */
+.where .file { flex-shrink: 1; }
+.sh-tabs { flex: 0 1000 auto; min-width: 96px; margin-left: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.sh-tabs::-webkit-scrollbar { display: none; }
+.sh-tabs .sg { flex: none; white-space: nowrap; }
 
 /* the table: hairlines across, none down. The frame shows you where you are */
 #stage { top: 0; overflow: hidden; }

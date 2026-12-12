@@ -133,6 +133,11 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .save-now.on { max-width: max(6em, calc(var(--save-text, 0px) + 20px)); padding: 0 10px; margin-left: 0; opacity: 1; pointer-events: auto; }
 .save-now:active { transform: scale(.96); }
 .state:empty { display: none; }
+/* the open file renamed where its name stands (shell/rename.js): the Save As card's underlined field at the top line's
+   size, its text where the name's was */
+.where .field.rename { flex: 0 1 auto; min-width: 0; height: 28px; margin: 0 0 0 4px; font-family: inherit; font-size: 13px; font-weight: 400; }
+.where .field.rename .field-in { max-width: 360px; }
+.where .field.rename .ext { margin-left: 1px; }
 /* Saved as and a file name beside the name: the file's name gives way first; when the top line has no more room even
    so, the state ends with … rather than run under the buttons; 3px above and below, given back, for accents (nothing
    moves) */
@@ -145,6 +150,10 @@ svg.i { display: block; width: 18px; height: 18px; fill: none; stroke: currentCo
 .seg .sg { position: relative; z-index: 1; min-width: 38px; height: 24px; padding: 0 8px; display: flex; align-items: center; justify-content: center; border-radius: 999px; font-family: var(--font-text); font-size: 12px; font-weight: 500; line-height: 1; color: var(--muted); transition: color var(--t-2) var(--e-out); }
 .seg .sg:hover { color: var(--text); }
 .seg .sg[aria-pressed="true"] { color: var(--bg); }
+/* a format the file can't be saved as just now (Save As's formatOff): dimmed like a button that can't be pressed; it can
+   still be picked, to read why */
+.seg .sg.off:not([aria-pressed="true"]) { color: color-mix(in srgb, var(--text) 34%, transparent); }
+.dlg .btn.primary.off { color: var(--bg); opacity: .5; pointer-events: none; }
 .sep { flex: none; width: 1px; height: 16px; margin: 0 10px; background: var(--glass-edge); }
 .tb { position: relative; flex: none; min-width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; border-radius: 6px; color: var(--muted); font-family: var(--font-text); font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; transition: color var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
 .tb:hover { background: var(--glass-hover); color: var(--text); }

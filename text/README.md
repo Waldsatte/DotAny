@@ -19,7 +19,7 @@ that holds NUL bytes and is not UTF-16 is not text, and is refused with a notice
 | Word 97–2003 (`.doc`), RTF, OpenDocument text (`.odt`) | the article view, locked: read only | a new `.docx`, `.md` or `.txt` |
 | Markdown (`.md`, `.markdown`) | the article view when the whole file is something it can draw, otherwise the code view | `.md`, `.docx`, `.txt` (as itself when it is in the code view) |
 | Plain text (`.txt`) | the article view, one paragraph per line | `.txt`, `.md`, `.docx` |
-| Code, data and subtitles: JSON, Python, JavaScript, TypeScript, HTML, CSS, YAML, XML, SVG, TOML, INI, SRT, VTT, and any other text | the code view | the same format |
+| Code, data and subtitles: JSON, Python, JavaScript, TypeScript, HTML, CSS, YAML, XML, SVG, TOML, INI, LaTeX, BibTeX, SRT, VTT, and any other text | the code view | the same format |
 | `.log`, and any file over 20 MB | the long scroll: read only, any size | a copy of the file's bytes |
 | DOS text art: `.nfo`, `.diz`, `.ans` | the art view: read only, in a DOS face; an `.ans` is drawn with its colours | `.txt` (UTF-8, without colours) |
 
@@ -33,11 +33,14 @@ shown read only, and the encoding can be chosen.
 - Write and edit in the article view: paragraph styles (headings 1 to 3), bold and italic, lists and tables, pictures,
   and for Word also underline, size, colour, alignment and line spacing, and comments (read, add, answer and remove
   them), and for Markdown ticking a task's box and copying a code block. Find and replace across a paragraph's
-  formatting, a word count, and a page view that lays a Word file out on A4 sheets. Saving a Word file as Markdown
+  formatting, a word count, a contents list of a Markdown or Word file's headings beside the text (a click goes to the
+  heading, and the one being read is marked as you scroll), and a page view that lays a Word file out on A4 sheets.
+  Saving a Word file as Markdown
   writes its pictures beside the new file.
 - Edit code and data in the code view: line numbers, syntax colours, folding, find and replace (a regular expression
-  if you want one), go to a line, a choice of indent and of wrapping, rectangular selection, and for JSON a format
-  command, an outline of the structure and a mark on a syntax error.
+  if you want one), go to a line, a choice of indent and of wrapping, rectangular selection, for JSON a format
+  command, an outline of the structure and a mark on a syntax error, and for LaTeX an outline of the parts with their
+  numbers.
 - Read a log in the long scroll: it indexes the file in the background, follows a log that is still growing, filters by
   level (all, warning, error) and finds across the whole file.
 - Choose the encoding and the line endings a file is saved with (LF or CRLF), and open the file again in another
@@ -81,7 +84,7 @@ its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mj
 - `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent files, the watcher that notices when
   another program changes the file, fonts and the platform layer. `../shared/README.md` says how Text sits on it.
 - `dotany-words` (`../shared/words`), which the hub's converter uses too: in `src/docx/`, `mod.rs` reads Word files,
-  `write.rs` writes them, `package.rs` handles the zip and `xml.rs` keeps exact source positions; `src/import/` reads
+  `math.rs` reads their equations (into MathML to draw and the one-line form to edit) and checks one the page wrote, `write.rs` writes them, `package.rs` handles the zip and `xml.rs` keeps exact source positions; `src/import/` reads
   doc (`doc.rs`), RTF (`rtf.rs`) and ODT (`odt.rs`) and builds blocks and the Word document from them (`mod.rs`).
 
 **The page** (`src/`):
@@ -90,9 +93,10 @@ its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mj
   line, saving, notices, printing). `shell.js`: the window's frame from the family's `createShell`, with Text's buttons,
   its format bar and its small menus. `settings`, the Save As card and the new-file panel are the family's, with Text's
   formats in `save-as.js` and `formats.js`.
-- The three views: `doc-editor.js` (the article view), `code-mode.js` (the code view) and `long-scroll.js` (the long
-  scroll), and `art-view.js` with `ansi.js` for text art. `markdown.js`: Markdown and the article view. `docx-view.js`:
-  Word blocks and the editor's document. `doc-find.js`: find and replace in documents. `schema.js`: the editor's
+- The three views: `doc-editor.js` (the article view), `code-mode.js` (the code view, with `latex.js` for LaTeX and
+  BibTeX) and `long-scroll.js` (the long scroll), and `art-view.js` with `ansi.js` for text art. `markdown.js`: Markdown and the article view. `docx-view.js`:
+  Word blocks and the editor's document. `equation.js`: an equation's one-line writing, read into MathML and Office
+  Math; `equations.js`: equations in the article view, their edit card and tools. `notes.js`: links and footnotes in Word documents, their card and the footnote list. `fonts.js`: the font button and its list, for Word documents. `margins.js`: a Word document's header and footer in page view, and their card. `toc.js`: a Word document's table of contents. `changes.js`: a Word paragraph's tracked changes, accepted or rejected from the right-click menu. `doc-find.js`: find and replace in documents. `schema.js`: the editor's
   document shape. `backend.js`: the calls to the Rust side.
 - From `shared/web` (`@dotany/web/…`): the window frame, fonts, the text caret, keys, paths, sound, and the family's words
   and licences. `shared/web/family.css` comes first in the built stylesheet; `src/styles.css` only adds to it.
@@ -161,8 +165,70 @@ network share: pictures on that same `\\server\share` show as they would on a lo
 
 **Word.** A paragraph, table or picture the editor can represent is read into a block that remembers its exact XML.
 Saving rewrites only the blocks that changed and copies every other part of the package without recompressing it. A
-block holding something that cannot be edited (a field, a link, a footnote reference, a text box, an equation) is shown
-locked: it cannot be deleted or typed over, and stays byte for byte. If the file as a whole cannot be kept exactly
+block holding something that cannot be edited (a table of contents field inside a paragraph, a field running over
+several paragraphs or holding another field, an endnote reference, a text box) is shown locked: it cannot be deleted or
+typed over, and stays byte for byte.
+
+A simple field in a paragraph (a cross-reference `REF` or `PAGEREF`, a caption number `SEQ`, `PAGE`, `NUMPAGES`,
+`STYLEREF`) leaves the paragraph editable. The field is one character wide in the paragraph's words, like an equation,
+and is drawn as the result the file shows. It cannot be typed into, it is deleted whole, and it is written back exactly
+as the file had it, so Word works its result out again when fields are updated. Copied, it pastes as its words.
+
+An equation in a paragraph is part of the paragraph, one character wide wherever its words are counted. The reader
+(`math.rs`) gives it three ways: the file's own Office Math, kept to be written back untouched; MathML, which the page
+draws; and Word's one-line writing of it (its linear format, as `∑_(i=1)^n▒x_i`), which is what is edited. Selecting an
+equation opens a card above the text with that line, and the format bar turns into equation tools; `src/equation.js`
+reads the line into MathML as it is typed and, on saving, into Office Math in the equation's own font and size, which
+`math.rs` checks before it goes into the file. Alt+= adds a new one. An equation alone in its paragraph is set on a line
+of its own, as Word sets it. One the line cannot hold all of (an accent, a box, a bracket on one side only) is drawn and
+kept but not offered for editing; in a locked block, an equation is drawn over its words spelled out on one line
+(C₆Cl₆, 10^(5.7)), so find and the word count read it. Right-clicking an equation copies it for Word as MathML, which
+Word pastes as an equation it can edit.
+
+Links and footnotes are part of their paragraph too. A link is a mark on its words; one left as it was is written back
+with its original `w:hyperlink` tag, and a changed or new one gets a relationship of its own (or `w:anchor` for an
+address starting with `#`) and Word's Hyperlink style. A footnote is one character in the text, its words listed at the
+end of the article; `docx/notes.rs` rewrites only the entries whose words changed, adds entries for new ones, removes
+those no longer referred to, and creates the footnotes part when a file has none. A footnote of more than one plain
+paragraph is shown and kept but not offered for editing. Clicking a link or a footnote opens the same card as an
+equation (`src/notes.js`); Ctrl+K and Ctrl+Alt+F make new ones, as in Word, and the right-click menu offers both.
+Ctrl+click opens a web link in the browser.
+
+A run's fonts are read from its `w:rFonts`, a theme font looked up in the theme, and the element stays among the run's
+other properties; it is rewritten only where a name changed, and then only the names that did, as Word writes them
+(`w:ascii`, `w:hAnsi` and `w:cs` for letters, `w:eastAsia` for Chinese, Japanese and Korean). Words in another font than
+the body's are drawn in it; words in the body font are drawn as the rest of the body. The format bar's font button
+(`src/fonts.js`) lists the computer's fonts as PDF lists them: a Chinese, Japanese or Korean font sets every character,
+any other sets the letters and leaves the East Asian font as it was.
+
+Strikethrough, superscript and subscript, and highlighting are read from `w:strike`, `w:vertAlign` and `w:highlight`
+and written back the same way. Strikethrough, superscript and subscript are in the right-click menu over selected
+words (Ctrl+= and Ctrl+Shift+= zoom the page, as everywhere in the family), and the highlighter's colours are under the
+text colours. The editor turns on the system's spellcheck;
+in a Word document Shift and right-click opens the system's menu with its suggestions.
+
+The header and footer (`docx/margins.rs`) are those of the document's last section. One holding a single paragraph of
+words, with at most a `PAGE` field among them, can be edited: its words are rewritten around the field, which is kept
+as it was. Anything else (pictures, several paragraphs, a different first page or odd and even pages, headers that
+change from section to section) is shown and kept. A document with none gets a header or footer part of its own when
+one is typed. In page view (`src/margins.js`) they are drawn in each sheet's margins with the page numbers filled in;
+clicking one opens the same card as an equation, where the page number is a token the # button puts in or takes out.
+
+A table of contents is Word's own: a `Table of Contents` content control, or a `TOC` field over several paragraphs,
+read as one block. It is drawn from the headings as they are now, with their pages in page view, and each entry goes to
+its heading (`src/toc.js`). While the headings are as they were it is written back as it was; otherwise it is written
+as a new `TOC` field whose result is the current entries, which Word can update in turn. The right-click menu inserts
+one.
+
+A paragraph with tracked changes (`docx/revisions.rs`) is shown with what was put in underlined and what was taken out
+struck through. It can't be typed in; its changes can be accepted or rejected from the right-click menu, one paragraph
+or all, and it then becomes an ordinary paragraph. A paragraph whose changes can't be settled as one paragraph (a
+paragraph mark put in or taken out the other way, a change of look to undo, comments or bookmarks inside) is kept as
+it is. Editing here does not itself record changes.
+
+Pictures in a locked block, a table cell's included, are shown where they stand. Sizes are shown in proportion to the file's body text: text at the body size is drawn at the editor's usual size,
+whether the file names that size or leaves it to the default style, and a size picked in the editor is saved in the
+same proportion. If the file as a whole cannot be kept exactly
 (tracked changes switched on, editing protection, the strict format, an unusual layout) it opens read only and offers
 Save As, which copies the bytes. If nothing changed, nothing is written. A picture never goes inside a table cell: it
 goes after the table.

@@ -4,11 +4,11 @@ import { app, el, root, sound, store } from '@dotany/web/shared.js';
 import { T } from './i18n.js';
 import { icon, LUCIDE } from './icons.js';
 import * as be from './backend.js';
-import { setImageResolver } from './schema.js';
+import { setImageResolver, setBodyFont } from './schema.js';
 import { baseName, dirOf, isAbsolute, isRemotePath, joinPath, onSameShare } from '@dotany/web/paths.js';
 import { parseMarkdown, serializeMarkdown, parseText, serializeText } from './markdown.js';
-import { blocksToDoc, docToBlocks, assignListNumbers, commentsOf } from './docx-view.js';
-import { view, showDoc, motion, setPaged, resetBar } from './doc-editor.js';
+import { blocksToDoc, docToBlocks, assignListNumbers, commentsOf, marginsOf, BLANK_BASE_SZ } from './docx-view.js';
+import { view, showDoc, motion, setPaged, resetBar, setNextNote } from './doc-editor.js';
 import { createArtView } from './art-view.js';
 import {
   shell,
@@ -45,6 +45,8 @@ export const cur = {
   large: false,
   lang: null,
   sources: null,
+  // a Word file's body text size, in half-points (docx-view.js)
+  baseSz: BLANK_BASE_SZ,
 };
 const DOC_KINDS = ['doc', 'md', 'txt'];
 const isArticle = () => DOC_KINDS.includes(cur.kind);
@@ -79,6 +81,11 @@ const LANGS = {
   yml: ['yaml', 'YAML'],
   xml: ['xml', 'XML'],
   svg: ['xml', 'XML'],
+  tex: ['tex', 'LaTeX'],
+  ltx: ['tex', 'LaTeX'],
+  sty: ['tex', 'LaTeX'],
+  cls: ['tex', 'LaTeX'],
+  bib: ['bib', 'BibTeX'],
   toml: [null, 'TOML'],
   ini: [null, 'INI'],
   srt: [null, 'SRT'],
@@ -143,6 +150,11 @@ const clearState = () => shell.setState('');
 // Save beside the state, while there's something to save by hand
 export const syncSaveBtn = () => shell.saveReady(edited && (!app.autoSave || !cur.path));
 app.syncSaveBtn = syncSaveBtn;
+// Rename…: Text keeps its own open files, so the family's field asks Text's own command (rename_document); a long file
+// is read by its path as it scrolls and keeps its name while open
+app.canRename = () => !cur.long;
+app.renameFile = (name) => be.renameDocument(name);
+app.renamedFile = ({ path, name }) => Object.assign(cur, { path, name });
 // auto-save is the family's setting (dotany-autosave), off by default: nothing reaches someone's file until they save it
 Object.defineProperty(app, 'autoSave', { get: () => store.get('dotany-autosave') === 'on', configurable: true });
 export const isEdited = () => edited;
@@ -259,7 +271,11 @@ export async function save(opts = {}) {
   const version = editVersion;
   const job =
     cur.kind === 'doc'
-      ? be.saveWord(docToBlocks(view.state.doc), commentsOf(view.state.doc))
+      ? be.saveWord(
+          docToBlocks(view.state.doc, undefined, cur.baseSz),
+          commentsOf(view.state.doc),
+          marginsOf(view.state.doc)
+        )
       : be.saveDocument(currentText(), cur.pickedEncoding, cur.pickedEol);
   saving = job
     .catch(() => {})
@@ -315,6 +331,7 @@ function resetChrome() {
   art.clear();
   cur.readOnly = false;
   cur.source = null;
+  cur.baseSz = BLANK_BASE_SZ;
 }
 // a new file not saved yet keeps the name the program gave it in the language on screen: 未命名.md, Untitled.md
 export function renameUntitled() {
@@ -328,9 +345,10 @@ function setRootKind() {
   root.classList.toggle('code', !article && !artFile);
   root.classList.toggle('md-file', cur.kind === 'md');
   root.classList.toggle('txt-file', cur.kind === 'txt');
+  root.classList.toggle('word-file', cur.kind === 'doc');
   root.classList.toggle('art-file', artFile);
   root.classList.toggle('ans-file', cur.kind === 'ans');
-  if (article || artFile) root.classList.remove('json-file', 'log-file', 'tree-on');
+  if (article || artFile) root.classList.remove('json-file', 'tex-file', 'log-file', 'tree-on');
 }
 app.setKind = (k) => {
   cur.kind = k;
@@ -384,7 +402,11 @@ function presentWord(r) {
   setRootKind();
   app.refreshSaveFormats();
   cur.nextComment = r.next_comment || 0;
-  showDoc(blocksToDoc(r.blocks, T, r.comments || []));
+  cur.baseSz = r.base_sz || BLANK_BASE_SZ;
+  // before the words are drawn: words in the body font are drawn as the rest of the body
+  setBodyFont(r.body_font);
+  showDoc(blocksToDoc(r.blocks, T, r.comments || [], cur.baseSz, { header: r.header, footer: r.footer }));
+  setNextNote(r.next_note || 1);
   app.comments.reset(cur.nextComment);
   view.focus();
   if (cur.readOnly) {
@@ -564,7 +586,17 @@ app.clearForShell = () => {
   resetChrome();
   Object.assign(cur, { path: null, name: '', dir: null, long: false, large: false, sources: null, readOnly: false });
   app.setKind('');
-  root.classList.remove('code', 'md-file', 'txt-file', 'json-file', 'log-file', 'tree-on', 'art-file', 'ans-file');
+  root.classList.remove(
+    'code',
+    'md-file',
+    'txt-file',
+    'json-file',
+    'tex-file',
+    'log-file',
+    'tree-on',
+    'art-file',
+    'ans-file'
+  );
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 };
 export const goEmpty = () => shell.goEmpty();
@@ -584,8 +616,7 @@ function setLocked(on) {
   if (code) code.setLocked(on);
   root.classList.toggle('locked', on);
 }
-const encodingText = () =>
-  T('未能识别文件编码，暂以 {encoding} 预览。为防止损坏原文件，已锁定为只读模式。', { encoding: shownEnc });
+const encodingText = () => T('未能识别文件编码，暂以 {encoding} 预览；当前已锁定为只读模式。', { encoding: shownEnc });
 // always from the original bytes, so a wrong choice costs nothing
 async function chooseEncoding(label) {
   shownEnc = label;
@@ -652,12 +683,12 @@ const notices = {
   large: { icon: 'info', text: () => T('文件体积较大，已自动以只读长卷模式打开。'), actions: [['知道了', null]] },
   wordPartial: {
     icon: 'info',
-    text: () => T('文档包含修订记录、脚注或文本框等复杂元素。虽无法在此编辑，但保存时将原样保留。'),
+    text: () => T('文档含修订记录、尾注、文本框等复杂元素；此类元素不可编辑，保存时原样保留。'),
     actions: [['知道了', null]],
   },
   wordReadOnly: {
     icon: 'alert',
-    text: () => T('为保护原始排版数据，当前以只读模式打开。你可以另存为副本以进行编辑。'),
+    text: () => T('当前以只读模式打开以保护原始排版；如需编辑，请另存为副本。'),
     actions: [
       [
         '另存为…',
@@ -670,7 +701,7 @@ const notices = {
   },
   formatReadOnly: {
     icon: 'alert',
-    text: () => T('当前格式仅支持阅览，如需修改请另存为 Word 文档（.docx）。'),
+    text: () => T('当前格式仅支持阅览；如需修改，请另存为 Word 文档（.docx）。'),
     actions: [
       [
         '另存为…',
@@ -683,7 +714,7 @@ const notices = {
   },
   artReadOnly: {
     icon: 'alert',
-    text: () => T('当前格式仅支持阅览，如需修改请另存为纯文本（.txt）。'),
+    text: () => T('当前格式仅支持阅览；如需修改，请另存为纯文本（.txt）。'),
     actions: [
       [
         '另存为…',
@@ -697,7 +728,7 @@ const notices = {
   formatPartial: {
     icon: 'alert',
     text: () =>
-      T('当前格式仅支持阅览，如需修改请另存为 Word 文档。注意：脚注、文本框等复杂元素无法显示，亦不会写入新文档。'),
+      T('当前格式仅支持阅览；如需修改，请另存为 Word 文档。脚注、文本框等复杂元素无法显示，亦不会写入新文档。'),
     actions: [
       [
         '另存为…',

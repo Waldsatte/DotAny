@@ -39,7 +39,7 @@ work in Rust or leaves the format out. The table below says which.
 | pdf | png | One picture per page, drawn by the system's own PDF renderer on white at twice the page's size in points ("Exports each page as an individual image."). |
 | docx, doc, rtf, odt | docx, md, txt | doc, rtf and odt to docx give the Word document Text shows. To Markdown: headings, lists, tables, bold and italic are kept; colours, sizes and spacing are dropped. The pictures are written beside the Markdown as `<name> 图1.png`… in their own format, linked by relative paths; they are not among the outputs `convert` returns. To text: the words, a line per paragraph, table cells separated by tabs. |
 | md | docx, txt | A file shown as an article keeps its headings, lists and task lists, quotes and GitHub's alerts, code blocks, tables and pictures; a file Text would show as code (HTML, front matter, reference links, …) goes to Word a line per paragraph, its words unchanged. |
-| txt | docx, md | To docx a paragraph per line; to md the same words with the extension changed. |
+| txt | docx, md, epub | To docx a paragraph per line; to md the same words with the extension changed. To epub a book in EPUB 3 (with an EPUB 2 `toc.ncx` too): a paragraph per line, a chapter at each line that names one (`第一章 …`, `第12回`, `序章`, `Chapter 3`, `Prologue` …); the words before the first chapter line are a chapter of their own, and a text with none is one chapter named after the file. Offered when every file is txt. |
 | glb, gltf, obj, stl, 3mf, ply, off | glb, obj, stl | Each format keeps its own unit and up axis (glTF Y up in metres, STL Z up in millimetres, OBJ Y up in centimetres, 3MF Z up in the unit it names). STL holds triangles only ("Preserves 3D geometry only, excluding colors and animations."). OBJ holds shapes, normals and texture coordinates, no materials. GLB carries colours and pictures. A gltf becomes a glb by packing its buffers and pictures into one file without decoding them, so animations, skins and Draco or Meshopt shapes survive. A PLY of points alone has no shape to write and is refused. |
 | zip, 7z, tar, tar.gz, tar.bz2, tar.xz, tar.zst, rar, lzh, cpio, ar, deb, rpm, gz, bz2, xz, zst | zip, 7z, tar | Every entry, folders and times included, in one pass. The compression levels are Fast / Balanced / Ultra. RAR, LHA, cpio and ar are read by libarchive's readers and never written. Names an old zip keeps in a local code page (GBK, Shift-JIS) are decoded with one `chardetng` guess over all of them. An encrypted entry or name stops the file with `Locked`. |
 
@@ -116,7 +116,7 @@ profile is size-optimised (`opt-level = "s"`, LTO, one code-generation unit).
 - `src/picture/`: pictures, on `dotany-picture`; `encode.rs` writes the five formats.
 - `src/sound/`: sound, on `dotany-sound`; each decoded block goes straight to the writer.
 - `src/table/`: tables, on `dotany-table`; `fresh_xlsx` writes a new workbook.
-- `src/words/`: words, on `dotany-words`; `md.rs` holds the Markdown rules in Rust.
+- `src/words/`: words, on `dotany-words`; `md.rs` holds the Markdown rules in Rust, `epub.rs` makes a text file a book.
 - `src/pack/`: archives, read through `dotany-unpack`; `write.rs` writes zip, 7z and tar.
 - `src/model.rs`: 3D models, as glTF, OBJ, STL, 3MF, PLY and OFF.
 - `src/pdf.rs`: PDF pages drawn by the system.

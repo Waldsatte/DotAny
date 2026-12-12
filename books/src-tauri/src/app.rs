@@ -355,6 +355,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_setting,
             commands::forget_recent,
+            commands::rename_open,
             commands::can_open,
             commands::pick_open,
             commands::pick_save,

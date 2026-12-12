@@ -20,6 +20,10 @@ export const defaultApps = () => invoke('default_apps');
 export const defaultSet = (exts, on) => invoke('default_set', { exts, on });
 // one tool's own page in Windows' Default apps (by key), or the whole list; it answers with the link it opened
 export const openDefaultApps = (tool) => invoke('open_default_apps', { tool: tool || null });
+// the Microsoft Store's DotAny beside one from the website: that one's folder while it is to be asked about (or null),
+// and the answer (true once it is uninstalled)
+export const otherCopy = () => invoke('other_copy');
+export const otherCopyAnswer = (remove) => invoke('other_copy_answer', { remove });
 // Send on the Contact page: 'sent', or why not ('offline', 'many', 'later', 'long', 'refused'); and the text a press
 // could not send, kept until it is
 export const feedback = (text, lang) => invoke('send_feedback', { text, lang });

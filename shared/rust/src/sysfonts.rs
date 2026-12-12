@@ -1,5 +1,6 @@
 //! The fonts installed on this computer, so that an edited paragraph can be written in the font its PDF names, or in one
-//! the person picks, when that font is here. Each file's own headers are read (the table directory, `name` and `OS/2`:
+//! the person picks, when that font is here; and the list a person picks a font from (PDF's paragraphs, Text's Word
+//! documents). Each file's own headers are read (the table directory, `name` and `OS/2`:
 //! a few kilobytes), never the whole file: a computer can hold a gigabyte of fonts. The list is made the first time it
 //! is asked for and made again when asked for after a while, so a font installed with the program open is found.
 

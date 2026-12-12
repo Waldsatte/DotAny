@@ -16,7 +16,7 @@
   "起始点": "Début",
   "结束点": "Fin",
   "截取时长": "Durée",
-  " · 已对齐关键帧（无损极速导出）": " · Aligné sur les images clés (exportation rapide sans perte)",
+  " · 已对齐关键帧（无损导出）": " · Aligné sur les images clés (exportation sans perte)",
   "完成": "Terminé",
   "载入字幕文件": "Charger un fichier de sous-titres",
   "显示字幕": "Afficher les sous-titres",

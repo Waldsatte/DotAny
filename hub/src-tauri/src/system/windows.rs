@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
-    RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 
 fn wide(s: &str) -> Vec<u16> {
@@ -125,10 +125,16 @@ fn run_key() -> String {
 }
 
 pub fn autostart() -> bool {
+    if packaged() {
+        return startup_task().and_then(|t| t.State()).is_ok_and(is_on);
+    }
     read(HKEY_CURRENT_USER, &run_key(), Some(RUN_NAME)).is_some()
 }
 
 pub fn set_autostart(on: bool) -> bool {
+    if packaged() {
+        return set_startup_task(on);
+    }
     let key = run_key();
     if on {
         write(&key, Some(RUN_NAME), &format!("\"{}\" --autostart", exe().display()))
@@ -136,6 +142,287 @@ pub fn set_autostart(on: bool) -> bool {
         delete_value(&key, RUN_NAME);
         true
     }
+}
+
+// A packaged DotAny (the Microsoft Store's) can't use the Run key: its write would land in the package's private copy of
+// the registry, which Windows never reads at login. Its manifest declares a startup task instead (`STARTUP_TASK`, the
+// same id as in installer/msix/manifest.mjs), and the switch asks Windows to turn that on or off. Turning it on can fail:
+// once the person has turned DotAny off in Task Manager's Startup apps, or a policy has, only they can turn it back on
+// there, and Windows answers with that state instead.
+
+/// The startup task's id in the package's manifest.
+const STARTUP_TASK: &str = "DotAnyStartup";
+
+fn packaged() -> bool {
+    dotany_base::platform::packaged()
+}
+
+fn startup_task() -> windows::core::Result<windows::ApplicationModel::StartupTask> {
+    use windows::ApplicationModel::StartupTask;
+    use windows::core::HSTRING;
+    StartupTask::GetAsync(&HSTRING::from(STARTUP_TASK))?.join()
+}
+
+fn is_on(state: windows::ApplicationModel::StartupTaskState) -> bool {
+    use windows::ApplicationModel::StartupTaskState;
+    state == StartupTaskState::Enabled || state == StartupTaskState::EnabledByPolicy
+}
+
+fn set_startup_task(on: bool) -> bool {
+    let Ok(task) = startup_task() else { return false };
+    if on { task.RequestEnableAsync().and_then(|r| r.join()).is_ok_and(is_on) } else { task.Disable().is_ok() }
+}
+
+/// Whether Windows started this DotAny at login. DotAny from the installer is started with `--autostart` (the Run key's
+/// command) and needs nothing here; a packaged one is started with no arguments, and only its activation says why.
+pub fn started_at_login() -> bool {
+    use windows::ApplicationModel::Activation::ActivationKind;
+    use windows::ApplicationModel::AppInstance;
+    packaged()
+        && AppInstance::GetActivatedEventArgs().and_then(|a| a.Kind()).is_ok_and(|k| k == ActivationKind::StartupTask)
+}
+
+// ---------- updates of a packaged DotAny: the Microsoft Store's ----------
+
+/// Asks the Microsoft Store whether it has a newer version of this package: its version when it has, None when this is
+/// the newest. An error when the Store can't be asked: offline, or a package the Store didn't install (one registered
+/// by hand while it is being made has no Store listing to compare with).
+pub fn store_update() -> windows::core::Result<Option<String>> {
+    use windows::Services::Store::StoreContext;
+    let updates = StoreContext::GetDefault()?.GetAppAndOptionalStorePackageUpdatesAsync()?.join()?;
+    if updates.Size()? == 0 {
+        return Ok(None);
+    }
+    let v = updates.GetAt(0)?.Package()?.Id()?.Version()?;
+    Ok(Some(format!("{}.{}.{}", v.Major, v.Minor, v.Build)))
+}
+
+/// Opens DotAny's page in the Microsoft Store app, where its Update button is. The Store finds the page by the
+/// package's family name, so this works before and after the listing's own id is known. Answers the link.
+pub fn open_store_page() -> Option<String> {
+    let page = format!("ms-windows-store://pdp/?PFN={}", dotany_base::platform::package_family_name()?);
+    if !testing() {
+        open_link(&page);
+    }
+    Some(page)
+}
+
+// ---------- a DotAny from DotAny-Setup.exe, seen from the Microsoft Store's ----------
+
+/// The folder of a DotAny that DotAny-Setup.exe installed, as its entry in Settings › Apps names it, while its
+/// uninstaller is there. A packaged program reads the real registry wherever its own copy has nothing. Never in a test.
+pub fn installed_copy() -> Option<PathBuf> {
+    if testing() {
+        return None;
+    }
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\DotAny";
+    let root = PathBuf::from(read(HKEY_CURRENT_USER, key, Some("InstallLocation"))?);
+    root.join("uninstall.exe").is_file().then_some(root)
+}
+
+/// Uninstalls that copy the way someone moving to the Store's DotAny wants: quietly, keeping the settings, and handing
+/// the kinds of file they chose DotAny for to the packaged programs (the uninstaller's `--to-store`). The uninstaller
+/// runs on from a copy of itself in %TEMP%, so its answer is read from the log it writes: false while it isn't done
+/// within two minutes or says it couldn't (a DotAny program of that copy still open).
+pub fn remove_installed_copy(root: &Path, log: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    let _ = std::fs::remove_file(log);
+    let started = std::process::Command::new(root.join("uninstall.exe"))
+        .args(["--quiet", "--to-store", "--log"])
+        .arg(log)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status();
+    if !started.is_ok_and(|s| s.success()) {
+        return false;
+    }
+    for _ in 0..240 {
+        if let Ok(text) = std::fs::read_to_string(log) {
+            return serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|v| v["ok"] == true);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    false
+}
+
+/// The program a ProgID's open command starts: its first word, or what its opening quotes hold.
+fn command_program(command: &str) -> &str {
+    let c = command.trim_start();
+    match c.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or(""),
+        None => c.split_whitespace().next().unwrap_or(""),
+    }
+}
+
+/// The names of a key's values.
+fn value_names(root: HKEY, path: &str) -> Vec<String> {
+    let mut key: HKEY = std::ptr::null_mut();
+    let p = wide(path);
+    let mut names = Vec::new();
+    unsafe {
+        if RegOpenKeyExW(root, p.as_ptr(), 0, KEY_READ, &mut key) != ERROR_SUCCESS {
+            return names;
+        }
+        for i in 0.. {
+            let mut buf = vec![0u16; 512];
+            let mut len = buf.len() as u32;
+            let r = RegEnumValueW(
+                key,
+                i,
+                buf.as_mut_ptr(),
+                &mut len,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            if r != ERROR_SUCCESS {
+                break;
+            }
+            names.push(String::from_utf16_lossy(&buf[..len as usize]));
+        }
+        RegCloseKey(key);
+    }
+    names
+}
+
+/// Runs reg.exe with `args`, without a window; whether it succeeded.
+fn reg_exe(args: &[&str]) -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("reg.exe")
+        .args(args)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Every kind of file each program of this package opens, as its manifest (AppxManifest.xml, beside this program)
+/// declares them: (the program's exe, the extensions without the dot). Empty when not packaged.
+pub fn package_file_types() -> Vec<(String, Vec<String>)> {
+    let Some(text) =
+        std::env::current_exe().ok().and_then(|e| std::fs::read_to_string(e.with_file_name("AppxManifest.xml")).ok())
+    else {
+        return Vec::new();
+    };
+    file_types_in(&text)
+}
+
+// The package has one application, DotAny, and each tool's kinds of file are an extension of it that names the tool's
+// exe (installer/msix/manifest.mjs); an extension that names none starts the application's own.
+fn file_types_in(text: &str) -> Vec<(String, Vec<String>)> {
+    let attr = |tag: &str, name: &str| {
+        let at = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+        tag[at..].split('"').next().map(str::to_string)
+    };
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut add = |exe: String, exts: Vec<String>| match out.iter_mut().find(|(e, _)| *e == exe) {
+        Some((_, have)) => have.extend(exts),
+        None => out.push((exe, exts)),
+    };
+    for app in text.split("<Application ").skip(1) {
+        let Some(app_exe) = app.split('>').next().and_then(|t| attr(t, "Executable")) else { continue };
+        add(app_exe.clone(), Vec::new());
+        for ext in app.split("<uap:Extension ").skip(1) {
+            let head = ext.split('>').next().unwrap_or("");
+            if !head.contains("\"windows.fileTypeAssociation\"") {
+                continue;
+            }
+            let body = ext.split("</uap:Extension>").next().unwrap_or("");
+            let exts = body
+                .split("<uap:FileType>")
+                .skip(1)
+                .filter_map(|t| t.split('<').next()?.strip_prefix('.').map(str::to_ascii_lowercase))
+                .collect();
+            add(attr(head, "Executable").unwrap_or_else(|| app_exe.clone()), exts);
+        }
+    }
+    out
+}
+
+/// The package's one command-line alias, DotAny's (installer/msix/manifest.mjs): an application may have only one, and
+/// the package has one application. Windows puts it in %LOCALAPPDATA%\Microsoft\WindowsApps.
+const ALIAS: &str = "dotany.exe";
+
+/// `dotany.exe --open-with dotany-text.exe <file>`: how something outside the package starts a tool in it, through
+/// DotAny's alias (a kind of file chosen for a tool before the package came, `restore_chosen`).
+pub const OPEN_WITH: &str = "--open-with";
+
+/// A start that is `OPEN_WITH`, a tool's exe and its arguments: the tool beside this program is started with them, as
+/// the package's, and this start is done (Some, with the exit code). Only a DotAny tool's exe name is taken.
+pub fn open_with(args: &[String]) -> Option<i32> {
+    let [flag, exe, rest @ ..] = args else { return None };
+    if flag != OPEN_WITH {
+        return None;
+    }
+    let tool = exe.strip_prefix("dotany-").and_then(|e| e.strip_suffix(".exe"));
+    let named = tool.is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+    let path = std::env::current_exe().ok().map(|e| e.with_file_name(exe)).filter(|p| named && p.is_file());
+    let started = path.is_some_and(|p| std::process::Command::new(p).args(rest).spawn().is_ok());
+    Some(if started { 0 } else { 1 })
+}
+
+/// Keeps what the person had chosen DotAny for once DotAny-Setup.exe's install is gone. Windows keeps that choice
+/// (`UserChoice`, or `UserChoiceLatest` on newer Windows 11) by the ProgID's name, `DotAny.<Tool>.<ext>`, and checks it
+/// against that name alone, never the command. Two things then stand in the way, and both are put right here; the
+/// choice itself is never touched:
+///
+/// - The uninstall removes those ProgIDs (an older uninstaller always does), so the choice names nothing. Each ProgID a
+///   choice still names whose command is gone, or starts a program that is gone, is written again with its command
+///   starting the package's tool through DotAny's command-line alias (`OPEN_WITH`).
+/// - The package declares the same kinds of file under ProgIDs of its own (`AppX…`), and the first time a file of a
+///   kind opens after a new program declares it, File Explorer asks which program to use. Where DotAny is the choice in
+///   force, that question is marked as already asked (ApplicationAssociationToasts), so the file opens in DotAny.
+///
+/// The keys are written by reg.exe, a program outside the package, so they reach the registry File Explorer reads.
+/// Nothing is done without the alias. `kinds`: (ProgID, extension without the dot, the tool's exe). Answers
+/// how many kinds were changed.
+pub fn restore_chosen(kinds: &[(String, String, String)]) -> usize {
+    if testing() {
+        return 0;
+    }
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return 0 };
+    let Some(family) = dotany_base::platform::package_family_name() else { return 0 };
+    let aliases = PathBuf::from(local).join(r"Microsoft\WindowsApps");
+    let exts = r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts";
+    let toasts = r"HKCU\Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts";
+    // the alias is a link Windows makes, not a plain file: asked about itself, not about what it leads to
+    let there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+    let mut changed = 0;
+    for (progid, ext, exe) in kinds {
+        let latest = read(HKEY_CURRENT_USER, &format!(r"{exts}\.{ext}\UserChoiceLatest\ProgId"), Some("ProgId"));
+        let older = read(HKEY_CURRENT_USER, &format!(r"{exts}\.{ext}\UserChoice"), Some("ProgId"));
+        let named = |p: &Option<String>| p.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(progid));
+        let alias = aliases.join(ALIAS);
+        if !(named(&latest) || named(&older)) || !there(&alias) {
+            continue;
+        }
+        let mut did = false;
+        let command = format!(r"Software\Classes\{progid}\shell\open\command");
+        let works = read(HKEY_CURRENT_USER, &command, None).is_some_and(|c| there(Path::new(command_program(&c))));
+        if !works {
+            let open = format!("\"{}\" {OPEN_WITH} {exe} \"%1\"", alias.display());
+            did |= reg_exe(&["add", &format!(r"HKCU\{command}"), "/ve", "/d", &open, "/f"]);
+        }
+        // the choice in force: the newer one where Windows keeps both
+        if named(if latest.is_some() { &latest } else { &older }) {
+            let ours = value_names(HKEY_CURRENT_USER, &format!(r"Software\Classes\.{ext}\OpenWithProgids"))
+                .into_iter()
+                .filter(|p| p.starts_with("AppX"))
+                .filter(|p| {
+                    read(HKEY_CURRENT_USER, &format!(r"Software\Classes\{p}\Application"), Some("AppUserModelID"))
+                        .is_some_and(|id| id.starts_with(&format!("{family}!")))
+                });
+            for appx in ours {
+                let asked = format!("{appx}_.{ext}");
+                let toasts_key = toasts.trim_start_matches(r"HKCU\");
+                if read(HKEY_CURRENT_USER, toasts_key, Some(&asked)).is_none() {
+                    did |= reg_exe(&["add", toasts, "/v", &asked, "/t", "REG_DWORD", "/d", "0", "/f"]);
+                }
+            }
+        }
+        changed += usize::from(did);
+    }
+    notify_shell(changed > 0);
+    changed
 }
 
 // ---------- the right-click menu: Convert with DotAny on the kinds of file it can convert ----------
@@ -205,7 +492,11 @@ pub fn opens_with_dotany(ext: &str) -> bool {
     )
     .or_else(|| read(HKEY_CLASSES_ROOT, &format!(".{ext}"), None));
     let Some(prog) = prog.filter(|p| !p.is_empty()) else { return false };
-    is_ours(&prog) || read(HKEY_CLASSES_ROOT, &format!(r"{prog}\shell\open\command"), None).is_some_and(|c| is_ours(&c))
+    is_ours(&prog)
+        || read(HKEY_CLASSES_ROOT, &format!(r"{prog}\shell\open\command"), None).is_some_and(|c| is_ours(&c))
+        // a packaged program's kind (AppX followed by a hash) names no program; its Application key holds the
+        // program's id, `<package family>!<application id>`, and the family starts with the package's name
+        || read(HKEY_CLASSES_ROOT, &format!(r"{prog}\Application"), Some("AppUserModelID")).is_some_and(|c| is_ours(&c))
 }
 
 /// Windows' own Default apps page, where the person confirms: one program's page when `app` names it (as it is
@@ -217,6 +508,27 @@ pub fn open_default_apps(app: Option<&str>) -> String {
         open_link(&page);
     }
     page
+}
+
+/// The same for a packaged DotAny. The package has one application, DotAny (`APPLICATION`), which carries every tool's
+/// kinds of file (installer/msix/manifest.mjs), so a tool's page is DotAny's page: `key` names a tool, and none, or no
+/// package, shows the whole list.
+pub fn open_packaged_default_apps(key: Option<&str>) -> String {
+    let page = match key.and(dotany_base::platform::package_family_name()) {
+        Some(family) => packaged_default_apps_page(&family),
+        None => default_apps_page(None),
+    };
+    if !testing() {
+        open_link(&page);
+    }
+    page
+}
+
+/// The package's one application's id, as installer/msix/manifest.mjs names it.
+const APPLICATION: &str = "Hub";
+
+fn packaged_default_apps_page(family: &str) -> String {
+    format!("ms-settings:defaultapps?registeredAUMID={}", escape(&format!("{family}!{APPLICATION}")))
 }
 
 fn default_apps_page(app: Option<&str>) -> String {
@@ -302,7 +614,14 @@ fn show_toast(title: &str, body: &str) -> windows::core::Result<()> {
     let doc = XmlDocument::new()?;
     doc.LoadXml(&HSTRING::from(xml))?;
     let toast = ToastNotification::CreateToastNotification(&doc)?;
-    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)
+    // a packaged DotAny shows it under the id Windows gave the package's program, with the name and picture in its
+    // manifest
+    let notifier = if packaged() {
+        ToastNotificationManager::CreateToastNotifier()?
+    } else {
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?
+    };
+    notifier.Show(&toast)
 }
 
 /// Shows a notification, its picture written into `data_dir` for Windows to read. In a test the keys are throwaway ones
@@ -312,7 +631,9 @@ pub fn notify(_app: &tauri::AppHandle, data_dir: &Path, title: &str, body: &str)
     if !picture.exists() && std::fs::write(&picture, include_bytes!("../../icons/icon.png")).is_err() {
         return false;
     }
-    if !register_notifications(&picture) {
+    // a packaged DotAny has its id and its dotany: link from the manifest; keys written here would only reach the
+    // package's private copy of the registry
+    if !packaged() && !register_notifications(&picture) {
         return false;
     }
     testing() || show_toast(title, body).is_ok()
@@ -356,8 +677,13 @@ unsafe impl Send for Single {}
 unsafe impl Sync for Single {}
 
 fn names(data_dir: &Path) -> (Vec<u16>, Vec<u16>) {
-    // one per data folder, so a test never meets the DotAny someone is using
-    let key = data_dir.to_string_lossy().to_lowercase();
+    // one per data folder, so a test never meets the DotAny someone is using; and the Microsoft Store's DotAny has its own
+    // beside one from DotAny-Setup.exe, which shares the folder: knocking on that one, it would leave before it could ask
+    // whether to uninstall it
+    let mut key = data_dir.to_string_lossy().to_lowercase();
+    if dotany_base::platform::packaged() {
+        key.push_str("|package");
+    }
     let mut h: u64 = 0xcbf29ce484222325;
     for b in key.bytes() {
         h = (h ^ b as u64).wrapping_mul(0x100000001b3);
@@ -392,7 +718,64 @@ pub fn single(data_dir: &Path, inbox: &Path, args: &[String]) -> Result<Single, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_commands_program_is_its_first_word() {
+        use super::command_program;
+        assert_eq!(command_program(r#""E:\DotAny\dotany-text.exe" "%1""#), r"E:\DotAny\dotany-text.exe");
+        assert_eq!(command_program(r"C:\x.exe %1"), r"C:\x.exe");
+        assert_eq!(command_program(""), "");
+    }
+
+    #[test]
+    fn a_packages_file_types_are_read_per_program() {
+        let m = r#"<Applications>
+    <Application Id="Hub" Executable="dotany.exe" EntryPoint="Windows.FullTrustApplication"><Extensions>
+      <uap5:Extension Category="windows.appExecutionAlias" Executable="dotany-text.exe" EntryPoint="Windows.FullTrustApplication">
+      </uap5:Extension>
+      <uap:Extension Category="windows.fileTypeAssociation" Executable="dotany-text.exe" EntryPoint="Windows.FullTrustApplication">
+        <uap:FileTypeAssociation Name="dotany.text"><uap:Logo>Assets\Text\Square44x44Logo.png</uap:Logo><uap:SupportedFileTypes>
+          <uap:FileType>.txt</uap:FileType>
+          <uap:FileType>.MD</uap:FileType>
+        </uap:SupportedFileTypes></uap:FileTypeAssociation>
+      </uap:Extension>
+      <uap:Extension Category="windows.protocol"><uap:Protocol Name="dotany" /></uap:Extension>
+      <uap:Extension Category="windows.fileTypeAssociation" Executable="dotany-image.exe" EntryPoint="Windows.FullTrustApplication">
+        <uap:FileTypeAssociation Name="dotany.image"><uap:SupportedFileTypes>
+          <uap:FileType>.png</uap:FileType>
+        </uap:SupportedFileTypes></uap:FileTypeAssociation>
+      </uap:Extension>
+    </Extensions></Application></Applications>"#;
+        assert_eq!(
+            super::file_types_in(m),
+            vec![
+                ("dotany.exe".to_string(), vec![]),
+                ("dotany-text.exe".to_string(), vec!["txt".to_string(), "md".to_string()]),
+                ("dotany-image.exe".to_string(), vec!["png".to_string()]),
+            ]
+        );
+    }
+
     use super::*;
+
+    #[test]
+    fn open_with_starts_only_a_dotany_tool() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(open_with(&a(&["--autostart"])), None);
+        assert_eq!(open_with(&a(&["--open-with"])), None);
+        for bad in
+            [r"..\x.exe", "cmd.exe", "dotany-.exe", "dotany-Text.exe", "dotany-nothing-here.exe", "dotany-zz9.exe"]
+        {
+            assert_eq!(open_with(&a(&["--open-with", bad, "file.md"])), Some(1), "{bad}");
+        }
+    }
+
+    #[test]
+    fn every_tools_packaged_page_is_dotanys() {
+        assert_eq!(
+            packaged_default_apps_page("DotAny.DotAny_y5aktderhpcj8"),
+            "ms-settings:defaultapps?registeredAUMID=DotAny.DotAny_y5aktderhpcj8%21Hub"
+        );
+    }
 
     #[test]
     fn a_tools_own_default_apps_page() {

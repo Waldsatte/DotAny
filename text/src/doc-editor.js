@@ -24,10 +24,18 @@ import { app, el, root, reduce, sound } from '@dotany/web/shared.js';
 import { os } from '@dotany/web/keys.js';
 import { T } from './i18n.js';
 import { ICON } from './icons.js';
-import { schema, DEFAULT_SIZE, DEFAULT_LH, ALERT_TITLE, columnShares } from './schema.js';
+import { schema, DEFAULT_SIZE, DEFAULT_LH, ALERT_TITLE, columnShares, getBodyFont, HIGHLIGHT_CSS } from './schema.js';
 import { docFindPlugin } from './doc-find.js';
 import { commentsPlugin, canComment, startComment } from './doc-comments.js';
 import { linkRanges } from './markdown.js';
+import { setupEquations, MathView, mathForWord, COPY_EQ, COPIED_EQ } from './equations.js';
+import { setupNotes } from './notes.js';
+import { setupFonts } from './fonts.js';
+import { setupMargins } from './margins.js';
+import { setupToc } from './toc.js';
+import { outlinePlugin } from './outline.js';
+import { setTocPages } from './docx-view.js';
+import { setupChanges, SETTLING } from './changes.js';
 import {
   chrome,
   bar,
@@ -46,6 +54,7 @@ import {
   openPop,
   closePop,
   popOpenFor,
+  shell,
 } from './shell.js';
 
 const M = schema.marks,
@@ -123,6 +132,8 @@ const setValueMark = (type, attrs) => (view) => {
   view.dispatch(tr);
   return true;
 };
+// superscript or subscript, or back to the line when it is already that
+const toggleVert = (v) => (view) => setValueMark(M.vert, markValue(view.state, M.vert, 'v') === v ? null : { v })(view);
 const inList = (state, type) => {
   const { $from } = state.selection;
   for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === type) return true;
@@ -335,6 +346,15 @@ const breakWidget = (b) =>
       no.style.left = -b.indent + 'px';
       d.contentEditable = 'false';
       d.append(no, gap);
+      // a Word document's footer at this sheet's foot and header at the next one's head (margins.js fills them)
+      if (WORD.includes(app.kind)) {
+        const foot = el('div', 'mg mg-foot pb-foot'),
+          head = el('div', 'mg mg-head pb-head');
+        foot.dataset.page = String(b.page);
+        head.dataset.page = String(b.page + 1);
+        foot.style.left = head.style.left = -b.indent + 'px';
+        d.append(foot, head);
+      }
       return d;
     },
     { side: -1, key: `pb-${b.page}-${b.pos}-${b.height}-${b.indent}`, ignoreSelection: true }
@@ -349,6 +369,8 @@ const lockedIds = (doc) => {
 const keepLocked = new Plugin({
   filterTransaction(tr, state) {
     if (!tr.docChanged || app.switching || app.kind !== 'doc') return true;
+    // a paragraph's tracked changes settled: it goes, as the paragraph it settles into
+    if (tr.getMeta(SETTLING)) return true;
     const before = lockedIds(state.doc);
     if (!before.length) return true;
     const after = new Set(lockedIds(tr.doc));
@@ -397,7 +419,21 @@ const curSize = () =>
   markValue(view.state, M.size, 'px')
   || { h1: 40, h2: 26, h3: 20, h5: 15, h6: 15 }[blockKind(view.state)]
   || DEFAULT_SIZE;
-const openColor = (b) => openPop(b, COLORS, curColor(), (v) => setValueMark(M.color, v ? { c: v } : null)(view));
+// the colour menu, the highlighter's colours under the words' own
+const HIGHLIGHTS = [
+  { title: '突出显示' },
+  { value: 'hl:yellow', label: '荧光黄', swatch: HIGHLIGHT_CSS.yellow },
+  { value: 'hl:green', label: '荧光绿', swatch: HIGHLIGHT_CSS.green },
+  { value: 'hl:cyan', label: '天青', swatch: HIGHLIGHT_CSS.cyan },
+  { value: 'hl:magenta', label: '品红', swatch: HIGHLIGHT_CSS.magenta },
+  { value: 'hl:', label: '无突出显示' },
+];
+const openColor = (b) =>
+  openPop(b, WORD.includes(app.kind) ? [...COLORS, { sep: true }, ...HIGHLIGHTS] : COLORS, curColor(), (v) =>
+    String(v).startsWith('hl:')
+      ? setValueMark(M.hl, v.slice(3) ? { c: v.slice(3) } : null)(view)
+      : setValueMark(M.color, v ? { c: v } : null)(view)
+  );
 
 const segs = [
   ['p', '正文'],
@@ -424,6 +460,9 @@ const bSize = makeBtn('tb', '<span>17</span>', '字号大小', '字号', (b) =>
   )
 );
 const bColor = makeBtn('tb', ICON.color, '文字色彩', '文字色彩', openColor);
+// a Word document's fonts: the computer's own, as PDF lists them
+const fonts = setupFonts({ getView: () => view, font: M.font, bodyFont: getBodyFont });
+const bFont = fonts.button;
 const bAlign = makeBtn('tb', ALIGN_ICONS.left, '对齐方式', '对齐方式', (b) =>
   openPop(b, ALIGNS, curAlign(), (v) => setBlockAttr('align', v === 'left' ? null : v)(view))
 );
@@ -439,24 +478,77 @@ const bUl = makeBtn('tb', ICON.list, '无序列表', '无序列表', () => toggl
 const bOl = makeBtn('tb', ICON.ordered, '有序列表', '有序列表', () => toggleList(N.ordered_list)(view));
 const bImg = makeBtn('tb', ICON.image, '插入图片', '插入图片', () => insertImage(view));
 const bTable = makeBtn('tb', ICON.table, '插入表格', '插入表格', () => insertTable(view));
+// equations, Word's own: the card that edits one, and the tools that stand in the bar's place meanwhile
+const equations = setupEquations({ getView: () => view, parent: appEl, scroller, say: (s) => shell.say(s) });
+const bEq = makeBtn('tb', ICON.pi, '插入公式', '插入公式 · Alt+=', () => equations.insert());
+// a Word document's header and footer, in page view: the same card
+const margins = setupMargins({
+  getView: () => view,
+  parent: appEl,
+  stage,
+  isWord: () => WORD.includes(app.kind),
+  paged: () => root.classList.contains('paged'),
+  lastPage: () => pages,
+  say: (s) => shell.say(s),
+});
+// links and footnotes, Word's own: the same card; new ones come from the right-click menu and Word's keys
+const notes = setupNotes({
+  getView: () => view,
+  parent: appEl,
+  host: editorHost,
+  scroller,
+  isWord: () => WORD.includes(app.kind),
+  say: (s) => shell.say(s),
+  more: () => {
+    const some = !view.state.selection.empty;
+    const looks = some
+      ? [
+          { value: 'strike', label: '删除线', run: () => toggleMark(M.strike)(view.state, view.dispatch) },
+          // Word's Ctrl+= and Ctrl+Shift+= zoom the page here, as in every tool of the family
+          { value: 'sup', label: '上标', run: () => toggleVert('superscript')(view) },
+          { value: 'sub', label: '下标', run: () => toggleVert('subscript')(view) },
+        ]
+      : [];
+    return [...looks, { value: 'toc', label: '插入目录', run: () => toc.insert() }];
+  },
+});
+// a Word document's table of contents, with the pages page view finds
+let breaks = [];
+const pageOf = (pos) => (root.classList.contains('paged') ? 1 + breaks.filter((b) => b.pos <= pos).length : null);
+setTocPages(pageOf);
+const toc = setupToc({ getView: () => view, pageOf });
+// a Word document's tracked changes, settled from the right-click menu
+const changes = setupChanges({ getView: () => view, say: (s) => shell.say(s) });
 const group = (items) => {
   const g = el('div', 'grp');
   g.append(...items);
   return g;
 };
+// a Word document's font and size, as Word puts them: before the looks
+const fontGroup = group([bFont, bSize]),
+  fontSep = el('i', 'sep'),
+  // alignment and line spacing, which a Markdown file has no way to keep
+  paraGroup = group([bAlign, bLh]),
+  paraSep = el('i', 'sep');
 bar.append(
   seg,
   el('i', 'sep'),
-  group([bBold, bItalic, bUnder, bSize, bColor]),
-  el('i', 'sep'),
-  group([bAlign, bLh]),
+  fontGroup,
+  fontSep,
+  group([bBold, bItalic, bUnder, bColor]),
+  paraSep,
+  paraGroup,
   el('i', 'sep'),
   group([bUl, bOl]),
   el('i', 'sep'),
-  group([bImg, bTable])
+  group([bImg, bTable, bEq]),
+  equations.tools
 );
-[bUnder, bSize, bColor].forEach((b) => b.classList.add('word-only'));
-[...bar.children].slice(3, 5).forEach((b) => b.classList.add('word-only'));
+[bUnder, fontGroup, fontSep, paraSep, paraGroup, bColor, bEq].forEach((b) => b.classList.add('word-only'));
+shell.translates(equations.tools);
+shell.translates(equations.card);
+shell.translates(notes.card);
+shell.translates(margins.card);
 
 // ---------- what the bar lights up ----------
 let placed = '';
@@ -478,6 +570,7 @@ function syncBar() {
   bItalic.setAttribute('aria-pressed', String(markActive(s, M.em)));
   bUnder.setAttribute('aria-pressed', String(markActive(s, M.underline)));
   bSize.lastChild.textContent = Math.round(curSize() * 10) / 10;
+  if (WORD.includes(app.kind)) fonts.sync();
   const c = curColor();
   bColor.querySelector('.bar').style.stroke = c ? `var(--c-${c})` : '';
   bAlign.innerHTML = ALIGN_ICONS[curAlign()];
@@ -945,6 +1038,7 @@ function computePages() {
   pages = page;
   stage.style.setProperty('--foot', Math.max(MARGIN_Y, BODY - (lastBottom - (pageStart || 0)) + MARGIN_Y) + 'px');
   lastNo.textContent = String(page);
+  breaks = list;
   view.dispatch(view.state.tr.setMeta(pageKey, { breaks: list }).setMeta('addToHistory', false));
   syncCount();
   if (motion) motion.relayout(FOLLOW);
@@ -964,6 +1058,7 @@ function setPaged(on) {
     leaving = setTimeout(
       () => {
         root.classList.remove('leaving', 'paged');
+        breaks = [];
         view.dispatch(view.state.tr.setMeta(pageKey, { breaks: [] }).setMeta('addToHistory', false));
         syncCount();
         if (motion) motion.relayout(560);
@@ -1113,6 +1208,7 @@ class CodeView {
 export function relabelBlocks() {
   view.dom.querySelectorAll('[data-label]').forEach((e) => (e.textContent = T(e.dataset.label)));
   view.dom.querySelectorAll('[data-tip-key]').forEach((e) => (e.dataset.tip = T(e.dataset.tipKey)));
+  notes.relabel();
 }
 // A task's box is drawn before its item (styles.css); a click there ticks it or clears it, as long as the file can be
 // edited. The click lands on the item itself, left of its words.
@@ -1172,16 +1268,47 @@ const codeNewLine = (state, dispatch) => {
   if (dispatch) dispatch(state.tr.insertText('\n').scrollIntoView());
   return true;
 };
+// ---------- equations ----------
+// right-click on an equation, the file's locked ones too: copy it as an equation Word can edit
+editorHost.addEventListener('contextmenu', (e) => {
+  // Shift and right-click: the system's own menu, with its spelling suggestions
+  if (e.shiftKey) return;
+  if (changes.menu(e)) return;
+  let math = e.target.closest && e.target.closest('.doc-locked math, .eq math');
+  // an equation's number copies the equation it numbers
+  const num = math && math.closest('.eq-num');
+  if (num) math = num.parentElement.querySelector('math');
+  if (!math) {
+    notes.menu(e);
+    return;
+  }
+  e.preventDefault();
+  // Text's menu, under the pointer as it would be under a button
+  const at = {
+    getBoundingClientRect: () => ({ left: e.clientX, width: 0, top: e.clientY, bottom: e.clientY }),
+    contains: () => false,
+  };
+  openPop(at, [{ value: 'word', label: COPY_EQ() }], null, async () => {
+    try {
+      await navigator.clipboard.writeText(mathForWord(math));
+      shell.say(T(COPIED_EQ()));
+    } catch {}
+  });
+});
+
 view = new EditorView(editorHost, {
   nodeViews: {
     table: (node) => new TableView(node),
     blockquote: (node) => new QuoteView(node),
     code_block: (node) => new CodeView(node),
+    math: (node) => new MathView(node),
+    toc: (node) => toc.nodeView(node),
   },
   // what a paste can bring in is limited to what the open file can keep
   handlePaste: (v, e) => pasteAsText(v, e),
   transformPasted: keepWhatTheFormatCan,
-  attributes: { 'aria-label': T('正文编辑区'), spellcheck: 'false' },
+  // the system's own spellcheck underlines misspelt words; its suggestions are in the system's right-click menu
+  attributes: { 'aria-label': T('正文编辑区'), spellcheck: 'true' },
   // the glass covers the top of the scroller, so the caret must stop short of it
   scrollMargin: { top: 141, bottom: 80, left: 0, right: 0 },
   scrollThreshold: { top: 141, bottom: 80, left: 0, right: 0 },
@@ -1203,6 +1330,7 @@ view = new EditorView(editorHost, {
           app.openSaveAs();
           return true;
         },
+        'Alt-=': only(WORD, () => equations.insert()),
         'Mod-Alt-0': only(RICH, (s, d, v) => setBlock('p')(v)),
         'Mod-Alt-1': only(RICH, (s, d, v) => setBlock('h1')(v)),
         'Mod-Alt-2': only(RICH, (s, d, v) => setBlock('h2')(v)),
@@ -1237,8 +1365,13 @@ view = new EditorView(editorHost, {
       docFindPlugin,
       linksPlugin,
       commentsPlugin,
+      outlinePlugin,
       freshPlugin,
       motionPlugin,
+      ...equations.plugins,
+      ...notes.plugins,
+      ...margins.plugins,
+      ...toc.plugins,
     ],
   }),
 });
@@ -1248,7 +1381,7 @@ export const resetBar = () => {
   placed = '';
   syncBar();
 };
-const STRIP_FOR_MD = ['underline', 'size', 'color', 'rx'];
+const STRIP_FOR_MD = ['underline', 'strike', 'vert', 'hl', 'size', 'color', 'rx', 'link', 'font'];
 // a line break stays one in a paragraph's words (and in words pasted into one); in a heading or a cell it is a space
 function cleanForMarkdown(fragment, lines = true) {
   const out = [];
@@ -1259,6 +1392,30 @@ function cleanForMarkdown(fragment, lines = true) {
     }
     if (n.isText) {
       out.push(n.mark(n.marks.filter((m) => !STRIP_FOR_MD.includes(m.type.name))));
+      return;
+    }
+    // nor footnotes, nor a table of contents
+    if (n.type === N.footnote || n.type === N.toc) return;
+    // Markdown has no equations here: one pasted in comes as its line
+    if (n.type === N.math) {
+      if (n.attrs.src)
+        out.push(
+          schema.text(
+            n.attrs.src,
+            n.marks.filter((m) => !STRIP_FOR_MD.includes(m.type.name))
+          )
+        );
+      return;
+    }
+    // nor Word's fields: one comes as the result it shows
+    if (n.type === N.field) {
+      if (n.attrs.text)
+        out.push(
+          schema.text(
+            n.attrs.text,
+            n.marks.filter((m) => !STRIP_FOR_MD.includes(m.type.name))
+          )
+        );
       return;
     }
     const attrs = 'align' in n.attrs ? { ...n.attrs, align: null, lh: null } : n.attrs;
@@ -1272,6 +1429,11 @@ const STRIP_FOR_WORD = [M.rx, M.code];
 function withoutIds(fragment) {
   const out = [];
   fragment.forEach((n) => {
+    // a table of contents pasted is a new one
+    if (n.type === N.toc) {
+      out.push(n.type.create({ ...n.attrs, tid: null, seen: null }));
+      return;
+    }
     if (n.isText || (n.isLeaf && n.type !== N.image)) {
       if (n.type !== N.doc_locked) out.push(n.mark(n.marks.filter((m) => !STRIP_FOR_WORD.includes(m.type))));
       return;
@@ -1328,8 +1490,13 @@ function pasteAsText(v, e) {
   v.dispatch(v.state.tr.replaceSelection(new Slice(Fragment.fromArray(lines), 1, 1)).scrollIntoView());
   return true;
 }
+/** The lowest id a new footnote can take in the Word document shown, as the file says. */
+export const setNextNote = (n) => notes.reset(n);
 // a new file or a reloaded one starts with a clean undo history; the editor's plugins stay
 export function showDoc(doc) {
+  equations.reset();
+  notes.reset(1);
+  margins.reset();
   app.switching = true;
   const next = EditorState.create({ doc, plugins: view.state.plugins });
   view.updateState(next.apply(next.tr.setSelection(TextSelection.atStart(doc))));

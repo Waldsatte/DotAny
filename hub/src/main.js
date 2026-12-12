@@ -28,6 +28,36 @@ import * as hub from './backend.js';
 import { modKey, os, platform } from '@dotany/web/keys.js';
 
 Object.assign(LUCIDE, ICONS);
+// ---------- each program's app icon, for the rows that stand for a program (Tools, Default Apps) ----------
+// Lucide's lines with the solid dot (.dot) the app icon adds or fills in, drawn at the family's 1.75 stroke. File rows
+// (recent files, the converter) keep the plain Lucide glyph of their kind.
+const APP_ICON = {
+  hub: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><circle class="dot" cx="17.5" cy="17.5" r="3.08"/>',
+  text: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M12.6 17H8"/><circle class="dot" cx="16.1" cy="17" r="1.43"/>',
+  image:
+    '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle class="dot" cx="9" cy="9" r="2.38"/>',
+  audio:
+    '<circle cx="12" cy="12" r="10"/><path d="M6 12c0-1.7.7-3.2 1.8-4.2"/><path d="M18 12c0 1.7-.7 3.2-1.8 4.2"/><circle class="dot" cx="12" cy="12" r="2.88"/>',
+  video:
+    '<circle cx="12" cy="10" r="8"/><path d="M7 22h10"/><path d="M12 22v-4"/><circle class="dot" cx="12" cy="10" r="3.88"/>',
+  pdf: '<path d="m18 13-.654-4.736a4 4 0 00-2.756-3.266l-9.163-2.9a2 2 0 00-2.017.493l-.82.819a2 2 0 00-.492 2.017l2.9 9.163a4 4 0 003.266 2.756L13 18"/><path d="M18.648 12.352a1.205 1.205 0 011.704 0l1.296 1.296a1.205 1.205 0 010 1.704l-6.296 6.296a1.205 1.205 0 01-1.704 0l-1.296-1.296a1.205 1.205 0 010-1.704z"/><path d="m3 3 6.586 6.586"/><circle class="dot" cx="11" cy="11" r="2.88"/>',
+  archive:
+    '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  sheets:
+    '<path d="M3 9h18"/><path d="M9 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/><circle class="dot" cx="15" cy="15" r="2.38"/>',
+  slides:
+    '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/><circle class="dot" cx="12" cy="9.3" r="2.18"/>',
+  recorder: '<circle cx="12" cy="12" r="10"/><circle class="dot" cx="12" cy="12" r="4.88"/>',
+  books:
+    '<path d="m20 13.7-2.1-2.1a2 2 0 0 0-2.8 0L9.7 17"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/><circle class="dot" cx="10" cy="8" r="2.88"/>',
+  model:
+    '<path d="M20.341 6.484A10 10 0 0 1 10.266 21.85"/><path d="M3.659 17.516A10 10 0 0 1 13.74 2.152"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle class="dot" cx="12" cy="12" r="3.88"/>',
+  molecule:
+    '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><circle class="dot" cx="12" cy="12" r="2.88"/>',
+  academic:
+    '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/><circle class="dot" cx="12" cy="12" r="2.88"/>',
+};
+for (const [k, v] of Object.entries(APP_ICON)) LUCIDE['app-' + k] = v;
 tool.name = 'DotAny';
 const boot = window.__DOTANY__ || {};
 const t0 = performance.now();
@@ -63,6 +93,7 @@ const META = {
   books: ['book', '电子书'],
   model: ['box', '三维模型'],
   molecule: ['hexagon', '分子结构'],
+  academic: ['braces', '论文'],
 };
 let TOOLS = [];
 const toolOf = (k) => TOOLS.find((t) => t.key === k);
@@ -706,22 +737,30 @@ askRow.append(el('i', 'ask-gap'), aCancel, aYes);
 askBox.append(askTitle, askRow);
 ask.appendChild(askBox);
 document.body.appendChild(ask);
-let askDo = null;
-function askIt(title, yes, then) {
+let askDo = null,
+  askNo = null;
+// `no`, if given, runs when the person says no (Cancel or Esc)
+function askIt(title, yes, then, no) {
   askTitle.textContent = title;
   aCancel.textContent = T('取消');
   aYes.textContent = T(yes);
   askDo = then;
+  askNo = no || null;
   ask.classList.add('on');
   aYes.focus();
 }
 const hideAsk = () => {
   ask.classList.remove('on');
-  askDo = null;
+  askDo = askNo = null;
+};
+const refuse = () => {
+  const n = askNo;
+  hideAsk();
+  if (n) n();
 };
 aCancel.addEventListener('click', () => {
   sound();
-  hideAsk();
+  refuse();
 });
 aYes.addEventListener('click', () => {
   sound();
@@ -733,7 +772,7 @@ ask.addEventListener('keydown', (e) => {
   e.stopPropagation();
   if (e.key === 'Escape') {
     sound();
-    hideAsk();
+    refuse();
   }
 });
 // a tool that isn't here: the tools page, where its row shows the download. The Mac installs no single tool (all of them
@@ -743,9 +782,33 @@ function askInstall(t) {
     say(couldNotStart(t));
     return;
   }
-  askIt(T('先安装 DotAny {name}？', { name: t.name }), '安装', () => {
+  askIt(T('是否安装 DotAny {name}？', { name: t.name }), '安装', () => {
     if (!solo) go('tools');
     getUpdate(t.key);
+  });
+}
+// the Microsoft Store's DotAny, the first time it opens beside one installed from the website: uninstall that one?
+// Asked again at the next start only when the uninstall couldn't finish
+function askOtherCopy() {
+  hub.otherCopy().then((root) => {
+    if (!root) return;
+    askIt(
+      T('是否卸载官网版 DotAny？'),
+      '卸载',
+      () =>
+        hub
+          .otherCopyAnswer(true)
+          .then((gone) =>
+            say(
+              T(
+                gone
+                  ? '已卸载官网版 DotAny；原有设置与默认应用均已保留。'
+                  : '官网版 DotAny 尚有程序运行；全部关闭后，下次启动时将重新提示卸载。'
+              )
+            )
+          ),
+      () => hub.otherCopyAnswer(false)
+    );
   });
 }
 function askClear() {
@@ -773,7 +836,7 @@ const openWord = () =>
 let toolsBody = null,
   toolsNote = null,
   toolsCheck = null;
-const HUB_ROW = { key: 'hub', name: 'DotAny', ic: 'home', note: '' };
+const HUB_ROW = { key: 'hub', name: 'DotAny', note: '' };
 const working = () => upd.state === 'checking' || upd.state === 'downloading' || upd.state === 'installing';
 const newerOf = (k) => upd.newer.find((n) => n.id === k);
 const inWork = (k) => (upd.state === 'downloading' || upd.state === 'installing') && upd.parts.includes(k);
@@ -805,7 +868,7 @@ const groupsOf = () => [
 function toolRow(t) {
   const row = el('div', 'tool');
   row.id = 'tool-' + t.key;
-  row.innerHTML = icon(t.ic);
+  row.innerHTML = icon('app-' + t.key);
   const up = newerOf(t.key),
     words = el('span', 'tool-t');
   words.append(el('b', '', t.name), el('small', '', up ? `${up.from} → ${up.to}` : T(t.note)));
@@ -1023,28 +1086,27 @@ function syncDefaults() {
     defaultsWord.textContent = word;
     if (!reduce) defaultsWord.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
   }
-  defaultsAll.disabled = on === all;
+  if (defaultsAll) defaultsAll.disabled = on === all;
 }
 function drawDefaults() {
   defaultsWord = el('p', 'def-word');
   defaultsBody = el('div', 'table');
   defaultRows = [];
-  defaultsAll = btn('soft', '全选', 'defaultsAll', () => {
-    sound();
-    const all = [...defaults.keys()].filter((x) => toolOf(EXT_TOOL[x]) && toolOf(EXT_TOOL[x]).state !== 'off');
-    if (mac) {
-      chooseNow(all, true);
-      return;
-    }
-    all.forEach((x) => defaults.set(x, true));
-    syncDefaults();
-  });
+  // Select All only on the Mac, where it sets every kind at once. Windows takes the person to one tool's page at a
+  // time and the page reads Windows again on the way back, so on Windows it would choose many and reach only the first
+  defaultsAll = mac
+    ? btn('soft', '全选', 'defaultsAll', () => {
+        sound();
+        const all = [...defaults.keys()].filter((x) => toolOf(EXT_TOOL[x]) && toolOf(EXT_TOOL[x]).state !== 'off');
+        chooseNow(all, true);
+      })
+    : null;
   TOOLS.filter((t) => t.state !== 'off').forEach((t) => {
     const exts = t.exts.filter((x) => EXT_TOOL[x] === t.key);
     if (!exts.length) return;
     const row = el('div', 'def'),
       sw = el('button', 'row compact');
-    row.innerHTML = icon(t.ic);
+    row.innerHTML = icon('app-' + t.key);
     sw.type = 'button';
     sw.id = 'def-' + t.key;
     sw.setAttribute('role', 'switch');
@@ -1095,7 +1157,7 @@ function drawDefaults() {
     defaultRows.push({ key: t.key, exts, sw, chips });
   });
   const top = el('div');
-  top.append(pageHead('默认应用', defaultsAll), defaultsWord);
+  top.append(defaultsAll ? pageHead('默认应用', defaultsAll) : pageHead('默认应用'), defaultsWord);
   defaultsWord.style.marginTop = '12px';
   // the Mac sets each kind at once, and there is no Windows Settings to send the person to: no foot
   if (mac) {
@@ -1155,17 +1217,19 @@ function drawSettings() {
         syncSwitches();
       })
     );
+    // a new version downloads by itself and waits for Update; this turns the download off. The Microsoft Store's
+    // DotAny is updated by the Store, so it has no such switch
+    if (!boot.packaged)
+      startSection.appendChild(
+        switchRow('autoDownload', async () => {
+          sound();
+          autoDown = !autoDown;
+          syncSwitches();
+          autoDown = await hub.autoDownload(autoDown);
+          syncSwitches();
+        })
+      );
     // Windows' right-click menu is the Finder's Quick Actions on the Mac
-    // a new version downloads by itself and waits for Update; this turns the download off
-    startSection.appendChild(
-      switchRow('autoDownload', async () => {
-        sound();
-        autoDown = !autoDown;
-        syncSwitches();
-        autoDown = await hub.autoDownload(autoDown);
-        syncSwitches();
-      })
-    );
     menuSection = mk(os({ windows: '系统右键菜单', mac: '快速操作' }));
     menuSection.appendChild(
       switchRow('shellMenu', async () => {
@@ -1190,8 +1254,8 @@ function drawSettings() {
     os({ windows: '开机时自动启动 DotAny', mac: '登录时打开 DotAny' }),
     // the same Chinese; a language whose Windows sentence names Windows says it without on the Mac
     os({
-      windows: '随系统在后台静默就绪，让各款工具即点即开。',
-      mac: '随系统在后台静默就绪，让各款工具即点即开。::Mac',
+      windows: '随系统在后台常驻就绪，以加快各工具启动速度。',
+      mac: '随系统在后台常驻就绪，以加快各工具启动速度。::Mac',
     })
   );
   const down = startSection.querySelector('#autoDownload');
@@ -1208,7 +1272,9 @@ function drawSettings() {
     })
   );
   syncSwitches();
-  const list = [appearance, soundPage, language, startSection, menuSection];
+  // the Microsoft Store's DotAny has no right-click switch: a packaged program's registry writes land in the package's
+  // private copy of the registry, which File Explorer never reads, so the switch would turn on and change nothing
+  const list = [appearance, soundPage, language, startSection, ...(boot.packaged ? [] : [menuSection])];
   list.forEach((s) => {
     s.hidden = false;
     translate(s);
@@ -1333,17 +1399,18 @@ function estimate(moving) {
       swapText(estEl, money(b));
     });
   let note = '';
-  if (fmtKey === 'stl') note = T('仅保留三维几何网格，不包含色彩与动画。');
+  if (fmtKey === 'stl') note = T('仅保留三维几何网格；不包含色彩与动画。');
   else if (fmtKey === 'obj') note = T('导出后不包含动画与材质贴图。');
   else if (
     fam === 'table'
     && (fmtKey === 'csv' || fmtKey === 'tsv')
     && files.some((f) => WORKBOOK.includes(extOf(f.name)))
   )
-    note = T('仅导出首个工作表的数据，不包含排版样式。');
+    note = T('仅导出首个工作表的数据；不包含排版样式。');
   else if (fmtKey === 'png' && fam === 'pdf') note = T('每一页将分别导出为独立图像。');
   else if (fmtKey === 'jpg' && files.some((f) => SEE_THROUGH.includes(extOf(f.name))))
     note = T('透明区域将填充为白色。');
+  else if (fmtKey === 'epub') note = T('按章节标题自动分章。');
   if (noteEl.textContent !== note) {
     if (moving && noteEl.isConnected && !reduce)
       swapBox(noteBox, () => {
@@ -1680,12 +1747,12 @@ function whyNot(r) {
     refused: () => T(REFUSED[why.detail] || REFUSED.unsupported),
     damaged: () => T('「{name}」已损坏，未能转换。', { name: n }),
     unreadable: () => T('无法读取「{name}」，未能转换。', { name: n }),
-    locked: () => T('「{name}」有密码，未能转换。', { name: n }),
-    unwritable: () => T('原文件所在目录缺少写入权限，无法完成转换。'),
+    locked: () => T('「{name}」受密码保护，未能转换。', { name: n }),
+    unwritable: () => T('原文件所在目录缺少写入权限；转换未能完成。'),
     toolarge: () => T('「{name}」体积过大，未能转换。', { name: n }),
-    missing: () => T('DotAny 缺少 {part}，未能转换。', { part: why.detail }),
+    missing: () => T('缺少 {part} 组件，未能转换。', { part: why.detail }),
   }[why.kind];
-  let text = words ? words() : T('转换未能完成，原文件未受影响。');
+  let text = words ? words() : T('转换未能完成；原文件保持不变。');
   const kept = (r.files || []).length;
   if (kept) text += T('已转换的 {n} 个文件已保存至原文件所在目录。', { n: kept });
   return text;
@@ -1733,7 +1800,7 @@ async function runConvert() {
   } else if (place === 'convert') go('convert', true);
   say(
     (several ? T('已转换 {n} 个文件。', { n: out.length }) : T('已转换 {name}。', { name: out[0] }))
-      + T('新文件将保存在原文件同级目录下，原文件保持不变。')
+      + T('输出文件保存至原文件同级目录；原文件保持不变。')
   );
 }
 addEventListener('keydown', (e) => {
@@ -2276,7 +2343,7 @@ function applyLang() {
   if (solo) be.setTitle(T('使用 DotAny 转换'));
   else setWindowTitle('');
   // the right-click menu speaks the language on screen
-  if (changed && menuOn) hub.shellMenu(true, T('使用 DotAny 转换'));
+  if (changed && menuOn && !boot.packaged) hub.shellMenu(true, T('使用 DotAny 转换'));
 }
 // appearance, sound and language are the family's: a change in any tool reaches DotAny at once, and the other way round
 be.on('shared-settings', (values) => {
@@ -2405,6 +2472,7 @@ addEventListener('resize', () => {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       root.dataset.ready = '1';
+      if (!solo && platform !== 'mac') askOtherCopy();
       be.startupDone({ navigationStartToScript_ms: t0, painted_ms: performance.now() });
     })
   );

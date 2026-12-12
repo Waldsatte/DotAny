@@ -1,0 +1,12 @@
+{
+  "_": "The typesetting kit the program downloads the first time it opens (src/kit.rs): the files under base, by system, each taken only with this size and SHA-256. academic/scripts/make-kit.sh makes the engines' file and prints its line.",
+  "base": "https://tex.dotany.app/academic/",
+  "windows": [
+    { "name": "academic-engines-1-windows.tar.xz", "size": 52783500, "sha256": "d2bf3d6588e0f48124f8d7c40da975c043a05415b56e6265a51539b97223b9c0" },
+    { "name": "academic-packages-texlive2025-20250308.tar.xz", "size": 41476000, "sha256": "37597c24e90d1df022380ac06068ed9f8e21cb9f0556d9abce87e7620f2c25cf" }
+  ],
+  "macos": [
+    { "name": "academic-engines-1-macos.tar.xz", "size": 92358848, "sha256": "99ce59505da1f2e1dc6be29dd6abebe2f5ddb6e9a054413dd35cd04f4f7409b0" },
+    { "name": "academic-packages-texlive2025-20250308.tar.xz", "size": 41476000, "sha256": "37597c24e90d1df022380ac06068ed9f8e21cb9f0556d9abce87e7620f2c25cf" }
+  ]
+}

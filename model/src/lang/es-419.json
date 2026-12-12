@@ -40,14 +40,14 @@
   "透明背景": "Fondo transparente",
   "忽略已隐藏的部件": "Excluir partes ocultas",
   "完整保留原始三维数据。": "Se conservan intactos los datos 3D originales.",
-  "仅导出三维几何网格，不包含表面色彩与骨骼动画。": "Solo se exporta la geometría 3D, sin colores de superficie ni animaciones de esqueleto.",
-  "导出静态模型，不包含动画序列与外部贴图。": "Se exporta un modelo estático, sin animaciones ni texturas externas.",
+  "仅导出三维几何网格；不包含表面色彩与骨骼动画。": "Exporta solo la geometría 3D; se omiten colores de superficie y animaciones.",
+  "导出静态模型；不包含动画序列与外部贴图。": "Exporta geometría estática; se omiten animaciones y texturas externas.",
   "文件已损坏，或并非有效的三维模型文件。": "El archivo está dañado o no es un modelo 3D válido.",
   "该模型使用了暂不支持的几何压缩算法，无法载入。": "El modelo usa un algoritmo de compresión de geometría que todavía no es compatible y no se puede cargar.",
   "该 FBX 文件的版本过于早期，暂不支持解析。": "La versión de este archivo FBX es demasiado antigua y todavía no se puede leer.",
   "三维渲染引擎": "Motor de renderizado 3D",
   "网格解压组件": "Descompresión de mallas",
   "{n} 条破边": "{n, plural, one {# arista defectuosa} other {# aristas defectuosas}}",
-  "缺少关联文件「{name}」，请将其放在模型同级目录下。": "Falta el archivo vinculado “{name}”. Hay que colocarlo en la misma carpeta que el modelo.",
+  "缺少关联文件「{name}」；请将其置于模型同级目录。": "Falta el archivo vinculado “{name}”; colocarlo en la misma carpeta que el modelo.",
   "缺少 {name}，暂以灰色显示。": "Falta {name}; por ahora se muestra en gris."
 }

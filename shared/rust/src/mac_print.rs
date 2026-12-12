@@ -112,20 +112,21 @@ pub fn print_to_file(window: &WebviewWindow, path: &std::path::Path) -> Result<(
 
 /// The page's `@page` margins asked of the page, then the print operation (`run`) on the main thread.
 fn start(window: &WebviewWindow, to_file: Option<PathBuf>) -> bool {
-    window.with_webview(move |wv| {
-        let Some(web) = (unsafe { (wv.inner() as *const WKWebView).as_ref() }) else { return };
-        let Some(ns) = web.window() else { return };
-        let paper = NSPrintInfo::sharedPrintInfo().paperSize();
-        let web2 = web.retain();
-        let asked = RcBlock::new(move |value: *mut AnyObject, _error: *mut NSError| {
-            let margins = unsafe { (value as *const NSString).as_ref() }
-                .and_then(|s| serde_json::from_str::<[f64; 4]>(&s.to_string()).ok());
-            run(&web2, &ns, margins, to_file.clone());
-        });
-        let script = format!("{PAGE_MARGINS}({}, {}, {:?})", paper.width, paper.height, NO_EASING);
-        unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(&script), Some(&asked)) };
-    })
-    .is_ok()
+    window
+        .with_webview(move |wv| {
+            let Some(web) = (unsafe { (wv.inner() as *const WKWebView).as_ref() }) else { return };
+            let Some(ns) = web.window() else { return };
+            let paper = NSPrintInfo::sharedPrintInfo().paperSize();
+            let web2 = web.retain();
+            let asked = RcBlock::new(move |value: *mut AnyObject, _error: *mut NSError| {
+                let margins = unsafe { (value as *const NSString).as_ref() }
+                    .and_then(|s| serde_json::from_str::<[f64; 4]>(&s.to_string()).ok());
+                run(&web2, &ns, margins, to_file.clone());
+            });
+            let script = format!("{PAGE_MARGINS}({}, {}, {:?})", paper.width, paper.height, NO_EASING);
+            unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(&script), Some(&asked)) };
+        })
+        .is_ok()
 }
 
 /// The print operation itself, on the main thread, the page's `@page` margins known (or not).

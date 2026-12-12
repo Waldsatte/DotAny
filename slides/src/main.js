@@ -135,6 +135,9 @@ const shell = createShell({
     }
   },
   clear: goEmpty,
+  renamed: ({ name }) => {
+    fileName = name;
+  },
   dirty: () => dirty2(),
   discard() {
     savedAt = hAt;
@@ -732,7 +735,7 @@ function buildNotes(body) {
   notesBox.rows = 1;
   notesBox.readOnly = locked;
   notesBox.setAttribute('aria-label', T('演讲者备注'));
-  notesBox.placeholder = locked ? '' : T('在此添加演讲提纲或备忘要点…');
+  notesBox.placeholder = locked ? '' : T('添加演讲者备注…');
   notesBox.addEventListener('input', () => {
     fitNotes();
     syncMeta();
@@ -2513,7 +2516,7 @@ async function insertBytes(name, bytes) {
   if (VID_EXT.test(name)) {
     const still = await posterOf(bytes, ext);
     if (!still) {
-      say(macWindowsOnly(ext) ? 'Mac 不支持播放 WMV 格式。' : '当前系统环境无法解码播放此媒体文件。');
+      say(macWindowsOnly(ext) ? 'Mac 不支持播放 WMV 格式。' : '系统无法解码播放此媒体文件。');
       return;
     }
     const b = fitBox(still.w * 0.75, still.h * 0.75, 0.7);
@@ -2684,7 +2687,7 @@ async function playOnMac(e, part, ext) {
   if (!url) {
     const film = await macFilm(deck.files[part], ext);
     if (!film) {
-      say(macWindowsOnly(ext) ? 'Mac 不支持播放 WMV 格式。' : '当前系统环境无法解码播放此媒体文件。');
+      say(macWindowsOnly(ext) ? 'Mac 不支持播放 WMV 格式。' : '系统无法解码播放此媒体文件。');
       return;
     }
     url = URL.createObjectURL(new Blob([film], { type: filmType(film) }));
@@ -2721,7 +2724,7 @@ function toggleMedia(e, macUrl) {
   m.className = 'x-player';
   m.playsInline = true;
   m.addEventListener('error', () => {
-    say('当前系统环境无法解码播放此媒体文件。');
+    say('系统无法解码播放此媒体文件。');
     stopMedia();
   });
   m.addEventListener('ended', () => stopMedia());
@@ -2770,8 +2773,8 @@ async function playBySystem(e, ext, bytes, line) {
       // nothing on a Mac plays WMV
       say(
         ext === 'wmv'
-          ? os({ windows: '当前系统环境无法解码播放此媒体文件。', mac: 'Mac 不支持播放 WMV 格式。' })
-          : '当前系统环境无法解码播放此媒体文件。'
+          ? os({ windows: '系统无法解码播放此媒体文件。', mac: 'Mac 不支持播放 WMV 格式。' })
+          : '系统无法解码播放此媒体文件。'
       );
       stopMedia();
     } else f.dispose();
@@ -3979,8 +3982,8 @@ function goEmpty() {
 const lock = shell.notice(
   () =>
     macros
-      ? '当前格式仅支持阅览与放映，如需修改请另存为 PPTX。注意：原文件中的宏脚本不会运行，亦不会写入新文档。'
-      : '当前格式仅支持阅览与放映，如需修改请另存为 PPTX。',
+      ? '当前格式仅支持阅览与放映；如需修改，请另存为 PPTX。原文件中的宏脚本不会执行，亦不会写入新文档。'
+      : '当前格式仅支持阅览与放映；如需修改，请另存为 PPTX。',
   [
     ['另存为…', () => shell.openSaveAs(), 'lockSaveAs'],
     ['知道了', null, 'lockOk'],

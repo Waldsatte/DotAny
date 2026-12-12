@@ -24,8 +24,9 @@ comes in.
 
 ## What you can do with a picture
 
-Zoom and move around it, step to the previous and next picture in its folder, turn and flip it, crop it (free or to a
-ratio), adjust exposure, contrast, saturation, temperature, highlights and shadows (or pick a preset), draw with a
+Zoom and move around it (drag, or hold Space and drag), step to the previous and next picture in its folder (the arrow
+keys, or a tap of Space and Shift+Space; on a moving picture Space plays and pauses), turn and flip it, crop it (free or
+to a ratio), adjust exposure, contrast, saturation, temperature, highlights and shadows (or pick a preset), draw with a
 brush, add text, undo and redo, resize it when saving, remove its photo details, and print it. A moving picture can be
 turned, flipped and cropped; an SVG is shown, printed and saved, and its source opens in DotAny Text when Text is
 installed. A picture can also be pasted from the clipboard.

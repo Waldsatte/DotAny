@@ -10,6 +10,7 @@ import { shell, appEl, chrome, findBtn, scroller, closePop, saveAsBtn } from './
 import { motion, onBars, relabelBlocks, resetBar, schedulePages, syncCount, view } from './doc-editor.js';
 import { createDocFind } from './doc-find.js';
 import { createComments, AUTHOR_KEY, accountName } from './doc-comments.js';
+import { createOutline } from './outline.js';
 import { inkfall as fieldInk } from '@dotany/web/inkfall-input.js';
 import { el, sound } from '@dotany/web/shared.js';
 import { cur, renameUntitled, printFile } from './files.js';
@@ -41,6 +42,7 @@ app.docFind = createDocFind({
 });
 shell.translates(app.docFind.box);
 // a Word file's comments: the panel opened from the top bar, and the words they are on
+app.outline = createOutline({ shell, getView: () => view, scroller });
 app.comments = createComments({ shell, getView: () => view });
 
 // ---------- the words: the family's turn them (shell.js); what Text draws itself, it draws again ----------
@@ -64,6 +66,7 @@ shell.onLang(() => {
   });
   view.dom.setAttribute('aria-label', T('正文编辑区'));
   relabelBlocks();
+  app.outline.relabel();
   syncCount();
   resetBar();
   renameUntitled();

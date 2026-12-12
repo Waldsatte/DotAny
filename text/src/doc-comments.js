@@ -343,7 +343,7 @@ function render() {
       answers.appendChild(box);
     }
     if (answers.childElementCount) card.appendChild(answers);
-    if (on && fixed) card.appendChild(el('p', 'cmt-fixed', T('这条批注在表格或无法编辑的内容里，只能查看。')));
+    if (on && fixed) card.appendChild(el('p', 'cmt-fixed', T('此批注位于暂不支持编辑的区域，仅支持查看。')));
     card.addEventListener('click', () => {
       if (t.root.id === active) return;
       sound();

@@ -24,8 +24,9 @@ fn forget(_: &AppHandle, _: &str) {}
 /// Molecule keeps a file per window and says so in `FileWindows` (`forget`); this is never called.
 fn nothing(_: &AppHandle) {}
 
-/// The structure formats, by extension. Each may also come gzipped, as the Protein Data Bank serves them (`1abc.cif.gz`).
-const STRUCTURES: &[&str] = &["pdb", "ent", "pdbqt", "cif", "mmcif", "sdf", "sd", "mol", "mol2", "xyz"];
+/// The structure formats, by extension, with ChemDraw's drawings (`cdx`, `cdxml`) last. Each may also come gzipped, as
+/// the Protein Data Bank serves them (`1abc.cif.gz`).
+const STRUCTURES: &[&str] = &["pdb", "ent", "pdbqt", "cif", "mmcif", "sdf", "sd", "mol", "mol2", "xyz", "cdx", "cdxml"];
 
 pub static TOOL: Tool = Tool {
     name: "DotAny Molecule",
@@ -36,7 +37,7 @@ pub static TOOL: Tool = Tool {
     // the family looks only at what follows the last dot, so a gzipped structure (`1abc.cif.gz`) is let through as
     // "gz"; `read_molecule` then asks for a structure extension in front of it (`structure_name`), and the page asks
     // the same before anything unsaved is asked about
-    extensions: &["pdb", "ent", "pdbqt", "cif", "mmcif", "sdf", "sd", "mol", "mol2", "xyz", "gz"],
+    extensions: &["pdb", "ent", "pdbqt", "cif", "mmcif", "sdf", "sd", "mol", "mol2", "xyz", "cdx", "cdxml", "gz"],
     sniff: any_bytes,
     size: (1180.0, 800.0),
     min_size: (480.0, 420.0),
@@ -154,7 +155,16 @@ mod tests {
         for n in ["1crn.pdb", "pdb1crn.ent", "lig.pdbqt", "1hsg.cif", "1HSG.CIF", "x.mmcif", "caffeine.sdf", "a.sd"] {
             assert!(structure_name(n), "{n}");
         }
-        for n in ["benzene.mol", "x.mol2", "water.xyz", "1hsg.cif.gz", "1crn.PDB.GZ", "a.b.sdf.gz"] {
+        for n in [
+            "benzene.mol",
+            "x.mol2",
+            "water.xyz",
+            "1hsg.cif.gz",
+            "1crn.PDB.GZ",
+            "a.b.sdf.gz",
+            "scheme.cdx",
+            "Suzuki.CDXML",
+        ] {
             assert!(structure_name(n), "{n}");
         }
         for n in ["photos.tar.gz", "notes.txt", "x.gz", ".pdb", ".pdb.gz", "pdb", "cif.gz", "x.gz.cif.gz.zip"] {

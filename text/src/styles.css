@@ -43,6 +43,18 @@
 .seg .sg[data-k="p"] { padding-top: 1px; }
 .grp { display: flex; gap: 2px; flex: none; }
 .tb .sw { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+/* a Word document's font: a button that names it, and a menu holding New's search and rows, each family's name in its
+   own face, as PDF's paragraph editor has them. Rows out of sight skip layout, so a long list costs only the ones on screen */
+.pop:has(.font-pick) { padding: 0; overflow: hidden; }
+.font-pick { width: 288px; display: grid; }
+.font-pick .new-row { height: 38px; gap: 16px; padding: 0 12px; border-radius: 7px; content-visibility: auto; contain-intrinsic-size: auto 38px; }
+.font-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+.font-pick .new-ext { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-pick .new-row[aria-pressed="true"] .new-ext { color: color-mix(in srgb, var(--bg) 74%, var(--text)); }
+.font-list .pop-sep, .font-list .pop-title { display: block; }
+.font-list .pop-sep { margin: 6px 12px; }
+.font-list .pop-title { padding: 10px 12px 6px; }
+.font-search .fi input::placeholder { color: var(--muted); }
 svg.i .dt { stroke-width: 3; }
 
 /* a small menu that rises from its button */
@@ -53,10 +65,12 @@ svg.i .dt { stroke-width: 3; }
 /* settings: a glass panel, a page for each subject */
 
 /* which buttons belong to which kind of file */
-.code-only, .json-only { display: none !important; }
+.code-only, .json-only, .tree-only { display: none !important; }
 .code .code-only { display: inline-flex !important; }
-.code .json-only { display: none !important; }
+.code .json-only, .code .tree-only { display: none !important; }
 .code.json-file .json-only { display: inline-flex !important; }
+/* the outline: JSON's structure, a LaTeX file's parts */
+.code.json-file .tree-only, .code.tex-file .tree-only { display: inline-flex !important; }
 .code .doc-only { display: none !important; }
 .code .bar, .code .scroll { display: none; }
 
@@ -117,7 +131,7 @@ svg.i .dt { stroke-width: 3; }
 
 /* outline: the shape of the file, beside it */
 .ctree { display: none; position: absolute; top: var(--head-h); right: 0; bottom: var(--status-h); z-index: 4; box-sizing: border-box; width: var(--tree-w); flex-direction: column; border-left: 1px solid var(--glass-edge); transform: translateX(100%); opacity: 0; transition: transform var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out); }
-.code.json-file .ctree { display: flex; }
+.code.json-file .ctree, .code.tex-file .ctree { display: flex; }
 .tree-on .ctree { transform: none; opacity: 1; }
 .ct-head { flex: none; padding: 16px 16px 8px; font-family: var(--font-display); font-size: 13px; font-weight: 600; line-height: 1.2; }
 .ct-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 16px; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
@@ -254,6 +268,18 @@ svg.i .dt { stroke-width: 3; }
 .leaving .pb { height: 0 !important; opacity: 0; }
 .last-no { position: absolute; left: 0; right: 0; bottom: 40px; text-align: center; font-family: var(--font-mono); font-size: 11px; line-height: 1; color: var(--muted); opacity: 0; pointer-events: none; font-variant-numeric: tabular-nums; transition: opacity var(--t-2) var(--e-out); }
 .paged .last-no { opacity: 1; }
+/* a Word document's header and footer, faint in each sheet's margins; one not there yet shows where it would go on hover */
+.mg { position: absolute; left: 0; right: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-size: 12px; line-height: 1; color: var(--muted); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out), color var(--t-1) var(--e-out); }
+.paged.word-file .mg { opacity: 1; pointer-events: auto; }
+.paged.word-file .mg.empty { opacity: 0; }
+.paged.word-file .mg.empty:hover { opacity: .6; }
+.paged.word-file .mg:hover { color: var(--text); }
+.leaving .mg { opacity: 0; }
+.first-head { left: 77px; right: 77px; top: 40px; }
+.last-foot { left: 77px; right: 77px; bottom: 40px; }
+.pb-foot { bottom: 164px; }
+.pb-head { bottom: 44px; }
+.paged.word-file .pb-no, .paged.word-file .last-no { display: none; }
 .leaving .last-no { opacity: 0; }
 
 @media (max-width: 1040px) { .code .meta .lab { max-width: 0; opacity: 0; margin-left: -5px; } .code .meta [data-tip]::after { display: block !important; } }
@@ -286,6 +312,19 @@ svg.i .dt { stroke-width: 3; }
 .side.cmts { overflow-x: hidden; top: calc(var(--chrome-h) + 10px); max-height: calc(100% - var(--chrome-h) - 26px); }
 .cmts-open .scroll { padding-right: 296px; }
 .cmts-open .dfind { right: 296px; }
+/* an article's outline: its headings in the family's side panel under Text's taller top, listed as DotAny Books lists a
+   book's contents; the page makes room for it as for the comments */
+.txt-file .outline-only { display: none !important; }
+.side.outline { display: flex; flex-direction: column; overflow: hidden; top: calc(var(--chrome-h) + 10px); max-height: calc(100% - var(--chrome-h) - 26px); }
+.side.outline h3 { flex: none; }
+.outline-open .scroll { padding-right: 296px; }
+.outline-open .dfind { right: 296px; }
+.toc-list { position: relative; min-height: 0; flex: 1; margin: 0 -8px; padding: 0 8px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; display: flex; flex-direction: column; gap: 2px; }
+.toc-pl { position: absolute; left: 8px; right: 8px; top: 0; border-radius: 7px; background: var(--text); opacity: 0; transition: transform var(--t-3) var(--e-out), height var(--t-3) var(--e-out); }
+.toc-row { position: relative; z-index: 1; flex: none; box-sizing: border-box; width: 100%; min-height: 34px; padding: 7px 12px; display: flex; align-items: center; border-radius: 7px; font-size: 13px; line-height: 1.4; text-align: left; color: var(--body); transition: color var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out); }
+.toc-row:hover { background: var(--glass-hover); }
+.toc-row[aria-current="true"] { color: var(--bg); background: transparent; }
+.outline-none { margin: 0; padding: 4px 4px 2px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 /* one comment after another, a line between them as between table rows; the open one sits on a pill that slides from
    comment to comment (Books' contents), in the light shade of a row under the pointer, the lines beside it hidden */
 .cmt-list { position: relative; display: grid; margin: 0 -8px; padding: 0 8px; }
@@ -404,6 +443,69 @@ svg.i .dt { stroke-width: 3; }
 .doc-locked.h3 { font-size: 20px; line-height: 1.38; padding: 16px 0 6px; margin: 0; }
 .doc-locked table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 15px; line-height: 1.55; }
 .doc-locked td { box-sizing: border-box; padding: 9px 12px; text-align: left; vertical-align: top; border: 1px solid var(--tool); }
+/* a Word equation, drawn from its MathML in Word's own maths face; one on a line of its own is centred, as in Word */
+.doc-locked math { font-family: 'Cambria Math', math; }
+.doc-locked math[display="block"] { margin: .3em 0; }
+/* the rows of an equation array, lined up at their marks: cells alternately to the right and to the left of one.
+   A table cell of MathML sets what it holds from its start and ignores text-align, so a cell set to the right starts
+   from the right instead, and what it holds still reads left to right. */
+.doc-locked mtable[columnalign] mtd, .eq mtable[columnalign] mtd { padding-inline: 0; }
+.doc-locked mtable[columnalign] mtd:nth-child(odd), .eq mtable[columnalign] mtd:nth-child(odd) { direction: rtl; }
+.doc-locked mtable[columnalign] mtd:nth-child(odd) > *, .eq mtable[columnalign] mtd:nth-child(odd) > * { direction: ltr; }
+
+/* an equation among the words, which opens for editing; one alone on its line is a display equation, as in Word */
+.ProseMirror .eq { display: inline-block; padding: 0 2px; border-radius: 4px; cursor: pointer; color: var(--text); transition: background-color var(--t-1) var(--e-out), box-shadow var(--t-1) var(--e-out); }
+.ProseMirror .eq:hover { background: var(--glass-hover); }
+.ProseMirror .eq.sel { background: var(--glass-hover); box-shadow: 0 0 0 1px var(--accent); }
+.ProseMirror .eq.fixed.sel { box-shadow: 0 0 0 1px var(--muted); }
+.eq math { font-family: 'Cambria Math', math; font-size: 1.06em; }
+.eq .slot { color: var(--muted); font-family: var(--font-text); }
+.eq-line { text-align: center; }
+.eq-line > .eq { padding: 6px 10px; }
+.eq-line math { display: block math; math-style: normal; }
+.eq-line > br.ProseMirror-trailingBreak, .eq-line > img.ProseMirror-separator { display: none; }
+/* an equation's number (Word's #(1)): after the equation among the words, at the right margin on a line of its own,
+   the equation itself still centred, as Word sets it */
+.eq-num { display: inline-flex; flex-direction: column; justify-content: space-around; margin-inline-start: 10px; vertical-align: middle; }
+.eq-num math { font-family: 'Cambria Math', math; }
+.eq-line, .eq-numbered.block { position: relative; }
+.eq-numbered.block { display: block; }
+.eq-line .eq-num, .eq-numbered.block > .eq-num { position: absolute; inset-block: 0; inset-inline-end: 0; margin: 0; }
+.eq-line .eq-num math { display: inline math; }
+
+/* the edit card: the family's floating card, centred over the text */
+.eqcard { top: calc(var(--chrome-h) + 10px); left: 0; right: 0; margin: 0 auto; width: min(640px, calc(100% - 32px)); transform-origin: 50% 0; }
+.eq-lab { flex: none; padding: 0 4px 0 8px; font-size: 12px; color: var(--muted); }
+.eqcard .fi { height: 32px; }
+.eqcard .fi input { font-family: 'Cambria Math', var(--font-text); font-size: 16px; }
+
+/* the format bar gives way to the equation tools while an equation is open */
+.bar > .eq-tools { display: none; align-items: center; gap: 2px; }
+.eq-editing .bar > :not(.eq-tools) { display: none; }
+.eq-editing .bar > .eq-tools { display: flex; animation: eq-tools-in var(--t-2) var(--e-out); }
+@keyframes eq-tools-in { from { opacity: 0; } }
+/* the card's line holds words and addresses for a link or a footnote, not an equation */
+.eqcard .fi input.plain { font-family: var(--font-text); font-size: 14px; }
+
+/* ---- links in a Word document: the text's own colour over a thin muted rule, as Markdown's links are drawn ---- */
+/* one line under the whole link: an underline is placed by each font, so Chinese and Latin letters would get it at
+   different heights and broken around descenders */
+.ProseMirror a.lk { color: inherit; text-decoration: none; background: linear-gradient(var(--muted), var(--muted)) 0 100% / 100% 1px no-repeat; cursor: pointer; }
+.ProseMirror a.lk:hover { background-image: linear-gradient(var(--text), var(--text)); }
+
+/* ---- footnotes: a small number in the text, counted in the document's order; their words listed at the end ---- */
+.ProseMirror { counter-reset: fn; }
+.ProseMirror sup.fn { counter-increment: fn; display: inline-block; padding: 0 2px; border-radius: 4px; font-size: 12px; line-height: 1; text-align: center; font-weight: 600; color: var(--text); vertical-align: super; cursor: pointer; transition: background-color var(--t-1) var(--e-out), box-shadow var(--t-1) var(--e-out); }
+.ProseMirror sup.fn::after { content: counter(fn); }
+.ProseMirror sup.fn:hover { background: var(--glass-hover); }
+.ProseMirror sup.fn.ProseMirror-selectednode { background: var(--glass-hover); box-shadow: 0 0 0 1px var(--accent); outline: none; }
+.ProseMirror span.fld.ProseMirror-selectednode { border-radius: 4px; background: var(--glass-hover); box-shadow: 0 0 0 1px var(--accent); outline: none; }
+.fn-list { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--tool); display: flex; flex-direction: column; gap: 2px; }
+.fn-list[hidden] { display: none; }
+.fn-item { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 4px 8px; margin: 0 -8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; line-height: 1.6; color: var(--muted); text-align: left; cursor: pointer; transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
+.fn-item:hover { background: var(--glass-hover); color: var(--text); }
+.fn-k { flex: none; min-width: 1.1em; color: var(--text); font-variant-numeric: tabular-nums; }
+.fn-t { min-width: 0; }
 .doc-locked.ProseMirror-selectednode { outline: 2px solid var(--muted); outline-offset: 2px; border-radius: 2px; }
 
 /* a Markdown link is the text it is; a thin line says it is a link, and it never opens anything by itself */
@@ -437,3 +539,19 @@ svg.i .dt { stroke-width: 3; }
 .ls ::selection { background: var(--sel); }
 .ls .cm-searchMatch { background: color-mix(in srgb, var(--text) 12%, transparent); border-radius: 2px; }
 .ls .cm-searchMatch-selected { background: var(--text); color: var(--bg); }
+/* a Word document's table of contents: the headings as they are now, each a way to its place */
+.toc { margin: 1.2em 0 1.6em; user-select: none; }
+.toc-title { font-weight: 600; margin-bottom: .5em; }
+.toc-none { color: var(--muted); }
+.toc-e { display: flex; gap: 16px; align-items: baseline; padding: 2px 0; cursor: pointer; }
+.toc-e.l2 { padding-left: 1.5em; }
+.toc-e.l3 { padding-left: 3em; }
+.toc-e .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--t-1) var(--e-out); }
+.toc-e:hover .tx { color: var(--muted); }
+.toc-e .pg { margin-left: auto; color: var(--muted); }
+.toc.ProseMirror-selectednode { outline: 2px solid var(--muted); outline-offset: 2px; border-radius: 2px; }
+/* a Word paragraph's tracked changes: what was put in underlined, what was taken out struck through, both quiet */
+.doc-locked ins.rv { text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.doc-locked del.rv { text-decoration: line-through; color: var(--muted); }
+/* Word's highlighter behind the words, see-through so the words read in either theme */
+.ProseMirror mark[data-hl] { background: color-mix(in srgb, var(--hl) 45%, transparent); color: inherit; border-radius: 2px; }

@@ -60,7 +60,7 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LSREGISTER =
   '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 
-/** The programs in the DotAny folder: the hub and the 12 tools (the Starter is a template, never shipped). */
+/** The programs in the DotAny folder: the hub and the 13 tools (the Starter is a template, never shipped). */
 export const PROGRAMS = [
   'hub',
   'text',
@@ -75,6 +75,7 @@ export const PROGRAMS = [
   'books',
   'model',
   'molecule',
+  'academic',
 ];
 /** The programs that write MP3 with LAME, and so carry libmp3lame.dylib. */
 const LAME = new Set(['hub', 'audio', 'recorder']);
@@ -192,6 +193,13 @@ export function check(app, name) {
     if (!existsSync(join(res, `${lang}.lproj`, 'InfoPlist.strings'))) bad.push(`no ${lang}.lproj/InfoPlist.strings`);
   if (name === 'hub')
     for (const to of Object.keys(fonts())) if (!existsSync(join(res, to))) bad.push(`no Resources/${to}`);
+  // Academic downloads its typesetting kit the first time it opens (academic/src-tauri/src/kit.rs): a Mac's kit has
+  // to be listed before the Mac's Academic goes out (academic/scripts/make-kit.sh macos)
+  if (name === 'academic') {
+    const kit = JSON.parse(readFileSync(join(REPO, 'academic', 'src-tauri', 'kit.json'), 'utf8'));
+    if (!kit.macos.some((f) => f.name.includes('-macos')))
+      bad.push('academic/src-tauri/kit.json lists no kit for the Mac');
+  }
   const exe = join(app, 'Contents', 'MacOS', p.bin);
   const code = [exe];
   if (LAME.has(name)) code.push(join(app, 'Contents', 'Frameworks', 'libmp3lame.dylib'));

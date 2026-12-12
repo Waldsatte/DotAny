@@ -66,6 +66,7 @@
 .dim-paper .pg { background: var(--tool); }
 .pg-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .pg-c { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.pg-d { right: auto; bottom: auto; }
 .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 2; }
 .flds { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 .stage.over-mark, .stage.over-mark .textLayer span { cursor: move; }
@@ -262,6 +263,9 @@
 .block-bar .block-font { gap: 4px; padding: 0 6px 0 8px; }
 .block-font-n { max-width: 132px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 1; }
 .block-font svg.i { width: 14px; height: 14px; color: var(--muted); }
+/* a note's font in the panel: the soft button, its name on the left and the list's arrow on the right */
+.note-font { width: 100%; justify-content: space-between; gap: 8px; }
+.note-font svg.i { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .pop:has(.font-pick) { padding: 0; overflow: hidden; }
 .font-pick { width: 288px; display: grid; }
 .font-pick .new-row { height: 38px; gap: 16px; padding: 0 12px; border-radius: 7px; content-visibility: auto; contain-intrinsic-size: auto 38px; }
@@ -343,3 +347,5 @@
   /* the Mac: WebKit's vh is the window's height when printing; the base gives the sheet's (mac_print.rs) */
   [data-platform="mac"] .print-sheet img { height: calc(var(--print-h, 100vh) - 1px); }
 }
+/* a panel's small button with nothing to do */
+.side-row .btn:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }

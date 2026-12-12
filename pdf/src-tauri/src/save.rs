@@ -89,6 +89,9 @@ pub enum Mark {
         #[serde(default)]
         bold: bool,
         color: String,
+        /// a family installed on this computer, picked for the note; none for the family's own fonts
+        #[serde(default)]
+        font: Option<String>,
     },
     #[serde(rename = "sign")]
     Sign {
@@ -918,16 +921,36 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
                 };
                 annots.push(w.add(a));
             }
-            Mark::Note { x, y, words, size, bold, color } if !words.trim().is_empty() => {
+            Mark::Note { x, y, words, size, bold, color, font } if !words.trim().is_empty() => {
                 let style = Style { bold: *bold, serif: false };
-                let width = w.fonts.width(style, words) * size;
-                // the window centres the words on y + 0.6 of their size; the baseline sits a little below the middle
-                let base = y + size * 0.6 + size * 0.36;
+                // the computer's font picked for the note comes first, with the family's behind it for the characters
+                // it hasn't got; one without a bold face is drawn heavier, as the window does it
+                let picked = font.as_deref().and_then(|f| w.fonts.system(f, *bold));
+                let first: Vec<usize> = picked.map(|(i, _)| vec![i]).unwrap_or_default();
+                let width: f32 =
+                    w.fonts.runs_with(&first, style, words).iter().flat_map(|r| r.adv.iter()).sum::<f32>() * size;
+                // the window centres the words on y + 0.6 of their size; the baseline sits below that middle by half
+                // the font's ascent and descent (0.36 for the family's)
+                let middle = picked.and_then(|(i, _)| w.fonts.middle(i)).unwrap_or(0.36);
+                let base = y + size * 0.6 + size * middle;
                 let bb = to_user.bbox(*x, *y, width + 1.0, size * 1.2);
                 let rect = vec![Object::Real(bb[0]), Object::Real(bb[1]), Object::Real(bb[2]), Object::Real(bb[3])];
-                let (ops, runs) = text_ops(&mut w.fonts, style, *size, *x, base, words, None);
+                let (ops, runs) = spread_ops(
+                    &mut w.fonts,
+                    style,
+                    *size,
+                    *x,
+                    base,
+                    words,
+                    None,
+                    Spread { first: &first, ..Spread::default() },
+                );
                 let c = rgb(color);
-                let ap = format!("q {}{}{}Q", mat_ops(&to_user), color_ops(c, false), ops);
+                let heavier = match picked {
+                    Some((_, false)) if *bold => format!("{}2 Tr {} w ", color_ops(c, true), fmt(size * 0.03)),
+                    _ => String::new(),
+                };
+                let ap = format!("q {}{}{}{}Q", mat_ops(&to_user), color_ops(c, false), heavier, ops);
                 let fres = w.fonts.resources(&mut w.doc, &runs);
                 let form = Stream::new(
                     dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => rect.clone(), "Resources" => dictionary! { "Font" => fres } },

@@ -11,7 +11,7 @@
 
 use crate::manifest::{Component, InstalledComponent, InstalledFile, Record, RegItem, Release, SCHEMA, mb};
 use crate::payload::Payload;
-use crate::reg::{self, Facts, Hive, Op};
+use crate::reg::{self, Data, Facts, Hive, Op, Write as RegWrite};
 use crate::system;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -656,6 +656,81 @@ pub fn open_programs(root: &Path) -> Vec<String> {
     files
 }
 
+// ---------- moving to the Microsoft Store's DotAny ----------
+//
+// Someone who moves from this install to the packaged DotAny (the Store's) would lose every file type they had chosen
+// DotAny for in Windows when the uninstall removes our ProgIDs: their choice (`UserChoice`) names a ProgID, and one that
+// is gone makes Windows ask again. Windows checks a choice against the ProgID's name, never its command, so a ProgID kept
+// with its command pointed at the packaged program keeps the choice working, without the choice itself being touched.
+// The package's programs can be started from outside it through DotAny's command-line alias, which Windows puts in
+// %LOCALAPPDATA%\Microsoft\WindowsApps as dotany.exe (installer/msix/manifest.mjs): `dotany.exe --open-with
+// dotany-text.exe <file>` starts the tool, and a program started that way runs as the package's. The package has that
+// one alias, as an application may have only one and the package has one application.
+
+/// The package's command-line alias, DotAny's.
+const STORE_ALIAS: &str = "dotany.exe";
+
+/// The open command of a kind kept for the package's `exe`, through `alias`.
+fn store_command(alias: &Path, exe: &str) -> String {
+    format!("\"{}\" --open-with {exe} \"%1\"", alias.display())
+}
+
+/// Where a package's command-line aliases are; `DOTANY_SETUP_ALIASES` moves it, for the tests.
+pub fn alias_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("DOTANY_SETUP_ALIASES") {
+        return PathBuf::from(d);
+    }
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join(r"Microsoft\WindowsApps")
+}
+
+/// The ProgIDs the person's own choice names for `.ext`: `UserChoice`, and `UserChoiceLatest` where newer Windows 11
+/// keeps it.
+fn chosen(hive: &Hive, ext: &str) -> Vec<String> {
+    let base = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}");
+    [format!(r"{base}\UserChoice"), format!(r"{base}\UserChoiceLatest\ProgId")]
+        .iter()
+        .filter_map(|k| hive.read(k, "ProgId"))
+        .collect()
+}
+
+/// Before the uninstall that moves someone to the Store's DotAny: every ProgID of ours that a choice of the person's
+/// names is kept, with its open command pointed at the package's program through the package's alias in `aliases`, and
+/// its icon (a file in the folder about to go) taken away; it leaves the record, so the uninstall leaves it. Everything
+/// else goes as in any uninstall, and everything goes when there is no alias (no package). Answers the kinds kept.
+pub fn hand_over_to_store(record: &mut Record, hive: &Hive, aliases: &Path) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut keep_keys = Vec::new();
+    // the alias is a link Windows makes, not a plain file: asked about itself, not about what it leads to
+    let alias = aliases.join(STORE_ALIAS);
+    if fs::symlink_metadata(&alias).is_err() {
+        return kept;
+    }
+    for c in &record.components {
+        let Some(exe) = &c.exe else { continue };
+        let prefix = format!(r"{}\{}", reg::CLASSES, reg::progid_prefix(&c.name));
+        for item in &record.registry {
+            let RegItem::Tree { key } = item else { continue };
+            let Some(ext) = key.strip_prefix(&prefix).filter(|e| !e.is_empty() && !e.contains('\\')) else { continue };
+            let progid = &key[reg::CLASSES.len() + 1..];
+            if !chosen(hive, ext).iter().any(|p| p.eq_ignore_ascii_case(progid)) {
+                continue;
+            }
+            let command = RegWrite {
+                key: format!(r"{key}\shell\open\command"),
+                name: String::new(),
+                data: Data::Sz(store_command(&alias, exe)),
+            };
+            if hive.apply(&Op::Value(command)).is_ok() {
+                let _ = hive.remove_tree(&format!(r"{key}\DefaultIcon"));
+                kept.push(ext.to_string());
+                keep_keys.push(key.clone());
+            }
+        }
+    }
+    record.registry.retain(|i| !matches!(i, RegItem::Tree { key } if keep_keys.contains(key)));
+    kept
+}
+
 /// Takes away exactly what `record` says this install put there. The person's own files are never touched; their
 /// settings only when they ask.
 pub fn uninstall(record: &Record, hive: &Hive, remove_settings: bool) -> Result<Removed, Failure> {
@@ -774,6 +849,65 @@ mod tests {
         ] {
             assert_eq!(inside(root, bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn moving_to_the_store_keeps_the_kinds_the_person_chose_dotany_for() {
+        let hive = Hive::test(&format!(r"Software\DotAnySetupTest\handover-{}", std::process::id()));
+        let aliases = std::env::temp_dir().join(format!("dotany-aliases-{}", std::process::id()));
+        fs::create_dir_all(&aliases).unwrap();
+        let nowhere = aliases.join("none");
+        fs::write(aliases.join("dotany.exe"), b"").unwrap();
+        let classes = reg::CLASSES;
+        let tree = |k: &str| RegItem::Tree { key: format!(r"{classes}\{k}") };
+        let sz = |key: &str, name: &str, value: &str| RegWrite {
+            key: key.to_string(),
+            name: name.to_string(),
+            data: Data::Sz(value.to_string()),
+        };
+        let part = |id: &str, name: &str| InstalledComponent {
+            id: id.into(),
+            name: name.into(),
+            exe: Some(format!("dotany-{id}.exe")),
+            version: "1".into(),
+        };
+        let mut record = Record {
+            components: vec![part("text", "Text"), part("pdf", "PDF")],
+            registry: vec![tree("DotAny.Text.md"), tree("DotAny.Text.txt"), tree("DotAny.PDF.pdf")],
+            ..Record::default()
+        };
+        for k in ["DotAny.Text.md", "DotAny.Text.txt", "DotAny.PDF.pdf"] {
+            let values = vec![sz("DefaultIcon", "", "x,0"), sz(r"shell\open\command", "", "old")];
+            hive.apply(&Op::Tree { key: format!(r"{classes}\{k}"), values }).unwrap();
+        }
+        let exts = r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts";
+        // the person chose Text for .md (the older key) and PDF for .pdf (the newer one); .txt they never chose
+        hive.apply(&Op::Value(sz(&format!(r"{exts}\.md\UserChoice"), "ProgId", "DotAny.Text.md"))).unwrap();
+        hive.apply(&Op::Value(sz(&format!(r"{exts}\.pdf\UserChoiceLatest\ProgId"), "ProgId", "DotAny.PDF.pdf")))
+            .unwrap();
+
+        // with no package there is nothing to hand over
+        assert!(hand_over_to_store(&mut record.clone(), &hive, &nowhere).is_empty());
+
+        let kept = hand_over_to_store(&mut record, &hive, &aliases);
+
+        // .md and .pdf; .txt was never chosen
+        assert_eq!(kept, vec!["md".to_string(), "pdf".to_string()]);
+        let md = format!(r"{classes}\DotAny.Text.md");
+        let alias = aliases.join("dotany.exe");
+        assert_eq!(
+            hive.read(&format!(r"{md}\shell\open\command"), ""),
+            Some(format!("\"{}\" --open-with dotany-text.exe \"%1\"", alias.display()))
+        );
+        assert!(!hive.exists(&format!(r"{md}\DefaultIcon")));
+        assert_eq!(record.registry, vec![tree("DotAny.Text.txt")]);
+        assert_eq!(
+            hive.read(&format!(r"{classes}\DotAny.PDF.pdf\shell\open\command"), ""),
+            Some(format!("\"{}\" --open-with dotany-pdf.exe \"%1\"", alias.display()))
+        );
+
+        let _ = hive.remove_tree("");
+        let _ = fs::remove_dir_all(&aliases);
     }
 
     #[test]

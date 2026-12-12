@@ -120,8 +120,16 @@ pub const FAMILY: &[Member] = &[
         name: "Molecule",
         exe: "dotany-molecule",
         folder: "Molecule",
-        exts: &["pdb", "cif", "sdf", "mol", "mol2", "xyz"],
-        rare: &["ent", "pdbqt", "mmcif", "sd"],
+        exts: &["pdb", "cif", "sdf", "mol", "mol2", "xyz", "cdxml"],
+        rare: &["ent", "pdbqt", "mmcif", "sd", "cdx"],
+    },
+    Member {
+        key: "academic",
+        name: "Academic",
+        exe: "dotany-academic",
+        folder: "Academic",
+        exts: &["tex", "typ", "bib"],
+        rare: &["ltx"],
     },
 ];
 
@@ -282,7 +290,7 @@ fn act(app: &AppHandle, args: &[String]) {
             size: TOOL.size,
             min_size: TOOL.min_size,
             visible: !quiet,
-            extra: json!({ "view": "main", "hidden": quiet, "place": place }),
+            extra: json!({ "view": "main", "hidden": quiet, "place": place, "packaged": packaged() }),
         },
     );
 }
@@ -655,8 +663,87 @@ fn registered(m: &Member) -> String {
 /// registered, so it never gets a page that would only be the whole list under its name.
 #[tauri::command(async)]
 fn open_default_apps(tool: Option<String>) -> String {
-    let app = tool.as_deref().and_then(member).filter(|m| !m.exts.is_empty() && exe_of(m).is_some()).map(registered);
-    system::open_default_apps(app.as_deref())
+    let m = tool.as_deref().and_then(member).filter(|m| !m.exts.is_empty() && exe_of(m).is_some());
+    // a packaged DotAny's programs are known to Windows by their ids in its manifest, not by registered names
+    #[cfg(windows)]
+    if dotany_base::platform::packaged() {
+        return system::open_packaged_default_apps(m.map(|m| m.key));
+    }
+    system::open_default_apps(m.map(registered).as_deref())
+}
+
+// ---------- the Microsoft Store's DotAny beside one from the website ----------
+//
+// Two DotAnys on one computer show every program twice in Open with and in the right-click menu. The first time the
+// packaged DotAny opens beside one that DotAny-Setup.exe installed, it asks once whether to uninstall that one; the
+// settings are one file both read, so they stay either way.
+
+/// The Microsoft Store's DotAny, once no DotAny from DotAny-Setup.exe is here: every kind of file the person had chosen
+/// that one for opens with the package's tool again (`system::restore_chosen`). At each start, so a person who
+/// uninstalled the other one themselves gets their choices back too.
+#[cfg(windows)]
+fn restore_chosen() {
+    if !dotany_base::platform::packaged() || system::installed_copy().is_some() {
+        return;
+    }
+    // the kinds as the package's manifest has them (every one each tool opens), each tool's ProgIDs named as
+    // DotAny-Setup.exe names them, by the tool's name
+    let kinds: Vec<(String, String, String)> = system::package_file_types()
+        .into_iter()
+        .filter_map(|(exe, exts)| {
+            let m = FAMILY.iter().find(|m| format!("{}.exe", m.exe).eq_ignore_ascii_case(&exe))?;
+            Some(exts.into_iter().map(move |e| (format!("DotAny.{}.{e}", m.name.replace(' ', "")), e, exe.clone())))
+        })
+        .flatten()
+        .collect();
+    system::restore_chosen(&kinds);
+}
+
+/// Set once the person has answered (or the other copy is gone).
+const OTHER_COPY_ANSWERED: &str = "dotany-hub-other-copy-answered";
+
+/// The other copy's folder, when this DotAny is the Store's, one from the website is there, and the person hasn't
+/// answered yet.
+#[tauri::command(async)]
+fn other_copy(app: AppHandle) -> Option<String> {
+    #[cfg(windows)]
+    {
+        if !dotany_base::platform::packaged()
+            || app.state::<Base>().settings.lock().unwrap().values.contains_key(OTHER_COPY_ANSWERED)
+        {
+            return None;
+        }
+        system::installed_copy().map(|r| r.display().to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+/// The person's answer: `remove` uninstalls the other copy (true once it is gone). Not asked again after a no, or
+/// after it is gone; asked again at the next start when the uninstall couldn't finish.
+#[tauri::command(async)]
+fn other_copy_answer(app: AppHandle, remove: bool) -> bool {
+    #[cfg(windows)]
+    let done = !remove
+        || system::installed_copy().is_some_and(|root| {
+            system::remove_installed_copy(&root, &app.state::<Base>().data_dir.join("other-copy.log"))
+        });
+    #[cfg(windows)]
+    if done && remove {
+        restore_chosen();
+    }
+    #[cfg(not(windows))]
+    let done = !remove;
+    if done {
+        let state = app.state::<Base>();
+        let mut settings = state.settings.lock().unwrap();
+        settings.values.insert(OTHER_COPY_ANSWERED.into(), "1".into());
+        dotany_base::settings::store(&state.data_dir, &settings);
+    }
+    done && remove
 }
 
 // ---------- feedback (feedback.rs does the work) ----------
@@ -718,6 +805,9 @@ fn auto_download_set(app: AppHandle, on: bool) -> bool {
 
 /// A check has found a newer version and Auto-download updates is on: the download starts by itself, in the background.
 fn fetch_quietly(app: &AppHandle) {
+    if packaged() {
+        return;
+    }
     let s = app.state::<Updates>().status.lock().unwrap().clone();
     if !update::fetch_by_itself(&s, auto_download(app)) {
         return;
@@ -772,7 +862,6 @@ fn tell_tools(app: &AppHandle, s: &Status) {
 }
 
 /// The update's state as it is now (the notification area's icon follows it).
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn update_now(app: &AppHandle) -> Status {
     app.state::<Updates>().status.lock().unwrap().clone()
 }
@@ -793,6 +882,10 @@ pub(crate) fn tray_update(app: &AppHandle) {
 /// The last check's answer, kept with DotAny's settings, read again against what is installed now: within a day of it,
 /// a new start knows what that check found without asking again.
 fn recall(app: &AppHandle) {
+    // a packaged DotAny shares its settings folder with one from DotAny-Setup.exe; that one's kept answer isn't its own
+    if packaged() {
+        return;
+    }
     let state = app.state::<Base>();
     let checked: u64 = state.settings.lock().unwrap().values.get(CHECKED).and_then(|v| v.parse().ok()).unwrap_or(0);
     let Some(m) = std::fs::read(kept_manifest(app)).ok().and_then(|b| update::read_manifest(&b).ok()) else { return };
@@ -812,6 +905,12 @@ fn run_check(app: &AppHandle, quiet: bool) -> Status {
         set_status(app, Status { state: "checking".into(), ..was.clone() });
     }
     let now = family::now_ms();
+    if packaged() {
+        let next = store_check(app, &was, now);
+        set_status(app, next.clone());
+        ups.busy.store(false, Ordering::SeqCst);
+        return next;
+    }
     let result = update::check(&update::Source::from_env(), &installed(app), now);
     let next = match result {
         Ok(found) => {
@@ -839,9 +938,47 @@ fn run_check(app: &AppHandle, quiet: bool) -> Status {
     next
 }
 
+/// Whether this DotAny is the Microsoft Store's (a package), which the Store keeps up to date. Never on the Mac.
+fn packaged() -> bool {
+    dotany_base::platform::packaged()
+}
+
+/// Check for Updates in a packaged DotAny: the Store is asked. Its package is DotAny and every tool together, so a
+/// newer one is newer for each installed part; Update then opens DotAny's page in the Store (`update_get`). A Store
+/// that can't be asked is said as an answer that couldn't be read: it isn't GitHub that was out of reach.
+fn store_check(app: &AppHandle, was: &Status, now: u64) -> Status {
+    #[cfg(windows)]
+    let found = system::store_update();
+    #[cfg(not(windows))]
+    let found: Result<Option<String>, ()> = Ok(None);
+    match found {
+        Ok(to) => {
+            let newer = match &to {
+                Some(to) => {
+                    installed(app).into_iter().map(|(id, from)| update::Newer { id, from, to: to.clone() }).collect()
+                }
+                None => Vec::new(),
+            };
+            Status {
+                state: if newer.is_empty() { "latest" } else { "newer" }.into(),
+                checked: now,
+                version: to.unwrap_or_default(),
+                newer,
+                ..Status::default()
+            }
+        }
+        Err(_) => Status { state: "unreadable".into(), ..was.clone() },
+    }
+}
+
 /// At most once a day while DotAny runs, starting a little after it does; never in a test unless a test release is set.
 fn daily_check(app: &AppHandle) {
     if dotany_base::testing() && std::env::var_os("DOTANY_UPDATE_URL").is_none() {
+        return;
+    }
+    // the Microsoft Store updates a packaged DotAny by itself; looking for DotAny-Setup.exe would only offer a second
+    // install
+    if packaged() {
         return;
     }
     let first = std::env::var("DOTANY_UPDATE_FIRST_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
@@ -907,6 +1044,12 @@ fn update_check(app: AppHandle) -> Status {
 /// downloaded and waiting goes in straight away.
 #[tauri::command(async)]
 fn update_get(app: AppHandle, tool: Option<String>) -> Status {
+    // a packaged DotAny has every tool already, and is updated by the Store: Update opens its page there
+    if packaged() {
+        #[cfg(windows)]
+        system::open_store_page();
+        return update_now(&app);
+    }
     let waiting = app.state::<Updates>().ready.lock().unwrap().is_some();
     if tool.is_none() && waiting {
         return install(&app);
@@ -1078,8 +1221,14 @@ pub fn run() {
     #[cfg(windows)]
     tray::allow_dark_menus();
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    // a tool asked for through DotAny's command-line alias, the package's only one: started, and nothing else
+    #[cfg(windows)]
+    if let Some(code) = system::open_with(&args) {
+        std::process::exit(code);
+    }
     let data_dir = dotany_base::settings::data_dir(&TOOL);
-    let inbox = data_dir.join("inbox");
+    // the Microsoft Store's DotAny and one from DotAny-Setup.exe can both run (system::single): each has its own inbox
+    let inbox = data_dir.join(if dotany_base::platform::packaged() { "inbox-package" } else { "inbox" });
     // another DotAny is running: it has been told what this start was for
     let Ok(single) = system::single(&data_dir, &inbox, &args) else { return };
     let single = std::sync::Arc::new(single);
@@ -1095,10 +1244,12 @@ pub fn run() {
             first_start(app);
             recall(app);
             daily_check(app);
+            #[cfg(windows)]
+            std::thread::spawn(restore_chosen);
         }
         // the Mac opened DotAny as a login item (asked while it starts, as the event that started it is still the
-        // current one): it gets ready without showing itself, as `--autostart` does on Windows
-        #[cfg(target_os = "macos")]
+        // current one), or Windows started a packaged DotAny's startup task, which passes no `--autostart`: it gets
+        // ready without showing itself, as `--autostart` does
         let args: Vec<String> =
             args.iter().cloned().chain(system::started_at_login().then(|| "--autostart".to_string())).collect();
         act(app, &args);
@@ -1144,6 +1295,8 @@ pub fn run() {
         default_apps,
         default_set,
         open_default_apps,
+        other_copy,
+        other_copy_answer,
         send_feedback,
         feedback_draft,
         convert_waiting,

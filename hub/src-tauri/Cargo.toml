@@ -1,6 +1,6 @@
 [package]
 name = "dotany-hub"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
@@ -46,7 +46,16 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 # the notification that an update is ready (src/system/windows.rs): Windows' toast, a WinRT API. Already under wry
-windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_WinRT"] }
+# a packaged DotAny (the Microsoft Store's): its startup task, how it was started, and the Store's updates
+# (src/system/windows.rs)
+windows = { version = "0.62", features = [
+  "ApplicationModel",
+  "ApplicationModel_Activation",
+  "Data_Xml_Dom",
+  "Services_Store",
+  "UI_Notifications",
+  "Win32_System_WinRT",
+] }
 
 # the Mac (src/system/macos.rs, src/net.rs): the login item, choosing the default program, fetching with NSURLSession.
 # All already in Tauri's tree there

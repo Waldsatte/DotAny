@@ -1,4 +1,4 @@
-//! Words: docx, md and txt both ways; doc, rtf and odt are only read. What DotAny Text's Save As does, without its window:
+//! Words: docx, md and txt both ways; doc, rtf and odt are only read; a txt can also become an EPUB book (`epub`). What DotAny Text's Save As does, without its window:
 //! - `docx` (Word files) and `import` (doc, rtf, odt) come from the dotany-words crate (`shared/words`), which Text
 //!   builds from. A doc, rtf or odt becomes the very Word document Text shows for it;
 //! - `md` is Text's article view for Markdown and plain words (`text/src/markdown.js`, `text/src/docx-view.js`) in Rust.
@@ -10,6 +10,7 @@
 //! code (it holds something the article view can't show safely) goes to Word the same way a text file does: a paragraph
 //! per line.
 
+mod epub;
 mod locked;
 pub mod md;
 #[cfg(test)]
@@ -163,6 +164,7 @@ pub fn convert(p: &Path, target: &str, opts: &Options, out: &mut Outputs, step: 
             // shown as code, it already is plain text
             None => text.into_bytes(),
         },
+        (Source::Text(text), "epub") => epub::book(&crate::stem_of(p), &text).map_err(|_| Reason::TooLarge)?,
         (Source::Text(text), "docx") => word_from(&md::doc_to_blocks(&md::parse_text(&text), lang), dir)?,
         // the words stay as they are and only the extension changes; they are written as Text writes them
         (Source::Text(text), _) => md::serialize_text(&md::parse_text(&text)).into_bytes(),
@@ -176,6 +178,8 @@ pub fn estimate(p: &Path, size: u64, target: &str) -> u64 {
     match (ext.as_str(), target) {
         // a Word document is a zip of its words; an empty one is about 4 KB
         ("md" | "txt", "docx") => size / 3 + 4096,
+        // the words in UTF-8 with a little markup, deflated to about half
+        ("txt", "epub") => size * 3 / 4 + 4096,
         ("md" | "txt", _) => size,
         // Markdown carries the pictures beside it, as they are in the zip; the words are about a third of the rest
         ("docx", "md") => {

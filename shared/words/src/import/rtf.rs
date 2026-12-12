@@ -895,6 +895,7 @@ mod tests {
                 ),
                 Block::Image { .. } => "<img>".into(),
                 Block::Locked { .. } => "<locked>".into(),
+                Block::Toc { .. } => "<toc>".into(),
             })
             .collect()
     }

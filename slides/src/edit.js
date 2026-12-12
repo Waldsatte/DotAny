@@ -1,6 +1,6 @@
 // changing a file: every edit goes into the part's own XML, everything the edit doesn't touch stays exactly as it came
 import { zipSync, strToU8 } from 'fflate';
-import { kids, kid, num, str, unwrap } from './deck.js';
+import { kids, kid, num, str, joinPath } from './deck.js';
 
 // what this program names the things it adds, in the window's language: set by main.js (DotAny Slides)
 export const NAMES = {};
@@ -81,7 +81,7 @@ export function writeBody(shape, tEl, runs) {
         r = one(body, '<a:r><a:t/></a:r>'),
         endP = src && kid(src, 'endParaRPr');
       let rPr =
-        orig && kid(orig, 'rPr') ? kid(orig, 'rPr').cloneNode(true) : one(body, '<a:rPr lang="${NAMES.lang}"/>');
+        orig && kid(orig, 'rPr') ? kid(orig, 'rPr').cloneNode(true) : one(body, `<a:rPr lang="${NAMES.lang}"/>`);
       if (!orig && endP) {
         for (const at of endP.attributes) rPr.setAttribute(at.name, at.value);
         for (const k of kids(endP)) rPr.appendChild(k.cloneNode(true));
@@ -202,7 +202,7 @@ export function addTextBox(s, x, y, w, h, words = '') {
   const id = nextId(s),
     n = one(
       treeOf(s),
-      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${NAMES.text} ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${E(x)}" y="${E(y)}"/><a:ext cx="${E(w)}" cy="${E(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" rtlCol="0"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p>${words ? `<a:r><a:rPr lang="${NAMES.lang}" sz="2000"/><a:t>${esc(words)}</a:t></a:r>` : '<a:endParaRPr lang="${NAMES.lang}" sz="2000"/>'}</a:p></p:txBody></p:sp>`
+      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${NAMES.text} ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${E(x)}" y="${E(y)}"/><a:ext cx="${E(w)}" cy="${E(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" rtlCol="0"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p>${words ? `<a:r><a:rPr lang="${NAMES.lang}" sz="2000"/><a:t>${esc(words)}</a:t></a:r>` : `<a:endParaRPr lang="${NAMES.lang}" sz="2000"/>`}</a:p></p:txBody></p:sp>`
     );
   treeOf(s).appendChild(n);
   return n;
@@ -713,7 +713,7 @@ export function setNotes(deck, s, text) {
     .map((l) =>
       l
         ? `<a:p><a:r><a:rPr lang="${NAMES.lang}"/><a:t>${esc(l)}</a:t></a:r></a:p>`
-        : '<a:p><a:endParaRPr lang="${NAMES.lang}"/></a:p>'
+        : `<a:p><a:endParaRPr lang="${NAMES.lang}"/></a:p>`
     )
     .join('');
   if (rel) {
@@ -756,15 +756,67 @@ export function setNotes(deck, s, text) {
 }
 
 // ---------- saving ----------
+// A picture or a film taken off a slide leaves its relationship behind, and the part that relationship points at
+// would go into the file with it. Only these kinds are dropped, and only where no attribute of the part names the
+// relationship's id: a layout, a theme or the notes belong to their part without an r:id anywhere in it
+const DROPPABLE = /\/(image|media|video|audio|hdphoto)$/;
+// part names are case-insensitive and a relationship may spell its target percent-encoded
+const partKey = (p) => {
+  try {
+    return decodeURIComponent(p).toLowerCase();
+  } catch {
+    return p.toLowerCase();
+  }
+};
 export function saveDeck(deck) {
+  // the open deck's own XML stays as it is: undo can bring a picture back, and its relationship has to be there for it
+  const rewritten = new Map();
+  for (const p of deck.touched) {
+    const rp = p && !p.endsWith('.rels') && deck.xml(p) ? deck.relsPath(p) : null,
+      rels = rp && deck.xml(rp);
+    if (!rels) continue;
+    const named = new Set();
+    for (const e of deck.xml(p).getElementsByTagName('*')) for (const a of e.attributes) named.add(a.value);
+    const stale = kids(rels).filter(
+      (r) => DROPPABLE.test(str(r, 'Type') || '') && str(r, 'TargetMode') !== 'External' && !named.has(str(r, 'Id'))
+    );
+    if (!stale.length) continue;
+    const copy = rels.cloneNode(true),
+      ids = new Set(stale.map((r) => str(r, 'Id')));
+    for (const r of kids(copy)) if (ids.has(str(r, 'Id'))) r.remove();
+    rewritten.set(rp, copy);
+  }
   const out = {};
-  const live = new Set();
-  // only what's still referred to goes out; a picture deleted in this session doesn't ride along
-  const parts = Object.keys(deck.files);
-  for (const p of parts) out[p] = deck.touched.has(p) && deck.xml(p) ? strToU8(toXml(deck.xml(p))) : deck.files[p];
-  for (const p of deck.touched) if (p && deck.xml(p)) out[p] = strToU8(toXml(deck.xml(p)));
-  void live;
-  void unwrap;
+  const text = (p) => strToU8(toXml(rewritten.get(p) || deck.xml(p)));
+  for (const p of Object.keys(deck.files))
+    out[p] = rewritten.has(p) || (deck.touched.has(p) && deck.xml(p)) ? text(p) : deck.files[p];
+  for (const p of deck.touched) if (p && deck.xml(p)) out[p] = text(p);
+
+  // only what a relationship still reaches goes out, from the package's own relationships down through every part's
+  const live = new Set(),
+    todo = [''];
+  while (todo.length) {
+    const from = todo.pop(),
+      rp = deck.relsPath(from),
+      rels = rp in out ? rewritten.get(rp) || deck.xml(rp) : null;
+    for (const r of kids(rels)) {
+      if (str(r, 'TargetMode') === 'External') continue;
+      const to = joinPath(from, str(r, 'Target') || '');
+      if (live.has(partKey(to))) continue;
+      live.add(partKey(to));
+      todo.push(to);
+    }
+  }
+  const gone = Object.keys(out).filter((p) => /^ppt\/media\//i.test(p) && !live.has(partKey(p)));
+  for (const p of gone) delete out[p];
+  const ctPath = '[Content_Types].xml',
+    ct = deck.xml(ctPath),
+    dead = new Set(gone.map((p) => '/' + partKey(p)));
+  if (ct && kids(ct, 'Override').some((o) => dead.has(partKey(str(o, 'PartName') || '')))) {
+    const copy = ct.cloneNode(true);
+    for (const o of kids(copy, 'Override')) if (dead.has(partKey(str(o, 'PartName') || ''))) o.remove();
+    out[ctPath] = strToU8(toXml(copy));
+  }
   return zipSync(
     Object.fromEntries(
       Object.entries(out).map(([k, v]) => [

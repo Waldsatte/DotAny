@@ -40,14 +40,14 @@
   "透明背景": "Arrière-plan transparent",
   "忽略已隐藏的部件": "Ignorer les éléments masqués",
   "完整保留原始三维数据。": "Les données 3D d’origine sont intégralement conservées.",
-  "仅导出三维几何网格，不包含表面色彩与骨骼动画。": "Seul le maillage 3D est exporté, sans couleurs de surface ni animations squelettiques.",
-  "导出静态模型，不包含动画序列与外部贴图。": "Le modèle est exporté sous forme statique, sans animations ni textures externes.",
+  "仅导出三维几何网格；不包含表面色彩与骨骼动画。": "Exporte uniquement la géométrie 3D ; les couleurs de surface et animations sont exclues.",
+  "导出静态模型；不包含动画序列与外部贴图。": "Exporte une géométrie statique ; les animations et textures externes sont exclues.",
   "文件已损坏，或并非有效的三维模型文件。": "Ce fichier est endommagé ou n’est pas un modèle 3D valide.",
   "该模型使用了暂不支持的几何压缩算法，无法载入。": "Ce modèle utilise un algorithme de compression de géométrie non pris en charge ; chargement impossible.",
   "该 FBX 文件的版本过于早期，暂不支持解析。": "La version de ce fichier FBX est trop ancienne et n’est pas encore prise en charge.",
   "三维渲染引擎": "Moteur de rendu 3D",
   "网格解压组件": "Décompression de maillage",
   "{n} 条破边": "{n, plural, one {# arête ouverte} other {# arêtes ouvertes}}",
-  "缺少关联文件「{name}」，请将其放在模型同级目录下。": "Fichier associé « {name} » introuvable. Le placer dans le même dossier que le modèle.",
+  "缺少关联文件「{name}」；请将其置于模型同级目录。": "Fichier associé « {name} » manquant ; le placer dans le même dossier que le modèle.",
   "缺少 {name}，暂以灰色显示。": "{name} manquant, affiché en gris pour le moment."
 }

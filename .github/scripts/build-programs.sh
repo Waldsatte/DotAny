@@ -21,7 +21,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 : "${DOTANY_BUILD:?set DOTANY_BUILD}"
 export CARGO_INCREMENTAL=0
 
-NAMES="${*:-hub text image audio video recorder model molecule archive books sheets slides pdf}"
+NAMES="${*:-hub text image audio video recorder model molecule academic archive books sheets slides pdf}"
 EXT=""; [ "$PLATFORM" = windows ] && EXT=".exe"
 
 mkdir -p "$DOTANY_BUILD"

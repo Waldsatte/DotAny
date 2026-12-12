@@ -51,6 +51,9 @@ export const shell = createShell({
   canOpen: () => 'ok',
   open: (path) => app.openForShell(path),
   clear: () => app.clearForShell(),
+  canRename: () => app.canRename(),
+  rename: (name) => app.renameFile(name),
+  renamed: (r) => app.renamedFile(r),
   dirty: () => app.isEdited(),
   discard: () => app.markClean(),
   beforeGuard: () => {
@@ -86,7 +89,7 @@ const filterBtn = headBtn('filterBtn', 'filter', '筛选', '筛选', 'code-only'
 filterBtn.setAttribute('aria-pressed', 'false');
 const wrapBtn = headBtn('wrapBtn', 'wrap', '自动换行', '自动换行 · {Alt+Z}', 'code-only');
 wrapBtn.setAttribute('aria-pressed', 'false');
-const treeBtn = headBtn('treeBtn', 'tree', '大纲结构', '大纲结构', 'code-only', 'json-only');
+const treeBtn = headBtn('treeBtn', 'tree', '大纲结构', '大纲结构', 'code-only', 'tree-only');
 treeBtn.setAttribute('aria-pressed', 'false');
 // the separator the shell puts before Text's own buttons: it goes with them where none of them shows (text art)
 pageBtn.previousElementSibling.classList.add('tool-sep');
@@ -147,36 +150,39 @@ function openPop(btn, items, current, pick) {
     return;
   }
   pop.textContent = '';
-  items.forEach((it) => {
-    if (it.sep) {
-      pop.appendChild(el('i', 'pop-sep'));
-      return;
-    }
-    if (it.title) {
-      pop.appendChild(el('span', 'pop-title', T(it.title)));
-      return;
-    }
-    const b = el('button');
-    b.type = 'button';
-    b.setAttribute('role', 'menuitem');
-    if (it.swatch) {
-      const s = el('i', 'sw');
-      s.style.background = it.swatch;
-      b.appendChild(s);
-    }
-    if (it.icon) b.insertAdjacentHTML('beforeend', it.icon);
-    b.appendChild(el('span', '', T(it.label)));
-    if (it.hint) b.appendChild(el('span', 'hint', T(it.hint)));
-    if (String(it.value) === String(current)) b.setAttribute('aria-pressed', 'true');
-    b.addEventListener('mousedown', (e) => e.preventDefault());
-    b.addEventListener('click', () => {
-      sound();
-      closePop();
-      pick(it.value);
-      if (!app.dlgOpen()) app.focus();
+  // a menu of its own making (the font list, with its search) builds into the box
+  if (typeof items === 'function') items(pop);
+  else
+    items.forEach((it) => {
+      if (it.sep) {
+        pop.appendChild(el('i', 'pop-sep'));
+        return;
+      }
+      if (it.title) {
+        pop.appendChild(el('span', 'pop-title', T(it.title)));
+        return;
+      }
+      const b = el('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      if (it.swatch) {
+        const s = el('i', 'sw');
+        s.style.background = it.swatch;
+        b.appendChild(s);
+      }
+      if (it.icon) b.insertAdjacentHTML('beforeend', it.icon);
+      b.appendChild(el('span', '', T(it.label)));
+      if (it.hint) b.appendChild(el('span', 'hint', T(it.hint)));
+      if (String(it.value) === String(current)) b.setAttribute('aria-pressed', 'true');
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => {
+        sound();
+        closePop();
+        pick(it.value);
+        if (!app.dlgOpen()) app.focus();
+      });
+      pop.appendChild(b);
     });
-    pop.appendChild(b);
-  });
   const r = btn.getBoundingClientRect();
   pop.classList.remove('on');
   pop.style.left = '0px';

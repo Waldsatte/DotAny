@@ -434,7 +434,31 @@ fn open_in_audio(window: WebviewWindow, rec: State<Rec>, docs: State<Docs>, path
     }
 }
 
+/// Rename…: a take keeps its title, marks and date in a file beside it with the same name (`takes::meta_path`), which
+/// goes with it, so it is refused when that name's details are already there.
+fn rename_check(_: &AppHandle, _: &str, from: &Path, to: &Path) -> Result<(), &'static str> {
+    let (was, now) = (takes::meta_path(from), takes::meta_path(to));
+    if was.exists() && now.exists() && !dotany_base::same_file(&was, &now) {
+        return Err("exists");
+    }
+    Ok(())
+}
+
+/// After Rename…: the details go with the take, and the window plays it from its new name.
+fn renamed(app: &AppHandle, label: &str, from: &Path, to: &Path) {
+    let was = takes::meta_path(from);
+    if was.exists() {
+        let _ = std::fs::rename(&was, takes::meta_path(to));
+    }
+    let Some(doc) = app.state::<Docs>().0.get(label) else { return };
+    let mut open = lock(&doc.0);
+    if let Some(o) = open.as_mut().filter(|o| o.path == from) {
+        o.path = to.to_path_buf();
+    }
+}
+
 pub fn run() {
+    dotany_base::set_rename_hooks(dotany_base::RenameHooks { check: rename_check, done: renamed });
     dotany_base::builder_per_window(&TOOL, FileWindows { forget, extra: dotany_base::no_extra })
         // the asking window's take and nothing else, off the main thread
         .register_asynchronous_uri_scheme_protocol("take", |ctx, request, responder| {

@@ -35,9 +35,11 @@ export const bundleOptions = (root) => ({
 
 /**
  * root: the tool's folder. name: 'DotAny Starter'. icons: { key: lucide name } for the tool's own buttons, with `file`
- * for the recent-files rows. notices: what scripts/notices.mjs adds before the library list (see there).
+ * for the recent-files rows. notices: what scripts/notices.mjs adds before the library list (see there). entries: more
+ * scripts the page starts beside src/main.js, such as a worker, each a path under the tool's folder; each is built to
+ * dist/ under its own name and its libraries are counted in the notices.
  */
-export async function buildTool({ root, name, icons = {}, notices = {} }) {
+export async function buildTool({ root, name, icons = {}, notices = {}, entries = [] }) {
   const dist = join(root, 'dist');
   const NAMES = { ...FAMILY_ICONS, ...icons };
   const read = (n) =>
@@ -55,10 +57,10 @@ export async function buildTool({ root, name, icons = {}, notices = {} }) {
 
   rmSync(dist, { recursive: true, force: true });
   mkdirSync(join(dist, 'fonts'), { recursive: true });
-  console.log('notices', JSON.stringify(await generate({ root, name, ...notices })));
+  console.log('notices', JSON.stringify(await generate({ root, name, entries, ...notices })));
   const { build } = await fromTool(root, 'esbuild');
   const result = await build({
-    entryPoints: [join(root, 'src/main.js')],
+    entryPoints: [join(root, 'src/main.js'), ...entries.map((e) => join(root, e))],
     bundle: true,
     splitting: true,
     format: 'esm',

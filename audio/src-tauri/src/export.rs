@@ -152,12 +152,12 @@ pub fn notes(
     match route(disk, req) {
         Route::Copy => {
             if req.kind.lossy() {
-                notes.push("直接复制音频流，不重新编码，音质零损耗。");
+                notes.push("直接复制音频流，不重新编码；音质无损耗。");
             }
             return notes;
         }
         Route::Tags => {
-            notes.push("仅更新曲目元数据，不重新编码音频，音质零损耗。");
+            notes.push("仅更新曲目元数据，不重新编码音频；音质无损耗。");
             return notes;
         }
         Route::Encode => {}
@@ -167,32 +167,32 @@ pub fn notes(
     // the open file can't be written, so whatever is chosen becomes a new file beside it. The page puts the format's
     // own name where this says M4A (MOD, XM, AU...): one sentence for every format that is only read
     if !disk.kind.writable() {
-        notes.push("M4A 格式当前仅支持读取，修改后将另存为新文件，原文件保持不变。");
+        notes.push("M4A 格式当前为只读；修改后将另存为新文件，原文件保持不变。");
     }
     if req.kind.lossy() && source_lossy {
-        notes.push("音频将重新进行有损编码，音质会产生轻微损耗。");
+        notes.push("重新进行有损编码；音质将产生损耗。");
     } else if req.kind.lossy() {
-        notes.push("有损压缩会舍弃部分高频细节，原文件不受影响。");
+        notes.push("有损压缩会舍弃部分高频细节。");
     }
     if !req.kind.lossy() && source_lossy {
-        notes.push("转为无损格式会增加文件体积，但无法恢复原文件已流失的音质细节。");
+        notes.push("由有损格式转为无损格式将增大文件体积；原编码中已损失的音频信息不会恢复。");
     }
     if shape.rate != pcm.rate {
         notes.push(if req.kind == Kind::Mp3 {
-            "MP3 采样率上限为 48 kHz，超出部分将自动重采样。"
+            "MP3 采样率上限为 48 kHz；超出部分将自动重采样。"
         } else {
-            "目标格式不支持当前采样率，导出时将自动转换。"
+            "目标格式不支持当前采样率；导出时将自动重采样。"
         });
     }
     if shape.channels < pcm.channels {
         notes.push(if req.kind == Kind::Mp3 {
-            "MP3 最多支持双声道，多声道音频将缩混为立体声。"
+            "MP3 最多支持双声道；多声道音频将缩混为立体声。"
         } else {
-            "目标格式的声道数量受限，多余声道将自动缩混。"
+            "目标格式声道数受限；多余声道将自动缩混。"
         });
     }
     if bits.is_some_and(|b| b > 24) && !req.kind.lossy() {
-        notes.push("原音频位深超过 24-bit，导出后将转换为 24-bit。");
+        notes.push("原音频位深超过 24-bit；导出后将转为 24-bit。");
     }
     if matches!(req.kind, Kind::Wav | Kind::Aiff)
         && plain_size(pcm, req, &shape) + (cover_len + 128) as u64 > u32::MAX as u64 - 1024

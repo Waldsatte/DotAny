@@ -964,6 +964,7 @@ const SIBLINGS: &[&str] = &[
     "dotany-slides",
     "dotany-model",
     "dotany-molecule",
+    "dotany-academic",
 ];
 
 /// The DotAny tools installed beside this one, by name.
@@ -988,6 +989,23 @@ fn set_shell_menu(on: bool, open_label: String, pack_label: String) -> bool {
     if on { shellmenu::register(&exe, &open_label, &pack_label) } else { shellmenu::unregister() }
 }
 
+/// Rename…: an archive is read by its path for every entry taken out of it later (and its download mark with it), so
+/// it isn't renamed while a job reads it (the job holds its source); after, the source reads it under the new name.
+fn rename_check(app: &AppHandle, label: &str, _: &Path, _: &Path) -> Result<(), &'static str> {
+    match app.state::<Docs>().get(label) {
+        Some(doc) if doc.source.try_lock().is_err() => Err("refused"),
+        _ => Ok(()),
+    }
+}
+
+fn renamed(app: &AppHandle, label: &str, from: &Path, to: &Path) {
+    let Some(doc) = app.state::<Docs>().get(label) else { return };
+    let mut source = lock(&doc.source);
+    if let Some(s) = source.as_mut().filter(|s| s.path() == from) {
+        s.moved_to(to);
+    }
+}
+
 pub fn run() {
     // "compress" from the right-click menu: the path after --pack goes into a new archive
     let args: Vec<String> = std::env::args().collect();
@@ -1000,6 +1018,7 @@ pub fn run() {
     // what earlier drags out of the window left behind
     #[cfg(windows)]
     std::thread::spawn(crate::dragout::sweep);
+    dotany_base::set_rename_hooks(dotany_base::RenameHooks { check: rename_check, done: renamed });
     dotany_base::builder_per_window(&TOOL, FileWindows { forget, extra: dotany_base::no_extra })
         .manage(Docs::default())
         .invoke_handler(dotany_base::handler![

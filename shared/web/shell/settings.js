@@ -78,7 +78,7 @@ export function settings(ctx) {
   labelRow.setAttribute('role', 'switch');
   labelRow.id = 'labelsRow';
   labelRow.innerHTML =
-    '<span class="row-t"><b>显示顶栏按钮标签</b><small>在顶栏图标旁常驻显示文字标签。关闭后仅保留图标，悬停时显示名称。</small></span><i class="tog"></i>';
+    '<span class="row-t"><b>显示顶栏按钮标签</b><small>顶栏图标旁常驻文字标签；关闭后仅显示图标，悬停时显示名称。</small></span><i class="tog"></i>';
   labelRow.addEventListener('click', () => {
     const off = !root.classList.contains('no-labels');
     root.classList.toggle('no-labels', off);

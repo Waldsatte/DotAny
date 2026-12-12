@@ -1,11 +1,11 @@
 {
   "_": "What DotAny-Setup.exe carries. dotany-pack reads this, measures every file, and appends them to the installer. Paths in `from` are relative to the repository unless absolute; {build} is DOTANY_BUILD, or else the folder dotany-pack itself was built into, when it sits in {build}/cargo-target-installer/release. The order here is the order on the installer's cards.",
   "product": "DotAny",
-  "version": "1.1.3",
-  "_claim": "Which types an install makes DotAny's default. never: only listed under Open with (html and htm stay the browser's; ts is also MPEG-TS video, nc NetCDF data, db any program's database, mod some camcorders' MPEG-2 video, snd other programs' sound files). polite: DotAny's only while neither HKCU nor HKLM names another program (code and data files people open with their own editors). Every other type becomes DotAny's, and the program the person had in HKCU comes back on uninstall. A choice made in Windows (UserChoice) is never touched.",
+  "version": "1.2.0",
+  "_claim": "Which types an install makes DotAny's default. never: only listed under Open with (html and htm stay the browser's; ts is also MPEG-TS video, nc NetCDF data, db any program's database, mod some camcorders' MPEG-2 video, snd other programs' sound files). polite: DotAny's only while neither HKCU nor HKLM names another program (code and data files people open with their own editors, LaTeX and Typst sources and bibliographies among them, which a TeX distribution may already open; cdx, also Visual FoxPro's compound index). Every other type becomes DotAny's, and the program the person had in HKCU comes back on uninstall. A choice made in Windows (UserChoice) is never touched.",
   "claim": {
     "never": ["html", "htm", "ts", "nc", "db", "mod", "snd"],
-    "polite": ["py", "js", "mjs", "tsx", "jsx", "css", "json", "jsonc", "yaml", "yml", "toml", "ini", "xml"]
+    "polite": ["py", "js", "mjs", "tsx", "jsx", "css", "json", "jsonc", "yaml", "yml", "toml", "ini", "xml", "cdx", "tex", "ltx", "bib", "typ"]
   },
   "components": [
     {
@@ -145,7 +145,16 @@
       "exe": "dotany-molecule.exe", "version_from": "molecule/src-tauri/tauri.conf.json",
       "files": [{ "to": "dotany-molecule.exe", "from": "{build}/cargo-target-molecule/release/dotany-molecule.exe" }],
       "_formats": "gz is Archive's; Molecule opens a gzipped structure (1abc.cif.gz) when one is dropped on it or chosen",
-      "formats": ["pdb", "ent", "pdbqt", "cif", "mmcif", "sdf", "sd", "mol", "mol2", "xyz"]
+      "formats": ["pdb", "ent", "pdbqt", "cif", "mmcif", "sdf", "sd", "mol", "mol2", "xyz", "cdx", "cdxml"]
+    },
+    {
+      "id": "academic", "name": "Academic", "needs": ["fonts"],
+      "exe": "dotany-academic.exe", "version_from": "academic/src-tauri/tauri.conf.json",
+      "_files": "Only the program: its typesetting kit (Tectonic, Typst, biber and the packages most papers use, about 90 MB) is downloaded the first time it opens (academic/src-tauri/src/kit.rs), so no update carries it again",
+      "files": [
+        { "to": "dotany-academic.exe", "from": "{build}/cargo-target-academic/release/dotany-academic.exe" }
+      ],
+      "formats": ["tex", "ltx", "typ", "bib"]
     }
   ]
 }

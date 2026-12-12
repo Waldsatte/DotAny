@@ -63,6 +63,11 @@ mod tests {
             text: text.into(),
             style: None,
             rows: Vec::new(),
+            pictures: Vec::new(),
+            maths: Vec::new(),
+            revisions: Vec::new(),
+            accepted: None,
+            rejected: None,
         };
         let blocks = [locked(1, "picture", ""), locked(2, "other", ""), locked(3, "paragraph", "its own words")];
         for (code, picture, other) in WORDS {

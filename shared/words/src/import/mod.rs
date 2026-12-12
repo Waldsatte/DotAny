@@ -478,8 +478,14 @@ impl Sink {
         if words.is_empty() {
             return;
         }
-        let same =
-            |r: &Run| r.b == look.b && r.i == look.i && r.u == look.u && r.sz == look.sz && r.color == look.color;
+        let same = |r: &Run| {
+            r.math.is_none()
+                && r.b == look.b
+                && r.i == look.i
+                && r.u == look.u
+                && r.sz == look.sz
+                && r.color == look.color
+        };
         match self.runs.last_mut() {
             Some(last) if same(last) => last.t.push_str(words),
             _ => self.runs.push(Run {
@@ -490,6 +496,14 @@ impl Sink {
                 sz: look.sz,
                 color: look.color.clone(),
                 extra: None,
+                math: None,
+                link: None,
+                note: None,
+                font: None,
+                field: None,
+                s: false,
+                va: None,
+                hl: None,
             }),
         }
     }

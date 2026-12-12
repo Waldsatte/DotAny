@@ -13,6 +13,8 @@
 //   dotany_base::saved).
 // - oneFormat: true or (doc) => true — the card keeps formatOf(doc) and doesn't show the format row.
 // - formatsFor(doc): the format keys this file can be saved as, for a card whose formats depend on the file.
+// - formatOff(fmt): why the file can't be saved as fmt just now (a sentence, or '' when it can). Such a format is still
+//   listed, dimmed; picked, the card says why in its quiet line (the tool's saveNote) and its Save can't be pressed.
 // - liveNote: the card's quiet line comes from the tool, not from saveNote. saveLine(fmt) gives it at once (a promise
 //   of the line already in the language shown, or undefined: the tool knows it without encoding anything), and the
 //   estimate keeps it current as the options change, answering { size, line }. A format switch is one motion: the card
@@ -21,6 +23,8 @@
 //   saveRows has drawn fmt.
 // - cardScrolls: a card taller than the window scrolls. dimWhileSaving: the card stays while writing, Save dimmed.
 // - beforeSaveAs(): the tool's last word before the card opens (Image commits text being typed, ends a crop).
+// - saveAsName(): the name the card suggests, for a tool whose window shows one file of several (Academic's chapter)
+//   while a save names the whole (its main file); otherwise the open file's name.
 // - noteAtFoot: a tool with no estimate says the format's line (saveNote) at the card's foot, where About {size} would
 //   be.
 // - askFirst: the card stays while the file is written, and save(path, fmt) may answer { status: 'ask' }: the tool asks
@@ -84,6 +88,7 @@ export function saveAs(ctx) {
     folder = '',
     lastSave = null;
   let fmtBtns = [];
+  const offWhy = (k) => (cfg.formatOff && cfg.formatOff(k)) || '';
   // the format buttons: every format, or (formatsFor) only those this file can become
   function drawFormats(keys) {
     fmtBtns.forEach((b) => b.remove());
@@ -91,6 +96,7 @@ export function saveAs(ctx) {
       const F = FORMAT[k],
         b = el('button', 'sg', T(F.label));
       b.type = 'button';
+      b.classList.toggle('off', !!offWhy(k));
       b.dataset.k = k;
       b.id = 'fmt-' + k;
       b.addEventListener('mousedown', (e) => e.preventDefault());
@@ -132,6 +138,11 @@ export function saveAs(ctx) {
     field.classList.toggle('bad', !!problem);
     if (problem) {
       setEst(T(problem));
+      return;
+    }
+    // a format that can't be written now has no size: its line says why
+    if (dlgOpen && offWhy(fmtKey)) {
+      setEst('');
       return;
     }
     // no estimate: the format's line is said here
@@ -255,6 +266,9 @@ export function saveAs(ctx) {
       }
     }
     placeFmtPill();
+    const off = !!offWhy(fmtKey);
+    confirmBtn.disabled = off;
+    confirmBtn.classList.toggle('off', off);
     const line = cfg.liveNote || cfg.noteAtFoot ? undefined : cfg.saveNote ? T(cfg.saveNote(fmtKey) || '') : '';
     if (changedFmt && cfg.liveNote) {
       // the line is asked for first (no encoding, a moment), so it and the rows move once; the size comes later alone
@@ -282,17 +296,15 @@ export function saveAs(ctx) {
     whenSaved = done;
     if (cfg.formatsFor) drawFormats(cfg.formatsFor(ctx.doc));
     // a two-part extension (.tar.gz, and any compressed .tar.xz the tool opens) goes as a whole, otherwise what follows the last dot
+    const named = (cfg.saveAsName && cfg.saveAsName()) || ctx.fileName;
     const two =
       Object.values(FORMAT)
         .map((F) => F.ext)
         .find(
-          (x) =>
-            x.split('.').length > 2
-            && ctx.fileName.length > x.length
-            && ctx.fileName.toLowerCase().endsWith(x.toLowerCase())
-        ) || (ctx.fileName.match(/.(\.tar\.(gz|bz2|xz|zst))$/i) || [])[1];
-    const at = two ? ctx.fileName.length - two.length : ctx.fileName.lastIndexOf('.');
-    dlgInput.value = at > 0 ? ctx.fileName.slice(0, at) : ctx.fileName;
+          (x) => x.split('.').length > 2 && named.length > x.length && named.toLowerCase().endsWith(x.toLowerCase())
+        ) || (named.match(/.(\.tar\.(gz|bz2|xz|zst))$/i) || [])[1];
+    const at = two ? named.length - two.length : named.lastIndexOf('.');
+    dlgInput.value = at > 0 ? named.slice(0, at) : named;
     const offered = fmtBtns.map((b) => b.dataset.k);
     fmtKey = (cfg.formatOf && cfg.formatOf(ctx.doc)) || offered[0];
     if (!offered.includes(fmtKey)) fmtKey = offered[0];
@@ -399,7 +411,7 @@ export function saveAs(ctx) {
   }
   // where it goes is the system's save dialog's question, asked once the panel is answered
   async function confirmSaveAs() {
-    if (picking || ctx.saving) return;
+    if (picking || ctx.saving || offWhy(fmtKey)) return;
     if (nameProblem()) {
       sound();
       estimate();

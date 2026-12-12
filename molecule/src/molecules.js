@@ -654,7 +654,7 @@ export function parseSdf(text, kind = 'sdf') {
   const one = (rec) => {
     const L = rec.replace(/^\s*\n/, '').split(/\r?\n/);
     const ci = L.findIndex((l) => /V2000/.test(l));
-    if (ci < 0) throw new Damaged();
+    if (ci < 0) return v3000(L);
     const na = parseInt(L[ci].slice(0, 3), 10),
       nb = parseInt(L[ci].slice(3, 6), 10);
     const atoms = [],
@@ -704,6 +704,55 @@ export function parseSdf(text, kind = 'sdf') {
     flat,
     records: recs.length,
   });
+}
+
+// a V3000 record, which has no limit of 999 atoms and bonds: blocks of "M  V30" lines, a line ending in "-" going on
+// in the next. Atoms are numbered by the file; bonds name atoms by those numbers
+function v3000(L) {
+  const ci = L.findIndex((l) => /V3000/.test(l));
+  if (ci < 0) throw new Damaged();
+  const v30 = [];
+  for (const l of L.slice(ci + 1)) {
+    if (!l.startsWith('M  V30 ')) continue;
+    const body = l.slice(7);
+    if (v30.length && v30[v30.length - 1].endsWith('-')) v30[v30.length - 1] = v30[v30.length - 1].slice(0, -1) + body;
+    else v30.push(body);
+  }
+  const block = (name) => {
+    const a = v30.findIndex((l) => l.trim() === 'BEGIN ' + name),
+      b = v30.findIndex((l, i) => i > a && l.trim() === 'END ' + name);
+    return a < 0 || b < 0 ? [] : v30.slice(a + 1, b).map((l) => l.trim().split(/\s+/));
+  };
+  const atoms = [],
+    xyz = [],
+    pairs = [],
+    orders = [],
+    at = new Map();
+  for (const [idx, sym, x, y, z] of block('ATOM')) {
+    if (z === undefined) throw new Damaged();
+    at.set(idx, atoms.length);
+    xyz.push(+x, +y, +z);
+    const el = elementFrom(sym.length > 3 ? '' : sym, '', false),
+      i = atoms.length;
+    atoms.push({
+      serial: i + 1,
+      name: titleCase(el) + (i + 1),
+      resName: 'MOL',
+      chain: '',
+      resSeq: 1,
+      iCode: '',
+      b: 0,
+      el,
+      het: true,
+    });
+  }
+  if (!atoms.length) throw new Damaged();
+  for (const [, type, a1, a2] of block('BOND')) {
+    if (!at.has(a1) || !at.has(a2)) continue;
+    pairs.push([at.get(a1), at.get(a2)]);
+    orders.push(+type || 1);
+  }
+  return { title: (L[ci - 3] || '').trim(), atoms, xyz, pairs, orders };
 }
 
 // ---------- MOL2 ----------
@@ -931,6 +980,9 @@ function groupsOf(m) {
     water = [],
     hyd = [];
   const resKey = (a) => a.chain + '|' + a.resSeq + '|' + a.iCode;
+  // how many atoms each residue has, counted once: a residue of one atom is an ion
+  const size = new Map();
+  if (m.polymerish) for (const a of A) size.set(resKey(a), (size.get(resKey(a)) || 0) + 1);
   A.forEach((a, i) => {
     if (a.el === 'H' && m.polymerish) hyd.push(i);
     if (a.water) {
@@ -945,7 +997,7 @@ function groupsOf(m) {
       return;
     }
     if (!m.polymerish) return;
-    const one = A.filter((b) => resKey(b) === resKey(a)).length === 1;
+    const one = size.get(resKey(a)) === 1;
     const map = one && TWO.has(a.el) ? ions : ligands;
     let g = map.get(a.resName);
     if (!g) map.set(a.resName, (g = { atoms: [], res: new Set() }));
@@ -1088,8 +1140,20 @@ export function backbone(m, P) {
 
 // ---------- drawing ----------
 export const BACKBONE = new Set(['N', 'CA', 'C', 'O', 'OXT', 'P', 'OP1', 'OP2', "O5'", "C5'", "C4'", "C3'", "O3'"]);
+// what colouring asks of a structure over and over, per atom and per slice of ribbon, worked out once for its atoms
+const facts = new WeakMap();
+const factsOf = (m) => {
+  let f = facts.get(m.atoms);
+  if (!f) facts.set(m.atoms, (f = {}));
+  return f;
+};
 // the B-factor's spread, without the few outliers that would wash everything else into one colour
 export function bRange(m) {
+  const f = factsOf(m);
+  if (!('bRange' in f)) f.bRange = spreadOf(m);
+  return f.bRange;
+}
+function spreadOf(m) {
   const v = m.atoms
     .filter((a) => !a.water)
     .map((a) => a.b)
@@ -1120,9 +1184,14 @@ export function ssCounts(runs) {
 }
 const CHAIN = [0x6a8fc7, 0xd99a5b, 0x7fb07a, 0xc77a7a, 0x9d88c2, 0x5fa8a8, 0xc4a861, 0x8a96a3];
 const SS = { H: 0xc8645c, E: 0xd9a948, L: 0xb9b6ae };
+// each polymer chain its colour, in the order the chains first appear
 const chainColor = (m, id) => {
-  const ids = [...new Set(m.atoms.filter((a) => a.polymer).map((a) => a.chain))];
-  return CHAIN[Math.max(0, ids.indexOf(id)) % CHAIN.length];
+  const f = factsOf(m);
+  if (!f.chains) {
+    f.chains = new Map();
+    for (const a of m.atoms) if (a.polymer && !f.chains.has(a.chain)) f.chains.set(a.chain, f.chains.size);
+  }
+  return CHAIN[(f.chains.get(id) ?? 0) % CHAIN.length];
 };
 const rainbow = (t) => new THREE.Color().setHSL(0.66 * (1 - t), 0.58, 0.56);
 // one colour per atom, by the chosen scheme

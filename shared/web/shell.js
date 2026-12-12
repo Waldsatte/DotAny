@@ -26,6 +26,7 @@ import { notices } from './shell/notices.js';
 import { leaving } from './shell/leaving.js';
 import { fileOpening } from './shell/opening.js';
 import { fileMenu } from './shell/file-menu.js';
+import { rename } from './shell/rename.js';
 import { fromOutside } from './shell/drop.js';
 import { settings } from './shell/settings.js';
 import { language } from './shell/language.js';
@@ -60,6 +61,7 @@ export function createShell(cfg) {
   notices(ctx);
   leaving(ctx);
   fileOpening(ctx);
+  rename(ctx);
   fileMenu(ctx);
   fromOutside(ctx);
   settings(ctx);

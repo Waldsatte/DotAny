@@ -26,7 +26,7 @@
   "高": "Alta",
   "极高": "Máxima",
   "音频编码": "Codificação de áudio",
-  "触发按钮操作时播放提示音，录音期间保持绝对静默。": "Reproduz um som ao clicar em botões e fica em silêncio total durante a gravação.",
+  "触发按钮操作时播放提示音，录音期间保持静默。": "Reproduz um som ao clicar em botões e fica em silêncio durante a gravação.",
   "未检测到可用的麦克风设备。": "Nenhum microfone detectado.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "O microfone foi desconectado. Tudo o que foi gravado até então foi salvo automaticamente.",
   "未检测到 DotAny Audio 组件。": "O DotAny Audio não foi encontrado.",

@@ -327,7 +327,24 @@ fn save_text(window: WebviewWindow, path: String, text: String, enc: String, bom
     }
 }
 
+/// Rename…: a file with companions beside it under its own name would leave them behind under the old one, so it keeps
+/// its name: a SQLite database's journal (its write-ahead log holds changes not yet in the file itself), a DBF table's
+/// memo file.
+fn rename_check(_: &AppHandle, _: &str, from: &Path, _: &Path) -> Result<(), &'static str> {
+    let beside = |suffix: &str| {
+        let mut p = from.as_os_str().to_owned();
+        p.push(suffix);
+        Path::new(&p).exists()
+    };
+    let memo = ["dbt", "fpt", "DBT", "FPT"].iter().any(|e| from.with_extension(e).exists());
+    if memo || ["-wal", "-journal", "-shm"].iter().any(|s| beside(s)) {
+        return Err("refused");
+    }
+    Ok(())
+}
+
 pub fn run() {
+    dotany_base::set_rename_hooks(dotany_base::RenameHooks { check: rename_check, done: |_, _, _, _| {} });
     dotany_base::builder_per_window(&TOOL, FileWindows { forget, extra: dotany_base::no_extra })
         .manage(Docs::default())
         .invoke_handler(dotany_base::handler![

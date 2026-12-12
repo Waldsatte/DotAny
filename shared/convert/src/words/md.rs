@@ -174,6 +174,10 @@ fn js_number(v: f64) -> String {
 fn inline(runs: &[Run]) -> Vec<Inline> {
     let mut out = Vec::new();
     for run in runs {
+        // a footnote's number has no words to carry
+        if run.note.is_some() {
+            continue;
+        }
         let marks = Marks {
             strong: run.b,
             em: run.i,
@@ -185,7 +189,14 @@ fn inline(runs: &[Run]) -> Vec<Inline> {
             }),
             rx: run.extra,
         };
-        let pieces: Vec<&str> = run.t.split('\n').collect();
+        // an equation is one placeholder character in the run; Markdown gets Word's one-line writing of it. A field is
+        // one too, and Markdown gets the result the file shows
+        let text = match (&run.math, &run.field) {
+            (Some(m), _) => m.src.as_str(),
+            (None, Some(f)) => f.text.as_str(),
+            (None, None) => run.t.as_str(),
+        };
+        let pieces: Vec<&str> = text.split('\n').collect();
         for (i, piece) in pieces.iter().enumerate() {
             if !piece.is_empty() {
                 out.push(Inline::Text(piece.to_string(), marks.clone()));
@@ -241,6 +252,14 @@ fn nest(paras: &[&Para], from: usize, level: u32) -> (Vec<Node>, usize) {
 
 /// What a locked block shows: its words, or what it is, in the language of the interface that asked (`lang`, see
 /// `locked::label`).
+fn without_taken_out(text: &str, revisions: &[dotany_words::docx::Revision]) -> String {
+    text.chars()
+        .enumerate()
+        .filter(|(i, _)| !revisions.iter().any(|r| r.kind == "del" && *i >= r.at && *i < r.at + r.len))
+        .map(|(_, c)| c)
+        .collect()
+}
+
 fn locked_label(text: &str, kind: &str, rows: &[Vec<String>], lang: &str) -> String {
     if !text.is_empty() {
         text.to_string()
@@ -272,6 +291,8 @@ pub fn blocks_to_doc(blocks: &[Block], lang: &str) -> Vec<Node> {
             }
         }
         match &blocks[i] {
+            // a table of contents is made from the headings; Markdown has none to keep
+            Block::Toc { .. } => {}
             Block::Para(p) => out.push(textblock(p)),
             Block::Image { id, rel, src, alt, .. } => out.push(Node::Image {
                 src: src.clone().unwrap_or_else(|| format!("docx:{}", rel.clone().unwrap_or_default())),
@@ -279,10 +300,15 @@ pub fn blocks_to_doc(blocks: &[Block], lang: &str) -> Vec<Node> {
                 iid: *id,
                 rel: rel.clone(),
             }),
-            Block::Locked { id, kind, text, rows, .. } => out.push(Node::Locked {
+            Block::Locked { id, kind, text, rows, revisions, .. } => out.push(Node::Locked {
                 lid: *id,
                 kind: kind.clone(),
-                text: locked_label(text, kind, rows, lang),
+                // a paragraph's tracked changes: its words as they read now, what was taken out left out
+                text: if revisions.is_empty() {
+                    locked_label(text, kind, rows, lang)
+                } else {
+                    without_taken_out(text, revisions)
+                },
                 rows: if rows.is_empty() { None } else { Some(rows.clone()) },
             }),
             Block::Table { id, rows, tblpr, grid } => out.push(table_node(*id, rows, tblpr, grid)),
@@ -314,6 +340,14 @@ fn runs_of(t: &Textblock) -> Vec<Run> {
                     .unwrap_or_else(|| c.trim_start_matches('#').to_string())
             }),
             extra: m.rx,
+            math: None,
+            link: None,
+            note: None,
+            font: None,
+            field: None,
+            s: false,
+            va: None,
+            hl: None,
         };
         if let Some(last) = runs.last_mut() {
             if last.b == run.b
@@ -492,6 +526,11 @@ pub fn doc_to_blocks(doc: &[Node], lang: &str) -> Vec<Block> {
                 text: String::new(),
                 style: None,
                 rows: Vec::new(),
+                pictures: Vec::new(),
+                maths: Vec::new(),
+                revisions: Vec::new(),
+                accepted: None,
+                rejected: None,
             }),
             Node::Table { tid, tblpr, grid, rows } => {
                 out.push(Block::Table { id: *tid, tblpr: tblpr.clone(), grid: grid.clone(), rows: table_rows(rows) })

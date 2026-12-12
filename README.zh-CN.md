@@ -24,12 +24,12 @@
 
 </div>
 
-DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 12 款独立原生工具整合于同一安装包中，覆盖 74+ 种常见格式（含扩展与专业格式共百余种），内置格式转换，全程离线运行。
+DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 13 款独立原生工具整合于同一安装包中，覆盖 80+ 种常见格式（含扩展与专业格式共百余种），内置格式转换，全程离线运行。
 
-- **界面简洁美观**：12 款工具采用统一的现代设计，支持明暗主题，无广告与冗余控件
+- **界面简洁美观**：13 款工具采用统一的现代设计，支持明暗主题，无广告与冗余控件
 - **极其轻量**：61 MB 安装包，完整安装约 171 MB，瞬时启动，Windows 安装时可按需单装所需工具
 - **内置格式转换**：各工具保存时可直接切换格式，中枢亦支持本地离线批量转换，无需在线工具
-- **纯粹本地离线**：免登录、无追踪，仅在检查更新时联网
+- **纯粹本地离线**：免登录、无追踪，仅在检查更新时联网；Academic 另会在第一次打开时下载排版组件，按需下载论文用到的 LaTeX 宏包，并在你粘贴 DOI 时查询文献
 - **跨平台与多语言**：支持 macOS（Apple 芯片，已签名并公证）与 Windows，内置 9 种界面语言
 
 ## 工具与支持格式
@@ -48,7 +48,8 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
 | [Archive](archive/README.md) | 单趟流式解压与重组、ZIP/7z AES-256 加密、空格直览包内文件、拖出解压、乱码文件名切编码；只读包可转存 ZIP / TAR.GZ | zip、7z、tar、gz、rar，及 tar.bz2、tar.xz、tar.zst、bz2、xz、zst、lzh/lha、cpio、ar、deb、rpm |
 | [Books](books/README.md) | 翻页与长卷阅读、按字频分片的思源宋体排版、固定字数页码、脚注弹窗、全文搜索与书签 | epub、fb2、fbz、cbz、cbt、cb7、djvu、mobi、prc、txt |
 | [3D](model/README.md) | 材质/白模/线框预览、点对点吸附测距、三轴剖切、动画回放、流形闭合与体积计算、最高 8K 透明背景出图；支持互转 GLB/OBJ/STL | glb、gltf、obj、stl、fbx、3mf，及 ply、off、vox、gcode、gco、nc |
-| [Molecule](molecule/README.md) | 卡通、球棍、空间填充与分子表面；生物组装体、NMR 多模型、配体结合位点与氢键、距离/夹角/二面角测量、按残基选择、深度渐隐；支持互转 PDB/mmCIF/SDF/XYZ，可导出 PNG 图 | pdb、cif、sdf、mol、mol2、xyz，及 ent、pdbqt、mmcif、sd，均可为 .gz 压缩 |
+| [Molecule](molecule/README.md) | 卡通、球棍、空间填充与分子表面；生物组装体、NMR 多模型、配体结合位点与氢键、距离/夹角/二面角测量、按残基选择、深度渐隐；ChemDraw 文件与小分子可看平面结构式，显示精确质量；支持互转 PDB/mmCIF/SDF/XYZ，可导出 PNG 图与 SVG/PDF 结构式 | pdb、cif、sdf、mol、mol2、xyz、cdxml、cdx，及 ent、pdbqt、mmcif、sd，均可为 .gz 压缩 |
+| [Academic](academic/README.md) | LaTeX 与 Typst 源码和排好的页面并排，源码与页面互相跳转；多文件论文的文件、章节、图表大纲；BibTeX 与 biblatex 参考文献，粘贴 DOI 自动查到并写入 `.bib`；宏包在论文第一次用到时自动下载；可导出 PDF，LaTeX 还可导出可编辑的 Word（`.docx`）；排版组件（Windows 约 95 MB，macOS 约 135 MB）在第一次打开时下载 | tex、typ、bib，及 ltx |
 | [Recorder](recorder/README.md) | 每 10 ms 实时落盘防丢录（崩溃自动修复）、录音打点，一键转交 Audio 剪辑；导出 WAV/FLAC/MP3 | 录制为 16-bit WAV，导出 wav、flac、mp3 |
 | [离线转换](shared/convert/README.md) | 通过主程序或系统右键菜单批量本地转换图片、音频、表格/数据库、文档、PDF 转图、3D 模型与压缩包 | 覆盖 7 大类本地离线批量互转 |
 
@@ -85,6 +86,8 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
   查询顺序为 dotany.app、GitHub，仅限 HTTPS，且拒绝降级。此机制不等同于代码签名，首次运行时的 SmartScreen 提示仍会出现。
 - **联系我们**：点击「发送」前不发送任何内容。发送时经 HTTPS 向 dotany.app 提交你填写的内容、中枢版本、界面语言与系统类型
   （Windows 或 macOS）。
+- **DotAny Academic**：第一次打开 Academic 时，从 dotany.app 下载一次排版引擎与常用宏包；论文首次用到其他 LaTeX 宏包时
+  再下载该宏包（请求中只含文件名）。Typst 文档引入外部包时，从 Typst 包仓库获取。仅在选择「查询文献」时，将 DOI 发送至 doi.org。
 
 </details>
 
@@ -154,7 +157,7 @@ macOS（Apple 芯片，需 Xcode 命令行工具、Node.js 与 Rust）：在各�
 
 | 目录 | 内容 |
 | :--- | :--- |
-| `text/`、`image/`、`audio/`、`video/`、`pdf/`、`archive/`、`sheets/`、`slides/`、`books/`、`model/`（3D）、`molecule/`、`recorder/` | 各对应一款工具：`src/`（页面）、`src-tauri/`（Rust 程序）、`scripts/`（页面构建） |
+| `text/`、`image/`、`audio/`、`video/`、`pdf/`、`archive/`、`sheets/`、`slides/`、`books/`、`model/`（3D）、`molecule/`、`academic/`、`recorder/` | 各对应一款工具：`src/`（页面）、`src-tauri/`（Rust 程序）、`scripts/`（页面构建） |
 | `hub/` | 中枢 DotAny：新建、最近打开、格式转换、工具的安装与更新、默认应用 |
 | `installer/` | 全套件唯一的安装程序 `DotAny-Setup.exe`，以及为其打包的 `dotany-pack` |
 | `shared/` | 公共基础：`web/`（窗口、组件、样式表、各语言词表）、`rust/`（`dotany-base`：保存、设置、最近打开、窗口）、多款工具共用的读写模块（`picture/`、`sound/`、`sound-encode/`、`table/`、`unpack/`、`repack/`、`words/`）、`convert/`（中枢的转换器）、`fonts/`、`scripts/`（页面构建、许可声明、macOS 打包）、`upstream-licences/`、`starter/`（新工具模板） |
@@ -177,5 +180,4 @@ libarchive、sevenz-rust2 等开源组件。完整许可协议见应用内「设
 
 ## 许可协议
 
-MIT。DotAny Books（`books/`）因集成 DjVu.js，采用 GPL-3.0-or-later。字体与第三方代码沿用各自的许可协议（字体为
-SIL OFL 1.1，HarmonyOS Sans 适用华为的许可协议）。详见 [LICENSE](LICENSE)。
+采用 [MIT](LICENSE) 协议；其中 DotAny Books（`books/`）因集成 DjVu.js，采用 [GPL-3.0-or-later](books/LICENSE)。内置字体与第三方代码沿用各自协议，详见 [LICENSE](LICENSE)。

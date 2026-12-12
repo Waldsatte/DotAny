@@ -102,6 +102,16 @@ impl Table {
         std::mem::replace(&mut row.watch, watch)
     }
 
+    /// The window's file was renamed where it is: the same file under a new name, watched there from now on. What was
+    /// known of it stays (its baseline, a change already announced): renaming doesn't change a file's bytes or time.
+    /// Gives back the old name's watcher, to drop outside the lock.
+    #[must_use]
+    pub fn moved(&mut self, label: &str, path: &Path, watch: Option<FileWatch>) -> Option<FileWatch> {
+        let Some(row) = self.rows.get_mut(label) else { return watch };
+        row.path = Some(path.to_path_buf());
+        std::mem::replace(&mut row.watch, watch)
+    }
+
     /// The window closed its file: nothing to watch or step from, and it can take another. With `untitled`, it holds
     /// work that has no file instead (a picture pasted in). The window itself stays as it was. Gives back the watcher, to
     /// drop outside the lock.

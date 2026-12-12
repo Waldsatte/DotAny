@@ -10,6 +10,8 @@
 //!   window, and it never has a second window for a file)
 //! - measuring: `ms_since_process_start`
 //! - other processes: `process_running`
+//! - how this copy was installed: `packaged` (Windows: from an MSIX package, as the Microsoft Store installs it;
+//!   Windows also gives `package_family_name`)
 //! - the family: `sibling_tool`, `launch`, `start_hub_update`
 //! - the system's browser: `open_url` (macOS: `open <url>`)
 //! - printing to a file: `print_to_pdf` (a page printed to a PDF with no panel)

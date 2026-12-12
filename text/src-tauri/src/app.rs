@@ -409,6 +409,48 @@ fn keep_mine(window: WebviewWindow, state: State<AppState>) {
     doc.must_write = true;
 }
 
+/// Rename…: the window's file renamed where it is, to `name` (its whole name). Text keeps the file and its watcher
+/// itself, so it renames here, with the family's checks (`dotany_base::rename_target`), and the recent lists follow. A
+/// long file is read by its path a stretch at a time as it scrolls, so it keeps its name while it is open.
+#[tauri::command(async)]
+fn rename_document(window: WebviewWindow, state: State<AppState>, name: String) -> Result<String, String> {
+    let (app, label) = (window.app_handle(), window.label());
+    let slot = state.doc(label);
+    let from = {
+        let doc = lock(&slot);
+        match (&doc.path, &doc.long) {
+            (Some(p), None) => p.clone(),
+            _ => return Err("refused".into()),
+        }
+    };
+    let to = dotany_base::rename_target(&from, &name).map_err(str::to_string)?;
+    if to == from {
+        return Ok(to.to_string_lossy().into_owned());
+    }
+    // watched under the new name from the moment it has it: the old watcher's look waits for the lock held across the
+    // rename, then finds the file under the new name, unchanged. A watcher stops outside the lock (its look takes it).
+    let mut watch = start_watch(app, label, &to);
+    let done = {
+        let mut doc = lock(&slot);
+        if doc.path.as_deref() != Some(from.as_path()) {
+            Err("refused")
+        } else if let Err(e) = fs::rename(&from, &to) {
+            Err(dotany_base::rename_failed(&e))
+        } else {
+            doc.path = Some(to.clone());
+            Ok(std::mem::replace(&mut doc.watch, watch.take()))
+        }
+    };
+    // the new watcher, when the rename failed
+    drop(watch);
+    match done {
+        Ok(old) => drop(old),
+        Err(e) => return Err(e.into()),
+    }
+    dotany_base::renamed_recent(app, &from, &to);
+    Ok(to.to_string_lossy().into_owned())
+}
+
 // ---------- another program changed the file ----------
 
 fn file_touched(app: &AppHandle, label: &str) {
@@ -599,6 +641,8 @@ fn save_word(
     state: State<AppState>,
     blocks: Vec<Block>,
     comments: Option<Vec<docx::CommentIn>>,
+    header: Option<docx::MarginIn>,
+    footer: Option<docx::MarginIn>,
 ) -> Saved {
     let slot = state.doc(window.label());
     let mut doc = lock(&slot);
@@ -615,7 +659,7 @@ fn save_word(
         }
     }
     let base = path.parent().map(Path::to_path_buf);
-    let done = match word.prepare_with(&blocks, comments.as_deref(), base.as_deref()) {
+    let done = match word.prepare_all(&blocks, comments.as_deref(), header.as_ref(), footer.as_ref(), base.as_deref()) {
         Ok(d) => d,
         Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
     };
@@ -647,6 +691,8 @@ fn save_word_as(
     path: String,
     blocks: Vec<Block>,
     comments: Option<Vec<docx::CommentIn>>,
+    header: Option<docx::MarginIn>,
+    footer: Option<docx::MarginIn>,
     overwrite: bool,
 ) -> Saved {
     let target = PathBuf::from(&path);
@@ -658,7 +704,7 @@ fn save_word_as(
     }
     let Some(word) = doc.docx.as_ref() else { return Saved::Nopath };
     let base = target.parent().map(Path::to_path_buf);
-    let done = match word.prepare_with(&blocks, comments.as_deref(), base.as_deref()) {
+    let done = match word.prepare_all(&blocks, comments.as_deref(), header.as_ref(), footer.as_ref(), base.as_deref()) {
         Ok(d) => d,
         Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
     };
@@ -1121,10 +1167,13 @@ pub fn run() {
     // the family's window commands; opening, the open dialog, settings and closing a file are Text's own, per window
     .invoke_handler(tauri::generate_handler![
         dotany_base::commands::forget_recent,
+        rename_document,
         dotany_base::commands::pick_save,
         dotany_base::commands::set_frame,
         dotany_base::commands::window_control,
         dotany_base::commands::window_menu,
+        dotany_base::commands::open_web_link,
+        dotany_base::commands::installed_fonts,
         dotany_base::commands::set_snap_button,
         dotany_base::commands::set_title,
         dotany_base::commands::window_ready,

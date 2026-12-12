@@ -1710,6 +1710,13 @@ pub fn process_running(pid: u32) -> bool {
     unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
 }
 
+// ---------- how this copy was installed ----------
+
+/// Whether this program came in a Windows package (the Microsoft Store's MSIX). Never on the Mac.
+pub fn packaged() -> bool {
+    false
+}
+
 // ---------- the family ----------
 
 /// The `.app` this program runs in, if it is one: `…/DotAny Text.app` for `…/DotAny Text.app/Contents/MacOS/dotany-text`.

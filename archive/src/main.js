@@ -54,7 +54,7 @@ const N = {
   filesFolders: (f, d) => T('{f} 个文件，{d} 个文件夹', { f, d }),
   needPassword: (n) => T('{n} 个文件需要密码', { n }),
   more: () => T(' 等'),
-  openIn: (who) => T('用 {who} 打开', { who }),
+  openIn: (who) => T('在 {who} 中打开', { who }),
   damaged: (n) => T('{n} 个文件已损坏', { n }),
   skipped: (n) => T(' · 跳过 {n} 个', { n }),
 };
@@ -145,7 +145,8 @@ const OPENER = [
   [/\.(mp3|flac|wav|aiff?|ogg|oga|m4a|xm|s3m|it|au|voc)$/i, 'Audio', 'dotany-audio'],
   [/\.(epub|fb2|fbz|cbz|cbt|cb7|djvu?|mobi|prc)$/i, 'Books', 'dotany-books'],
   [/\.(glb|gltf|obj|stl|3mf|fbx|ply|off|gcode|gco|vox)$/i, '3D', 'dotany-model'],
-  [/\.(pdb|ent|pdbqt|cif|mmcif|sdf|sd|mol|mol2|xyz)$/i, 'Molecule', 'dotany-molecule'],
+  [/\.(pdb|ent|pdbqt|cif|mmcif|sdf|sd|mol|mol2|xyz|cdx|cdxml)$/i, 'Molecule', 'dotany-molecule'],
+  [/\.(tex|ltx|typ|bib)$/i, 'Academic', 'dotany-academic'],
 ];
 // the tool for this kind of file: its name and its program, or null
 const toolFor = (name) => {
@@ -223,6 +224,10 @@ const shell = createShell({
   open: openArchive,
   show: (r) => hold(r),
   clear: () => clearAll(),
+  // Rename…: the preview's title and the folder an extraction makes follow the new name
+  renamed: ({ name }) => {
+    fileName = name;
+  },
   dirty: () => opened && history[hAt] !== savedSnap,
   discard() {
     savedSnap = history[hAt];
@@ -612,7 +617,7 @@ async function openNode(n) {
   if (r === 'ok') {
     // a file from inside the archive opens from a copy in the temp folder, so its changes don't reach the archive (a
     // file added from disk opens as itself)
-    if (!n.add) say('已打开临时副本，修改不会存回压缩包。');
+    if (!n.add) say('当前为临时副本；修改不会写回原压缩包。');
   } else if (r === 'refused') {
     sound();
     say('暂不支持该文件格式。');

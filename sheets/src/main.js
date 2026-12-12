@@ -378,6 +378,17 @@ tabSeg.id = 'tabs';
 tabSeg.hidden = true;
 tabSeg.appendChild(tabPill);
 where.insertBefore(tabSeg, stateEl);
+// a row of sheets wider than its room scrolls sideways (styles.css): a mouse's wheel, which only turns up and down,
+// moves it too
+tabSeg.addEventListener(
+  'wheel',
+  (e) => {
+    if (tabSeg.scrollWidth <= tabSeg.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    tabSeg.scrollLeft += e.deltaY;
+  },
+  { passive: false }
+);
 const countEl = el('span', 'count dyn');
 countEl.id = 'count';
 metaEl.insertBefore(countEl, metaEl.firstChild);
@@ -447,8 +458,8 @@ inkfall(barInput);
 const roNotice = shell.notice(
   () =>
     origin === 'xlsm'
-      ? '当前格式仅支持阅览，如需修改请另存为 XLSX 工作簿。注意：原文件中的宏脚本不会运行，亦不会写入新文档。'
-      : '当前格式仅支持阅览，如需修改请另存为 XLSX 工作簿。',
+      ? '当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。'
+      : '当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。',
   [
     ['另存为…', () => shell.openSaveAs()],
     ['知道了', null],
@@ -1783,7 +1794,7 @@ function panelInfo(body) {
   if (extras) {
     if (extras.charts) row('内嵌图表', String(extras.charts));
     if (extras.pivots) row('数据透视表', String(extras.pivots));
-    if (extras.macros) row('宏与脚本', T('包含（出于安全考量已禁用执行）'));
+    if (extras.macros) row('宏与脚本', T('包含（已禁用）'));
   }
   body.appendChild(dl);
   if (csvInfo) {
@@ -1881,6 +1892,11 @@ function placeTabs() {
   if (on && !tabSeg.hidden) {
     tabPill.style.transform = `translateX(${on.offsetLeft}px)`;
     tabPill.style.width = on.offsetWidth + 'px';
+    // the sheet shown stays in view when the row is scrolled
+    const l = on.offsetLeft - 3,
+      r = on.offsetLeft + on.offsetWidth + 3;
+    if (l < tabSeg.scrollLeft) tabSeg.scrollLeft = l;
+    else if (r > tabSeg.scrollLeft + tabSeg.clientWidth) tabSeg.scrollLeft = r - tabSeg.clientWidth;
   }
 }
 function switchSheet(i) {
@@ -2092,8 +2108,8 @@ let encKey = 'utf-8',
 const anyFormula = () => sheet().rows.some((r) => r && r.some((x) => x && typeof x === 'object' && x.f != null));
 function saveNote(fmt) {
   if (fmt === 'xlsx') return readOnly ? '可编辑的新文档，原文件不变。' : '';
-  if (book.length > 1) return '仅导出当前激活的工作表，单元格公式将转换为静态计算结果。';
-  if (anyFormula()) return '单元格公式将转换为静态计算结果。';
+  if (book.length > 1) return '仅导出当前工作表；公式将转为静态计算结果。';
+  if (anyFormula()) return '单元格公式将转为静态计算结果。';
   return '';
 }
 const textOrigin = () => origin === 'csv' || origin === 'tsv';

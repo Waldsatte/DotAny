@@ -47,15 +47,15 @@ const formatsFor = (k) =>
         }[k] || ['jpg', 'png', 'webp'];
 const CARRIES_DETAILS = ['jpg', 'png', 'webp', 'tiff'];
 const NOTES = {
-  turned: '仅更新方向元数据，不重新编码像素，画质零损耗。',
-  'jpg-alpha': 'JPEG 不支持透明通道，透明区域将填充为白色。',
-  'one-frame': '目标格式为静态图像，仅导出当前画面帧。',
-  'one-page': '目标格式不支持多页，仅导出当前页。',
-  'one-size': '目标格式仅支持单一尺寸，将按当前分辨率导出。',
-  'gif-colors': 'GIF 格式上限为 256 色，导出后可能出现色彩断层。',
-  'eight-bit': '原图色深超过 8-bit，导出后将收敛为每通道 8-bit。',
+  turned: '仅更新方向元数据，不重新编码像素；画质无损耗。',
+  'jpg-alpha': 'JPEG 不支持透明通道；透明区域将填充为白色。',
+  'one-frame': '目标格式为静态图像；仅导出当前帧。',
+  'one-page': '目标格式不支持多页；仅导出当前页。',
+  'one-size': '目标格式仅支持单一尺寸；按当前分辨率导出。',
+  'gif-colors': 'GIF 格式上限为 256 色；导出后可能出现色彩断层。',
+  'eight-bit': '原图色深超过 8-bit；导出后将转为每通道 8-bit。',
   'no-details': '目标格式不支持保存拍摄元数据（EXIF）。',
-  'to-srgb': '目标格式不支持内嵌色彩配置文件，色彩空间将转换为标准 sRGB。',
+  'to-srgb': '目标格式不支持内嵌色彩配置文件；色彩空间将转为标准 sRGB。',
 };
 // ---------- the window: the family's (shared/web/shell.js), with Image's own words, formats and buttons ----------
 const PASTED = '\u0000pasted';
@@ -1817,12 +1817,14 @@ const hitText = (p) => {
 
 // the pointer on the picture
 let drag = null,
-  spaceDown = false;
+  spaceDown = false,
+  spaceTap = false;
 stage.addEventListener('pointerdown', (e) => {
   // the right button opens the picture's menu; it never draws, crops or pans
   if (!file || e.target === txtInput || e.button === 2) return;
   const p = toImg(e),
     pan = e.button === 1 || spaceDown || (!tool && e.button === 0) || tool === 'adjust';
+  spaceTap = false;
   stage.setPointerCapture(e.pointerId);
   if (pan) {
     drag = { t: 'pan', x: e.clientX, y: e.clientY };
@@ -2243,7 +2245,7 @@ function drawRows() {
       t.id = 'saveLossless';
       t.setAttribute('role', 'switch');
       t.setAttribute('aria-checked', String(lossless));
-      t.innerHTML = `<span class="row-t"><b>${T('无损压缩')}</b><small>${T('完整保留原始画质，文件体积较大。')}</small></span><i class="tog"></i>`;
+      t.innerHTML = `<span class="row-t"><b>${T('无损压缩')}</b><small>${T('无损保留原始画质；文件体积较大。')}</small></span><i class="tog"></i>`;
       t.addEventListener('mousedown', (e) => e.preventDefault());
       t.addEventListener('click', () => {
         sound();
@@ -2603,6 +2605,8 @@ function keys(e) {
   if (e.key === ' ') {
     e.preventDefault();
     spaceDown = true;
+    // a moving picture keeps Space for play and pause; on a still one a tap (no hold, no drag) steps through the folder
+    spaceTap = !e.repeat && !s.moving && !tool;
     if (s.moving) {
       if (!e.repeat) togglePlay();
     }
@@ -2649,7 +2653,11 @@ function keys(e) {
   else if (e.key === '1') zoomTo(1);
 }
 addEventListener('keyup', (e) => {
-  if (e.key === ' ') spaceDown = false;
+  if (e.key !== ' ') return;
+  spaceDown = false;
+  if (spaceTap && file && !tool && !document.querySelector('.set.on, .pop.on, .dlg.on, .ask-wrap.on'))
+    step(e.shiftKey ? -1 : 1);
+  spaceTap = false;
 });
 
 // ---------- begin ----------

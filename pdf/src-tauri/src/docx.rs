@@ -1,14 +1,18 @@
-//! Word: the paragraphs the window found on each page, with their size, weight and colour, one page after another; a
-//! page with no words on it (a scan) becomes its picture. A .docx is a ZIP of a few XML parts, written here by hand.
+//! Word: the paragraphs the window found on each page, with their size, weight and colour, and the pictures among them
+//! in their places, one page after another; a page with no words on it (a scan) becomes its picture. A .docx is a ZIP of
+//! a few XML parts, written here by hand.
 
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{Cursor, Write};
 use zip::write::SimpleFileOptions;
 
+/// A paragraph of words, or, when `picture` is set, a picture from the page standing in a paragraph of its own.
 #[derive(Deserialize)]
 pub struct Para {
+    #[serde(default)]
     pub text: String,
+    #[serde(default)]
     pub size: f32,
     #[serde(default)]
     pub bold: bool,
@@ -16,6 +20,16 @@ pub struct Para {
     pub serif: bool,
     #[serde(default)]
     pub color: String,
+    /// a blob's id: a picture cut from the page
+    #[serde(default)]
+    pub picture: Option<String>,
+    /// the picture's distance from the page's left edge, and its size on the page, in points
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub w: f32,
+    #[serde(default)]
+    pub h: f32,
 }
 
 #[derive(Deserialize)]
@@ -55,6 +69,22 @@ fn esc(s: &str) -> String {
 }
 
 const MARGIN_PT: f32 = 54.0;
+/// English Metric Units, Word's measure for drawings, in a point
+const EMU_PT: f32 = 12700.0;
+
+/// A picture in a paragraph of its own: `n` numbers it among the document's drawings and names its relationship, `cx`
+/// and `cy` are its size in EMU, `indent` how far in from the margin it starts, in twentieths of a point.
+fn picture_para(n: usize, cx: i64, cy: i64, indent: i64) -> String {
+    let ind = if indent > 0 { format!(r#"<w:pPr><w:ind w:left="{indent}"/></w:pPr>"#) } else { String::new() };
+    format!(
+        r#"<w:p>{ind}<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="Picture {n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="{n}" name="picture{n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg{n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+    )
+}
+
+fn media_name(n: usize, blob: &[u8]) -> String {
+    let ext = if blob.starts_with(&[0xFF, 0xD8]) { "jpeg" } else { "png" };
+    format!("image{n}.{ext}")
+}
 
 pub fn write(book: &Book, blobs: &HashMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
     let first = book.pages.first().map(|p| (p.w, p.h)).unwrap_or((595.0, 842.0));
@@ -64,22 +94,34 @@ pub fn write(book: &Book, blobs: &HashMap<String, Vec<u8>>) -> Result<Vec<u8>, S
         if i > 0 {
             body.push_str(r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#);
         }
+        let avail = (first.0 - 2.0 * MARGIN_PT).max(72.0);
+        let tall = (first.1 - 2.0 * MARGIN_PT).max(72.0);
         if let Some(blob) = p.picture.as_ref().and_then(|b| blobs.get(b)) {
             let n = media.len() + 1;
-            let rid = format!("rIdImg{n}");
-            let avail = (first.0 - 2.0 * MARGIN_PT).max(72.0);
-            let tall = (first.1 - 2.0 * MARGIN_PT).max(72.0);
             let (pw, ph) = (p.pw.max(1) as f32, p.ph.max(1) as f32);
             let k = (avail / pw).min(tall / ph);
-            let (cx, cy) = ((pw * k * 12700.0) as i64, (ph * k * 12700.0) as i64);
-            body.push_str(&format!(
-                r#"<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="Page {n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="{n}" name="page{n}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
-            ));
-            let ext = if blob.starts_with(&[0xFF, 0xD8]) { "jpeg" } else { "png" };
-            media.push((format!("image{n}.{ext}"), blob.clone()));
+            body.push_str(&picture_para(n, (pw * k * EMU_PT) as i64, (ph * k * EMU_PT) as i64, 0));
+            media.push((media_name(n, blob), blob.clone()));
             continue;
         }
         for para in &p.paras {
+            if let Some(id) = &para.picture {
+                // a picture whose bytes didn't come is left out; the words around it still go in
+                let Some(blob) = blobs.get(id) else { continue };
+                let n = media.len() + 1;
+                // its size on the page, made smaller only when it would not fit inside Word's margins
+                let (w, h) = (para.w.max(1.0), para.h.max(1.0));
+                let k = (avail / w).min(tall / h).min(1.0);
+                let indent = (para.x - MARGIN_PT).clamp(0.0, (avail - w * k).max(0.0));
+                body.push_str(&picture_para(
+                    n,
+                    (w * k * EMU_PT) as i64,
+                    (h * k * EMU_PT) as i64,
+                    (indent * 20.0).round() as i64,
+                ));
+                media.push((media_name(n, blob), blob.clone()));
+                continue;
+            }
             let (latin, east) = if para.serif { ("Times New Roman", "SimSun") } else { ("Arial", "Microsoft YaHei") };
             let half_points = (para.size * 2.0).round().clamp(8.0, 400.0) as i64;
             let color = para.color.trim_start_matches('#');

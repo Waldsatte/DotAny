@@ -52,7 +52,7 @@ const shell = createShell({
   words: WORDS,
   notices: () => import('./notices.generated.js'),
   fileKind: '音频',
-  soundNote: '触发按钮操作时播放提示音，录音期间保持绝对静默。',
+  soundNote: '触发按钮操作时播放提示音，录音期间保持静默。',
   licences: [
     ['LAME', '音频编码', 'LGPL-2.0-or-later'],
     ['libFLAC', '音频编码', 'BSD-3-Clause'],
@@ -62,6 +62,12 @@ const shell = createShell({
   open: own.openFile,
   show,
   clear,
+  // Rename…: not the take being recorded (it is still being written); a take listened to stays where it is in the list
+  canRename: (doc) => !doc.live,
+  renamed: ({ path }) => {
+    if (take) take.path = path;
+    refreshTakes();
+  },
   // what's recorded is already kept; Save As is for putting a copy somewhere, so nothing here is ever unsaved
   dirty: () => false,
   estimate(fmt) {

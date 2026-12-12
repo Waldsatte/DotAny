@@ -1003,7 +1003,7 @@ function drawRows(box, fmt, est) {
 // the size and the quiet line under the formats both come from Rust, and change with the options.
 // Every format that is only read says M4A's sentence, with its own name where M4A's is (MOD, XM, S3M, IT, AU, VOC):
 // every language's sentence has the name in it as it is, so no new words are needed
-const READ_ONLY_NOTE = 'M4A 格式当前仅支持读取，修改后将另存为新文件，原文件保持不变。';
+const READ_ONLY_NOTE = 'M4A 格式当前为只读；修改后将另存为新文件，原文件保持不变。';
 const noteWords = (n) =>
   n === READ_ONLY_NOTE && doc && !FORMAT[doc.kind] ? T(n).replace('M4A', doc.kind.toUpperCase()) : T(n);
 function estimate(fmt) {

@@ -1,0 +1,46 @@
+[package]
+name = "dotany-academic"
+version = "1.2.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+
+[lib]
+name = "dotany_academic_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "dotany-academic"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# the family's part: atomic saves, settings, the watcher, fonts, the platform layer and the window
+[dependencies]
+dotany-base = { path = "../../shared/rust" }
+# the engines' runs and what their logs say, a crate of its own so it is tested without a window
+dotany-academic-engine = { path = "../engine" }
+# the Word template's open dialog
+rfd = { version = "0.15", default-features = false, features = ["common-controls-v6"] }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# the typesetting kit (src/kit.rs): each file's SHA-256, and its .tar.xz taken apart (pure Rust, the same readers
+# Archive uses); the download itself is the system's curl
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+lzma-rust2 = { version = "0.24", default-features = false, features = ["std", "xz"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+# a panic in an async command fails that command, not the whole program (crash.log keeps it); a plain sync command
+# still ends it, and a lock the command held stays poisoned (shared/README.md, "A panic and the locks")
+panic = "unwind"
+strip = true
+
+[features]
+# the tests' ways into the program (`dotany_base::testing`), built only for them: never in a released program
+test-hooks = ["dotany-base/test-hooks"]

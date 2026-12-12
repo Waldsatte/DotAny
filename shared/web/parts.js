@@ -117,7 +117,7 @@ export function chips({ id, options, get, pick }) {
  */
 export function languageRow({ LANGS, get, pick, openPop }) {
   const row = el('div', 'row lang-row');
-  row.innerHTML = '<span class="row-t"><b>界面语言</b><small>所有 DotAny 工具一起切换。</small></span>';
+  row.innerHTML = '<span class="row-t"><b>界面语言</b><small>对全部 DotAny 工具生效。</small></span>';
   const btn = el('button', 'btn soft lang-pick');
   btn.type = 'button';
   btn.id = 'langPick';

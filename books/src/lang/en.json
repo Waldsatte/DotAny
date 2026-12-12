@@ -27,7 +27,7 @@
   "脚注与注释": "Footnote",
   "书籍排版字体": "Reading Font",
   "该电子书受数字版权管理（DRM）保护，无法在此打开。": "This book is protected by DRM and cannot be opened.",
-  "触发按钮操作时播放提示音，沉浸翻页时保持静默。": "Play audio feedback for buttons, keeping page turns silent.",
+  "触发按钮操作时播放提示音，翻页时保持静默。": "Play audio feedback for buttons, keeping page turns silent.",
   "第 {n} 节": "Section {n}",
   "第 {n} 部分": "Part {n}",
   "扉页与开篇": "Beginning",

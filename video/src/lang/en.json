@@ -16,7 +16,7 @@
   "起始点": "Start",
   "结束点": "End",
   "截取时长": "Duration",
-  " · 已对齐关键帧（无损极速导出）": " · Snapped to keyframes (Lossless cut)",
+  " · 已对齐关键帧（无损导出）": " · Snapped to keyframes (Lossless cut)",
   "完成": "Done",
   "载入字幕文件": "Load Subtitle File",
   "显示字幕": "Show Subtitles",

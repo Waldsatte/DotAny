@@ -407,13 +407,6 @@ fn paragraph_style(
         .unwrap_or_else(|| paras.iter().map(|_| None).collect())
 }
 
-/// The families installed on this computer that an edited paragraph can be written in (`sysfonts.rs`), for the list
-/// the person picks from. Read from the fonts' headers on a worker thread; a list a few seconds old is answered at once.
-#[tauri::command(async)]
-fn installed_fonts() -> Vec<crate::sysfonts::Listed> {
-    std::panic::catch_unwind(crate::sysfonts::listing).unwrap_or_default()
-}
-
 /// The fonts the open PDF (`src` 0) uses, with whether the file carries each and the family installed here that is it.
 #[tauri::command(async)]
 fn doc_fonts(window: WebviewWindow, held: State<Held>, src: u32) -> Vec<restyle::DocFont> {
@@ -560,7 +553,7 @@ pub fn run() {
             estimate_pdf,
             save_pdf,
             paragraph_style,
-            installed_fonts,
+            dotany_base::commands::installed_fonts,
             doc_fonts,
             page_rules,
             preview_page,

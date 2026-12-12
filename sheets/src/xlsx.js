@@ -35,10 +35,23 @@ const esc = (s) =>
       (c) => '_x' + c.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase() + '_'
     );
 const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
-const attr = (tag, name) => {
-  const m = new RegExp('\\s' + name + '="([^"]*)"').exec(tag);
-  return m ? unesc(m[1]) : null;
+// an attribute's value, in double quotes or single: XML allows both and not every program writes Excel's
+const attrRes = new Map();
+const attrRe = (name) => {
+  let re = attrRes.get(name);
+  if (!re) attrRes.set(name, (re = new RegExp('\\s' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')')));
+  return re;
 };
+const attr = (tag, name) => {
+  const m = attrRe(name).exec(tag);
+  return m ? unesc(m[1] ?? m[2]) : null;
+};
+// one attribute of a tag set to a new value, in the quotes it had (a reference or a number: nothing to escape)
+const setAttr = (tag, name, value) =>
+  tag.replace(attrRe(name), (all) => {
+    const q = all.trimEnd().slice(-1);
+    return all.slice(0, all.indexOf('=') + 1) + q + value + q;
+  });
 const texts = (xml) => {
   let out = '';
   const re = /<(?:\w+:)?t(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?t>)/g;
@@ -136,7 +149,9 @@ export function readXlsx(bytes) {
   const re = /<(?:\w+:)?sheet\b[^>]*>/g;
   let m;
   while ((m = re.exec(wbXml))) {
-    const rid = attr(m[0], 'r:id') || (/\s\w+:id="([^"]*)"/.exec(m[0]) || [])[1],
+    const rid =
+        attr(m[0], 'r:id')
+        || (/\s\w+:id\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(m[0]) || []).slice(1).find((v) => v != null),
       rel = rels.find((r) => r.id === rid);
     if (!rel || !/\/worksheet$/.test(rel.type)) continue;
     const part = join(wbPart, rel.target),
@@ -192,7 +207,7 @@ function readSheet(name, part, xml, shared, fmts) {
       const out = (rows[ri] = []),
         so = (src[ri] = []),
         st = (sty[ri] = []);
-      const rest = ra.replace(/\s(r|spans)="[^"]*"/g, '').trim();
+      const rest = ra.replace(/\s(r|spans)\s*=\s*(?:"[^"]*"|'[^']*')/g, '').trim();
       if (rest) rowAttr[ri] = rest;
       if (!rm[2]) continue;
       const cRe = /<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g;
@@ -291,7 +306,8 @@ function sheetData(s, value, fresh) {
       const ref = colName(c) + (r + 1);
       let xml;
       // a cell nobody changed is its own XML again, at its new address; a shared formula is written out in full
-      if (so[c] && !/\st="shared"/.test(so[c])) xml = so[c].replace(/^(<(?:\w+:)?c\b[^>]*?\sr=")[^"]*"/, `$1${ref}"`);
+      if (so[c] && !/\st\s*=\s*["']shared["']/.test(so[c]))
+        xml = so[c].replace(/^(<(?:\w+:)?c\b[^>]*?\sr\s*=\s*)(["'])[^"']*\2/, (all, a, q) => a + q + ref + q);
       else xml = cellXml(ref, row[c], fresh ? fmtStyle(row[c]) : st[c], () => value(s, r, c));
       if (xml) {
         cellsOut.push(xml);
@@ -310,6 +326,7 @@ const fmtStyle = (x) => {
   return f === 'date' ? '1' : f === '%' ? '2' : f === ',' ? '3' : undefined;
 };
 
+const OWN_REFS = new Set(['mergeCell', 'hyperlink', 'conditionalFormatting', 'dataValidation']);
 // the references in a sheet's own XML outside its cells: merged cells, conditional formats, validation, links, filters, views
 function moveSheetOutside(text, name, mv) {
   const one = (ref) => moveRefs(ref, name, name, mv.isRow, mv.at, mv.by);
@@ -322,26 +339,35 @@ function moveSheetOutside(text, name, mv) {
       .join(' ');
   let t = text;
   // whole elements whose one range is gone go with it
-  t = t.replace(/<(?:\w+:)?(mergeCell|hyperlink)\b[^>]*\sref="([^"]*)"[^>]*\/>/g, (all, tag, ref) => {
-    const n = one(ref);
-    return /#REF!/.test(n) ? '' : all.replace(`ref="${ref}"`, `ref="${n}"`);
-  });
   t = t.replace(
-    /<((?:\w+:)?(conditionalFormatting|dataValidation))\b([^>]*)\ssqref="([^"]*)"([\s\S]*?)<\/\1>/g,
-    (all, full, tag, a, ref, rest) => {
-      const n = list(ref);
-      return n ? all.replace(`sqref="${ref}"`, `sqref="${n}"`) : '';
+    /<((?:\w+:)?(mergeCell|hyperlink))\b[^>]*\sref\s*=\s*(["'])([^"']*)\3[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/g,
+    (all, full, tag, q, ref) => {
+      const n = one(ref);
+      return /#REF!/.test(n) ? '' : setAttr(all, 'ref', n);
     }
   );
-  t = t.replace(/\s(ref|sqref|activeCell|topLeftCell)="([^"]*)"/g, (all, k, v) => {
-    const n = k === 'sqref' ? list(v) : one(v);
-    return /#REF!/.test(n) || !n ? all : ` ${k}="${n}"`;
-  });
   t = t.replace(
-    /<((?:\w+:)?(?:formula|f|sqref))>([^<]*)<\/\1>/g,
+    /<((?:\w+:)?(conditionalFormatting|dataValidation))\b([^>]*)\ssqref\s*=\s*(["'])([^"']*)\4[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/g,
+    (all, full, tag, a, q, ref) => {
+      const n = list(ref);
+      return n ? setAttr(all, 'sqref', n) : '';
+    }
+  );
+  // every other tag's references; the elements above have theirs moved already, and moving them again would move them
+  // twice
+  t = t.replace(/<((?:\w+:)?(\w+))\b[^>]*>/g, (tag, full, local) =>
+    OWN_REFS.has(local)
+      ? tag
+      : tag.replace(/(\s(ref|sqref|activeCell|topLeftCell)\s*=\s*)(["'])([^"']*)\3/g, (all, a, k, q, v) => {
+          const n = k === 'sqref' ? list(v) : one(v);
+          return /#REF!/.test(n) || !n ? all : a + q + n + q;
+        })
+  );
+  t = t.replace(
+    /<((?:\w+:)?(?:formula[12]?|f))>([^<]*)<\/\1>/g,
     (all, tag, v) => `<${tag}>${esc(moveRefs(unesc(v), name, name, mv.isRow, mv.at, mv.by))}</${tag}>`
   );
-  t = t.replace(/(<\w+:sqref>)([^<]*)(<\/\w+:sqref>)/g, (all, a, v, b) => a + list(v) + b);
+  t = t.replace(/(<(?:\w+:)?sqref>)([^<]*)(<\/(?:\w+:)?sqref>)/g, (all, a, v, b) => a + list(v) + b);
   if (!mv.isRow)
     t = t.replace(/<((?:\w+:)?col)\b([^>]*)\/>/g, (all, tag, a) => {
       const lo = +attr(a, 'min') - 1,
@@ -357,7 +383,7 @@ function moveSheetOutside(text, name, mv) {
         nhi = hi < mv.at ? hi : hi > end ? hi - gone : mv.at - 1;
         if (nhi < nlo) return '';
       }
-      return all.replace(/\smin="\d+"/, ` min="${nlo + 1}"`).replace(/\smax="\d+"/, ` max="${nhi + 1}"`);
+      return setAttr(setAttr(all, 'min', nlo + 1), 'max', nhi + 1);
     });
   return t;
 }
@@ -389,7 +415,7 @@ export function patchXlsx(book, pkg, value) {
       head = moveSheetOutside(head, s.name, mv);
       tail = moveSheetOutside(tail, s.name, mv);
     }
-    head = head.replace(/(<(?:\w+:)?dimension\b[^>]*\sref=")[^"]*"/, `$1${dim}"`);
+    head = head.replace(/<(?:\w+:)?dimension\b[^>]*>/, (tag) => setAttr(tag, 'ref', dim));
     set(x.part, head + data + tail);
   }
   if (moves.length) {
@@ -419,7 +445,7 @@ export function patchXlsx(book, pkg, value) {
               sh = attr(tag, 'sheet');
             if (!ref || !sh) return tag;
             const n = moveAll(ref, sh);
-            return /#REF!/.test(n) ? tag : tag.replace(`ref="${ref}"`, `ref="${n}"`);
+            return /#REF!/.test(n) ? tag : setAttr(tag, 'ref', n);
           })
         );
     }
@@ -432,9 +458,11 @@ export function patchXlsx(book, pkg, value) {
         if (!t) continue;
         set(
           p,
-          t.replace(/(<(?:\w+:)?(?:table|autoFilter)\b[^>]*\sref=")([^"]*)"/g, (all, a, ref) => {
+          t.replace(/<(?:\w+:)?(?:table|autoFilter)\b[^>]*>/g, (tag) => {
+            const ref = attr(tag, 'ref');
+            if (ref == null) return tag;
             const n = moves.reduce((v, mv) => moveRefs(v, mv.name, s.name, mv.isRow, mv.at, mv.by), ref);
-            return /#REF!/.test(n) ? all : a + n + '"';
+            return /#REF!/.test(n) ? tag : setAttr(tag, 'ref', n);
           })
         );
       }
@@ -447,20 +475,18 @@ export function patchXlsx(book, pkg, value) {
     const chain = Object.keys(files).find((p) => /^xl\/calcChain\.xml$/i.test(p));
     if (chain) {
       remove.push(chain);
-      set(wbRelsPart, text(wbRelsPart).replace(/<Relationship\b[^>]*\/calcChain"[^>]*\/>/g, ''));
+      set(wbRelsPart, text(wbRelsPart).replace(/<Relationship\b[^>]*\/calcChain["'][^>]*\/>/g, ''));
       set(
         '[Content_Types].xml',
-        text('[Content_Types].xml').replace(/<Override\b[^>]*PartName="\/xl\/calcChain\.xml"[^>]*\/>/gi, '')
+        text('[Content_Types].xml').replace(/<Override\b[^>]*PartName\s*=\s*["']\/xl\/calcChain\.xml["'][^>]*\/>/gi, '')
       );
     }
-    const wb = text(pkg.wbPart);
+    const wb = text(pkg.wbPart),
+      calcAgain = (a) => a.replace(/\sfullCalcOnLoad\s*=\s*(?:"[^"]*"|'[^']*')/, '') + ' fullCalcOnLoad="1"';
     set(
       pkg.wbPart,
       /<(?:\w+:)?calcPr\b/.test(wb)
-        ? wb.replace(
-            /<((?:\w+:)?calcPr)\b([^>]*?)(\/?)>/,
-            (all, tag, a, sl) => `<${tag}${a.replace(/\sfullCalcOnLoad="[^"]*"/, '')} fullCalcOnLoad="1"${sl}>`
-          )
+        ? wb.replace(/<((?:\w+:)?calcPr)\b([^>]*?)(\/?)>/, (all, tag, a, sl) => `<${tag}${calcAgain(a)}${sl}>`)
         : wb.replace(
             /(<\/(?:\w+:)?sheets>(?:\s*<(?:\w+:)?(?:functionGroups|externalReferences|definedNames)\b[\s\S]*?<\/(?:\w+:)?(?:functionGroups|externalReferences|definedNames)>)*)/,
             '$1<calcPr fullCalcOnLoad="1"/>'
@@ -477,14 +503,14 @@ export function patchXlsx(book, pkg, value) {
     set(
       wbRelsPart,
       text(wbRelsPart).replace(
-        /<Relationship\b[^>]*\/(vbaProject|vbaProjectSignature|vbaProjectSignatureAgile|vbaProjectSignatureV3)"[^>]*\/>/g,
+        /<Relationship\b[^>]*\/(vbaProject|vbaProjectSignature|vbaProjectSignatureAgile|vbaProjectSignatureV3)["'][^>]*\/>/g,
         ''
       )
     );
     set(
       '[Content_Types].xml',
       text('[Content_Types].xml')
-        .replace(/<Override\b[^>]*PartName="\/xl\/vba[^"]*"[^>]*\/>/gi, '')
+        .replace(/<Override\b[^>]*PartName\s*=\s*["']\/xl\/vba[^"']*["'][^>]*\/>/gi, '')
         .replace(/<Default\b[^>]*Extension="bin"[^>]*vbaProject[^>]*\/>/gi, '')
         .replace(/application\/vnd\.ms-excel\.sheet\.macroEnabled\.main\+xml/g, CT_XLSX)
     );

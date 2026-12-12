@@ -55,18 +55,22 @@ const SAME = '保持当前文件格式。';
 const WORD_TO_MD = {
   ext: '.md',
   label: 'Markdown',
-  note: '仅保留标题与列表等基础结构，字体颜色、字号与行距将被移除。',
+  note: '仅保留标题与列表等基础结构；颜色、字号与行距将被移除。',
 };
-const TO_TXT = { ext: '.txt', label: '纯文本', note: '仅导出纯文字内容，图片、表格及所有排版样式将被移除。' };
+const TO_TXT = { ext: '.txt', label: '纯文本', note: '仅导出纯文本内容；图片、表格与排版样式将被移除。' };
 // the page as it prints (styles.css, @media print), as a PDF
-const TO_PDF = { ext: '.pdf', label: 'PDF', note: '导出为固定版式的定稿文档，不支持二次编辑。' };
+const TO_PDF = { ext: '.pdf', label: 'PDF', note: '固定版式文档（PDF）；适用于查阅与打印，不支持二次编辑。' };
 export const FORMAT = {
   'doc.docx': { ext: '.docx', label: 'Word', note: SAME },
   'doc.md': { ...WORD_TO_MD },
   'doc.txt': { ...TO_TXT },
   'doc.pdf': { ...TO_PDF },
   'md.md': { ext: '.md', label: 'Markdown', note: SAME },
-  'md.docx': { ext: '.docx', label: 'Word', note: '完整保留标题、列表与表格结构，可在 Word 中无缝继续编辑。' },
+  'md.docx': {
+    ext: '.docx',
+    label: 'Word',
+    note: 'Word 文档（.docx）；保留标题、列表与表格结构，支持在 Word 中继续编辑。',
+  },
   'md.txt': { ...TO_TXT },
   'md.pdf': { ...TO_PDF },
   'txt.txt': { ext: '.txt', label: '纯文本', note: SAME },
@@ -82,8 +86,8 @@ export const FORMAT = {
   'source.txt': { ...TO_TXT },
   'source.pdf': { ...TO_PDF },
   // DOS text art (.nfo, .diz, .ans) is only viewed: saved as UTF-8 plain text, the original untouched
-  'nfo.txt': { ext: '.txt', label: '纯文本', note: '以 UTF-8 编码保存，方框与色块字符原样保留。' },
-  'ans.txt': { ext: '.txt', label: '纯文本', note: '仅导出字符，色彩将被移除。' },
+  'nfo.txt': { ext: '.txt', label: '纯文本', note: '以 UTF-8 编码保存；方框与色块字符原样保留。' },
+  'ans.txt': { ext: '.txt', label: '纯文本', note: '仅导出字符内容；色彩信息将被移除。' },
 };
 export const KINDS = {
   doc: ['doc.docx', 'doc.md', 'doc.txt', 'doc.pdf'],

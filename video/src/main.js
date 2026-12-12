@@ -105,6 +105,11 @@ const shell = createShell({
   open: (path) => prepare(path),
   show: (r) => hold(r),
   clear: () => closeFilm(),
+  // Rename…: the info row and a save's first name follow the file's new name
+  renamed: ({ path, name }) => {
+    if (file) Object.assign(file, { path, name });
+    fileName = name;
+  },
   dirty: () => dirty(),
   discard() {
     savedSig = sig();
@@ -200,7 +205,7 @@ const trimTrack = el('i', 'trim-track'),
 trim.append(trimTrack, trimFill, trimCv, dimL, dimR, trimFrame, trimNow, gripA, gripB, tagA, tagB);
 const cutInfo = el('span', 'cut-info cut-only'),
   cutKept = el('span'),
-  cutNote = el('span', 'cut-note', ' · 已对齐关键帧（无损极速导出）');
+  cutNote = el('span', 'cut-note', ' · 已对齐关键帧（无损导出）');
 cutInfo.append(cutKept, cutNote);
 const softBtn = (id, text, cls) => {
   const b = el('button', 'btn cut-only ' + cls, text);
@@ -414,7 +419,7 @@ bar.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     e.stopPropagation();
-    seek(film.time + (e.key === 'ArrowRight' ? 5 : -5));
+    seek(film.time + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 5));
   }
 });
 const trimAt = (e) => {
@@ -1354,7 +1359,11 @@ function keyDown(e) {
   if (document.activeElement.type === 'range') return;
   if (k === 'ArrowRight' || k === 'ArrowLeft') {
     e.preventDefault();
-    seek(film.time + (k === 'ArrowRight' ? 5 : -5));
+    seek(film.time + (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 5));
+    wake();
+  } else if ((k.toLowerCase() === 'j' || k.toLowerCase() === 'l') && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    // J and L: ten seconds back and on, as in most players
+    seek(film.time + (k.toLowerCase() === 'l' ? 10 : -10));
     wake();
   } else if (k === 'ArrowUp' || k === 'ArrowDown') {
     e.preventDefault();

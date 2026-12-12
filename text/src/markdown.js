@@ -403,6 +403,10 @@ function inlineText(node, opts = {}) {
     else if (child.type === N.hard_break) kids.push({ br: true, marks: [] });
     else if (code && last && last.code && delims(last).join() === delims(child).join()) last.text += child.text;
     else if (child.isText) kids.push({ text: child.text, marks: child.marks, code: !!code });
+    // an equation from a Word file: Markdown gets Word's one-line writing of it
+    else if (child.type.name === 'math') kids.push({ text: child.attrs.src, marks: [] });
+    // a field from a Word file: the result it shows
+    else if (child.type.name === 'field') kids.push({ text: child.attrs.text, marks: [] });
   });
   // the next piece that isn't a line break: emphasis stays open over a break only if the words after it have it too
   const after = (i) => kids.slice(i + 1).find((k) => !k.br);
@@ -855,9 +859,12 @@ export function serializeMarkdown(doc, sources) {
   const used = new Map();
   const parts = [];
   doc.forEach((node) => {
-    if (node.type === N.paragraph && node.content.size === 0) return;
+    // a paragraph with nothing to write: empty, or only a Word footnote's number, which Markdown here doesn't carry
+    if (node.type === N.paragraph && !node.content.content.some((c) => c.type.name !== 'footnote')) return;
     // a quote whose words were all deleted goes with them
     if (node.type === N.blockquote && !node.textContent) return;
+    // a Word table of contents is made from the headings; Markdown has none to keep
+    if (node.type === N.toc) return;
     const key = keyOf(node),
       list = sources && sources.blocks.get(key),
       n = used.get(key) || 0;

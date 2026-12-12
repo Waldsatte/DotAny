@@ -61,6 +61,9 @@ file reading and writing, its save formats and their options, and its own words 
   (2 before 10, case ignored). The `neighbour` command uses it.
 - **Fonts** (`fonts`): the family's fonts are found, not built in, and answered to the page one file at a time from the
   `dotfont` address; nothing is kept in memory.
+- **The computer's fonts** (`sysfonts`, `fontnames`): the families installed on the computer, read from their files'
+  headers, which the `installed_fonts` command lists for a person to pick from (PDF's paragraphs, Text's Word documents);
+  and which of them stands for a font a file names when that one isn't installed.
 - **A guard against foreign lengths** (`limits`): a count or size read from a file is held to what the file really has
   before memory is asked for it. A parser for a foreign format goes through it.
 - **A written-down panic** (`crash`): a panic is appended to `crash.log` in the tool's settings folder (time, program and
@@ -89,8 +92,8 @@ file reading and writing, its save formats and their options, and its own words 
   Settings, Save As and the window's buttons), `state.js` (the file's state and its dot), `side.js` (side panels),
   `save-as.js` (the save card), `notices.js` (the notice row), `leaving.js` (the close prompt), `opening.js` (opening, the
   empty window with recent files, and the window's keys), `file-menu.js` (the file menu and the menu a tool opens from
-  its own buttons), `drop.js` (the drop sheet), `settings.js` (settings: Appearance, Interface, Sound, Language,
-  About and the licences), `language.js` (the words on screen), `begin.js` (the shell a tool gets back, and start-up), with `morph.js` (the
+  its own buttons), `rename.js` (Rename…: the open file renamed where its name stands), `drop.js` (the drop sheet),
+  `settings.js` (settings: Appearance, Interface, Sound, Language, About and the licences), `language.js` (the words on screen), `begin.js` (the shell a tool gets back, and start-up), with `morph.js` (the
   family's motion for a box whose contents change) and `later.js` (how a part calls a part made after it).
 - **Parts for the work area** (`parts.js`): the dock's `barBtn` and `pill`, `slider`, `toggleRow`, `chips`,
   `languageRow` and `fitChips`; `new-panel.js` is the New panel that first asks which kind of file.
@@ -140,7 +143,9 @@ function as the program exits).
 
 **Page.** The build is `shared/scripts/build.mjs`: a program's `scripts/build.mjs` calls `buildTool({ root, name, icons })`,
 which writes `src/icons.js` from `lucide-static`, writes `src/notices.generated.js` (the licence notices, from what is
-really compiled in), bundles `src/main.js` into `dist/` with `@dotany/web` aliased to `shared/web`, and joins
+really compiled in), bundles `src/main.js` into `dist/` with `@dotany/web` aliased to `shared/web` (and any other
+scripts given in `entries`, such as a worker, each to `dist/` under its own name, their libraries counted in the
+notices), and joins
 `family.css` and the tool's `src/styles.css`. The program's `main.js` is:
 
 ```js
@@ -171,8 +176,9 @@ Everything but `name`, `icons`, `notices` and `words` is optional. Each switch i
 | `drop(paths)`, `dropLabel()`, `dropTitle`, `fileKind`, `openLabel` | What dropped files do, what the drop sheet and the empty window say, and the open dialog's filter name. |
 | `alwaysWork: true` | The work area shows with nothing open; no empty page. |
 | `print()` | Print… under Save As… and `{Mod+P}` while a file is open; the base's `print_window` opens the system's print window. |
+| `canRename(doc)`, `rename(name)`, `renamed({ path, name })`, `set_rename_hooks` | Rename… is under Save As… for a file that is on disk (`canRename` can keep it off for a file the tool won't rename): the name in the top bar becomes a field, and the base's `rename_open` renames the file in its folder and follows it (the window's file, the watcher, the recent lists). A tool that keeps its open file itself renames it with its own command (`rename`). A tool that holds the path elsewhere hears of the new one: the page through `renamed`, the Rust side through `dotany_base::set_rename_hooks`, whose `check` can refuse a rename (files beside it that would be left behind) and whose `done` follows it. |
 | `count: true`, `shell.setCount(text)` | A quiet number before Settings, hidden with the top bar's other own parts while the window is empty. |
-| `oneFormat`, `formatsFor(doc)`, an extension like `.tar.gz` | The card has no format row for one format, offers only the formats this file can become, or takes a two-part extension off the name. |
+| `oneFormat`, `formatsFor(doc)`, `formatOff(fmt)`, an extension like `.tar.gz` | The card has no format row for one format, offers only the formats this file can become, lists a format it can't write just now dimmed (`formatOff` gives the reason, said in the card's quiet line, and Save can't be pressed for it), or takes a two-part extension off the name. |
 | `export: true` on a format, or `exported: true` from `save`, or `status: 'copied'` | A copy, not the file: the window stays on what is open and says Saved as and the copy's name. The tool's Rust does not call `saved` for it, so it stays off the recent list. |
 | `liveNote`, `noteAtFoot`, `saveRows`, `saveNote`, `saveLine`, `money(bytes)`, `cardScrolls`, `dimWhileSaving` | The card's quiet line, its options, its size wording, scrolling when it is taller than the window, and dimming Save while a large file is written. |
 | `askFirst: true`, `shell.retrySaveAs()`, `shell.askEncoding(title, retry)` | The tool may ask something before writing (Save with UTF-8) while the card stays, then writes again. |

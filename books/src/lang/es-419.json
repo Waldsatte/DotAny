@@ -27,7 +27,7 @@
   "脚注与注释": "Notas al pie",
   "书籍排版字体": "Fuente de lectura",
   "该电子书受数字版权管理（DRM）保护，无法在此打开。": "Este libro electrónico está protegido con administración de derechos digitales (DRM) y no se puede abrir aquí.",
-  "触发按钮操作时播放提示音，沉浸翻页时保持静默。": "Reproducir un sonido al usar los botones; el paso de página es silencioso.",
+  "触发按钮操作时播放提示音，翻页时保持静默。": "Reproducir un sonido al usar los botones; silencio al pasar las páginas.",
   "第 {n} 节": "Sección {n}",
   "第 {n} 部分": "Parte {n}",
   "扉页与开篇": "Portada y comienzo",

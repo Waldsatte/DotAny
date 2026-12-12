@@ -547,9 +547,10 @@ pub fn still_as_checked(file: &Path) -> bool {
 }
 
 /// Starts the installer in its update mode: the install in `root`, plus `add` (a tool not installed yet). Only an
-/// installer that is still the one downloaded and checked (`still_as_checked`).
+/// installer that is still the one downloaded and checked (`still_as_checked`). Never for a packaged DotAny (the
+/// Microsoft Store's): the Store updates it, and the installer would put a second DotAny beside it.
 pub fn launch(setup: &Path, root: &Path, add: &[String]) -> bool {
-    if !still_as_checked(setup) {
+    if dotany_base::platform::packaged() || !still_as_checked(setup) {
         return false;
     }
     let mut args: Vec<String> = vec!["--update".into(), "--root".into(), root.display().to_string()];

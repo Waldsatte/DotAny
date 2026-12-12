@@ -21,17 +21,24 @@ offered (it opens in the system's browser when you say so, and only for `http` a
 
 ## What you can do with a PDF
 
-Read it with zoom, a page box, a table of contents and find. Select, copy and look at its details. Fill in its form.
-Highlight, draw with a brush, add notes, sign (by drawing, or with a picture of a signature), black out parts so that
-nothing under them is left, and change a paragraph's words in place. In the pages view, turn, delete, reorder (by
-dragging) and extract pages, add blank pages, and add pages from other PDFs and from JPG and PNG pictures. Undo and redo
-cover all of it. Print, through the system's print window. A file reopens at the page where you left it.
+Read it with zoom, a page box, a table of contents and find; Space reads on (a screen at a time through a page taller
+than the window) and Shift+Space goes back. Select, copy and look at its details. Fill in its form. Highlight, draw with
+a brush, add notes (in the family's font or any font installed on the computer), sign (by drawing, or with a picture of
+a signature), black out parts so that nothing under them is left, and change a paragraph's words in place. In the pages
+view, turn, delete, reorder (by dragging) and extract pages, add blank pages, and add pages from other PDFs and from JPG
+and PNG pictures. Undo and redo cover all of it. Print, through the system's print window. A file reopens at the page
+where you left it.
 
 The brush writes like a pen on paper: the line is steadied as it is drawn, so a mouse's or trackpad's shake doesn't show;
 its width follows a pen's pressure, or without one the hand's speed (thinner when fast); and its end narrows to a point
 where the pen lifts. Each stroke is saved as an ink annotation whose appearance is that same filled outline, with its
 centre line in `InkList` for programs that redraw ink themselves. The brush panel's eraser (or a pen's eraser end) takes
-away a stroke it passes over, whole, among the strokes drawn since the file was opened.
+away a stroke it passes over, whole, among the strokes drawn since the file was opened; its Clear All Drawings takes every
+one away at once, as one step to undo.
+
+A note is saved as a free-text annotation whose appearance draws its words with the font it was written in: a font
+picked from the computer's own is embedded with only the characters the note uses (fonts whose licence forbids
+embedding are not offered), and the family's fonts cover any character it lacks.
 
 A paragraph opened for editing keeps its width and breaks its lines where they fit. A line on its own (a heading, a
 label, a table's cell) grows to the right as it is typed into, up to the page's margin, and only then breaks.
@@ -75,20 +82,21 @@ by `shared/scripts/notices.mjs`. The Mac's application and its `Info.plist` and 
   the pictures its page drew for a save), and the commands the page calls.
 - `save.rs`: writing the PDF with [lopdf](https://crates.io/crates/lopdf) from the plan the page sends.
   `textcut.rs`: taking a changed paragraph's old words out of a page's content. `restyle.rs`: how a paragraph was
-  written (its fonts, size, colour, spacing), the fonts a document uses, and where a page's rules are. `sysfonts.rs`:
-  the fonts installed on the computer, read from their files' headers. `fontnames.rs`: which of the computer's own
-  fonts stands for a paragraph's font when the one it was written in isn't installed. `embed.rs`: new words in that font or the family's, embedded as subsets. `shrink.rs`: the smaller sizes. `docx.rs`: Word. `geom.rs`: PDF's matrices.
+  written (its fonts, size, colour, spacing), the fonts a document uses, and where a page's rules are. The fonts
+  installed on the computer, and which of them stands for a paragraph's font when the one it was written in isn't
+  installed, are `dotany-base`'s (`sysfonts`, `fontnames`). `embed.rs`: new words in that font or the family's, embedded as subsets. `shrink.rs`: the smaller sizes. `docx.rs`: Word. `geom.rs`: PDF's matrices.
 
 **Shared with the rest of DotAny:** `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent
-files, the watcher that notices when another program changes the file, fonts and the platform layer.
+files, the watcher that notices when another program changes the file, the family's fonts and the computer's, and the
+platform layer.
 
 **The page** (`src/`):
 
 - `main.js`: the window, the pages, the tools, find, the contents, the pages view and the plan each save sends.
   `backend.js`: the calls to the Rust side. `paragraphs.js`: how a page's lines are put together into paragraphs.
-  `links.js`: which web addresses may be opened. `ink.js`: a brush stroke as handwriting (steadying, width, the
-  narrowing end, the outline) and the eraser's test of which strokes it passes over. `jpx-guard.js`: the HTJ2K
-  check. `lang/`: this tool's words in each language, added to the family's.
+  `links.js`: which web addresses may be opened. `pictures.js`: where a page's pictures land, for Word. `ink.js`: a
+  brush stroke as handwriting (steadying, width, the narrowing end, the outline) and the eraser's test of which strokes
+  it passes over. `jpx-guard.js`: the HTJ2K check. `lang/`: this tool's words in each language, added to the family's.
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings, the Save As card, the notice
   row, fonts, the text caret, keys, trackpad gestures, sound, and the family's words and licences.
 
@@ -122,7 +130,15 @@ structure, which can carry the covered words as text.
 
 **Memory.** A drawn page holds width × height × 4 bytes of graphics memory, so only the pages near the view stay drawn
 (about 16 million pixels beyond the ones on screen). A page further away gives its canvas back, and PDF.js its pictures
-and words, and keeps a small picture of itself for the moment it takes to be drawn sharp again.
+and words, and keeps a small picture of itself for the moment it takes to be drawn sharp again. A page's canvas stops
+at 4 device pixels per point; zoomed in further, a second canvas the size of the view is drawn over the part of the
+page on screen at the sharpness the screen shows, a moment after scrolling and zooming stop, so its memory follows the
+window's size, not the zoom.
+
+**Word.** Each page's paragraphs go in top to bottom with their size, weight and colour, and the pictures among them in
+their places: `src/pictures.js` follows the page's operator list to where each picture lands, and each is cut out of
+the page as drawn, so it comes out cropped and masked as the page shows it. A page with no words (a scan) goes in whole
+as its picture.
 
 ## What it is careful about
 

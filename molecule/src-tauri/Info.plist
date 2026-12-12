@@ -44,7 +44,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Molecule (pdb, ent, pdbqt, cif, mmcif, sdf, sd, mol, mol2, xyz)</string>
+			<string>Molecule (pdb, ent, pdbqt, cif, mmcif, sdf, sd, mol, mol2, xyz, cdx, cdxml)</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -61,6 +61,8 @@
 				<string>mol</string>
 				<string>mol2</string>
 				<string>xyz</string>
+				<string>cdx</string>
+				<string>cdxml</string>
 			</array>
 		</dict>
 	</array>

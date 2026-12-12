@@ -1,7 +1,7 @@
 # DotAny Setup
 
 DotAny Setup is the installer for the whole DotAny family on Windows: one program, `DotAny-Setup.exe`, that carries
-the hub and the twelve tools and installs all of them or the ones you pick. The same program without what it carries
+the hub and the thirteen tools and installs all of them or the ones you pick. The same program without what it carries
 is the uninstaller. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (HTML, CSS and plain JavaScript,
 with no build step; Tauri builds the folder into the program) and a Rust program in `src-tauri/`. It runs on Windows
 only: on the Mac, DotAny is a folder of applications that is dragged to Applications.
@@ -54,6 +54,11 @@ with; `Software\Classes\Applications\dotany-<tool>.exe` with the types it opens;
 - Every other type becomes DotAny's. A program the person had set in HKCU waits in the same key (value
   `DotAny.Before`) and is put back on uninstall. A default set for the whole computer (HKLM) needs nothing: DotAny's
   only stands over it, and it is the default again once DotAny's goes.
+
+Explorer's New menu reads `ShellNew` under the ProgID a type's default value names. When an install makes a type
+DotAny's, the earlier program's entry (`Software\Classes\.<ext>\<its ProgID>\ShellNew`, from HKCU or HKLM) is copied
+as it is to `Software\Classes\.<ext>\DotAny.<Tool>.<ext>\ShellNew`, so the type stays in the menu (Office and WPS keep
+theirs there). An upgrade copies it again; the uninstall removes the copy and never touches the original.
 
 A choice the person made in Windows (the `UserChoice` key Windows writes when someone picks a default app) always wins
 and is never touched. An upgrade or an uninstall puts back or removes a default only while it still names DotAny, so a
@@ -124,7 +129,7 @@ install goes ahead and reports it in its log.
 
 ```
 DotAny-Setup.exe --quiet [--root <folder>] [--full | --tools text,audio] [--no-autostart] [--log <file>]
-uninstall.exe --quiet [--remove-settings] [--log <file>]
+uninstall.exe --quiet [--remove-settings] [--to-store] [--log <file>]
 ```
 
 Without `--tools` every tool is installed. Exit codes: 0 done, 1 cancelled, 2 not enough space, 3 not allowed to write
@@ -202,6 +207,51 @@ The installer is not code-signed. A signature added to it goes after the payload
 footer near the end of the file, not at the very end, so a signed installer still works. `uninstall.exe` is cut before
 the payload, so it would need signing on its own.
 
+## The Microsoft Store package
+
+The same programs can also be installed as one MSIX package, which is how the Microsoft Store installs them. The
+package has no installer of ours: Windows installs it, updates come from the Store, and what the installer writes to
+the registry the package declares in its manifest instead. `msix/manifest.mjs` writes that `AppxManifest.xml` from
+`payload.json`, so both carry the same programs, version and kinds of file:
+
+```
+node installer/msix/manifest.mjs --out AppxManifest.xml
+```
+
+It writes DotAny's identity in the Store (`DotAny.DotAny`, from the app's Product identity page in Partner Center);
+`--name`, `--publisher` and `--publisher-name` replace it for a package that isn't the Store's, such as one signed for
+testing. The package has one application, DotAny (`Hub`): the Store takes at most 8 in a package. Every program's
+`formats` are an Open with entry of that application that starts the program's own exe, under the program's name
+(`DotAny Text`) and picture, so Start shows one DotAny. A package can't make itself any type's default, so the `claim`
+lists have no part in it. The application also carries the startup task (`DotAnyStartup`) and the `dotany:` link; the
+package asks for the microphone, for Recorder. It declares no fonts (the Store allows that only on request): the
+programs read them from the package's `fonts` folder, as any program does whose fonts aren't Windows fonts.
+A program tells which way it was installed with `dotany_base::platform::packaged()`.
+DotAny gets a command-line alias, `dotany.exe`, which Windows puts in `%LOCALAPPDATA%\Microsoft\WindowsApps` (an
+application may have only one); `dotany.exe --open-with dotany-text.exe <file>` starts a tool through it, and a
+program started that way runs as the package's.
+
+`msix/pack.mjs` makes the package itself from the built programs, the same ones `dotany-pack` reads:
+
+```
+node installer/msix/pack.mjs --build <DOTANY_BUILD> [--out <folder>] --sdk <folder with makeappx.exe and makepri.exe>
+```
+
+It stages every component's files where the install puts them, the manifest, and the pictures in `msix/assets/` as
+`Assets\`, then indexes the pictures (`makepri`, into `resources.pri`) and packs (`makeappx`) into
+`DotAny-<version>.msix`, unsigned: the Store signs what it is given. Like `dotany-pack` it lists every missing file
+and exits with code 2. The two tools come with the Windows SDK, or without installing anything in Microsoft's
+`Microsoft.Windows.SDK.BuildTools` NuGet package (`bin\<version>\x64`). The pictures are each program's icon
+rendered at every size Windows asks a package for (`Square44x44Logo` at each `targetsize`, also without a plate,
+`Square150x150Logo` and `StoreLogo` at each scale), drawn from the same artwork as the program's `icon.ico`.
+
+Someone moving from this install to the package keeps the kinds of file they chose DotAny for. The packaged hub, the
+first time it finds this install, asks whether to uninstall it, and runs `uninstall.exe --quiet --to-store`. Before
+removing anything, `--to-store` looks at each kind of file whose choice in Windows (`UserChoice`, or `UserChoiceLatest`
+on newer Windows 11) names one of our ProgIDs. Windows checks a choice against the ProgID's name, not its command, so
+that ProgID stays, its open command starting the program through DotAny's alias (`--open-with`) and its icon (a file in the folder that goes) taken
+away; the choice keeps working without being touched. Every other key goes as in any uninstall, and settings stay.
+
 ## Where things are
 
 | Part | What |
@@ -217,6 +267,9 @@ the payload, so it would need signing on its own.
 | `src-tauri/src/words.rs` | The language, and the few words said before there is a window. |
 | `src-tauri/src/bin/pack.rs` | `dotany-pack`. |
 | `payload.json` | What an installer carries. |
+| `msix/manifest.mjs` | The Store package's manifest, written from `payload.json` (`msix/manifest.test.mjs` checks it). |
+| `msix/pack.mjs` | Packs the Store package from the built programs (`msix/pack.test.mjs`). |
+| `msix/assets/` | The package's pictures, every program's icon at the sizes Windows asks a package for. |
 
 Every place the installer writes to has an environment variable that moves it (`DOTANY_SETUP_HIVE` for the registry,
 and others in `system.rs`), so the tests never touch the real keys, Start menu or folders.

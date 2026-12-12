@@ -13,6 +13,10 @@
 //!   goes; one set for the whole computer (HKLM) needs nothing, since ours only stands over it. A choice the person made
 //!   in Windows (`UserChoice`) always comes first, and is never touched. Put back or removed only while the value still
 //!   names us; a program that took the type after us keeps it, through upgrades too.
+//! - `Software\Classes\.<ext>\DotAny.<Tool>.<ext>\ShellNew`: a copy of the "New" entry of the program the type had (ours
+//!   alone). Explorer's New menu reads `ShellNew` under the ProgID the type's default value names, so once that value
+//!   names us, a type that had its entry only under its earlier program's ProgID (Word, Excel, PowerPoint, WPS keep
+//!   theirs there) would drop out of the menu.
 //! - `Software\Classes\Applications\dotany-<tool>.exe`: the program's name and the types it supports (ours alone).
 //! - `Software\DotAny\<Tool>\Capabilities` and a value in `Software\RegisteredApplications`, for the Default apps page.
 //! - `Software\Microsoft\Windows\CurrentVersion\Uninstall\DotAny`: the entry in Settings → Apps.
@@ -25,7 +29,9 @@
 use crate::manifest::{ClaimRules, Component, RegItem};
 use std::io;
 use std::path::Path;
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_DWORD, REG_NONE, RegDisposition};
+use winreg::enums::{
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_DWORD, REG_NONE, RegDisposition, RegType,
+};
 use winreg::{RegKey, RegValue};
 
 pub const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\DotAny";
@@ -63,6 +69,8 @@ pub enum Data {
     Dword(u32),
     /// A value with no data, as OpenWithProgids wants.
     Empty,
+    /// A value copied as it was found, whatever its type.
+    Raw(RegType, Vec<u8>),
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +108,11 @@ impl Hive {
         let prefix = std::env::var("DOTANY_SETUP_HIVE").unwrap_or_default().trim_matches('\\').to_string();
         Hive { prefix }
     }
+    /// A test's throwaway key inside HKCU, as `DOTANY_SETUP_HIVE` names one.
+    #[cfg(test)]
+    pub fn test(prefix: &str) -> Hive {
+        Hive { prefix: prefix.trim_matches('\\').to_string() }
+    }
     pub fn is_test(&self) -> bool {
         !self.prefix.is_empty()
     }
@@ -118,12 +131,35 @@ impl Hive {
     /// A value the whole computer has, in HKLM, which is only ever read. A test reads `<its key>-machine` in HKCU
     /// instead, so what this computer happens to have can't change a test, and a test can play a system default.
     pub fn read_machine(&self, key: &str, name: &str) -> Option<String> {
-        let (hive, path) = if self.prefix.is_empty() {
-            (RegKey::predef(HKEY_LOCAL_MACHINE), key.to_string())
-        } else {
-            (Self::hkcu(), format!("{}-machine\\{}", self.prefix, key))
+        self.open(key, true)?.get_value::<String, _>(name).ok()
+    }
+    /// Opens a key to read: this person's (HKCU), or the whole computer's (HKLM, or a test's `<its key>-machine`).
+    fn open(&self, key: &str, machine: bool) -> Option<RegKey> {
+        let (hive, path) = match (machine, self.prefix.is_empty()) {
+            (false, _) => (Self::hkcu(), self.path(key)),
+            (true, true) => (RegKey::predef(HKEY_LOCAL_MACHINE), key.to_string()),
+            (true, false) => (Self::hkcu(), format!("{}-machine\\{}", self.prefix, key)),
         };
-        hive.open_subkey_with_flags(path, KEY_READ).ok()?.get_value::<String, _>(name).ok()
+        hive.open_subkey_with_flags(path, KEY_READ).ok()
+    }
+    /// Every value in a key and the keys below it, exactly as found, with `key` relative to the one read. Empty when
+    /// the key isn't there.
+    pub fn read_tree(&self, key: &str, machine: bool) -> Vec<Write> {
+        fn collect(k: &RegKey, at: &str, out: &mut Vec<Write>) {
+            for (name, v) in k.enum_values().flatten() {
+                out.push(Write { key: at.to_string(), name, data: Data::Raw(v.vtype, v.bytes) });
+            }
+            for sub in k.enum_keys().flatten() {
+                if let Ok(s) = k.open_subkey_with_flags(&sub, KEY_READ) {
+                    collect(&s, &if at.is_empty() { sub } else { format!("{at}\\{sub}") }, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        if let Some(k) = self.open(key, machine) {
+            collect(&k, "", &mut out);
+        }
+        out
     }
     pub fn has_value(&self, key: &str, name: &str) -> bool {
         Self::hkcu()
@@ -137,6 +173,9 @@ impl Hive {
             Data::Sz(s) => key.set_value(name, s),
             Data::Dword(d) => key.set_raw_value(name, &RegValue { vtype: REG_DWORD, bytes: d.to_le_bytes().to_vec() }),
             Data::Empty => key.set_raw_value(name, &RegValue { vtype: REG_NONE, bytes: vec![] }),
+            Data::Raw(vtype, bytes) => {
+                key.set_raw_value(name, &RegValue { vtype: vtype.clone(), bytes: bytes.clone() })
+            }
         }
     }
 
@@ -295,6 +334,21 @@ pub fn claim_write(
     }
 }
 
+/// The "New" menu entry of the program a type had before us, to copy under our ProgID: looked for under each of
+/// `programs` (the earlier programs, nearest first), this person's keys before the computer's. Empty when none has one,
+/// as when the entry sits in the type's own key (`.<ext>\ShellNew`), where Explorer finds it whoever is the default.
+pub fn earlier_shell_new(hive: &Hive, type_key: &str, programs: &[Option<&str>]) -> Vec<Write> {
+    for p in programs.iter().flatten().filter(|p| !p.is_empty() && !is_ours(p)) {
+        for machine in [false, true] {
+            let found = hive.read_tree(&format!(r"{type_key}\{p}\ShellNew"), machine);
+            if !found.is_empty() {
+                return found;
+            }
+        }
+    }
+    Vec::new()
+}
+
 // `Software\Classes\.<ext>`: whose default value says which program opens that type
 fn is_type_key(key: &str) -> bool {
     key.strip_prefix(CLASSES)
@@ -307,7 +361,12 @@ fn sz(key: &str, name: &str, value: impl Into<String>) -> Write {
 }
 
 pub fn progid(c: &Component, ext: &str) -> String {
-    format!("DotAny.{}.{}", c.name.replace(' ', ""), ext)
+    format!("{}{}", progid_prefix(&c.name), ext)
+}
+
+/// What every ProgID of the tool called `name` starts with: `DotAny.Text.`, `DotAny.3D.`.
+pub fn progid_prefix(name: &str) -> String {
+    format!("DotAny.{}.", name.replace(' ', ""))
 }
 
 pub struct Facts<'a> {
@@ -364,6 +423,19 @@ pub fn registration(
             if let Some(keep) =
                 claim_write(claim_for(rules, ext), user.as_deref(), machine.as_deref(), before.as_deref(), had_it)
             {
+                // Explorer's New menu follows the default value to `ShellNew` under the ProgID it names: the earlier
+                // program's entry comes along under ours, or the type leaves the menu
+                let shell_new = earlier_shell_new(hive, &type_key, &[keep.as_deref(), machine.as_deref()]);
+                if !shell_new.is_empty() {
+                    let values = shell_new
+                        .into_iter()
+                        .map(|w| Write {
+                            key: if w.key.is_empty() { "ShellNew".into() } else { format!(r"ShellNew\{}", w.key) },
+                            ..w
+                        })
+                        .collect();
+                    ops.push(Op::Tree { key: format!(r"{type_key}\{id}"), values });
+                }
                 if let Some(keep) = keep {
                     ops.push(Op::Value(sz(&type_key, BEFORE, keep)));
                 }
@@ -621,5 +693,93 @@ mod tests {
         if let Err(e) = checked {
             std::panic::resume_unwind(e);
         }
+    }
+
+    // Office keeps its New menu entry under its own ProgID (`.docx\Word.Document.12\ShellNew`), WPS too: once the type
+    // is ours, the entry is copied under our ProgID, value types and all, and goes again with the uninstall
+    #[test]
+    fn a_type_taken_keeps_its_place_in_the_new_menu() {
+        use winreg::enums::{REG_EXPAND_SZ, REG_SZ};
+        let prefix = format!(r"Software\DotAnySetupTest\unit-shellnew-{}", std::process::id());
+        let hive = Hive { prefix: prefix.clone() };
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let class = |ext: &str| format!(r"{CLASSES}\.{ext}");
+        let key = |side: &str, k: &str| hkcu.create_subkey(format!(r"{prefix}{side}\{k}")).unwrap().0;
+        let template = r"%ProgramFiles%\Microsoft Office\root\vfs\Windows\ShellNew\excel12.xlsx".to_string();
+        // the computer's Office (HKLM): a template and a Config key below
+        key("-machine", &class("xlsx")).set_value("", &"Excel.Sheet.12".to_string()).unwrap();
+        let office = key("-machine", &format!(r"{}\Excel.Sheet.12\ShellNew", class("xlsx")));
+        office.set_value("FileName", &template).unwrap(); // REG_SZ
+        office
+            .set_raw_value("IconPath", &RegValue { vtype: REG_EXPAND_SZ, bytes: utf16(r"%SystemRoot%\x.ico") })
+            .unwrap();
+        key("-machine", &format!(r"{}\Excel.Sheet.12\ShellNew\Config", class("xlsx")))
+            .set_value("NoExtension", &String::new())
+            .unwrap();
+        // the person's WPS (HKCU), with an empty file as its entry
+        key("", &class("docx")).set_value("", &"KWPS.Document.12".to_string()).unwrap();
+        key("", &format!(r"{}\KWPS.Document.12\ShellNew", class("docx")))
+            .set_value("NullFile", &String::new())
+            .unwrap();
+        // an entry in the type's own key: found whoever the default is, nothing to copy
+        key("-machine", &class("pptx")).set_value("", &"PowerPoint.Show.12".to_string()).unwrap();
+        key("-machine", &format!(r"{}\ShellNew", class("pptx"))).set_value("NullFile", &String::new()).unwrap();
+
+        let c: Component = serde_json::from_value(serde_json::json!({
+            "id": "text", "name": "Text", "exe": "dotany-text.exe", "files": ["dotany-text.exe"],
+            "formats": ["xlsx", "docx", "pptx", "md"]
+        }))
+        .unwrap();
+        let facts =
+            Facts { root: Path::new(r"C:\DotAny"), version: "1.0.0", lang: "en", size_kb: 1, date: "2000-01-02" };
+        let ours = |ext: &str| format!(r"{}\DotAny.Text.{ext}\ShellNew", class(ext));
+        let install = |had: &[RegItem]| -> Vec<RegItem> {
+            let ops = registration(&hive, &facts, &[&c], &rules(), had);
+            let items: Vec<RegItem> = ops.iter().map(Op::item).collect();
+            for item in had.iter().filter(|i| !items.contains(i)) {
+                hive.remove(item).unwrap();
+            }
+            for op in &ops {
+                hive.apply(op).unwrap();
+            }
+            items
+        };
+
+        let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // a first install, then an upgrade over one
+            for upgrade in [false, true] {
+                let record = if upgrade { install(&install(&[])) } else { install(&[]) };
+                assert_eq!(hive.read(&class("xlsx"), ""), Some("DotAny.Text.xlsx".into()));
+                assert_eq!(hive.read(&ours("xlsx"), "FileName"), Some(template.clone()));
+                let icon = hkcu.open_subkey(hive.path(&ours("xlsx"))).unwrap().get_raw_value("IconPath").unwrap();
+                assert_eq!((icon.vtype, icon.bytes), (REG_EXPAND_SZ, utf16(r"%SystemRoot%\x.ico")), "copied as it was");
+                assert!(hive.has_value(&format!(r"{}\Config", ours("xlsx")), "NoExtension"));
+                let null = hkcu.open_subkey(hive.path(&ours("docx"))).unwrap().get_raw_value("NullFile").unwrap();
+                assert_eq!(null.vtype, REG_SZ, "the person's program's entry");
+                assert!(!hive.exists(&ours("pptx")), "its entry is in the type's own key");
+                assert!(!hive.exists(&ours("md")), "no earlier program, no entry");
+
+                for item in &record {
+                    hive.remove(item).unwrap();
+                }
+                assert!(!hive.exists(&format!(r"{}\DotAny.Text.xlsx", class("xlsx"))), "ours goes");
+                assert!(!hive.exists(&format!(r"{}\DotAny.Text.docx", class("docx"))));
+                assert_eq!(hive.read(&class("docx"), ""), Some("KWPS.Document.12".into()));
+                assert!(
+                    hive.has_value(&format!(r"{}\KWPS.Document.12\ShellNew", class("docx")), "NullFile"),
+                    "theirs stays"
+                );
+            }
+        }));
+        let _ = hkcu.delete_subkey_all(&prefix);
+        let _ = hkcu.delete_subkey_all(format!("{prefix}-machine"));
+        let _ = hkcu.delete_subkey(r"Software\DotAnySetupTest");
+        if let Err(e) = checked {
+            std::panic::resume_unwind(e);
+        }
+    }
+
+    fn utf16(s: &str) -> Vec<u8> {
+        s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
     }
 }

@@ -65,7 +65,7 @@ jobs:
       - name: Page builds
         run: |
           failed=""
-          for dir in hub text image audio video pdf archive sheets slides books model molecule recorder shared/starter; do
+          for dir in hub text image audio video pdf archive sheets slides books model molecule academic recorder shared/starter; do
             echo "::group::$dir"
             ( cd "$dir" && npm ci --no-audit --no-fund && node scripts/build.mjs ) || failed="$failed $dir"
             echo "::endgroup::"

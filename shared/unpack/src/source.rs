@@ -350,6 +350,11 @@ impl Source {
         &self.path
     }
 
+    /// The archive file was renamed where it is: entries read later are read from it under its new name.
+    pub fn moved_to(&mut self, path: &Path) {
+        self.path = path.to_path_buf();
+    }
+
     /// The password a 7z whose names are encrypted was opened with. Its entries are always read with this one, whatever
     /// password a read is given.
     pub fn header_password(&self) -> Option<&str> {

@@ -27,7 +27,7 @@
   "脚注与注释": "Note",
   "书籍排版字体": "Police de lecture",
   "该电子书受数字版权管理（DRM）保护，无法在此打开。": "Ce livre numérique est protégé par DRM et ne peut pas être ouvert ici.",
-  "触发按钮操作时播放提示音，沉浸翻页时保持静默。": "Émettre un son lors d’un clic sur un bouton ; les changements de page restent silencieux.",
+  "触发按钮操作时播放提示音，翻页时保持静默。": "Émettre un son lors d’un clic sur un bouton ; silence en tournant les pages.",
   "第 {n} 节": "Section {n}",
   "第 {n} 部分": "Partie {n}",
   "扉页与开篇": "Début",

@@ -223,6 +223,12 @@ impl Fonts {
         self.runs(style, text).iter().flat_map(|r| r.adv.iter()).sum()
     }
 
+    /// How far above the baseline a font's middle sits, in fractions of the size: halfway between its ascent and its
+    /// descent, where a browser's `dominant-baseline: central` centres a line.
+    pub fn middle(&self, i: usize) -> Option<f32> {
+        self.list.get(i).map(|one| (one.ascent + one.descent) / 2000.0)
+    }
+
     /// The font's resource name, the same in every page and appearance that uses it.
     pub fn res_name(i: usize) -> Vec<u8> {
         format!("DAF{i}").into_bytes()

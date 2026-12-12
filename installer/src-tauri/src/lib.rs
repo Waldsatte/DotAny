@@ -8,8 +8,11 @@
 //!
 //! ```text
 //! DotAny-Setup.exe --quiet [--root <folder>] [--full | --tools text,audio] [--no-autostart] [--log <file>]
-//! uninstall.exe --quiet [--remove-settings] [--log <file>]
+//! uninstall.exe --quiet [--remove-settings] [--to-store] [--log <file>]
 //! ```
+//!
+//! `--to-store` is for someone moving to the Microsoft Store's DotAny, which starts it: the kinds of file they had
+//! chosen DotAny for in Windows are handed to the packaged programs instead of removed (`engine::hand_over_to_store`).
 //!
 //! **Update mode**, which the hub starts for Install and Update (hub/src-tauri/src/update.rs):
 //!
@@ -305,7 +308,7 @@ fn run_uninstaller(me: &Path) -> i32 {
             };
         }
     };
-    let Some(record) = Record::load(&root) else {
+    let Some(mut record) = Record::load(&root) else {
         log(json!({ "ok": false, "detail": "no install.json" }));
         return 5;
     };
@@ -314,9 +317,15 @@ fn run_uninstaller(me: &Path) -> i32 {
     // the uninstall.exe it was started from may still be closing
     std::thread::sleep(std::time::Duration::from_millis(300));
     let code = if flag("--quiet") {
-        match engine::uninstall(&record, &Hive::from_env(), flag("--remove-settings")) {
+        let hive = Hive::from_env();
+        let handed = if flag("--to-store") {
+            engine::hand_over_to_store(&mut record, &hive, &engine::alias_dir())
+        } else {
+            Vec::new()
+        };
+        match engine::uninstall(&record, &hive, flag("--remove-settings")) {
             Ok(r) => {
-                log(json!({ "ok": true, "programs": r.programs, "left": r.left }));
+                log(json!({ "ok": true, "programs": r.programs, "left": r.left, "handed": handed }));
                 0
             }
             Err(f) => {

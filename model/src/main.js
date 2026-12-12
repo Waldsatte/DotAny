@@ -110,9 +110,9 @@ const shell = createShell({
       : sameFile(fmt)
         ? '完整保留原始三维数据。'
         : fmt === 'stl'
-          ? '仅导出三维几何网格，不包含表面色彩与骨骼动画。'
+          ? '仅导出三维几何网格；不包含表面色彩与骨骼动画。'
           : fmt === 'obj'
-            ? '导出静态模型，不包含动画序列与外部贴图。'
+            ? '导出静态模型；不包含动画序列与外部贴图。'
             : '',
   keys,
 });
@@ -1068,7 +1068,7 @@ async function openModel(path) {
     if (e instanceof M.Compressed) return { status: 'compressed' };
     if (e instanceof M.OldFbx) return { status: 'oldfbx' };
     if (e instanceof M.Missing) {
-      const needs = T('缺少关联文件「{name}」，请将其放在模型同级目录下。', { name: e.names[0] });
+      const needs = T('缺少关联文件「{name}」；请将其置于模型同级目录。', { name: e.names[0] });
       shell.setState('');
       sound();
       shell.say(needs);

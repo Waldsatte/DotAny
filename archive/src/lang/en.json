@@ -77,9 +77,9 @@
   "{f} 个文件，{d} 个文件夹": "{f} files, {d} folders",
   "{n} 个文件需要密码": "{n, plural, one {A file needs a password} other {# files need a password}}",
   " 等": " and more",
-  "用 {who} 打开": "Open in {who}",
+  "在 {who} 中打开": "Open in {who}",
   "{n} 个文件已损坏": "{n} damaged",
   " · 跳过 {n} 个": " · {n} skipped",
   "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Add \"Open with DotAny Archive\" and \"Compress with DotAny Archive\" to Finder Quick Actions.",
-  "已打开临时副本，修改不会存回压缩包。": "Opened a temporary copy. Changes won't be saved back to the archive."
+  "当前为临时副本；修改不会写回原压缩包。": "Opened as a temporary copy; changes are not written back to the archive."
 }

@@ -28,7 +28,110 @@ export const setImageResolver = (fn) => {
   showImage = fn;
 };
 
+const MATHML = 'http://www.w3.org/1998/Math/MathML';
+
+/** Word numbers an equation after a # in its row, and sets the number at the right margin. The reader and the
+ * equation line give that number as the row's label (mlabeledtr, label first), which browsers don't draw: the labels
+ * are taken out of `math`, their rows left as plain rows, and the numbers returned in a span to set beside it (a line
+ * of its own puts it at the right); none when it has no number. */
+export function numberOf(math) {
+  const doc = math.ownerDocument,
+    nums = [];
+  for (const tr of [...math.getElementsByTagNameNS(MATHML, 'mlabeledtr')]) {
+    const [label, ...cells] = tr.children;
+    const row = doc.createElementNS(MATHML, 'mtr');
+    row.append(...cells);
+    tr.replaceWith(row);
+    if (!label || !label.textContent.trim()) continue;
+    const n = doc.createElementNS(MATHML, 'math');
+    n.append(...label.childNodes);
+    nums.push(n);
+  }
+  if (!nums.length) return null;
+  const span = doc.createElement('span');
+  span.className = 'eq-num';
+  span.append(...nums);
+  return span;
+}
+
+// an equation of the file, as the MathML Rust read it into; the browser draws MathML itself. None where it can't be
+// read, and the words that spell the equation out stay instead.
+const mathNode = (m) => {
+  if (typeof DOMParser === 'undefined') return null;
+  const d = new DOMParser().parseFromString(m.mathml, 'application/xml').documentElement;
+  if (!d || d.localName !== 'math' || d.getElementsByTagName('parsererror').length) return null;
+  const math = document.importNode(d, true),
+    num = numberOf(math);
+  if (!num) return math;
+  const out = document.createElement('span');
+  out.className = 'eq-numbered' + (m.display ? ' block' : '');
+  out.append(math, num);
+  return out;
+};
+
+// words with pictures among them, each after the characters (code points) the file puts before it, and equations
+// drawn over the characters that spell them out
+const withPictures = (text, pics, maths = []) => {
+  if (!pics.length && !maths.length) return [text];
+  const chars = [...text];
+  const out = [];
+  let from = 0;
+  const marks = [...pics.map((p) => ({ at: p.at, p })), ...maths.map((m) => ({ at: m.at, m }))];
+  for (const k of marks.sort((a, b) => a.at - b.at)) {
+    const at = Math.min(Math.max(k.at, from), chars.length);
+    const math = k.m && mathNode(k.m);
+    if (k.m && !math) continue;
+    if (at > from) out.push(chars.slice(from, at).join(''));
+    if (math) {
+      out.push(math);
+      from = Math.min(at + k.m.len, chars.length);
+      continue;
+    }
+    const src = 'docx:' + k.p.rel;
+    out.push(['img', { src: showImage(src), alt: '', 'data-src': src }]);
+    from = at;
+  }
+  if (from < chars.length) out.push(chars.slice(from).join(''));
+  return out;
+};
+
 // the toolbar's colours, and any other a Word file brings; black follows the theme so it stays readable at night
+// A Word document's fonts are drawn as named, except its body font: body text is drawn in the family's own face, as its
+// size is drawn at the editor's own (docx-view.js), so words that name the body font look like the words that don't.
+let bodyFont = null;
+/** The body font of the Word document shown, `{ latin, east }`, or null. */
+export const setBodyFont = (f) => {
+  bodyFont = f || null;
+};
+export const getBodyFont = () => bodyFont;
+/** A family name as CSS writes one. */
+export const cssFamily = (name) => '"' + name.replace(/["\\]/g, '\\$&') + '"';
+// letters in the Latin font, Chinese, Japanese and Korean in the East Asian one, as Word sets them: the family's Latin
+// face has no Chinese characters, so a run naming only an East Asian font keeps the family's letters
+const fontStack = (f) =>
+  [f.latin ? cssFamily(f.latin) : '"Stack Sans Text"', f.east && cssFamily(f.east), 'var(--font-text)']
+    .filter(Boolean)
+    .join(', ');
+
+// Word's highlighter colours as the file names them; drawn behind the words, see-through so they read in both themes
+export const HIGHLIGHT_CSS = {
+  yellow: '#ffff00',
+  green: '#00ff00',
+  cyan: '#00ffff',
+  magenta: '#ff00ff',
+  blue: '#0000ff',
+  red: '#ff0000',
+  darkBlue: '#000080',
+  darkCyan: '#008080',
+  darkGreen: '#008000',
+  darkMagenta: '#800080',
+  darkRed: '#800000',
+  darkYellow: '#808000',
+  darkGray: '#808080',
+  lightGray: '#c0c0c0',
+  black: '#000000',
+  white: '#ffffff',
+};
 export const COLOR_HEX = { gray: '75716B', red: 'B3261E', blue: '1F4FA8', green: '2C6E49' };
 const colorCss = (c) => {
   if (!c.startsWith('#')) return `var(--c-${c})`;
@@ -57,10 +160,30 @@ export function columnShares(grid, columns) {
   return widths.map((w) => w / total);
 }
 
+// a paragraph's words with its tracked changes marked where they are: what was put in, what was taken out
+const withChanges = (text, revs) => {
+  const chars = [...text],
+    out = [];
+  let at = 0;
+  for (const r of [...revs].sort((a, b) => a.at - b.at)) {
+    if (r.at > at) out.push(chars.slice(at, r.at).join(''));
+    const who = [r.author, r.date && r.date.slice(0, 10)].filter(Boolean).join(' · ');
+    out.push([
+      r.kind === 'del' ? 'del' : 'ins',
+      { class: 'rv', 'data-tip': who || null },
+      chars.slice(r.at, r.at + r.len).join(''),
+    ]);
+    at = r.at + r.len;
+  }
+  if (at < chars.length) out.push(chars.slice(at).join(''));
+  return out;
+};
+
 export const schema = new Schema({
   nodes: {
     // a Word file's comments, as the page has them: `docx-view.js` keeps them, the comment marks place them
-    doc: { content: 'block+', attrs: { comments: { default: [] } } },
+    // a Word document's header and footer ({ text, fixed, align, first }, the page number as U+FFFC), shown in page view
+    doc: { content: 'block+', attrs: { comments: { default: [] }, head: { default: null }, foot: { default: null } } },
     paragraph: {
       group: 'block',
       content: 'inline*',
@@ -150,6 +273,17 @@ export const schema = new Schema({
     },
     ...wordTables,
     // what a Word file holds that can't be edited here: shown, kept exactly, and never removed
+    // a Word table of contents: its entries are the headings, drawn as they are now (toc.js); `entries` are the file's
+    // own and `seen` the headings it opened with, so a file whose headings are as they were keeps its own
+    toc: {
+      group: 'block',
+      atom: true,
+      selectable: true,
+      attrs: { tid: { default: null }, title: { default: null }, entries: { default: [] }, seen: { default: null } },
+      leafText: () => '',
+      toDOM: () => ['div', { class: 'toc' }],
+      parseDOM: [{ tag: 'div.toc', ignore: true }],
+    },
     doc_locked: {
       group: 'block',
       atom: true,
@@ -158,22 +292,139 @@ export const schema = new Schema({
         lid: {},
         kind: { default: 'paragraph' },
         text: { default: '' },
+        // the words it stands for in text, where it shows none of its own (a picture's word); none: its text
+        plain: { default: null },
         style: { default: null },
         rows: { default: null },
+        // pictures among the words, for showing: { cell: [row, cell] or none, at: characters before it, rel }
+        pictures: { default: null },
+        // equations among the words, for showing: { cell, at, len: the characters that spell it out, mathml, display }
+        maths: { default: null },
+        // a paragraph's tracked changes: { kind: 'ins' | 'del', at, len, author, date } over its text, and the
+        // paragraphs it becomes with them all accepted or all rejected (blocks), where it can
+        revisions: { default: null },
+        accepted: { default: null },
+        rejected: { default: null },
       },
-      leafText: (n) => n.attrs.text || '',
+      leafText: (n) => n.attrs.plain ?? (n.attrs.text || ''),
       toDOM: (n) => {
-        const cls = 'doc-locked' + (n.attrs.style ? ' ' + n.attrs.style : '');
+        const cls = 'doc-locked' + (n.attrs.style ? ' ' + n.attrs.style : '') + (n.attrs.revisions ? ' has-rev' : '');
+        if (n.attrs.revisions) return ['div', { class: cls }, ...withChanges(n.attrs.text, n.attrs.revisions)];
+        const pics = n.attrs.pictures || [],
+          maths = n.attrs.maths || [];
+        const inCell = (ri, ci) => (x) => x.cell && x.cell[0] === ri && x.cell[1] === ci;
         if (n.attrs.rows)
           return [
             'div',
             { class: cls },
-            ['table', ['tbody', ...n.attrs.rows.map((r) => ['tr', ...r.map((c) => ['td', c])])]],
+            [
+              'table',
+              [
+                'tbody',
+                ...n.attrs.rows.map((r, ri) => [
+                  'tr',
+                  ...r.map((c, ci) => [
+                    'td',
+                    ...withPictures(c, pics.filter(inCell(ri, ci)), maths.filter(inCell(ri, ci))),
+                  ]),
+                ]),
+              ],
+            ],
           ];
-        return ['div', { class: cls }, n.attrs.text];
+        return [
+          'div',
+          { class: cls },
+          ...withPictures(
+            n.attrs.text,
+            pics.filter((p) => !p.cell),
+            maths.filter((m) => !m.cell)
+          ),
+        ];
       },
     },
     text: { group: 'inline' },
+    // an equation among the words, in Word's one-line writing of it (`src`), drawn as MathML. One read from a Word file
+    // keeps the file's own Office Math (`omml`), the line it was read as (`orig`) and how the file draws it (`mathml`):
+    // left unchanged it is written back as it was. `fixed`: the line can't hold all of it (an accent, a box …), so it is
+    // shown and kept but not edited. `display`: the file sets it on a line of its own.
+    math: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      selectable: true,
+      attrs: {
+        src: { default: '' },
+        orig: { default: null },
+        omml: { default: null },
+        mathml: { default: '' },
+        display: { default: false },
+        fixed: { default: false },
+      },
+      // copied within Text, an equation keeps what it came with
+      parseDOM: [
+        {
+          tag: 'span[data-eq]',
+          getAttrs: (d) => ({
+            src: d.dataset.eq,
+            orig: d.dataset.omml ? (d.dataset.orig ?? null) : null,
+            omml: d.dataset.omml || null,
+            mathml: d.dataset.mathml || '',
+            display: d.dataset.display === '1',
+            fixed: d.dataset.fixed === '1',
+          }),
+        },
+      ],
+      toDOM: (n) => [
+        'span',
+        {
+          class: 'eq',
+          'data-eq': n.attrs.src,
+          'data-orig': n.attrs.orig,
+          'data-omml': n.attrs.omml,
+          'data-mathml': n.attrs.mathml || null,
+          'data-display': n.attrs.display ? '1' : null,
+          'data-fixed': n.attrs.fixed ? '1' : null,
+        },
+      ],
+      leafText: (n) => n.attrs.src,
+    },
+    // a Word footnote, at the place of its number in the words: drawn as that number (counted in the document's order),
+    // its words listed at the end. `id` is its id in the file (a new one takes the next free one); `fixed`: its words
+    // are more than one line in one look, shown and kept but not edited here. It has no words of its own in the text.
+    footnote: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      selectable: true,
+      marks: 'comment',
+      attrs: { id: {}, text: { default: '' }, fixed: { default: false } },
+      // copied within Text, a footnote keeps its words; it is given an id of its own where it lands
+      parseDOM: [
+        {
+          tag: 'sup[data-fn]',
+          getAttrs: (d) => ({ id: +d.dataset.fn || 0, text: d.dataset.text || '', fixed: d.dataset.fixed === '1' }),
+        },
+      ],
+      toDOM: (n) => [
+        'sup',
+        { class: 'fn', 'data-fn': n.attrs.id, 'data-text': n.attrs.text, 'data-fixed': n.attrs.fixed ? '1' : null },
+      ],
+      leafText: () => '',
+    },
+    // a Word field (a cross-reference, a caption's number, a page number), at its place in the words: drawn as the
+    // result the file shows, kept whole as the file has it. `tag` is its place in the document's table of fields, `text`
+    // its result. It has no rule to be read back from the page: copied and pasted, it comes as its words, since the
+    // field belongs to the file it came from.
+    field: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      selectable: true,
+      marks: 'comment',
+      attrs: { tag: {}, text: { default: '' } },
+      toDOM: (n) => ['span', { class: 'fld', 'data-fld': n.attrs.tag }, n.attrs.text],
+      leafText: (n) => n.attrs.text,
+    },
     hard_break: {
       group: 'inline',
       inline: true,
@@ -189,12 +440,47 @@ export const schema = new Schema({
     // Markdown's inline code; words typed right after it are not code
     code: { code: true, inclusive: false, parseDOM: [{ tag: 'code' }], toDOM: () => ['code', 0] },
     underline: { parseDOM: [{ tag: 'u' }], toDOM: () => ['u', 0] },
+    // Word's strikethrough, superscript and subscript (`v`: superscript or subscript), and highlighter (`c`: Word's
+    // name for the colour)
+    strike: { parseDOM: [{ tag: 's' }, { tag: 'strike' }], toDOM: () => ['s', 0] },
+    vert: {
+      attrs: { v: {} },
+      parseDOM: [
+        { tag: 'sup', getAttrs: () => ({ v: 'superscript' }) },
+        { tag: 'sub', getAttrs: () => ({ v: 'subscript' }) },
+      ],
+      toDOM: (m) => [m.attrs.v === 'subscript' ? 'sub' : 'sup', 0],
+    },
+    hl: {
+      attrs: { c: {} },
+      parseDOM: [{ tag: 'mark[data-hl]', getAttrs: (d) => ({ c: d.dataset.hl }) }],
+      toDOM: (m) => ['mark', { 'data-hl': m.attrs.c, style: `--hl:${HIGHLIGHT_CSS[m.attrs.c] || 'yellow'}` }, 0],
+    },
     // run properties the toolbar doesn't know about, by their place in the document's table
     rx: {
       attrs: { id: {} },
       excludes: '',
       parseDOM: [{ tag: 'span[data-rx]', getAttrs: (d) => ({ id: +d.dataset.rx }) }],
       toDOM: (m) => ['span', { 'data-rx': m.attrs.id }, 0],
+    },
+    // the fonts a Word run names, as the file has them (`latin`, `east`)
+    font: {
+      attrs: { latin: { default: null }, east: { default: null } },
+      parseDOM: [
+        {
+          tag: 'span[data-font]',
+          getAttrs: (d) => ({ latin: d.dataset.latin || null, east: d.dataset.east || null }),
+        },
+      ],
+      toDOM: (m) => {
+        const { latin, east } = m.attrs;
+        const a = { 'data-font': '' };
+        if (latin) a['data-latin'] = latin;
+        if (east) a['data-east'] = east;
+        const body = bodyFont && (bodyFont.latin || null) === latin && (bodyFont.east || null) === east;
+        if (!body) a.style = 'font-family:' + fontStack(m.attrs);
+        return ['span', a, 0];
+      },
     },
     size: {
       attrs: { px: {} },
@@ -213,6 +499,22 @@ export const schema = new Schema({
       excludes: '',
       inclusive: false,
       toDOM: (m) => ['span', { class: 'cmt', 'data-cmt': m.attrs.id }, 0],
+    },
+    // a link, in a Word document: a web or mail address, or `#name` for a bookmark in it. `tag` is the link as the file
+    // has it, written back as it was while it still goes where it went. Words typed at its edges stay outside.
+    link: {
+      attrs: { href: {}, tag: { default: null } },
+      inclusive: false,
+      parseDOM: [
+        {
+          tag: 'a[href]',
+          getAttrs: (d) => {
+            const href = d.getAttribute('href') || '';
+            return /^(https?:|mailto:)/i.test(href) ? { href } : false;
+          },
+        },
+      ],
+      toDOM: (m) => ['a', { href: m.attrs.href, class: 'lk' }, 0],
     },
   },
 });

@@ -12,6 +12,7 @@ export const ICON = {
   center: icon(p('M21 5H3', 'M17 12H7', 'M19 19H5')),
   right: icon(p('M21 5H3', 'M21 12H9', 'M21 19H7')),
   justify: icon(p('M3 5h18', 'M3 12h18', 'M3 19h18')),
+  font: icon(p('M15 5h6', 'M15 12h6', 'M3 19h18', 'm3 12 3.553-7.724a.5.5 0 0 1 .894 0L11 12', 'M3.92 10h6.16')),
   lineHeight: icon(p('M3 5h8', 'M3 12h8', 'M3 19h8', 'm15 8 3-3 3 3', 'm15 16 3 3 3-3')),
   list: icon(p('M8 5h13', 'M8 12h13', 'M8 19h13') + '<path class="dt" d="M3 5h.01M3 12h.01M3 19h.01"/>'),
   ordered: icon(
@@ -116,6 +117,47 @@ export const ICON = {
       + p('M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2')
   ),
   check: icon(p('M20 6 9 17l-5-5')),
+  // equations: pi for a new one; the tools are Lucide's own, the fraction drawn on its grid as its icons are
+  pi: icon('<line x1="9" x2="9" y1="4" y2="20"/>' + p('M4 7c0-1.7 1.3-3 3-3h13', 'M18 20c-1.7 0-3-1.3-3-3V4')),
+  frac: icon(
+    '<rect x="8" y="2.5" width="8" height="6.5" rx="1.5"/><path d="M4 12h16"/><rect x="8" y="15" width="8" height="6.5" rx="1.5"/>'
+  ),
+  sup: icon(
+    p(
+      'm4 19 8-8',
+      'm12 19-8-8',
+      'M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06'
+    )
+  ),
+  sub: icon(
+    p(
+      'm4 5 8 8',
+      'm12 5-8 8',
+      'M20 19h-4c0-1.5.44-2 1.5-2.5S20 15.33 20 14c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07'
+    )
+  ),
+  root: icon(p('M3 12h3.28a1 1 0 0 1 .948.684l2.298 7.934a.5.5 0 0 0 .96-.044L13.82 4.771A1 1 0 0 1 14.792 4H21')),
+  sum: icon(
+    p('M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2')
+  ),
+  integral: icon(p('M16.5 4.5c-.8-1-2.3-1.2-3.2-.3-.6.6-.8 1.5-.9 2.4l-.8 10.8c-.1.9-.3 1.8-.9 2.4-.9.9-2.4.7-3.2-.3')),
+  paren: icon(p('M8 21s-4-3-4-9 4-9 4-9', 'M16 3s4 3 4 9-4 9-4 9')),
+  matrix: icon(p('M12 3v18', 'M3 12h18') + '<rect x="3" y="3" width="18" height="18" rx="2"/>'),
+  greek: icon(
+    p(
+      'M3 20h4.5a.5.5 0 0 0 .5-.5v-.282a.52.52 0 0 0-.247-.437 8 8 0 1 1 8.494-.001.52.52 0 0 0-.247.438v.282a.5.5 0 0 0 .5.5H21'
+    )
+  ),
+  signs: icon(p('M12 3v14', 'M5 10h14', 'M5 21h14')),
+  // external-link and unlink, as lucide-static 1.66 draws them
+  openLink: icon(p('M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6')),
+  unlink: icon(
+    p(
+      'm18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71',
+      'm5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71'
+    )
+      + '<line x1="8" x2="8" y1="2" y2="5"/><line x1="2" x2="5" y1="8" y2="8"/><line x1="16" x2="16" y1="19" y2="22"/><line x1="19" x2="22" y1="16" y2="16"/>'
+  ),
 };
 import { LUCIDE } from './code-icons.js';
 import { LUCIDE as FAMILY_ICONS, tool } from '@dotany/web/shared.js';

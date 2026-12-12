@@ -36,7 +36,7 @@ export function unwrap(list) {
 }
 
 const dirOf = (p) => p.slice(0, p.lastIndexOf('/') + 1);
-function joinPath(base, rel) {
+export function joinPath(base, rel) {
   if (rel.startsWith('/')) return rel.slice(1);
   const out = dirOf(base).split('/').filter(Boolean);
   for (const s of rel.split('/')) {
@@ -125,8 +125,7 @@ export function readDeck(bytes) {
     relist() {
       deck.pres = xml(presPath);
       const rels = relsOf(presPath),
-        list = kids(kid(deck.pres, 'sldIdLst'), 'sldId'),
-        old = new Map(deck.slides.map((s) => [s.part, s]));
+        list = kids(kid(deck.pres, 'sldIdLst'), 'sldId');
       deck.slides = list
         .map((s) => {
           const id =
@@ -136,7 +135,6 @@ export function readDeck(bytes) {
           return r ? readSlide(deck, r.target) : null;
         })
         .filter(Boolean);
-      void old;
     },
     reread(s) {
       const i = deck.slides.indexOf(s);

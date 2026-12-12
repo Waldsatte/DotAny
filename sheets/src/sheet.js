@@ -223,11 +223,9 @@ export function writeDelimited(rows, d = ',', eol = '\r\n', raw = null, finalEol
       last = i === rows.length - 1;
     let line;
     if (r) {
-      const same = row.length === r.orig.length && row.every((v, j) => v === r.orig[j]);
       line = row
         .map((v, j) => (j < r.orig.length && v === r.orig[j] ? (r.q && r.q[j] != null ? r.q[j] : v) : quoteField(v, d)))
         .join(d);
-      void same;
     } else line = row.map((v) => quoteField(v, d)).join(d);
     out.push(line, last ? (r ? r.eol : finalEol ? eol : '') : (r && r.eol) || eol);
   });

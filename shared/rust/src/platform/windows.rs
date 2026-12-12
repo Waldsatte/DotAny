@@ -429,6 +429,55 @@ pub fn process_running(pid: u32) -> bool {
     }
 }
 
+// ---------- how this copy was installed ----------
+
+/// Whether this program came in a package (MSIX, as the Microsoft Store installs it) rather than from DotAny's own
+/// installer. A packaged program runs from a read-only folder; what it writes to the user's part of the registry goes to
+/// the package's private copy, which Explorer and other programs never read; and what it needs from the system (file
+/// types, starting with Windows, its notification id, the dotany: link) Windows registers from the package's manifest
+/// instead. So the parts of DotAny that write the registry ask this first. Settings in %APPDATA% need nothing: a
+/// packaged program still reads and changes the files that are already there.
+pub fn packaged() -> bool {
+    use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    static PACKAGED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PACKAGED.get_or_init(|| {
+        let mut len = 0u32;
+        // SAFETY: asked for the length only (no buffer); a packaged process answers ERROR_INSUFFICIENT_BUFFER, any
+        // other APPMODEL_ERROR_NO_PACKAGE
+        let r = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+        r != APPMODEL_ERROR_NO_PACKAGE
+    })
+}
+
+/// The package's family name (its name and its publisher's hash, `Name_hash`), the first half of every id Windows
+/// gives its programs (`<family>!<application id>`). None when not packaged. Windows only.
+pub fn package_family_name() -> Option<String> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
+    if !packaged() {
+        return None;
+    }
+    let mut buf = [0u16; 256];
+    let mut len = buf.len() as u32;
+    // SAFETY: a buffer of `len` wide characters; a family name is at most 64 + 1 + 13 characters
+    let r = unsafe { GetCurrentPackageFamilyName(&mut len, buf.as_mut_ptr()) };
+    if r != ERROR_SUCCESS || len == 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buf[..len as usize - 1]))
+}
+
+#[cfg(test)]
+mod packaged_tests {
+    /// A build, and every test, runs from a plain folder.
+    #[test]
+    fn a_build_is_not_packaged() {
+        assert!(!super::packaged());
+        assert_eq!(super::package_family_name(), None);
+    }
+}
+
 // ---------- the family ----------
 
 /// Another DotAny tool, if it is installed beside this one.

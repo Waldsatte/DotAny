@@ -42,8 +42,8 @@ export function fileState(ctx) {
     renderState();
     clearTimeout(quietTimer);
     stateEl.classList.remove('quiet');
-    if (k && k !== '未保存' && k !== '正在读取…' && k !== '正在保存…')
-      quietTimer = setTimeout(() => stateEl.classList.add('quiet'), 2600);
+    // a word for something still going on (正在读取…) stays until it is over
+    if (k && k !== '未保存' && !k.endsWith('…')) quietTimer = setTimeout(() => stateEl.classList.add('quiet'), 2600);
   }
   // the tool calls this after every change, and after undo and redo
   let edited = false;

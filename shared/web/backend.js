@@ -17,6 +17,8 @@ export const pickSave = (start, name, ext, label) => invoke('pick_save', { start
 export const defaultFolder = () => invoke('default_folder');
 export const neighbour = (step) => invoke('neighbour', { step });
 export const closeDocument = () => invoke('close_document');
+/** The open file renamed where it is (its whole name): answers the new path; rejects with 'exists' or 'refused'. */
+export const renameOpen = (name) => invoke('rename_open', { name });
 export const keepMine = () => invoke('keep_mine');
 export const forgetRecent = (path) => invoke('forget_recent', { path });
 export const setFrame = (dark) => invoke('set_frame', { dark });

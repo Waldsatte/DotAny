@@ -200,7 +200,25 @@ reads it, and the page moves only the rows that changed when a tool adds to it.
   person's choice. The right-click menu is one verb on each kind the converter takes, under
   `HKCU\Software\Classes\SystemFileAssociations`. Which program opens a kind is read from the user's own choice first
   (`UserChoice`), then the class registration, and called DotAny's when the program's name or its command contains "dotany". The page
-  sends the person to Windows' Default apps because Windows lets only the person change it.
+  sends the person to Windows' Default apps because Windows lets only the person change it. Installed from the
+  Microsoft Store's package (`dotany_base::platform::packaged()`), registry keys would reach only the package's private
+  copy of the registry, which Explorer never reads, so the hub works differently there: starting with Windows
+  is the package's startup task (`DotAnyStartup`), turned on and off through Windows' `StartupTask`, and a start by it
+  is treated as `--autostart`; a packaged program's kind is recognised by the program id under its class's
+  `Application` key; Default apps opens the package's one application, DotAny, for every tool (`registeredAUMID`); the update notification is shown
+  under the package's own id; and the hub never looks for or starts `DotAny-Setup.exe`, because the Store updates it:
+  Check for Updates asks the Store (`StoreContext`), and Update opens DotAny's page in the Store app; Settings has no
+  Auto-download updates switch, and no right-click menu switch, since the menu's keys would land in the private copy
+  of the registry. The first time it finds a DotAny that `DotAny-Setup.exe` installed, it asks once whether to uninstall that one, and does so with
+  `uninstall.exe --quiet --to-store`, which hands the kinds of file the person chose DotAny for to the package
+  (installer/README.md). Once that DotAny is gone, at each start and right after that uninstall, the hub
+  (`restore_chosen`) keeps those choices working whatever uninstaller ran: each `DotAny.<Tool>.<ext>` a choice still
+  names gets back an open command that starts the tool through DotAny's command-line alias
+  (`dotany.exe --open-with dotany-text.exe`, which the hub turns into the tool's start), and where DotAny is the choice in force,
+  the question File Explorer asks the first time a newly installed program can open a kind is marked as already asked
+  (`ApplicationAssociationToasts`), so the file opens in DotAny. The kinds come from the package's own
+  `AppxManifest.xml`, and the keys are written by `reg.exe`. The right-click menu has no packaged counterpart yet,
+  so in the package its switch changes only that private copy.
 - **The Mac.** One `DotAny.app` shows its window; opened as a login item it stays out of the Dock until it shows a
   window. Opening at login is `SMAppService`, turned on once by the first start from the .app and never again after that,
   the right-click menu is a Finder Quick Action, Convert with DotAny

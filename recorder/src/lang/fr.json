@@ -26,7 +26,7 @@
   "高": "Élevée",
   "极高": "Maximale",
   "音频编码": "Encodage audio",
-  "触发按钮操作时播放提示音，录音期间保持绝对静默。": "Émettre un son lors d’un clic sur un bouton ; silence total pendant l’enregistrement.",
+  "触发按钮操作时播放提示音，录音期间保持静默。": "Émettre un son lors d’un clic sur un bouton ; silence pendant l’enregistrement.",
   "未检测到可用的麦克风设备。": "Aucun microphone détecté.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "Microphone déconnecté. Tout ce qui a été enregistré jusque-là a été enregistré automatiquement.",
   "未检测到 DotAny Audio 组件。": "DotAny Audio n’est pas installé.",

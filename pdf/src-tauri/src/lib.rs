@@ -1,10 +1,10 @@
 pub mod app;
 mod docx;
 mod embed;
-mod fontnames;
 mod geom;
 mod restyle;
 mod save;
 mod shrink;
-mod sysfonts;
 mod textcut;
+// the computer's fonts and the names that stand for them, shared with Text's font list
+use dotany_base::{fontnames, sysfonts};

@@ -47,6 +47,7 @@ import { inkfall as fieldInk } from '@dotany/web/inkfall-input.js';
 import { num } from '@dotany/web/i18n.js';
 import { LUCIDE } from './code-icons.js';
 import { createLong } from './long-scroll.js';
+import { latex, bibtex, texOutline } from './latex.js';
 import { long as longFile } from './backend.js';
 import { modKey } from '@dotany/web/keys.js';
 
@@ -62,6 +63,8 @@ const LANGUAGES = {
   css: () => import('@codemirror/lang-css').then((m) => m.css()),
   yaml: () => import('@codemirror/lang-yaml').then((m) => m.yaml()),
   xml: () => import('@codemirror/lang-xml').then((m) => m.xml()),
+  tex: async () => latex(),
+  bib: async () => bibtex(),
 };
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -356,10 +359,12 @@ export function createCode(ctx) {
   parent.insertBefore(tree, before);
   let treeOn = false,
     rows = [],
-    treeTimer = 0;
+    treeTimer = 0,
+    texFile = false;
+  // JSON shows its structure; a LaTeX file, its parts with their numbers
   function drawTree() {
-    if (!view || kind !== 'json') return;
-    const items = outline(view.state),
+    if (!view || (kind !== 'json' && !texFile)) return;
+    const items = texFile ? texOutline(view.state.doc.toString()) : outline(view.state),
       scroll = treeList.scrollTop;
     treeList.textContent = '';
     rows = items.map((it) => {
@@ -1082,9 +1087,11 @@ export function createCode(ctx) {
         ],
         annotations: quietChange.of(true),
       });
+      texFile = langId === 'tex';
       root.classList.toggle('json-file', k === 'json');
+      root.classList.toggle('tex-file', texFile);
       root.classList.remove('log-file');
-      if (k !== 'json' && treeOn) setTree(false);
+      if (k !== 'json' && !texFile && treeOn) setTree(false);
       check();
       syncStatus();
       if (treeOn) drawTree();
@@ -1109,7 +1116,8 @@ export function createCode(ctx) {
       followOn = false;
       if (view) view.dom.hidden = true;
       root.classList.add('log-file');
-      root.classList.remove('json-file');
+      root.classList.remove('json-file', 'tex-file');
+      texFile = false;
       if (treeOn) setTree(false);
       long.setWrap(wrapOn);
       await long.open(false);

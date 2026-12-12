@@ -121,6 +121,28 @@ pub fn add_recent(dir: &Path, tool: &str, path: &str) {
     });
 }
 
+/// A file on the list was renamed where it is: it keeps its place under its new name.
+pub fn rename_recent(dir: &Path, from: &str, to: &str) {
+    change(&recents_file(dir), |list: &mut Recents| {
+        rename_in(&mut list.files, |r| &mut r.path, from, to);
+    });
+}
+
+/// `from` becomes `to` in a list of paths, in its place; an entry that already had the new name goes (it is this file
+/// now). A name changed only in its case is the same entry on a system that ignores case.
+pub(crate) fn rename_in<T>(list: &mut Vec<T>, path: impl Fn(&mut T) -> &mut String, from: &str, to: &str) {
+    let same = |a: &str, b: &str| crate::platform::same_name(a.as_ref(), b.as_ref());
+    if !same(from, to) {
+        list.retain_mut(|r| !same(path(r), to));
+    }
+    for r in list.iter_mut() {
+        let p = path(r);
+        if same(p, from) {
+            *p = to.to_string();
+        }
+    }
+}
+
 pub fn forget_recent(dir: &Path, path: &str) {
     change(&recents_file(dir), |list: &mut Recents| list.files.retain(|r| r.path != path));
 }
@@ -335,6 +357,21 @@ pub fn watch_settings(dir: &Path, on_settings: impl Fn() + Send + 'static) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_renamed_file_keeps_its_place_on_a_list_under_its_new_name() {
+        let mut list: Vec<String> = ["C:/a/new.pdf", "C:/a/old.pdf", "C:/b/x.pdf"].map(String::from).into();
+        rename_in(&mut list, |p| p, "C:/a/old.pdf", "C:/a/new.pdf");
+        // the entry that already had the new name is this file now: one entry, where the renamed one stood
+        assert_eq!(list, ["C:/a/new.pdf", "C:/b/x.pdf"]);
+        let mut list: Vec<String> = ["C:/a/x.pdf", "C:/a/old.pdf"].map(String::from).into();
+        rename_in(&mut list, |p| p, "C:/a/old.pdf", "C:/a/renamed.pdf");
+        assert_eq!(list, ["C:/a/x.pdf", "C:/a/renamed.pdf"]);
+        // only its case changed: the same entry, renamed
+        let mut list: Vec<String> = ["C:/a/report.pdf", "C:/a/y.pdf"].map(String::from).into();
+        rename_in(&mut list, |p| p, "C:/a/report.pdf", "C:/a/Report.pdf");
+        assert_eq!(list, ["C:/a/Report.pdf", "C:/a/y.pdf"]);
+    }
 
     fn own(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()

@@ -12,6 +12,7 @@ import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { isWebAddress } from './links.js';
 import { linesOf, paragraphs } from './paragraphs.js';
+import { pictureBoxes } from './pictures.js';
 import {
   begin as inkBegin,
   follow as inkFollow,
@@ -112,6 +113,16 @@ const shell = createShell({
     }
   },
   clear: goEmpty,
+  // Rename…: where the file was left (kept by its name and size) and a save's first name follow the new name
+  renamed: ({ name }) => {
+    const was = posKey(),
+      at = store.get(was);
+    fileName = name;
+    if (at != null) {
+      store.set(posKey(), at);
+      store.set(was, null);
+    }
+  },
   dirty: () => dirty(),
   discard() {
     savedSnap = history[hAt];
@@ -407,9 +418,13 @@ const restartPump = () => {
 };
 const needZ = (pg) => Math.min(zFor(pg) * (devicePixelRatio || 1), 4);
 const paperKey = () => (nightDim() ? 'dim' : 'day');
+// While the zoom moves, a drawing within a tenth of the sharpness asked for stays, so the pages aren't drawn again at
+// every step; once it has stopped (layoutAll's moment), a page drawn any less sharp than the screen asks is drawn again,
+// or the canvas would be stretched by those few per cent and every edge softened
+let settled = true;
 function wants(pg) {
   const key = paperKey();
-  return pg.failed !== key && (!pg.canvas || pg.canvasKey !== key || pg.canvasZ < needZ(pg) * 0.9);
+  return pg.failed !== key && (!pg.canvas || pg.canvasKey !== key || pg.canvasZ < needZ(pg) * (settled ? 0.999 : 0.9));
 }
 // A drawn page holds width × height × 4 bytes of graphics memory (about 34 MB at 150 % on a 200 % screen; on a laptop
 // with integrated graphics that is ordinary memory), so only the pages near the view stay drawn: the ones on screen, and
@@ -540,6 +555,7 @@ async function draw(pg) {
   const z = needZ(pg),
     key = paperKey(),
     c = el('canvas', 'pg-c');
+  let pv = null;
   pg.drawingShows = null;
   c.width = Math.max(1, Math.round(pg.w * z));
   c.height = Math.max(1, Math.round(pg.h * z));
@@ -551,8 +567,8 @@ async function draw(pg) {
     const g = c.getContext('2d');
     g.drawImage(pg.src.img, 0, 0, c.width, c.height);
   } else {
-    const pv = pg.pvDoc,
-      shows = pg.pvShows,
+    pv = pg.pvDoc;
+    const shows = pg.pvShows,
       page = await (pv ? pv.getPage(1) : pg.src.doc.getPage(pg.src.n)),
       vp = page.getViewport({ scale: z });
     pg.drawingShows = pv ? shows : null;
@@ -584,6 +600,10 @@ async function draw(pg) {
   pg.canvas = c;
   pg.canvasZ = z;
   pg.canvasKey = pg.drawnKey = key;
+  pg.canvasPv = pv;
+  // a sharp layer drawn from other colours or from the words before an edit would cover this drawing with old ones
+  if (pg.detail && (pg.detail.key !== key || pg.detail.pv !== pv)) dropDetail(pg);
+  sharpenSoon();
   // what of the edits this drawing shows, so drawMarks lays nothing over them
   if ((pg.shown || null) !== (pg.drawingShows || null)) {
     pg.shown = pg.drawingShows || null;
@@ -593,6 +613,136 @@ async function draw(pg) {
   drawn.add(pg);
   standIn(pg);
   if (first && !reduce) c.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
+}
+// ---------- the sharp layer: zoomed in past what a page's canvas holds, the part on screen is drawn at full sharpness
+// A page's canvas stops at needZ's 4 device pixels per point (an A4 page is then about 32 MB; at the largest zoom on a
+// 200 % screen it would be about 300 MB, and past WebKit's largest canvas), so further in it would only be stretched. A
+// second canvas over it holds just the part of the page on screen, a tenth more around it, drawn at the sharpness the
+// screen shows, a moment after scrolling and zooming stop; until it is ready, the page's canvas shows. It lives inside
+// .pg-in, placed in the page's own coordinates, so it turns and zooms with the page. Its memory follows the size of the
+// window, not the zoom; DETAIL_PX caps it (a 5K screen at 200 % is about 15 million pixels).
+const DETAIL_PX = 24e6;
+const details = new Set();
+let detailT = 0,
+  detailGen = 0,
+  detailTask = null;
+function sharpenSoon() {
+  clearTimeout(detailT);
+  detailT = setTimeout(sharpen, 160);
+}
+function dropDetail(pg) {
+  const d = pg.detail;
+  if (!d) return;
+  d.c.width = d.c.height = 0;
+  d.c.remove();
+  pg.detail = null;
+  details.delete(pg);
+}
+// the part of the page inside the view, in the page's coordinates, with `more` of its size added on each side
+function onScreen(pg, more) {
+  const s = stage.getBoundingClientRect(),
+    r = pg.el.getBoundingClientRect(),
+    l = Math.max(s.left, r.left),
+    t = Math.max(s.top, r.top),
+    rt = Math.min(s.left + stage.clientWidth, r.right),
+    b = Math.min(s.top + stage.clientHeight, r.bottom);
+  if (rt <= l || b <= t) return null;
+  const q = [
+      [l, t],
+      [rt, t],
+      [l, b],
+      [rt, b],
+    ].map(([x, y]) => toPage(pg, x, y)),
+    xs = q.map((p) => p.x),
+    ys = q.map((p) => p.y),
+    mx = (Math.max(...xs) - Math.min(...xs)) * more,
+    my = (Math.max(...ys) - Math.min(...ys)) * more,
+    a = {
+      x0: Math.max(0, Math.min(...xs) - mx),
+      y0: Math.max(0, Math.min(...ys) - my),
+      x1: Math.min(pg.w, Math.max(...xs) + mx),
+      y1: Math.min(pg.h, Math.max(...ys) + my),
+    };
+  return a.x1 > a.x0 && a.y1 > a.y0 ? a : null;
+}
+async function sharpen() {
+  const gen = ++detailGen;
+  if (detailTask) detailTask.cancel();
+  detailTask = null;
+  const want = [];
+  if (!pagesMode)
+    for (const p of pages) {
+      // a page of a PDF only: a picture added as a page is no sharper than its own pixels
+      if (!p.seen || !p.canvas || !p.src.doc || p.canvasKey !== paperKey()) continue;
+      const s = zFor(p) * (devicePixelRatio || 1);
+      if (s <= needZ(p) * 1.001) continue;
+      const view = onScreen(p, 0);
+      if (view) want.push({ p, s, view });
+    }
+  for (const p of [...details]) if (!want.some((w) => w.p === p)) dropDetail(p);
+  for (const { p, s, view } of want) {
+    const d = p.detail;
+    if (
+      d
+      && d.s === s
+      && d.key === p.canvasKey
+      && d.pv === p.canvasPv
+      && d.x0 <= view.x0
+      && d.y0 <= view.y0
+      && d.x1 >= view.x1
+      && d.y1 >= view.y1
+    )
+      continue;
+    let a = onScreen(p, 0.1);
+    if ((a.x1 - a.x0) * (a.y1 - a.y0) * s * s > DETAIL_PX) a = view;
+    try {
+      await drawDetail(p, s, a, gen);
+    } catch {
+      // cancelled by a newer scroll or zoom, or the page couldn't be drawn: its own canvas stays, stretched
+    }
+    if (gen !== detailGen) return;
+  }
+}
+async function drawDetail(pg, s, a, gen) {
+  const key = pg.canvasKey,
+    pv = pg.canvasPv,
+    x = Math.floor(a.x0 * s),
+    y = Math.floor(a.y0 * s),
+    c = el('canvas', 'pg-c pg-d');
+  c.width = Math.max(1, Math.ceil(a.x1 * s) - x);
+  c.height = Math.max(1, Math.ceil(a.y1 * s) - y);
+  const ok = () => gen === detailGen && !pg.gone && pg.canvas && pg.canvasKey === key && pg.canvasPv === pv;
+  try {
+    const page = await (pv ? pv.getPage(1) : pg.src.doc.getPage(pg.src.n));
+    if (!ok()) throw new Error('stale');
+    // the whole page's viewport at this sharpness, moved so the part wanted starts at the canvas's corner
+    detailTask = page.render({
+      canvasContext: c.getContext('2d'),
+      viewport: page.getViewport({ scale: s }),
+      transform: [1, 0, 0, 1, -x, -y],
+      annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS,
+      pageColors: key === 'dim' && !mac ? NIGHT_PAPER : null,
+    });
+    await detailTask.promise;
+    if (!ok()) throw new Error('stale');
+  } catch (e) {
+    c.width = c.height = 0;
+    throw e;
+  }
+  if (key === 'dim' && mac) nightPaper(c);
+  Object.assign(c.style, {
+    left: x / s + 'px',
+    top: y / s + 'px',
+    width: c.width / s + 'px',
+    height: c.height / s + 'px',
+  });
+  const old = pg.detail;
+  if (old) {
+    old.c.replaceWith(c);
+    old.c.width = old.c.height = 0;
+  } else pg.canvas.after(c);
+  pg.detail = { c, s, key, pv, x0: x / s, y0: y / s, x1: (x + c.width) / s, y1: (y + c.height) / s };
+  details.add(pg);
 }
 const NIGHT_PAPER = { background: '#232323', foreground: '#E6E6E6' };
 // PDF.js's page colours (DOMFilterFactory.addHCMFilter, as the browser's filter tables run it), worked on the pixels for
@@ -628,6 +778,7 @@ function nightPaper(c) {
 // a page far from the view: its small picture is kept, its canvas shrunk to nothing so the graphics memory goes at once
 function letGo(pg) {
   drawn.delete(pg);
+  dropDetail(pg);
   const c = pg.canvas;
   if (!c) return;
   // what it was drawn in: canvasKey is wiped when the paper's colours change, to ask for a new drawing
@@ -676,6 +827,7 @@ function standIn(pg) {
 }
 // another file: every canvas and small picture of the last one goes now, not when the garbage is next collected
 function forgetPages() {
+  for (const p of [...details]) dropDetail(p);
   for (const p of drawn)
     if (p.canvas) {
       p.canvas.width = p.canvas.height = 0;
@@ -733,7 +885,12 @@ function layoutAll() {
     p.no.textContent = i + 1;
   });
   clearTimeout(layoutAll.t);
-  layoutAll.t = setTimeout(pump, 160);
+  settled = false;
+  layoutAll.t = setTimeout(() => {
+    settled = true;
+    pump();
+  }, 160);
+  sharpenSoon();
 }
 function setList() {
   list.replaceChildren(...pages.map((p) => p.el), addTile);
@@ -757,6 +914,7 @@ let zoomRaf = 0;
 function zoomTo(z, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2, keepFit = false, now = false) {
   z = clamp(z, 0.25, 6);
   fitted = keepFit;
+  settled = false;
   cancelAnimationFrame(zoomRaf);
   const box = stage.getBoundingClientRect(),
     x = box.left + cx,
@@ -845,6 +1003,7 @@ new ResizeObserver(() => {
     layoutAll();
   }
   syncSeg();
+  sharpenSoon();
 }).observe(shell.app);
 function placeTools() {
   const on = innerWidth > 720;
@@ -897,6 +1056,7 @@ stage.addEventListener(
     whereAmI();
     hideSelBar();
     pump();
+    sharpenSoon();
   },
   { passive: true }
 );
@@ -927,6 +1087,19 @@ function goPage(i, y = 0) {
   syncPageNo();
   markToc();
   glideTo(p.el.offsetTop - topGap() + y * zFor(p));
+}
+// Space (Shift+Space back): a page taller than the window is read a screen at a time, never past its own edge;
+// one that fits, or whose edge is already in view, gives way to the next page
+function spaceStep(d) {
+  const p = pages[nowAt];
+  if (!p) return;
+  const r = p.el.getBoundingClientRect(),
+    s = stage.getBoundingClientRect(),
+    top = s.top + topGap(),
+    step = Math.max(80, s.bottom - top - 48);
+  if (d > 0 && r.bottom > s.bottom + 1) glideTo(stage.scrollTop + Math.min(step, r.bottom - s.bottom + 16));
+  else if (d < 0 && r.top < top - 1) glideTo(stage.scrollTop - Math.min(step, top - r.top));
+  else goPage(nowAt + d);
 }
 pageNo.addEventListener('click', () => {
   sound();
@@ -1115,9 +1288,14 @@ async function readFields(pg) {
   }
 }
 // ---------- marks: everything is kept in the page's own coordinates ----------
+// A point on screen to the page's own coordinates: the page's box, then .pg-in's transform (turned(): the zoom and the
+// turn) undone; the marks' SVG fills .pg-in with a viewBox of the page's size, so that is the page. Not getScreenCTM():
+// WebKit leaves out the scale of an ancestor's CSS transform (WebKit bug 209220), so in the Mac's WKWebView a stroke or a
+// highlight landed `zoom` times as far from the page's corner as the pointer was.
 const toPage = (pg, cx, cy) => {
-  const m = pg.svg.getScreenCTM().inverse(),
-    p = new DOMPoint(cx, cy).matrixTransform(m);
+  const r = pg.el.getBoundingClientRect(),
+    m = new DOMMatrix(getComputedStyle(pg.inner).transform).inverse(),
+    p = m.transformPoint(new DOMPoint(cx - r.left, cy - r.top));
   return { x: p.x, y: p.y };
 };
 const pageAt = (e) => {
@@ -1206,6 +1384,7 @@ function drawMarks(pg) {
         },
         pg.svg
       );
+      if (m.font) t.style.fontFamily = noteFace(m);
       t.textContent = m.words;
     } else if (m.t === 'redact')
       svgEl('rect', { x: m.x, y: m.y, width: m.w, height: m.h, fill: INK, class: 'm-redact' }, pg.svg);
@@ -1255,9 +1434,11 @@ function drawMarks(pg) {
 }
 const textMeter = document.createElement('canvas').getContext('2d');
 const fontText = () => getComputedStyle(root).getPropertyValue('--font-text');
+// a note's words: the computer's font picked for it, else the family's
+const noteFace = (m) => (m.font ? cssName(m.font) + ', ' : '') + fontText();
 function boxOf(m) {
   if (m.t === 'text') {
-    textMeter.font = `${m.bold ? 700 : 400} ${m.size}px ${fontText()}`;
+    textMeter.font = `${m.bold ? 700 : 400} ${m.size}px ${noteFace(m)}`;
     return { x: m.x, y: m.y, w: textMeter.measureText(m.words).width, h: m.size * 1.2 };
   }
   return { x: m.x, y: m.y, w: m.w, h: m.h };
@@ -1291,6 +1472,21 @@ function eraseAt(pg, cx, cy) {
   clearTimeout(pg.goneSoon);
   pg.goneSoon = setTimeout(() => drawMarks(pg), reduce ? 0 : 160);
   return gone.length;
+}
+function clearInk() {
+  let n = 0;
+  pages.forEach((pg) => {
+    const gone = pg.marks.filter((m) => m.t === 'brush');
+    if (!gone.length) return;
+    n += gone.length;
+    pg.marks = pg.marks.filter((m) => m.t !== 'brush');
+    gone.forEach((m) => inkEls.get(m)?.classList.add('m-gone'));
+    clearTimeout(pg.goneSoon);
+    pg.goneSoon = setTimeout(() => drawMarks(pg), reduce ? 0 : 160);
+  });
+  if (!n) return;
+  commit();
+  say('已清除全部笔迹');
 }
 // the page under a point while the pointer is captured (the event's own target is then the list)
 const pageUnder = (cx, cy) => {
@@ -1644,7 +1840,18 @@ function drawBlockBar() {
   font.addEventListener('click', async () => {
     sound();
     const list = await systemFonts();
-    if (openMark === x) fontMenu(font, x, list);
+    if (openMark !== x) return;
+    const auto = (x.fontPicked ? x.auto.fonts : x.fonts) || [],
+      autoFont = knownFont(list, auto[0]);
+    fontMenu(font, list, {
+      text: x.text,
+      first: '跟随原文',
+      firstNote: autoFont ? fontName(autoFont) : auto[0] || '',
+      firstOn: !x.fontPicked,
+      isOn: (f) => x.fontPicked && x.fonts[0] === f.name,
+      pick: (f) => pickFont(x, f),
+      back: () => blockBox.focus(),
+    });
   });
   const n = x.fonts && x.fonts[0];
   fontNow.textContent = n || T('跟随原文');
@@ -1679,12 +1886,12 @@ function drawBlockBar() {
   );
   size.textContent = Math.round(x.size) + ' pt';
 }
-// The edited paragraph's font: Follow Original (what the page was written in, as paragraphStyle found it), or one of
-// the computer's, each name drawn in its own face. A search above; the arrow keys, Enter and Esc as in New's list
-function fontMenu(btn, x, list) {
-  // by the names as they read on screen; for a paragraph in Chinese, Japanese or Korean, the fonts that have its
+// A font from the computer's, each name drawn in its own face, under a first row that undoes the pick (an edited
+// paragraph's Follow Original, a note's Default Font). A search above; the arrow keys, Enter and Esc as in New's list
+function fontMenu(btn, list, o) {
+  // by the names as they read on screen; for words in Chinese, Japanese or Korean, the fonts that have their
   // characters first
-  const east = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(x.text);
+  const east = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(o.text || '');
   list = [...list].sort((a, b) => (east ? b.cjk - a.cjk : 0) || fontName(a).localeCompare(fontName(b), lang));
   const r = btn.getBoundingClientRect(),
     up = r.bottom + 400 > innerHeight && r.top > innerHeight - r.bottom;
@@ -1710,9 +1917,6 @@ function fontMenu(btn, x, list) {
       wrap.append(search, scroll);
       box.appendChild(wrap);
       inkfall(input);
-      const auto = (x.fontPicked ? x.auto.fonts : x.fonts) || [],
-        autoFont = knownFont(list, auto[0]),
-        autoName = autoFont ? fontName(autoFont) : auto[0] || '';
       let rows = [],
         active = -1;
       const row = (label, run, on) => {
@@ -1739,9 +1943,9 @@ function fontMenu(btn, x, list) {
         scroll.textContent = '';
         rows = [];
         if (!q) {
-          const name = el('span', 'font-n', T('跟随原文'));
-          const b = row(name, () => pickFont(x, null), !x.fontPicked);
-          if (autoName) b.appendChild(el('span', 'new-ext', autoName));
+          const name = el('span', 'font-n', T(o.first));
+          const b = row(name, () => o.pick(null), o.firstOn);
+          if (o.firstNote) b.appendChild(el('span', 'new-ext', o.firstNote));
           scroll.append(b, el('i', 'pop-sep'), el('span', 'pop-title', T('本机字体')));
         }
         const now = q
@@ -1750,7 +1954,7 @@ function fontMenu(btn, x, list) {
         for (const f of now) {
           const name = el('span', 'font-n', fontName(f));
           name.style.fontFamily = cssName(f.name) + ', var(--font-text)';
-          scroll.appendChild(row(name, () => pickFont(x, f), x.fontPicked && x.fonts[0] === f.name));
+          scroll.appendChild(row(name, () => o.pick(f), o.isOn(f)));
         }
         if (q && !now.length) scroll.appendChild(el('p', 'new-none', T('未找到匹配的字体。')));
         // with a search, Enter takes the first result at once
@@ -1772,7 +1976,7 @@ function fontMenu(btn, x, list) {
         } else if (e.key === 'Escape') {
           e.preventDefault();
           shell.closePop();
-          blockBox.focus();
+          o.back();
         }
       });
       draw();
@@ -1908,7 +2112,7 @@ blockBox.addEventListener('keydown', (e) => {
   }
 });
 const brush = { color: '#B3261E', size: 2, erase: false },
-  words = { color: INK, size: 12, bold: false };
+  words = { color: INK, size: 12, bold: false, font: null };
 let hlColor = 'green',
   signature = null;
 try {
@@ -2030,7 +2234,7 @@ list.addEventListener('pointerdown', (e) => {
   } else if (tool === 'sign') {
     e.preventDefault();
     if (!signature) {
-      say('请先在右侧完成签名绘制。');
+      say('请先绘制签名。');
       return;
     }
     const w = 130,
@@ -2174,7 +2378,7 @@ inkfall(editIn);
 let editIsNew = false;
 function fitEdit() {
   const m = editing;
-  textMeter.font = `${m.bold ? 700 : 400} ${m.size}px ${fontText()}`;
+  textMeter.font = `${m.bold ? 700 : 400} ${m.size}px ${noteFace(m)}`;
   editBox.style.width = Math.ceil(textMeter.measureText(editIn.value || ' ').width) + 6 + 'px';
 }
 function syncEditStyle() {
@@ -2185,6 +2389,7 @@ function syncEditStyle() {
     top: m.y + 'px',
     fontSize: m.size + 'px',
     fontWeight: m.bold ? 700 : 400,
+    fontFamily: noteFace(m),
     color: m.color,
   });
   fitEdit();
@@ -2481,6 +2686,9 @@ function redo() {
 function syncHist() {
   undoBtn.disabled = hAt <= 0;
   redoBtn.disabled = hAt >= history.length - 1;
+  // the eraser's 清除全部笔迹 while its panel is open: only while there is a stroke to clear (an undo can bring some back)
+  const clear = document.getElementById('brushClear');
+  if (clear) clear.disabled = !pages.some((p) => p.marks.some((m) => m.t === 'brush'));
 }
 const dirty = () => opened && history[hAt] !== savedSnap;
 /** What's still being typed goes into the file before closing asks about unsaved work and before Save As: a form
@@ -3174,7 +3382,22 @@ function panelBrush(body) {
     modes.appendChild(b);
   });
   body.append(modes);
-  if (brush.erase) return;
+  if (brush.erase) {
+    // every stroke drawn in the document at once, as one step to undo
+    const row = el('div', 'side-row'),
+      b = el('button', 'btn soft dyn', T('清除全部笔迹'));
+    b.type = 'button';
+    b.id = 'brushClear';
+    b.disabled = !pages.some((p) => p.marks.some((m) => m.t === 'brush'));
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      sound();
+      clearInk();
+    });
+    row.appendChild(b);
+    body.append(row);
+    return;
+  }
   const c = el('div');
   c.append(
     label('色彩'),
@@ -3211,6 +3434,50 @@ function panelText(body) {
       if (final) commit();
     }
   };
+  const face = el('div'),
+    faceBtn = el('button', 'btn soft note-font'),
+    faceNow = el('span', 'font-n');
+  faceBtn.type = 'button';
+  faceBtn.id = 'textFont';
+  faceNow.textContent = T('默认字体');
+  faceBtn.append(faceNow);
+  faceBtn.insertAdjacentHTML('beforeend', icon('chevron'));
+  faceBtn.addEventListener('mousedown', (e) => e.preventDefault());
+  const showFace = (list) => {
+    const f = cur.font && knownFont(list, cur.font);
+    faceNow.textContent = cur.font ? (f ? fontName(f) : cur.font) : T('默认字体');
+    faceNow.style.fontFamily = cur.font ? cssName(cur.font) + ', var(--font-text)' : '';
+  };
+  systemFonts().then(showFace);
+  faceBtn.addEventListener('click', async () => {
+    sound();
+    // the note being written or picked now: the menu's search takes the focus, which ends the writing
+    const t = editing || (picked && picked.m.t === 'text' ? picked.m : null),
+      pg = editing ? editingPg : picked && picked.pg,
+      list = await systemFonts();
+    fontMenu(faceBtn, list, {
+      text: (editing ? editIn.value : cur.words) || '',
+      first: '默认字体',
+      firstOn: !cur.font,
+      isOn: (f) => cur.font === f.name,
+      pick: (f) => {
+        const v = f ? f.name : null;
+        words.font = v;
+        cur.font = v;
+        if (t) {
+          t.font = v;
+          if (editing === t) syncEditStyle();
+          else if (pg && pg.marks.includes(t)) {
+            drawMarks(pg);
+            commit();
+          }
+        }
+        showFace(list);
+      },
+      back: () => (editing ? editIn.focus() : faceBtn.focus()),
+    });
+  });
+  face.append(label('字体'), faceBtn);
   const c = el('div');
   c.append(
     label('色彩'),
@@ -3242,7 +3509,7 @@ function panelText(body) {
     bold.setAttribute('aria-checked', String(v));
     apply('bold', v, true);
   });
-  body.append(c, size.root, bold);
+  body.append(face, c, size.root, bold);
   if (picked && picked.m.t === 'text') {
     const del = softBtn('textDelete', '删除笔注');
     del.style.justifyContent = 'center';
@@ -3415,7 +3682,7 @@ async function infoFonts(body) {
   }
   sec.append(label('字体'), list);
   if (found.some((f) => !f.installed))
-    sec.appendChild(el('p', 'side-note dyn', T('安装缺少的字体后，编辑文字时将自动使用。')));
+    sec.appendChild(el('p', 'side-note dyn', T('安装缺失字体后，编辑文字时将自动调用。')));
   body.appendChild(sec);
 }
 function closePanels() {
@@ -3715,7 +3982,8 @@ const syncCount = () => {
 
 // ---------- a page drawn whole as a picture: for PNG and JPG, for Word's scans, and for a page with a redaction ----------
 // Everything on it goes in: the page, its annotations, the form's values, and the marks, with redactions black
-async function pagePicture(pg, k, { white = true } = {}) {
+// upright: the page as it stands in the file, not as it was turned in the window (Word's pictures sit among its words)
+async function pagePicture(pg, k, { white = true, upright = false } = {}) {
   const c = document.createElement('canvas'),
     W = Math.max(1, Math.round(pg.w * k)),
     H = Math.max(1, Math.round(pg.h * k));
@@ -3778,7 +4046,7 @@ async function pagePicture(pg, k, { white = true } = {}) {
       g.stroke(new Path2D(smooth(m.pts)));
     } else if (m.t === 'text') {
       g.fillStyle = m.color;
-      g.font = `${m.bold ? 700 : 400} ${m.size}px ${ff}`;
+      g.font = `${m.bold ? 700 : 400} ${m.size}px ${m.font ? noteFace(m) : ff}`;
       g.textBaseline = 'middle';
       g.fillText(m.words, m.x, m.y + m.size * 0.6);
     } else if (m.t === 'redact') {
@@ -3812,7 +4080,7 @@ async function pagePicture(pg, k, { white = true } = {}) {
     }
   }
   g.restore();
-  const r = ((pg.rot % 360) + 360) % 360;
+  const r = upright ? 0 : ((pg.rot % 360) + 360) % 360;
   if (!r) return c;
   const t = document.createElement('canvas');
   t.width = r % 180 ? H : W;
@@ -3989,10 +4257,10 @@ function drawRows(rows, fmt, again) {
 const redactedIn = (list_) => list_.some((p) => p.marks.some((x) => x.t === 'redact'));
 function noteFor(fmt) {
   const list_ = saveScope || pages;
-  if (fmt === 'docx') return '转换为结构化文档，可在 Word 中自由编辑。';
+  if (fmt === 'docx') return 'Word 文档（.docx）；保留页面文字与图像结构，支持在 Word 中继续编辑。';
   if (fmt === 'png' || fmt === 'jpg') return '仅导出当前选中页。';
-  if (redactedIn(list_)) return '涂黑区域底层的文字与图像将被彻底抹除，不可恢复。';
-  if (sizeKey !== 'same') return '文档内的插图分辨率将适度降低以缩减体积。';
+  if (redactedIn(list_)) return '涂黑区域底层的文字与图像将被永久移除，不可恢复。';
+  if (sizeKey !== 'same') return '适度降低文档内插图分辨率，以缩减文件体积。';
   return '';
 }
 // the note line follows the size chosen, the same way it follows the format
@@ -4070,7 +4338,16 @@ function markOut(m) {
   if (m.t === 'brush')
     return { t: 'brush', color: m.color, size: m.size, pts: m.pts, outline: m.w ? inkOutline(m.pts, m.w, m.size) : [] };
   if (m.t === 'text')
-    return { t: 'text', x: m.x, y: m.y, words: m.words, size: m.size, bold: !!m.bold, color: m.color };
+    return {
+      t: 'text',
+      x: m.x,
+      y: m.y,
+      words: m.words,
+      size: m.size,
+      bold: !!m.bold,
+      color: m.color,
+      font: m.font || null,
+    };
   if (m.t === 'sign')
     return {
       t: 'sign',
@@ -4130,31 +4407,53 @@ async function planOf(list_) {
   return plan;
 }
 
-// Word: the paragraphs found on each page, changed ones as they read now; a page without words goes in as its picture
+// Word: the paragraphs found on each page, changed ones as they read now, and the pictures among them, top to bottom; a
+// page without words goes in whole as its picture
 async function bookOf() {
   const out = [];
   for (const pg of pages) {
     const p = { w: pg.w, h: pg.h, paras: [] };
     const blocks = pg.src.doc ? await readBlocks(pg) : [];
     const edits = pg.marks.filter((m) => m.t === 'edit');
-    const paras = [
+    let paras = [
       ...blocks
         .filter((k) => !editMark(pg, k.id))
-        .map((k) => ({ y: k.y, x: k.x, text: k.text, size: k.size, bold: !!k.bold, serif: !!k.serif, color: k.color })),
+        .map((k) => ({
+          y: k.y,
+          x: k.x,
+          w: k.w,
+          h: k.h,
+          text: k.text,
+          size: k.size,
+          bold: !!k.bold,
+          serif: !!k.serif,
+          color: k.color,
+        })),
       ...edits.map((m) => ({
         y: m.y,
         x: m.x,
+        w: m.w,
+        h: m.h,
         text: m.text,
         size: m.size,
         bold: !!m.bold,
         serif: !!m.serif,
         color: m.color,
       })),
-    ];
+    ].filter((q) => q.text.trim());
+    if (paras.length) {
+      const pics = pg.src.doc ? await picturesOn(pg) : [];
+      // words lying inside a picture (a chart's labels, a caption printed over a photo) are in its picture already
+      const inside = (q) =>
+        pics.some((b) => q.x >= b.x0 - 2 && q.y >= b.y0 - 2 && q.x + q.w <= b.x1 + 2 && q.y + q.h <= b.y1 + 2);
+      paras = [...paras.filter((q) => !inside(q)), ...pics.map((b) => ({ ...b, x: b.x0, y: b.y0 }))];
+    }
     paras.sort((a, b) => (Math.abs(a.y - b.y) < 2 ? a.x - b.x : a.y - b.y));
-    p.paras = paras
-      .filter((q) => q.text.trim())
-      .map(({ text, size, bold, serif, color }) => ({ text, size: Math.round(size * 2) / 2, bold, serif, color }));
+    p.paras = paras.map((q) =>
+      q.picture
+        ? { text: '', size: 0, picture: q.picture, x: q.x0, w: q.x1 - q.x0, h: q.y1 - q.y0 }
+        : { text: q.text, size: Math.round(q.size * 2) / 2, bold: q.bold, serif: q.serif, color: q.color }
+    );
     if (!p.paras.length) {
       const c = await pagePicture(pg, 1.5),
         blob = await blobOf(c, 'image/jpeg', 0.85),
@@ -4167,6 +4466,41 @@ async function bookOf() {
     out.push(p);
   }
   return { pages: out };
+}
+// The pictures on a page among its words (pictures.js finds where they are): each cut out of the page drawn whole, as it
+// shows, at 3 pixels per point (216 to the inch, sharp in print). Cut from the drawing rather than taken from the file, a
+// picture comes out as it looks on the page: cropped, masked, recoloured and turned as the page does it, with the marks
+// made over it. Each as a JPEG, handed to the Rust side by id.
+const PICTURE_K = 3;
+async function picturesOn(pg) {
+  let boxes;
+  try {
+    const page = await pg.src.doc.getPage(pg.src.n),
+      vp = page.getViewport({ scale: 1 }),
+      ops = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
+    boxes = pictureBoxes(ops, pdfjs.OPS, vp.transform, vp.width, vp.height);
+  } catch {
+    // the page's words still go in
+    return [];
+  }
+  if (!boxes.length) return [];
+  const c = await pagePicture(pg, PICTURE_K, { upright: true }),
+    out = [];
+  for (const b of boxes) {
+    const x = Math.floor(b.x0 * PICTURE_K),
+      y = Math.floor(b.y0 * PICTURE_K),
+      t = document.createElement('canvas');
+    t.width = Math.max(1, Math.min(c.width, Math.ceil(b.x1 * PICTURE_K)) - x);
+    t.height = Math.max(1, Math.min(c.height, Math.ceil(b.y1 * PICTURE_K)) - y);
+    t.getContext('2d').drawImage(c, x, y, t.width, t.height, 0, 0, t.width, t.height);
+    const blob = await blobOf(t, 'image/jpeg', 0.9),
+      id = 'w' + Math.random().toString(36).slice(2);
+    t.width = t.height = 0;
+    await own.stash(id, new Uint8Array(await blob.arrayBuffer()));
+    out.push({ ...b, picture: id });
+  }
+  c.width = c.height = 0;
+  return out;
 }
 
 let pictureCache = null;
@@ -4448,7 +4782,7 @@ pwIn.addEventListener('keydown', (e) => {
 pwWrap.addEventListener('keydown', (e) => e.stopPropagation());
 
 // ---------- a file that limits what can be done: the family's notice row ----------
-const limits = shell.notice('该文档设有权限保护，部分编辑与导出功能已锁定。', [['知道了', null]], {
+const limits = shell.notice('该文档设有权限保护；部分编辑与导出功能不可用。', [['知道了', null]], {
   icon: 'info',
   id: 'limitNotice',
 });
@@ -4555,6 +4889,9 @@ function keyDown(e) {
   if (edge) {
     e.preventDefault();
     goPage(edge === 'end' ? pages.length - 1 : 0);
+  } else if (k === ' ' && !document.querySelector('.set.on, .pop.on, .dlg.on, .ask-wrap.on')) {
+    e.preventDefault();
+    spaceStep(e.shiftKey ? -1 : 1);
   } else if (k === 'PageDown') {
     e.preventDefault();
     goPage(nowAt + 1);
@@ -4574,7 +4911,7 @@ function keyDown(e) {
 shell.settingRow('appearance', {
   id: 'dimPaper',
   title: '页面随深色模式变暗',
-  note: '页面文字与线条随深色模式调暗以缓解眼部疲劳，文档内的图片保持原色。',
+  note: '深色模式下调暗页面文字与线条，图片保持原色。',
   get: () => dimPaper,
   set: (on) => {
     dimPaper = on;

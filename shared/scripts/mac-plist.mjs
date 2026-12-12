@@ -147,7 +147,7 @@ const TABLE = { 'zh-Hans': 'zh', es: 'es-419' };
 // a folder's, when a program lists the files beside the one opened, opens a recent file or watches
 // one; the microphone's, Recorder's.
 const REASONS = {
-  folder: '用于打开你选中的文件，并找到同一文件夹中的其他文件。',
+  folder: '用于打开所选文件，并读取同目录中的关联文件。',
   microphone: '麦克风用于录音。',
 };
 const tableOf = (code) => {

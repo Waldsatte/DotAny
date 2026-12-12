@@ -31,6 +31,43 @@ const loadEngine = () =>
     }
   ));
 
+// a small molecule's drawing, its flat and 3D forms, and its masses (src/chem.js) are worked out in a worker
+// (src/chem-worker.js), so a 3D shape that takes seconds never stops the window. The worker starts with the first small
+// molecule, so a protein never waits for it; each of C's calls asks it and answers with a promise
+let chemWorker = null,
+  asked = 0;
+const asking = new Map();
+function chemAsk(fn, args) {
+  if (!chemWorker) {
+    chemWorker = new Worker(new URL('./chem-worker.js', import.meta.url), { type: 'module' });
+    chemWorker.onmessage = ({ data: { id, value, error } }) => {
+      const a = asking.get(id);
+      if (!a) return;
+      asking.delete(id);
+      if (error == null) a.resolve(value);
+      else a.reject(new Error(error));
+    };
+    // a worker that couldn't start, or broke, fails what it was asked; the next question starts a new one
+    chemWorker.onerror = (e) => {
+      e.preventDefault();
+      chemWorker.terminate();
+      chemWorker = null;
+      for (const a of asking.values()) a.reject(new Error('chem: ' + (e.message || 'the worker stopped')));
+      asking.clear();
+    };
+  }
+  const id = ++asked;
+  return new Promise((resolve, reject) => {
+    asking.set(id, { resolve, reject });
+    chemWorker.postMessage({ id, fn, args });
+  });
+}
+const C = Object.fromEntries(
+  ['readDrawing', 'moleculeOf', 'drawingParts', 'flatten', 'svgForPage', 'exportDrawing', 'shape3d', 'facts'].map(
+    (fn) => [fn, (...args) => chemAsk(fn, args)]
+  )
+);
+
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
 import en from './lang/en.json';
 // English is always here; every other language is loaded when chosen (shared/web/i18n.js LANGS lists them)
@@ -45,16 +82,20 @@ const WORDS = {
   de: () => import('./lang/de.json'),
 };
 
-// the structure formats, by extension, each also gzipped (1abc.cif.gz), as the Protein Data Bank serves them
-const STRUCTURES = ['pdb', 'ent', 'pdbqt', 'cif', 'mmcif', 'sdf', 'sd', 'mol', 'mol2', 'xyz'];
+// the structure formats, by extension, each also gzipped (1abc.cif.gz), as the Protein Data Bank serves them. ChemDraw's
+// drawings (CDX, CDXML) are the last two
+const STRUCTURES = ['pdb', 'ent', 'pdbqt', 'cif', 'mmcif', 'sdf', 'sd', 'mol', 'mol2', 'xyz', 'cdx', 'cdxml'];
 const STRUCTURE_NAME = new RegExp(`.\\.(${STRUCTURES.join('|')})(\\.gz)?$`, 'i');
-// the save card's formats. MOL2 opens but isn't written; a picture of the stage is one more, a copy that isn't the
-// structure
+const DRAWING_NAME = /\.(cdx|cdxml)(\.gz)?$/i;
+// the save card's formats. MOL2 and the ChemDraw formats open but aren't written; pictures are copies that aren't the
+// structure: of the stage in 3D, of the drawing in 2D (where SVG and PDF are offered too)
 const FORMATS = {
   pdb: { ext: '.pdb', label: 'PDB' },
   cif: { ext: '.cif', label: 'CIF' },
   sdf: { ext: '.sdf', label: 'SDF' },
   xyz: { ext: '.xyz', label: 'XYZ' },
+  svg: { ext: '.svg', label: 'SVG', export: true },
+  pdf: { ext: '.pdf', label: 'PDF', export: true },
   png: { ext: '.png', label: 'PNG', export: true },
   // never offered (formatsFor leaves them out): the card knows these two-part extensions, so a file opened as
   // 1abc.cif.gz is offered as 1abc, not 1abc.cif
@@ -62,7 +103,8 @@ const FORMATS = {
 };
 // which saved format is the file's own: PDBQT and ENT are written the way PDB is, MOL the way SDF is
 const KIND = { pdb: 'pdb', cif: 'cif', sdf: 'sdf', mol: 'sdf', xyz: 'xyz' };
-const MOVE = { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' },
+const QUICK = { duration: 140, easing: 'cubic-bezier(.2,.7,.2,1)' },
+  MOVE = { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' },
   GROW = { duration: 420, easing: 'cubic-bezier(.2,.7,.2,1)' };
 const grouped = (n) => num(Math.round(n));
 const money = (b) => sizeText(b, { zero: true, gb: true });
@@ -97,6 +139,10 @@ let rep = 'cartoon',
   selMode = '',
   backboneOnly = false,
   fogOn = true;
+// a small molecule can also be seen flat, the way it is drawn. view: '3d' or '2d'. drawing: what the flat view draws
+// (null when there is no flat view): { input } for Indigo, { mols } how many molecules, { svg, w, h } once drawn
+let view = '3d',
+  drawing = null;
 // with DOTANY_TEST set, shell.test.touch counts as a change the way an editing tool's edit would (DotAny Molecule only
 // views, so nothing else makes one)
 let edits = 0,
@@ -112,17 +158,23 @@ const shell = createShell({
   licences: [
     ['three.js', '三维渲染引擎', 'MIT'],
     ['fflate', 'GZIP', 'MIT'],
+    ['Indigo', '化学结构绘制', 'Apache-2.0'],
+    ['OpenChemLib', '三维构象与分子量', 'BSD-3-Clause'],
   ],
   formats: FORMATS,
-  formatOf: () => (src && src.kind) || 'pdb',
-  // SDF is a small-molecule format: its counts line holds three digits, so a protein doesn't fit
-  formatsFor: () => ['pdb', 'cif', ...(sdfFits() ? ['sdf'] : []), 'xyz', 'png'],
+  formatOf: () => (src && src.kind) || (view === '2d' ? 'svg' : 'pdb'),
+  // every format the file can become, whichever view is shown: a molecule with a flat drawing offers the drawing's
+  // SVG and PDF in 3D, and its 3D structure in 2D (saved as a copy, the window staying on its file). PNG is a picture of
+  // the view that is shown. What can't be written just now is listed dimmed, with its reason (formatOff)
+  formatsFor: () => (drawing ? ['pdb', 'cif', 'sdf', 'xyz', 'svg', 'pdf', 'png'] : ['pdb', 'cif', 'sdf', 'xyz', 'png']),
+  formatOff,
   // the family looks only at what follows the last dot: a gzipped file that isn't a structure is refused here, before
   // anything unsaved is asked about
   canOpen: (path) => (STRUCTURE_NAME.test(baseName(path)) ? familyCanOpen(path) : 'refused'),
   cantOpen: {
     damaged: '文件已损坏，或并非有效的分子结构文件。',
     smallcif: '暂不支持小分子晶体 CIF 文件。',
+    nomol: '未检测到可显示的分子结构。',
   },
   open: openMolecule,
   show: (r) => hold(r._m, r.size),
@@ -136,22 +188,26 @@ const shell = createShell({
   // the window is on the new file now: saving it again in its own format, as it is shown, writes the same bytes
   saved(r, fmt) {
     savedAt = edits;
-    if (fmt === 'png' || !written) return;
+    if (FORMATS[fmt].export || (r && r.exported) || !written) return;
     src = { kind: fmt, bytes: written.bytes, asm: asmAt, model: modelAt };
     fileSize = written.bytes.length;
     fillInfo();
   },
   saveRows,
   saveNote: (fmt) =>
-    fmt === 'png'
-      ? ''
-      : sameFile(fmt)
-        ? '完整保留原始结构数据。'
-        : fmt === 'xyz'
-          ? '仅保存元素与坐标，不含残基与化学键。'
-          : fmt === 'sdf'
-            ? '保存原子、坐标与化学键。'
-            : '仅保存当前模型的原子与坐标，不含其他注释。',
+    formatOff(fmt)
+      ? formatOff(fmt)
+      : fmt === 'svg' || fmt === 'pdf'
+        ? '矢量图形；键长与线宽遵循 ACS 1996 规范。'
+        : fmt === 'png'
+          ? ''
+          : sameFile(fmt)
+            ? '完整保留原始结构数据。'
+            : fmt === 'xyz'
+              ? '仅保存元素与坐标；不含残基与化学键。'
+              : fmt === 'sdf'
+                ? '保存原子、坐标与化学键。'
+                : '仅保存当前模型的原子与坐标；不含其他注释。',
   keys,
 });
 const { stage } = shell;
@@ -162,6 +218,14 @@ const over = el('div', 'm-over'),
 overSvg.setAttribute('class', 'm-svg');
 over.appendChild(overSvg);
 stage.appendChild(over);
+// the flat view: the drawing as SVG, moved and scaled as a whole. It is drawn in the page's text colour, so it follows
+// the theme by itself
+const flat = el('div', 'm-flat'),
+  flatBox = el('div', 'm-flat-box');
+flat.id = 'flatView';
+flat.hidden = true;
+flat.appendChild(flatBox);
+stage.appendChild(flat);
 // the dashed lines are drawn in the text colour and the depth cueing fades into the page, so both follow the theme
 const onTheme = () => {
   if (!viewer) return;
@@ -335,13 +399,24 @@ const schemePick = pickGroup(
     redraw(true);
   }
 );
+// a small molecule's two views: flat, as it is drawn, and in space. Only there when the molecule can be drawn flat
+const viewPick = pickGroup(
+  [
+    ['2d', '2D'],
+    ['3d', '3D'],
+  ],
+  'view',
+  (k) => setView(k)
+);
 const measureBtn = barBtn('measureBtn', 'ruler', '测量 · M', () => setMeasure(!measuring));
 measureBtn.setAttribute('aria-pressed', 'false');
 const pill = el('div', 'pill m-dock'),
   pillRow = el('div', 'pill-row');
-const schemeSep = el('i', 'sep'),
+const viewSep = el('i', 'sep'),
+  schemeSep = el('i', 'sep'),
   measureSep = el('i', 'sep');
-pillRow.append(repPick.box, schemeSep, schemePick.box, measureSep, measureBtn);
+viewPick.box.hidden = viewSep.hidden = true;
+pillRow.append(viewPick.box, viewSep, repPick.box, schemeSep, schemePick.box, measureSep, measureBtn);
 // an NMR file holds many models of one molecule: a row rises to step through them, the way DotAny 3D's does for an
 // animation
 const modelRow = el('div', 'pill-row m-row');
@@ -414,7 +489,16 @@ const outer = (e) => {
   return e.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
 };
 const oneRow = () =>
-  [repPick.box, measureSep, schemePick.box, measureSep, measureBtn].reduce((w, e) => w + outer(e), 0) + 2 * 5 + 14;
+  [
+    ...(viewPick.box.hidden ? [] : [viewPick.box, viewSep]),
+    repPick.box,
+    measureSep,
+    schemePick.box,
+    measureSep,
+    measureBtn,
+  ].reduce((w, e) => w + outer(e), 0)
+  + 2 * 5
+  + 14;
 function fitScheme() {
   if (!opened || !pill.offsetParent) return;
   const show = !!mol && mol.polymerish,
@@ -462,6 +546,324 @@ function redraw(fade) {
   syncSel();
   if (picked) placePicked();
 }
+// ---------- the flat view: the drawing, moved by dragging, scaled by the wheel ----------
+let flatAt = { z: 1, x: 0, y: 0 },
+  flatMoved = false;
+// the room the drawing has: the stage less an open panel on the right and the dock below
+function flatRoom() {
+  const w = stage.clientWidth - panelW(),
+    h = stage.clientHeight - 96 - risen();
+  return {
+    w: Math.max(40, w - 96),
+    h: Math.max(40, h - 48),
+    cx: w / 2,
+    cy: (stage.clientHeight - 96 - risen()) / 2 + 24,
+  };
+}
+// the whole drawing in the room, never larger than twice its own size: a small molecule stays the size of a drawing
+function flatFit() {
+  if (!drawing || !drawing.w) return { z: 1, x: 0, y: 0 };
+  const r = flatRoom(),
+    z = Math.min(2, r.w / drawing.w, r.h / drawing.h);
+  return { z, x: r.cx - (drawing.w * z) / 2, y: r.cy - (drawing.h * z) / 2 };
+}
+function flatPlace(to, timing) {
+  const from = flatAt;
+  flatAt = to;
+  const t = `translate(${to.x}px, ${to.y}px) scale(${to.z})`;
+  if (timing && !reduce)
+    flatBox.animate([{ transform: `translate(${from.x}px, ${from.y}px) scale(${from.z})` }, { transform: t }], timing);
+  flatBox.style.transform = t;
+}
+const flatRefit = (timing) => {
+  flatMoved = false;
+  flatPlace(flatFit(), timing);
+};
+// a drawing, made the first time the flat view is shown: Indigo is fetched then, not before
+async function flatReady(d) {
+  if (d.svg) return;
+  if (d.input == null) d.input = await C.flatten(d.molfile, d.flat);
+  Object.assign(d, await C.svgForPage(d.input));
+}
+function showFlat() {
+  flatBox.innerHTML = drawing.svg;
+  const s = flatBox.firstElementChild;
+  s.setAttribute('width', drawing.w);
+  s.setAttribute('height', drawing.h);
+  s.setAttribute('aria-hidden', 'true');
+  showChosen();
+  flatRefit();
+  // where each molecule lies is worked out once the drawing is up, so a click finds it ready
+  const d = drawing;
+  if (d.mols > 1) setTimeout(() => drawing === d && partsOf(d), 0);
+  // a drawing of several molecules says once, when it is first shown, that one of them can be picked
+  if (d.mols > 1 && !d.told) {
+    d.told = true;
+    shell.say(T('点选图中分子，可查看其分子式、质量与三维结构。'));
+  }
+}
+
+// ---------- picking one molecule of a drawing of several: it is seen alone in 3D, and its facts are shown ----------
+const partsOf = (d) => (d.parts ||= C.drawingParts(d.ket, d.keys, d.svg).catch((e) => (console.error(e), [])));
+// the molecule under a point of the drawing (in the drawing's px): the smallest box that holds it, a little enlarged
+async function partAt(x, y) {
+  const parts = await partsOf(drawing),
+    pad = 4;
+  let best = null,
+    area = Infinity;
+  parts.forEach((p, i) => {
+    const b = p.box;
+    if (!b || x < b[0] - pad || x > b[2] + pad || y < b[1] - pad || y > b[3] + pad) return;
+    const a = (b[2] - b[0]) * (b[3] - b[1]);
+    if (a < area) ((best = i), (area = a));
+  });
+  return best;
+}
+// a molecule of drawing d alone: its molfile and facts (none for one OpenChemLib can't count, such as a generic R1),
+// and when first seen in 3D its shape in space
+async function pieceOf(d, i) {
+  const p = (d.pieces[i] ||= {});
+  p.ready ||= (async () => {
+    const molfile = await C.moleculeOf(d.ket, d.keys[i]);
+    p.facts = await C.facts(molfile).catch(() => null);
+    p.molfile = molfile;
+  })().catch((e) => {
+    p.ready = null;
+    throw e;
+  });
+  await p.ready;
+  return p;
+}
+async function shapeOf(d, i) {
+  const p = await pieceOf(d, i);
+  // a lone atom or ion has no shape to build; it is shown where it was drawn
+  p.shaped ||= C.shape3d(p.molfile)
+    .catch(() => null)
+    .then((shape) => {
+      const m = M.parseSdf(shape || p.molfile, 'mol');
+      return Object.assign(m, {
+        kind: 'chemdraw',
+        format: d.all.format,
+        title: '',
+        facts: p.facts,
+        source: d.all.source,
+      });
+    });
+  return p.shaped;
+}
+// the chosen molecule drawn again over the drawing, in the accent colour; the one let go fades as the new one comes
+function showChosen(soft) {
+  const letGo = () =>
+    flatBox.querySelectorAll('.m-flat-pick').forEach((old) => {
+      // one already fading when the next is let go is simply gone, so only one ever fades
+      if (old.classList.contains('going')) return old.remove();
+      if (!soft || reduce) return old.remove();
+      old.classList.add('going');
+      old.animate([{ opacity: 1 }, { opacity: 0 }], QUICK).onfinish = () => old.remove();
+    });
+  const i = drawing && drawing.chosen;
+  if (i == null || !drawing.parts) return letGo();
+  drawing.parts.then((parts) => {
+    if (!drawing || drawing.chosen !== i) return;
+    letGo();
+    if (!parts[i] || !parts[i].svg) return;
+    const pick = el('div', 'm-flat-pick');
+    pick.innerHTML = parts[i].svg;
+    const s = pick.firstElementChild;
+    s.setAttribute('width', drawing.w);
+    s.setAttribute('height', drawing.h);
+    flatBox.appendChild(pick);
+    if (soft && !reduce) pick.animate([{ opacity: 0 }, { opacity: 1 }], QUICK);
+  });
+}
+async function choose(i) {
+  const d = drawing;
+  if (!d || d.chosen === i) return;
+  d.chosen = i;
+  showChosen(true);
+  if (i != null) await pieceOf(d, i).catch((e) => console.error(e));
+  if (drawing === d && d.chosen === i) fillInfo(true);
+}
+{
+  let drag = null;
+  // a point of the window in the drawing's own px
+  const inDrawing = (e) => {
+    const r = flat.getBoundingClientRect();
+    return [(e.clientX - r.left - flatAt.x) / flatAt.z, (e.clientY - r.top - flatAt.y) / flatAt.z];
+  };
+  const several = () => drawing && drawing.mols > 1 && drawing.parts;
+  let hover = 0;
+  flat.addEventListener('pointerdown', (e) => {
+    shell.closePop();
+    if (e.button) return;
+    drag = { x: e.clientX, y: e.clientY, at: flatAt, moved: false };
+    flat.setPointerCapture(e.pointerId);
+  });
+  flat.addEventListener('pointermove', (e) => {
+    if (!drag) {
+      // over a molecule of a drawing of several, the pointer says it can be picked
+      if (!several()) return;
+      const n = ++hover;
+      partAt(...inDrawing(e)).then((i) => n === hover && flat.classList.toggle('over-mol', i != null));
+      return;
+    }
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+    drag.moved = flatMoved = true;
+    flatPlace({ ...drag.at, x: drag.at.x + e.clientX - drag.x, y: drag.at.y + e.clientY - drag.y });
+  });
+  // a click that didn't move picks the molecule under it, or, on empty paper, none
+  flat.addEventListener('pointerup', async (e) => {
+    const was = drag;
+    drag = null;
+    const d = drawing;
+    if (!was || was.moved || !(d && d.mols > 1)) return;
+    const i = await partAt(...inDrawing(e));
+    if (drawing !== d) return;
+    if (i !== d.chosen) sound();
+    choose(i);
+  });
+  flat.addEventListener('pointercancel', () => (drag = null));
+  // the wheel scales about the pointer, from a quarter of the fitted size up to eight times the drawing's own
+  flat.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const r = flat.getBoundingClientRect(),
+        px = e.clientX - r.left,
+        py = e.clientY - r.top,
+        fit = flatFit().z,
+        z = Math.min(8, Math.max(fit / 4, flatAt.z * Math.exp(-e.deltaY * 0.0015))),
+        k = z / flatAt.z;
+      flatMoved = true;
+      flatPlace({ z, x: px - (px - flatAt.x) * k, y: py - (py - flatAt.y) * k });
+    },
+    { passive: false }
+  );
+  // a double click puts the whole drawing back in view, as it does the structure in 3D
+  flat.addEventListener('dblclick', () => {
+    sound();
+    flatRefit(MOVE);
+  });
+  // the drawing keeps its place when the window or a panel changes the room, unless the person has moved it
+  new ResizeObserver(() => {
+    if (view === '2d' && !flatMoved) flatRefit();
+  }).observe(stage);
+  [partsSide, infoSide].forEach((p) =>
+    new MutationObserver(() => {
+      if (view === '2d' && !flatMoved) flatRefit(MOVE);
+    }).observe(p, { attributes: true, attributeFilter: ['class'] })
+  );
+}
+// what the dock holds in each view: in the flat one only the choice of view, since colours, styles and measuring are
+// all about the shape in space
+function dockFor(two) {
+  repPick.box.hidden = measureSep.hidden = measureBtn.hidden = two;
+  viewSep.hidden = two || viewPick.box.hidden;
+  placeScheme(!two && !!mol && mol.polymerish, false);
+}
+// back to the stage as it is for every structure: no flat view, the dock as it was
+function leaveFlat() {
+  view = '3d';
+  flat.hidden = true;
+  flatBox.textContent = '';
+  viewPick.box.hidden = true;
+  root.classList.remove('flat-view');
+  dockFor(false);
+  if (viewer) viewer.renderer.domElement.style.visibility = '';
+  over.style.visibility = '';
+}
+// each switch of view, or file, is a turn: a switch still waiting for its drawing or its 3D shape when another comes
+// is dropped, and so is the word beside the file's name that it is waiting
+let viewTurn = 0,
+  waitTurn = 0;
+const waitOver = () => {
+  if (!waitTurn) return;
+  waitTurn = 0;
+  shell.setState('');
+};
+async function setView(k, now) {
+  const d = drawing,
+    turn = ++viewTurn;
+  waitOver();
+  if (!d) return;
+  // the view already shown: a switch still on its way is dropped, and the dock says so
+  if (k === view && !now) {
+    viewPick.set(view);
+    return;
+  }
+  const stale = () => turn !== viewTurn || drawing !== d || !opened;
+  if (d.ket && k === '3d') {
+    // a ChemDraw file is held flat, as drawn; its molecule is given a shape the first time it is seen in 3D. A drawing
+    // of several molecules has no one shape in space: the one picked in it is shown
+    const i = d.mols === 1 ? 0 : d.chosen;
+    if (i == null) {
+      viewPick.set(view);
+      sound();
+      shell.say(T('点选图中分子，可查看其三维结构。'));
+      return;
+    }
+    // a shape that isn't ready at once (a large molecule takes seconds) is said to be on its way, beside the file's name;
+    // the dock moves to 3D at once, so 2D, clicked meanwhile, takes the switch back
+    viewPick.set(k);
+    const shaping = shapeOf(d, i).catch((e) => (console.error(e), null)),
+      said = setTimeout(() => {
+        if (turn !== viewTurn) return;
+        waitTurn = turn;
+        shell.setState('正在生成三维结构…');
+      }, 300);
+    const m = await shaping;
+    clearTimeout(said);
+    if (waitTurn === turn) waitOver();
+    if (stale()) return;
+    if (!m) {
+      viewPick.set(view);
+      shell.say(T('无法生成该分子的三维结构。'));
+      return;
+    }
+    stageFor(m);
+  } else if (d.ket && mol !== d.all) {
+    base = mol = d.all;
+    made = null;
+  }
+  if (k === '2d') {
+    try {
+      await flatReady(d);
+    } catch (e) {
+      console.error(e);
+      if (drawing === d) viewPick.btns.find((b) => b.dataset.k === '2d').disabled = true;
+      if (turn === viewTurn) {
+        viewPick.set(view);
+        shell.say(T('无法绘制该分子的二维结构。'));
+      }
+      return;
+    }
+    if (stale()) return;
+  }
+  const two = k === '2d',
+    turned = view !== k;
+  view = k;
+  viewPick.set(k);
+  setMeasure(false);
+  picked = null;
+  if (two) {
+    if (partsSide.classList.contains('on')) partsBtn.click();
+    if (!flatBox.firstChild || turned || now) showFlat();
+  }
+  partsBtn.hidden = two || !mol.groups.length;
+  root.classList.toggle('flat-view', two);
+  if (now || reduce) dockFor(two);
+  else dockGrow(() => dockFor(two));
+  [repPick, schemePick, viewPick].forEach((g) => g.place());
+  // the stage's canvas keeps its size while it is out of sight, so coming back to 3D needs no new layout
+  const canvas = viewer.renderer.domElement;
+  canvas.style.visibility = over.style.visibility = two ? 'hidden' : '';
+  flat.hidden = !two;
+  if (!now && !reduce && turned) (two ? flat : canvas).animate([{ opacity: 0 }, { opacity: 1 }], GROW);
+  viewer.dirty = true;
+  refitScheme();
+  fillInfo(!now);
+}
+
 function setModelAt(i) {
   if (!mol || i === modelAt) return;
   modelAt = i;
@@ -1257,7 +1659,13 @@ function panelInfo(body) {
   if (asmChoices().length) row('当前显示', asmName(asmAt));
   row('实验方法', mol.method ? T(mol.method) : '');
   if (mol.resolution) row('分辨率', ang(mol.resolution));
-  row('原子数', grouped(mol.atoms.length));
+  // the flat view of a ChemDraw file describes the drawing (its atoms, hydrogens left out, and its flat extent say
+  // nothing), and in a drawing of several molecules the one picked in it
+  const sheet = !!drawing && !!drawing.ket && view === '2d',
+    several = sheet && drawing.mols > 1,
+    chosen = several && drawing.chosen != null && drawing.pieces[drawing.chosen],
+    facts = several ? chosen && chosen.facts : mol.facts;
+  if (!sheet) row('原子数', grouped(mol.atoms.length));
   if (mol.polymerish) {
     row('残基数', grouped(M.residuesOf(mol)));
     row('链数', grouped(chains));
@@ -1269,7 +1677,9 @@ function panelInfo(body) {
   const w = mol.groups.find((g) => g.kind === 'water');
   if (w) row('水分子', grouped(w.count));
   if (mol.models.length > 1) row(mol.kind === 'sdf' ? '记录数' : '模型数', grouped(mol.models.length));
-  {
+  if (several) row('分子数', grouped(drawing.mols));
+  // a drawing of several molecules is laid out on a page: its size in ångströms would mean nothing
+  if (!sheet) {
     const P = mol.models[modelAt],
       lo = [Infinity, Infinity, Infinity],
       hi = [-Infinity, -Infinity, -Infinity];
@@ -1289,13 +1699,22 @@ function panelInfo(body) {
     row('晶胞角', `${d(c.al)}° · ${d(c.be)}° · ${d(c.ga)}°`);
     row('空间群', c.group);
   }
-  if (!mol.polymerish) {
+  // one small molecule: its formula and masses. From a drawing they count the hydrogens it leaves implicit; the exact
+  // mass is the monoisotopic one, what a mass spectrometer reads
+  if (facts) {
+    row('分子式', facts.formula);
+    row('分子量', num(+facts.weight.toFixed(2)) + ' g/mol');
+    row('精确质量', num(facts.exact, { minimumFractionDigits: 4, maximumFractionDigits: 4 }));
+  } else if (!mol.polymerish && !sheet && !(drawing && drawing.mols > 1)) {
     const f = M.formulaOf(mol);
     row('分子式', f.text);
     row('分子量', num(+f.weight.toFixed(2)) + ' g/mol');
   }
   row('文件大小', money(fileSize));
   body.appendChild(dl);
+  // nothing picked yet in a drawing of several: what a pick shows here
+  if (several && !chosen)
+    body.appendChild(el('p', 'side-note dyn', T('点选图中分子，可查看其分子式、质量与三维结构。')));
 }
 function fill(side, kind) {
   side.textContent = '';
@@ -1306,11 +1725,18 @@ function fill(side, kind) {
     syncParts();
   } else panelInfo(body);
 }
-function fillInfo() {
+// soft: the panel eases to its new height and the rows that changed fade in, as a molecule is picked in a drawing
+function fillInfo(soft) {
   if (!opened || !infoSide.classList.contains('on')) return;
-  const y = infoSide.scrollTop;
-  fill(infoSide, 'info');
-  infoSide.scrollTop = y;
+  const y = infoSide.scrollTop,
+    rowsOf = () => [...infoSide.querySelectorAll('.info-list > div')],
+    was = new Set(rowsOf().map((r) => r.textContent));
+  const change = () => {
+    fill(infoSide, 'info');
+    infoSide.scrollTop = y;
+  };
+  if (soft) shell.morph(infoSide, change, () => rowsOf().filter((r) => !was.has(r.textContent)));
+  else change();
 }
 // what is drawn in a panel follows the structure shown (an assembly, the language)
 function refill() {
@@ -1356,8 +1782,10 @@ async function openMolecule(path) {
   let m;
   try {
     await stageReady();
-    m = M.readMolecule(new Uint8Array(buf), name);
+    if (DRAWING_NAME.test(name)) m = await readDrawing(new Uint8Array(buf), name);
+    else m = await withFlat(M.readMolecule(new Uint8Array(buf), name));
   } catch (e) {
+    if (e && e.message === 'nomol') return { status: 'nomol' };
     if (!M) {
       console.error(e);
       return { status: 'damaged' };
@@ -1369,6 +1797,45 @@ async function openMolecule(path) {
   const r = await own.adoptMolecule(path);
   return { ...r, _m: m };
 }
+// a ChemDraw file: its drawing for the flat view and its molecules, flat as drawn, as a structure. A molecule is given a
+// shape in space when it is first seen in 3D (setView)
+async function readDrawing(bytes, name) {
+  const d = await C.readDrawing(bytes, name),
+    m = M.parseSdf(d.molfile, 'mol');
+  m.kind = 'chemdraw';
+  m.format = /\.cdxml(\.gz)?$/i.test(name) ? 'CDXML' : 'CDX';
+  m.title = '';
+  m.facts = d.mols === 1 ? await C.facts(d.molfile).catch(() => null) : null;
+  // a drawing of several molecules keeps Indigo's JSON of it, to find each molecule and take it out alone, and the
+  // structure of them all, which is what the flat view describes and saves as SDF
+  m.drawing = { input: d.input, mols: d.mols, ket: d.ket, keys: d.keys, all: m, chosen: null, pieces: [] };
+  Object.assign(m.drawing, await C.svgForPage(d.input));
+  return m;
+}
+// one small molecule in an SDF or MOL file can be seen flat too, and its masses count the hydrogens the file leaves
+// out. A file that holds only a flat drawing (every z is 0) is given a shape in space, so 3D isn't a flat sheet
+async function withFlat(m) {
+  if (!['sdf', 'mol'].includes(m.kind) || m.polymerish || m.models.length > 1) return m;
+  const rec = new TextDecoder().decode(m.source).split(/^\$\$\$\$\s*$/m)[0],
+    wasFlat = !!m.flat;
+  try {
+    m.facts = await C.facts(rec);
+    if (wasFlat) {
+      const shape = await C.shape3d(rec);
+      if (shape) {
+        const s = M.parseSdf(shape, m.kind);
+        Object.assign(s, { source: m.source, format: m.format, title: m.title, facts: m.facts });
+        m = s;
+      }
+    }
+    // a flat record is drawn as the person drew it; one with depth is laid out flat first
+    m.drawing = { molfile: rec, flat: wasFlat, mols: 1 };
+  } catch (e) {
+    // without its chemistry the structure still opens, in 3D as it always did
+    console.error(e);
+  }
+  return m;
+}
 function syncModelRow() {
   modelRow.hidden = !mol || mol.models.length < 2;
   if (!mol) return;
@@ -1377,7 +1844,9 @@ function syncModelRow() {
   syncModelNum();
   syncPads();
 }
-function hold(m, size) {
+// a structure on the stage, with the way it is first drawn: for a file as it opens, and for the molecule picked in a
+// drawing of several
+function stageFor(m) {
   if (viewer) selectGroup(null);
   setMeasure(false);
   shell.closePop();
@@ -1394,11 +1863,7 @@ function hold(m, size) {
     }
   }
   mol = m;
-  fileSize = size;
-  src = { kind: KIND[base.kind] || '', bytes: base.source, asm: -1, model: null };
   made = null;
-  opened = true;
-  edits = savedAt = 0;
   // what the common viewers show first: chains as ribbons with what binds to them as balls and sticks, the water and
   // the hydrogens put away; a small molecule whole, as balls and sticks
   rep = m.polymerish ? 'cartoon' : 'ball';
@@ -1419,15 +1884,35 @@ function hold(m, size) {
   partsBtn.hidden = !m.groups.length;
   repPick.set(rep);
   schemePick.set(scheme);
+}
+function hold(m, size) {
+  stageFor(m);
+  fileSize = size;
+  src = { kind: KIND[base.kind] || '', bytes: base.source, asm: -1, model: null };
+  opened = true;
+  edits = savedAt = 0;
+  m = mol;
+  // a ChemDraw file opens flat, as it was drawn; any other structure in space
+  drawing = m.drawing || null;
+  view = '3d';
+  flatBox.textContent = '';
+  viewPick.box.hidden = !drawing;
+  viewPick.btns.forEach((b) => (b.disabled = false));
+  if (drawing) setView(m.kind === 'chemdraw' ? '2d' : '3d', true);
+  else leaveFlat();
   refitScheme();
   if (!reduce) viewer.renderer.domElement.animate([{ opacity: 0 }, { opacity: 1 }], GROW);
 }
 function goEmpty() {
+  viewTurn++;
+  waitOver();
   setMeasure(false);
   shell.closePop();
   opened = false;
   picked = null;
   if (viewer) viewer.clear();
+  leaveFlat();
+  drawing = null;
   base = mol = null;
   src = null;
   made = null;
@@ -1451,10 +1936,14 @@ function keys(e) {
       picked = null;
       viewer.dirty = true;
     }
+    if (view === '2d' && drawing && drawing.chosen != null) {
+      sound();
+      choose(null);
+    }
     return;
   }
   if (document.querySelector('.dlg.on, .set.on, .ask-wrap.on')) return;
-  if (k === 'm' || k === 'M') {
+  if ((k === 'm' || k === 'M') && view === '3d') {
     sound();
     setMeasure(!measuring);
   }
@@ -1466,19 +1955,53 @@ let sharpKey = '2160',
   made = null,
   written = null;
 const sdfFits = () => !!mol && mol.atoms.length <= 999 && (mol.bonds ? mol.bonds.length / 2 : 0) <= 999;
+const STRUCTURE = new Set(['pdb', 'cif', 'xyz']);
+// a ChemDraw file shown flat: its 3D formats hold the molecule as it is seen in 3D, given a shape when it is saved
+const shapedIn2d = (fmt) => view === '2d' && !!drawing && !!drawing.ket && STRUCTURE.has(fmt);
+// the drawing's own pictures, asked for while the stage shows 3D
+const flatFrom3d = (fmt) => view !== '2d' && !!drawing && (fmt === 'svg' || fmt === 'pdf');
+// why the file can't be saved as fmt just now, or ''
+function formatOff(fmt) {
+  if (!mol) return '';
+  // its counts line holds three digits, so a protein doesn't fit
+  if (fmt === 'sdf' && !sdfFits()) return '原子或化学键数量超过 999；无法保存为 SDF。';
+  if (shapedIn2d(fmt) && drawing.mols > 1 && drawing.chosen == null) return '请先在图中点选一个分子。';
+  if (flatFrom3d(fmt) && (viewPick.btns.find((b) => b.dataset.k === '2d') || {}).disabled)
+    return '无法绘制该分子的二维结构。';
+  return '';
+}
 // the file's own bytes, when it is shown as the file holds it (not as an assembly) and saved in its own format; bytes
 // this program wrote hold one model, so they are the file only while that model is shown
 const sameFile = (fmt) =>
   !!src && !!src.bytes && src.kind === fmt && src.asm === asmAt && (src.model == null || src.model === modelAt);
 async function bytesFor(fmt) {
   if (sameFile(fmt)) return src.bytes;
+  // the flat view's pictures are Indigo's drawing, in black, at print size (SVG, PDF) or as tall as asked (PNG); the
+  // drawing is made first when the stage shows 3D
+  if ((view === '2d' && FORMATS[fmt].export) || flatFrom3d(fmt)) {
+    if (!drawing.input || !drawing.svg) await flatReady(drawing);
+    const key = [fmt, sharpKey, transparentOn].join('|');
+    if (made && made.key === key) return made.bytes;
+    const bytes = await C.exportDrawing(drawing.input, fmt, { tall: +sharpKey, clear: transparentOn });
+    made = { key, bytes };
+    return bytes;
+  }
   if (fmt === 'png') {
     const { blob } = await viewer.snapshot(+sharpKey, transparentOn);
     return new Uint8Array(await blob.arrayBuffer());
   }
+  const write = { pdb: M.writePdb, cif: M.writeCif, sdf: M.writeSdf, xyz: M.writeXyz }[fmt];
+  if (shapedIn2d(fmt)) {
+    const i = drawing.mols === 1 ? 0 : drawing.chosen,
+      key = ['shaped', fmt, i].join('|');
+    if (made && made.key === key) return made.bytes;
+    const m = await shapeOf(drawing, i);
+    const bytes = write(m, 0);
+    made = { key, bytes };
+    return bytes;
+  }
   const key = [fmt, asmAt, modelAt].join('|');
   if (made && made.key === key) return made.bytes;
-  const write = { pdb: M.writePdb, cif: M.writeCif, sdf: M.writeSdf, xyz: M.writeXyz }[fmt];
   const bytes = write(mol, modelAt);
   made = { key, bytes };
   return bytes;
@@ -1486,6 +2009,11 @@ async function bytesFor(fmt) {
 // the new file's size: exact for the structure formats, from the bytes themselves; a fair guess for a picture
 async function estimate(fmt) {
   if (!mol) return null;
+  if (view === '2d' && fmt === 'png') {
+    // line art on a plain page packs small
+    const w = (+sharpKey * drawing.w) / Math.max(1, drawing.h);
+    return Math.round(w * +sharpKey * (transparentOn ? 0.03 : 0.04));
+  }
   if (fmt === 'png') {
     const w = (+sharpKey * stage.clientWidth) / Math.max(1, stage.clientHeight);
     return Math.round(w * +sharpKey * (transparentOn ? 0.18 : 0.3));
@@ -1530,14 +2058,17 @@ async function saveTo(path, fmt) {
   written = { bytes };
   // a picture isn't the structure: the Rust side leaves it off the recent list, and the family keeps the window on the
   // structure
-  return own.saveMolecule(path, bytes, fmt === 'png');
+  // a format of the other view is a copy: the window stays on the file it shows
+  const copy = shapedIn2d(fmt) || flatFrom3d(fmt);
+  const r = await own.saveMolecule(path, bytes, !!FORMATS[fmt].export || copy);
+  return copy && r && r.status === 'saved' ? { ...r, exported: true } : r;
 }
 
 // ---------- language ----------
 shell.onLang(() => {
   refitScheme();
   if (opened) {
-    [repPick, schemePick].forEach((g) => g.place());
+    [repPick, schemePick, viewPick].forEach((g) => g.place());
     syncModelNum();
     picked = null;
     refill();
@@ -1546,7 +2077,7 @@ shell.onLang(() => {
 });
 if (document.fonts && document.fonts.ready)
   document.fonts.ready.then(() => {
-    [repPick, schemePick].forEach((g) => g.place());
+    [repPick, schemePick, viewPick].forEach((g) => g.place());
   });
 
 // with DOTANY_TEST set, shell.test exposes the viewer and its actions, so that an automated test can read and drive it
@@ -1604,6 +2135,17 @@ Object.defineProperties(
     get made() {
       return made;
     },
+    get view() {
+      return view;
+    },
+    get drawing() {
+      return drawing;
+    },
+    get flatAt() {
+      return flatAt;
+    },
+    setView,
+    choose,
     sameFile,
     setMeasure,
     setModelAt,

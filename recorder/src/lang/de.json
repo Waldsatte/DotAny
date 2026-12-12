@@ -26,7 +26,7 @@
   "高": "Hoch",
   "极高": "Maximal",
   "音频编码": "Audio-Encoder",
-  "触发按钮操作时播放提示音，录音期间保持绝对静默。": "Beim Klicken auf Schaltflächen einen Ton wiedergeben. Während der Aufnahme bleibt es völlig still.",
+  "触发按钮操作时播放提示音，录音期间保持静默。": "Beim Klicken auf Schaltflächen einen Ton wiedergeben. Während der Aufnahme bleibt es still.",
   "未检测到可用的麦克风设备。": "Kein Mikrofon gefunden.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "Die Verbindung zum Mikrofon wurde getrennt. Alles bis dahin Aufgenommene wurde automatisch gespeichert.",
   "未检测到 DotAny Audio 组件。": "DotAny Audio ist nicht installiert.",

@@ -68,7 +68,7 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽电子书至此',
   fileKind: '电子书',
-  soundNote: '触发按钮操作时播放提示音，沉浸翻页时保持静默。',
+  soundNote: '触发按钮操作时播放提示音，翻页时保持静默。',
   // Books is under the GPL (books/LICENSE), because DjVu.js inside it is
   licence: 'GPL-3.0-or-later',
   licences: [
@@ -88,6 +88,23 @@ const shell = createShell({
     if (pending && pending.path === r.path) showBook(pending.book, r);
   },
   clear: closeBook,
+  // Rename…: where the book was left and its bookmarks are kept by its name and size, so they move to the new name
+  renamed: ({ name }) => {
+    if (!book) return;
+    const was = book.key;
+    book.key = name + ':' + was.slice(was.lastIndexOf(':') + 1);
+    book.file = name;
+    if (progress[was]) {
+      progress[book.key] = progress[was];
+      delete progress[was];
+      store.set('dotany-books-at', JSON.stringify(progress));
+    }
+    if (bookmarks[was]) {
+      bookmarks[book.key] = bookmarks[was];
+      delete bookmarks[was];
+      store.set('dotany-books-marks', JSON.stringify(bookmarks));
+    }
+  },
   // a book is only ever read: nothing is unsaved, so closing never asks
   dirty: () => false,
   estimate: () => own.estimateSave(),

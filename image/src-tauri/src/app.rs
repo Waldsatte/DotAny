@@ -564,6 +564,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             dotany_base::commands::set_setting,
             dotany_base::commands::forget_recent,
+            dotany_base::commands::rename_open,
             dotany_base::commands::pick_open,
             dotany_base::commands::pick_save,
             dotany_base::commands::default_folder,

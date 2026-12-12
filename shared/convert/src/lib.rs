@@ -322,11 +322,15 @@ pub fn targets(paths: &[PathBuf]) -> Result<Targets, Refusal> {
     if !family_works(family) {
         return Err(Refusal::Unsupported);
     }
-    let formats: Vec<String> = formats_from(family)
+    let mut formats: Vec<String> = formats_from(family)
         .into_iter()
         .filter(|x| exts.iter().any(|e| family_of(e).map(|(_, own)| own) != Some(*x)))
         .map(String::from)
         .collect();
+    // text files can also become books: chapters at their chapter lines
+    if exts.iter().all(|e| e == "txt") {
+        formats.push("epub".into());
+    }
     if formats.is_empty() {
         return Err(Refusal::Unsupported);
     }
