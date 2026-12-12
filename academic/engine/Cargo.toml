@@ -1,0 +1,16 @@
+[package]
+name = "dotany-academic-engine"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+description = "DotAny Academic's typesetting: a project's folder, Tectonic and Typst runs, and what their logs say"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# the SyncTeX map comes gzipped; the PNG that stands in for an EPS picture is deflated
+flate2 = "1"
+
+# deleting a file of a project puts it in the Recycle Bin
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation"] }
