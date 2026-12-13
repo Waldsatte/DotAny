@@ -172,7 +172,9 @@ function tableNode(b, tid) {
       })
     )
   );
-  return N.table.create({ tid, tblpr: b.tblpr || '', grid: b.grid || '' }, rows);
+  const head = rows[0] && rows[0].firstChild;
+  const hh = head && head.attrs.tcpr ? headRule(head.attrs.tcpr) : null;
+  return N.table.create({ tid, tblpr: b.tblpr || '', grid: b.grid || '', bd: bdOf(b.tblpr), hh }, rows);
 }
 
 /** The document from the file's blocks, with the comments the file shows (`Opened.comments`). */
@@ -354,18 +356,109 @@ function cellOf(node) {
   return tables.length ? { paras, tables } : { paras };
 }
 
+/** The borders a table already has, as the panel keeps them: an edge the file turns off is null. */
+function bdOf(xml) {
+  if (!xml) return null;
+  const zone = /<w:tblBorders>([\s\S]*?)<\/w:tblBorders>/.exec(xml);
+  if (!zone) return null;
+  const one = (w) => {
+    const m = new RegExp('<w:' + w + '\\b[^>]*/>').exec(zone[1]);
+    if (!m) return null;
+    const v = /w:val="([a-zA-Z]+)"/.exec(m[0]);
+    const sz = /w:sz="(\d+)"/.exec(m[0]);
+    const c = /w:color="([^"]+)"/.exec(m[0]);
+    const val = v ? v[1].toLowerCase() : 'single';
+    if (val === 'none' || val === 'nil') return null;
+    const style = val === 'double' ? 'double' : val === 'dashed' ? 'dashed' : val === 'dotted' ? 'dotted' : 'single';
+    return { v: style, sz: sz ? +sz[1] : 4, c: c && c[1] !== 'auto' ? c[1].toUpperCase() : 'auto' };
+  };
+  return { t: one('top'), b: one('bottom'), l: one('left'), r: one('right'), ih: one('insideH'), iv: one('insideV') };
+}
+
+/** Put a bottom border on a cell, replacing whatever border it already had. */
+function tcWithBottom(tc, e) {
+  let x = (tc || '').replace(/<w:tcBorders>[\s\S]*?<\/w:tcBorders>/, '');
+  if (!e) return x;
+  const tag =
+    '<w:tcBorders><w:bottom w:val="' + e.v + '" w:sz="' + e.sz + '" w:space="0" w:color="' + e.c + '"/></w:tcBorders>';
+  const marks = [/<w:tcW\b[^>]*\/>/, /<w:gridSpan\b[^>]*\/>/, /<w:vMerge\b[^>]*\/>/];
+  let end = 0;
+  for (const re of marks) {
+    const m = re.exec(x);
+    if (m && m.index + m[0].length > end) end = m.index + m[0].length;
+  }
+  return end ? x.slice(0, end) + tag + x.slice(end) : tag + x;
+}
+
+/** A cell's own bottom border, when it is the thin rule under a header. */
+function headRule(tc) {
+  const zone = /<w:tcBorders>([\s\S]*?)<\/w:tcBorders>/.exec(tc || '');
+  if (!zone) return null;
+  const m = /<w:bottom\b[^>]*\/>/.exec(zone[1]);
+  if (!m) return null;
+  const v = /w:val="([a-zA-Z]+)"/.exec(m[0]);
+  const sz = /w:sz="(\d+)"/.exec(m[0]);
+  const c = /w:color="([^"]+)"/.exec(m[0]);
+  if (v && (v[1] === 'none' || v[1] === 'nil')) return null;
+  return { v: v ? v[1] : 'single', sz: sz ? +sz[1] : 6, c: c && c[1] !== 'auto' ? c[1].toUpperCase() : 'auto' };
+}
+
+function tblprOf(attrs) {
+  const bd = attrs.bd;
+  if (!bd || !attrs.bdSet) return attrs.tblpr || '';
+  const e = (k, w) => {
+    const x = bd[k];
+    if (!x || x.v === 'none') return '<w:' + w + ' w:val="none" w:sz="0" w:space="0" w:color="auto"/>';
+    const c = x.c === 'auto' ? 'auto' : x.c;
+    return '<w:' + w + ' w:val="' + x.v + '" w:sz="' + x.sz + '" w:space="0" w:color="' + c + '"/>';
+  };
+  return (
+    '<w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>'
+    + e('t', 'top')
+    + e('l', 'left')
+    + e('b', 'bottom')
+    + e('r', 'right')
+    + e('ih', 'insideH')
+    + e('iv', 'insideV')
+    + '</w:tblBorders><w:tblLook w:firstRow="1"/></w:tblPr>'
+  );
+}
+
+/** A cell's fill, put where Word wants it: after its width, span and border. */
+function tcprOf(attrs) {
+  let x = attrs.tcpr || '';
+  if (!attrs.shd) return x;
+  x = x.replace(/<w:shd\b[^>]*\/>/, '');
+  const tag = '<w:shd w:val="clear" w:color="auto" w:fill="' + attrs.shd + '"/>';
+  const marks = [
+    /<w:tcW\b[^>]*\/>/,
+    /<w:gridSpan\b[^>]*\/>/,
+    /<w:vMerge\b[^>]*\/>/,
+    /<w:tcBorders>[\s\S]*?<\/w:tcBorders>/,
+  ];
+  let end = 0;
+  for (const re of marks) {
+    const m = re.exec(x);
+    if (m && m.index + m[0].length > end) end = m.index + m[0].length;
+  }
+  return end ? x.slice(0, end) + tag + x.slice(end) : tag + x;
+}
+
 function tableOf(n) {
   const b = { rows: [] };
-  if (n.attrs.tblpr) b.tblpr = n.attrs.tblpr;
+  const tp = tblprOf(n.attrs);
+  if (tp) b.tblpr = tp;
   if (n.attrs.grid) b.grid = n.attrs.grid;
-  n.forEach((row) => {
+  n.forEach((row, ri) => {
     const r = { cells: [] };
     if (row.attrs.trpr) r.trpr = row.attrs.trpr;
     if (row.attrs.prex) r.prex = row.attrs.prex;
     row.forEach((cell) => {
       const { paras, tables } = cellOf(cell);
       const c = { paras };
-      if (cell.attrs.tcpr) c.tcpr = cell.attrs.tcpr;
+      let tc = tcprOf(cell.attrs);
+      if (ri === 0 && n.attrs.hh) tc = tcWithBottom(tc, n.attrs.hh);
+      if (tc) c.tcpr = tc;
       if (cell.type === N.table_header) c.head = true;
       if (cell.attrs.colspan > 1) c.colspan = cell.attrs.colspan;
       if (cell.attrs.rowspan > 1) c.rowspan = cell.attrs.rowspan;
