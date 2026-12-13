@@ -141,6 +141,31 @@ const colorCss = (c) => {
 
 // a Word cell's properties travel unread; a cell merged down also keeps, as the file has them, the cells that continue
 // it in the rows below (Word writes one in each), so an edit elsewhere doesn't change them
+// ---------- borders and shading ----------
+// A border edge is { v: line style, sz: eighths of a point, c: colour }, as Word keeps it; a null edge has none. The
+// table's edges go to the screen as CSS variables, and to the file as tblBorders.
+const LINE_CSS = { single: 'solid', double: 'double', dashed: 'dashed', dotted: 'dotted' };
+const EDGE_KEYS = ['t', 'b', 'l', 'r', 'ih', 'iv'];
+const edgeCss = (e) =>
+  !e || e.v === 'none'
+    ? '0'
+    : (e.sz / 6).toFixed(2) + 'px ' + (LINE_CSS[e.v] || 'solid') + ' #' + (e.c === 'auto' ? '000000' : e.c);
+export const bdStyle = (bd, hh) =>
+  EDGE_KEYS.map((k) => '--bd-' + k + ':' + edgeCss(bd[k]))
+    .concat('--bd-hh:' + edgeCss(hh))
+    .join(';');
+
+// a cell keeps its fill in the same style it already carries, and gives it a background
+const withShade = (spec) => ({
+  ...spec,
+  attrs: { ...spec.attrs, shd: { default: null } },
+  toDOM: (node) => {
+    const dom = spec.toDOM(node);
+    if (node.attrs.shd) dom[1] = { ...(dom[1] || {}), style: 'background-color:#' + node.attrs.shd };
+    return dom;
+  },
+});
+
 const baseTables = tableNodes({
   tableGroup: 'block',
   cellContent: 'block+',
@@ -148,8 +173,24 @@ const baseTables = tableNodes({
 });
 const wordTables = {
   ...baseTables,
-  table: { ...baseTables.table, attrs: { tid: { default: null }, tblpr: { default: '' }, grid: { default: '' } } },
+  table: {
+    ...baseTables.table,
+    attrs: {
+      tid: { default: null },
+      tblpr: { default: '' },
+      grid: { default: '' },
+      bd: { default: null },
+      hh: { default: null },
+      bdSet: { default: false },
+    },
+    toDOM: (node) =>
+      node.attrs.bd || node.attrs.hh
+        ? ['table', { 'data-bd': '', style: bdStyle(node.attrs.bd || {}, node.attrs.hh) }, ['tbody', 0]]
+        : ['table', ['tbody', 0]],
+  },
   table_row: { ...baseTables.table_row, attrs: { trpr: { default: '' }, prex: { default: '' } } },
+  table_cell: withShade(baseTables.table_cell),
+  table_header: withShade(baseTables.table_header),
 };
 
 /** Each column's share of the table's width, from a Word table's grid, when it has one for every column; else null. */
