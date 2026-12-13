@@ -555,3 +555,48 @@ svg.i .dt { stroke-width: 3; }
 .doc-locked del.rv { text-decoration: line-through; color: var(--muted); }
 /* Word's highlighter behind the words, see-through so the words read in either theme */
 .ProseMirror mark[data-hl] { background: color-mix(in srgb, var(--hl) 45%, transparent); color: inherit; border-radius: 2px; }
+
+/* borders set on a table: each edge is a variable, so the cells read them without an attribute of their own */
+.ProseMirror table[data-bd] { border-collapse: collapse; }
+.ProseMirror table[data-bd] th,
+.ProseMirror table[data-bd] td {
+  border: 0;
+  border-right: var(--bd-iv, 0);
+  border-bottom: var(--bd-ih, 0);
+}
+.ProseMirror table[data-bd] tr > *:first-child { border-left: var(--bd-l, 0); }
+.ProseMirror table[data-bd] tr > *:last-child { border-right: var(--bd-r, 0); }
+.ProseMirror table[data-bd] tr:first-child > * { border-top: var(--bd-t, 0); }
+.ProseMirror table[data-bd] tr:last-child > * { border-bottom: var(--bd-b, 0); }
+.ProseMirror table[data-bd] tr:first-child > * { border-bottom: var(--bd-hh, var(--bd-ih, 0)); }
+
+/* the border and shading panel */
+.bdpop {
+  position: fixed;
+  z-index: 80;
+  width: 268px;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--shadow-2, 0 12px 32px rgba(0, 0, 0, .18));
+  backdrop-filter: blur(18px);
+  font-size: 12px;
+}
+.bdpop h4 { margin: 2px 0 8px; font-size: 12px; font-weight: 600; color: var(--text); }
+.bdpop .bdrow { display: flex; gap: 5px; align-items: center; margin-bottom: 7px; flex-wrap: wrap; }
+.bdpop .bdlab { width: 34px; color: var(--muted, var(--text)); opacity: .7; }
+.bdpop .bdchip {
+  border: 1px solid var(--tool);
+  background: transparent;
+  color: var(--text);
+  border-radius: 7px;
+  padding: 3px 7px;
+  font-size: 12px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.bdpop .bdchip.on { background: var(--text); color: var(--bg, #fff); border-color: var(--text); }
+.bdpop .bdsw { width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--tool); cursor: pointer; }
+.bdpop input[type="color"] { width: 26px; height: 22px; padding: 0; border: 1px solid var(--tool); border-radius: 6px; background: none; }
+.bdpop .bdend { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
