@@ -24,7 +24,16 @@ import { app, el, root, reduce, sound } from '@dotany/web/shared.js';
 import { os } from '@dotany/web/keys.js';
 import { T } from './i18n.js';
 import { ICON } from './icons.js';
-import { schema, DEFAULT_SIZE, DEFAULT_LH, ALERT_TITLE, columnShares, getBodyFont, HIGHLIGHT_CSS } from './schema.js';
+import {
+  schema,
+  DEFAULT_SIZE,
+  DEFAULT_LH,
+  ALERT_TITLE,
+  columnShares,
+  getBodyFont,
+  HIGHLIGHT_CSS,
+  bdStyle,
+} from './schema.js';
 import { docFindPlugin } from './doc-find.js';
 import { commentsPlugin, canComment, startComment } from './doc-comments.js';
 import { linkRanges } from './markdown.js';
@@ -186,6 +195,242 @@ export function insertTable(view) {
   if (after >= tr.doc.content.size - 1 && tr.doc.lastChild.type !== N.paragraph)
     tr.insert(tr.doc.content.size, N.paragraph.create());
   view.dispatch(tr.scrollIntoView());
+}
+
+// ---------- borders and shading ----------
+const EDGES = [
+  ['t', '上'],
+  ['b', '下'],
+  ['l', '左'],
+  ['r', '右'],
+  ['ih', '内横'],
+  ['iv', '内竖'],
+  ['hh', '表头线'],
+];
+const LINE_NAMES = [
+  ['single', '单线'],
+  ['double', '双线'],
+  ['dashed', '虚线'],
+  ['dotted', '点线'],
+];
+const WIDTHS = [
+  [4, '0.5'],
+  [6, '0.75'],
+  [8, '1'],
+  [12, '1.5'],
+  [18, '2.25'],
+];
+const FILLS = ['F2F2F2', 'DEEAF6', 'FFF2CC', 'E2EFDA', 'FCE4D6'];
+
+function tableHere(state) {
+  const $f = state.selection.$from;
+  for (let d = $f.depth; d > 0; d--) if ($f.node(d).type === N.table) return { node: $f.node(d), pos: $f.before(d) };
+  return null;
+}
+function cellsHere(state) {
+  const out = [],
+    seen = new Set();
+  const add = (node, pos) => {
+    if (!pos || seen.has(pos)) return;
+    seen.add(pos);
+    out.push({ node, pos });
+  };
+  // a cell selection is several ranges, one per cell; a text selection may cross cells as one range
+  for (const r of state.selection.ranges) {
+    for (let d = r.$from.depth; d > 0; d--) {
+      const n = r.$from.node(d);
+      if (n.type === N.table_cell || n.type === N.table_header) {
+        add(n, r.$from.before(d));
+        break;
+      }
+    }
+  }
+  if (!out.length) {
+    state.doc.nodesBetween(state.selection.from, state.selection.to, (n, pos) => {
+      if (n.type === N.table_cell || n.type === N.table_header) {
+        add(n, pos);
+        return false;
+      }
+      return true;
+    });
+  }
+  return out;
+}
+
+let bdEl = null,
+  bdAway = null;
+function closeBd() {
+  if (bdAway) document.removeEventListener('pointerdown', bdAway, true);
+  if (bdEl) bdEl.remove();
+  bdEl = null;
+  bdAway = null;
+}
+
+// the panel: what a table's edges are, one line style and weight for the ones that are on, and a fill for cells
+export function openBd(view, btn) {
+  closeBd();
+  const found = tableHere(view.state);
+  if (!found) return;
+  const bd = found.node.attrs.bd || {};
+  const first = EDGES.map(([k]) => bd[k]).find(Boolean);
+  const st = {
+    on: Object.fromEntries(EDGES.map(([k]) => [k, k === 'hh' ? !!found.node.attrs.hh : !!bd[k]])),
+    v: first ? first.v : 'single',
+    sz: first ? first.sz : 6,
+    c: first ? (first.c === 'auto' ? '#000000' : '#' + first.c) : '#000000',
+  };
+
+  const pop = el('div', 'bdpop');
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', '边框与底纹');
+  const title = el('h4');
+  title.textContent = '边框与底纹';
+  pop.appendChild(title);
+  const row = () => el('div', 'bdrow');
+  const lab = (t) => {
+    const s = el('span', 'bdlab');
+    s.textContent = t;
+    return s;
+  };
+  const chip = (text, on, run) => {
+    const b = el('button', 'bdchip' + (on ? ' on' : ''));
+    b.type = 'button';
+    b.textContent = text;
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', run);
+    return b;
+  };
+
+  // which edges the line is on
+  const r1 = row();
+  r1.appendChild(lab('边框'));
+  EDGES.forEach(([k, name]) => {
+    const b = chip(name, st.on[k], () => {
+      st.on[k] = !st.on[k];
+      b.classList.toggle('on', st.on[k]);
+    });
+    r1.appendChild(b);
+  });
+  pop.appendChild(r1);
+
+  // line style
+  const r2 = row();
+  r2.appendChild(lab('线型'));
+  LINE_NAMES.forEach(([v, name]) => {
+    const b = chip(name, st.v === v, () => {
+      st.v = v;
+      [...r2.querySelectorAll('.bdchip')].forEach((x, i) => x.classList.toggle('on', LINE_NAMES[i][0] === v));
+    });
+    r2.appendChild(b);
+  });
+  pop.appendChild(r2);
+
+  // weight, in points
+  const r3 = row();
+  r3.appendChild(lab('粗细'));
+  WIDTHS.forEach(([sz, name]) => {
+    const b = chip(name, st.sz === sz, () => {
+      st.sz = sz;
+      [...r3.querySelectorAll('.bdchip')].forEach((x, i) => x.classList.toggle('on', WIDTHS[i][0] === sz));
+    });
+    r3.appendChild(b);
+  });
+  pop.appendChild(r3);
+
+  // colour
+  const r4 = row();
+  r4.appendChild(lab('颜色'));
+  const col = el('input');
+  col.type = 'color';
+  col.value = st.c;
+  col.addEventListener('input', () => {
+    st.c = col.value;
+  });
+  r4.appendChild(col);
+  pop.appendChild(r4);
+
+  const apply = el('button', 'bdchip on');
+  apply.type = 'button';
+  apply.textContent = '应用边框';
+  apply.addEventListener('mousedown', (e) => e.preventDefault());
+  apply.addEventListener('click', () => {
+    // the panel was opened on a table, and that is the one it changes: the selection may have moved since
+    let pos = found.pos;
+    let live = view.state.doc.nodeAt(pos);
+    if (!live || live.type !== N.table) {
+      // the document moved under the panel: follow the cursor if it is still in a table
+      const now = tableHere(view.state);
+      if (!now) return;
+      pos = now.pos;
+      live = now.node;
+      found.pos = pos;
+    }
+    const node = live;
+    const edge = { v: st.v, sz: st.sz, c: st.c.replace('#', '').toUpperCase() };
+    const next = {};
+    for (const [k] of EDGES) if (k !== 'hh') next[k] = st.on[k] ? edge : null;
+    view.dispatch(
+      view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, bd: next, hh: st.on.hh ? edge : null, bdSet: true })
+    );
+    apply.textContent = '已应用';
+    setTimeout(() => (apply.textContent = '应用边框'), 900);
+  });
+  const end = row();
+  end.appendChild(apply);
+  pop.appendChild(end);
+
+  // fill: a cell, or every cell picked
+  const r5 = row();
+  r5.appendChild(lab('底纹'));
+  const none = el('button', 'bdchip');
+  none.type = 'button';
+  none.textContent = '无';
+  none.addEventListener('mousedown', (e) => e.preventDefault());
+  none.addEventListener('click', () => setFill(null));
+  r5.appendChild(none);
+  FILLS.forEach((hex) => {
+    const s = el('button', 'bdsw');
+    s.type = 'button';
+    s.style.background = '#' + hex;
+    s.title = '#' + hex;
+    s.addEventListener('mousedown', (e) => e.preventDefault());
+    s.addEventListener('click', () => setFill(hex));
+    r5.appendChild(s);
+  });
+  const pick = el('input');
+  pick.type = 'color';
+  pick.value = '#DEEAF6';
+  pick.addEventListener('change', () => setFill(pick.value.replace('#', '').toUpperCase()));
+  r5.appendChild(pick);
+  pop.appendChild(r5);
+
+  function setFill(hex) {
+    const cells = cellsHere(view.state);
+    if (!cells.length) return;
+    const tr = view.state.tr;
+    for (const c of cells) tr.setNodeMarkup(c.pos, null, { ...c.node.attrs, shd: hex });
+    view.dispatch(tr);
+  }
+
+  const close = el('button', 'bdchip');
+  close.type = 'button';
+  close.textContent = '关闭';
+  close.addEventListener('mousedown', (e) => e.preventDefault());
+  close.addEventListener('click', closeBd);
+  const end2 = row();
+  end2.style.justifyContent = 'flex-end';
+  end2.appendChild(close);
+  pop.appendChild(end2);
+
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 284)) + 'px';
+  pop.style.top = Math.min(r.bottom + 8, innerHeight - pop.offsetHeight - 12) + 'px';
+  bdEl = pop;
+  bdAway = (e) => {
+    if (!pop.contains(e.target) && e.target !== btn) closeBd();
+  };
+  setTimeout(() => document.addEventListener('pointerdown', bdAway, true), 0);
 }
 function insertImage(view) {
   const input = el('input');
@@ -653,6 +898,8 @@ class Motion {
     ].forEach(([t, c]) => {
       this.tbl.appendChild(makeBtn('tb', t, t, null, tc(c)));
     });
+    const bdBtn = makeBtn('tb', '边框', '边框与底纹', '边框与底纹', (b) => openBd(view, b));
+    this.tbl.insertBefore(bdBtn, this.tbl.lastChild);
     // merging and splitting only where they can be done (cells picked across, a merged cell), and only in a Word
     // document: a Markdown table has no merged cells
     this.tblMerge = [...this.tbl.children].slice(4, 6).map((b, i) => [b, i ? splitCell : mergeCells]);
@@ -1084,7 +1331,21 @@ class TableView {
     this.dom = document.createElement('table');
     this.cols = this.dom.appendChild(document.createElement('colgroup'));
     this.contentDOM = this.dom.appendChild(document.createElement('tbody'));
+    this.paint();
     this.layout();
+  }
+  // the borders the panel set live in the node's attrs, and this view draws the table itself: nothing else would put
+  // them on the element, so they are written here, as the variables the stylesheet reads
+  paint() {
+    const bd = this.node.attrs.bd;
+    const hh = this.node.attrs.hh;
+    if (!bd && !hh) {
+      this.dom.removeAttribute('data-bd');
+      this.dom.removeAttribute('style');
+      return;
+    }
+    this.dom.setAttribute('data-bd', '');
+    this.dom.setAttribute('style', bdStyle(bd || {}, hh));
   }
   layout() {
     const shares = columnShares(this.node.attrs.grid, TableMap.get(this.node).width) || [];
@@ -1102,6 +1363,7 @@ class TableView {
   update(node) {
     if (node.type !== this.node.type) return false;
     this.node = node;
+    this.paint();
     this.layout();
     return true;
   }
