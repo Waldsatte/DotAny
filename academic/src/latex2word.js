@@ -27,6 +27,36 @@ function group(s, i, open = '{', close = '}') {
 const opt = (s, i) => group(s, i, '[', ']');
 const arg = (s, i) => group(s, i);
 export const stripComments = (s) => s.replace(/(^|[^\\])%.*$/gm, '$1');
+// a formula's own number, \tag{A} (in round brackets) or \tag*{A} (as written), as the words it shows; null if none.
+// The last one counts, as for \label
+export function tagOf(tex) {
+  let found = null;
+  for (const m of tex.matchAll(/\\tag(\*?)(?![A-Za-z])/g)) {
+    const g = arg(tex, m.index + m[0].length);
+    if (g) found = { text: tagWords(g.text), bare: !!m[1] };
+  }
+  return found;
+}
+const TAG_SIGNS = { ast: '∗', star: '⋆', dagger: '†', ddagger: '‡', prime: '′', S: '§', P: '¶' };
+const tagWords = (t) =>
+  t
+    .replace(/\\(?:text|textrm|textup|mathrm|mbox)\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\([A-Za-z]+)\s*/g, (all, name) => TAG_SIGNS[name] ?? '')
+    .replace(/'/g, '′')
+    .replace(/[$\{}^_]/g, '')
+    .trim();
+// the formula without the commands that only say how it is numbered: \label, \tag, \nonumber, \notag
+function unnumbered(tex) {
+  let out = '',
+    at = 0;
+  for (const m of tex.matchAll(/\\(label|tag\*?)(?![A-Za-z])/g)) {
+    if (m.index < at) continue;
+    const g = arg(tex, m.index + m[0].length);
+    out += tex.slice(at, m.index);
+    at = g ? g.end : m.index + m[0].length;
+  }
+  return (out + tex.slice(at)).replace(/\\(nonumber|notag)(?![A-Za-z])/g, '');
+}
 
 // ---------- the document's own commands: \newcommand{\Vth}{V_{\mathrm{th}}} is written out where it is used ----------
 export function macrosOf(text) {
@@ -789,8 +819,7 @@ export function toBlocks(doc, tools) {
     book,
     today,
     superCites: zh && !/authoryear|author-year|natbib.*round/.test(pre),
-    math: (tex, display, number) =>
-      tools.math(tex.replace(/\\(label|tag)\{[^}]*\}|\\nonumber|\\notag/g, ''), display, number),
+    math: (tex, display, number) => tools.math(unnumbered(tex), display, number),
     citeNumber: (k) => (cite.has(k) ? cite.get(k) : null),
     label: (k) => tools.labels.get(k.trim()) || '??',
   };
@@ -992,6 +1021,18 @@ export function toBlocks(doc, tools) {
       multline: 'gathered',
     }[env.replace('*', '')];
     const body = inner ? `\\begin{${inner}}${tex}\\end{${inner}}` : tex;
+    // a \tag is the formula's number, starred environment or not, in place of the count (which it doesn't advance)
+    const tag = tagOf(tex);
+    if (tag) {
+      const label = labels[labels.length - 1];
+      const number = { prefix: '', value: tag.text, bare: tag.bare, bookmark: label ? markOf(label) : null };
+      blocks.push({
+        type: 'para',
+        style: 'Equation',
+        runs: [{ t: '￼', math: { omml: ctx.math(body, true, number) } }],
+      });
+      return;
+    }
     if (starred || (/\\(nonumber|notag)\b/.test(tex) && !labels.length)) {
       blocks.push({ type: 'para', style: 'Equation', runs: [{ t: '\uFFFC', math: { omml: ctx.math(body, true) } }] });
       return;

@@ -25,23 +25,11 @@ const part = (name, nodes) => `<m:${name}>${row(nodes)}</m:${name}>`;
 const one = (name, n) => part(name, n ? [n] : []);
 // a row of nodes; a bracket that grows with what it holds (\left( … \right)) becomes Word's own bracket around it
 function row(nodes) {
+  const d = delimited(nodes);
+  if (d) return d;
   let out = '';
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
-    if (fence(n) && n.getAttribute('stretchy') !== 'false') {
-      // find the matching closing fence at the same depth
-      let j = i + 1;
-      while (j < nodes.length && !fence(nodes[j])) j++;
-      if (j < nodes.length && j > i) {
-        const open = n.textContent,
-          close = nodes[j].textContent;
-        const beg = open === '(' ? '' : `<m:begChr m:val="${attr(open)}"/>`,
-          end = close === ')' ? '' : `<m:endChr m:val="${attr(close)}"/>`;
-        out += `<m:d>${beg || end ? `<m:dPr>${beg}${end}</m:dPr>` : ''}${part('e', nodes.slice(i + 1, j))}</m:d>`;
-        i = j;
-        continue;
-      }
-    }
     // a big operator takes what follows it as its body
     const op = naryOf(n);
     if (op) {
@@ -52,6 +40,30 @@ function row(nodes) {
     out += node(n);
   }
   return out;
+}
+// KaTeX sets \left … \right as a row of its own: the opening sign first, the closing sign last, a \middle sign
+// between. A side written as "." is left out of the MathML, so a row may have only its closing sign
+// (\left. … \right\}) or only its opening one (cases); Word's bracket then has an empty character on that side.
+function delimited(nodes) {
+  const grows = (n) => !!n && fence(n) && n.getAttribute('stretchy') !== 'false';
+  const open = grows(nodes[0]) ? nodes[0] : null;
+  const close = nodes.length > (open ? 1 : 0) && grows(nodes[nodes.length - 1]) ? nodes[nodes.length - 1] : null;
+  if (!open && !close) return null;
+  const parts = [[]];
+  let sep = null;
+  for (const n of nodes.slice(open ? 1 : 0, close ? -1 : undefined)) {
+    if (grows(n)) {
+      sep = sep ?? n.textContent;
+      parts.push([]);
+    } else parts[parts.length - 1].push(n);
+  }
+  const begin = open ? open.textContent : '',
+    end = close ? close.textContent : '';
+  const props =
+    (begin === '(' ? '' : `<m:begChr m:val="${attr(begin)}"/>`)
+    + (sep === null || sep === '|' ? '' : `<m:sepChr m:val="${attr(sep)}"/>`)
+    + (end === ')' ? '' : `<m:endChr m:val="${attr(end)}"/>`);
+  return `<m:d>${props ? `<m:dPr>${props}</m:dPr>` : ''}${parts.map((p) => part('e', p)).join('')}</m:d>`;
 }
 const fence = (n) => n.localName === 'mo' && n.getAttribute('fence') === 'true';
 // ∑, ∫ … alone, or with limits under, over or beside them
@@ -135,10 +147,27 @@ function table(n) {
         .slice(r.localName === 'mlabeledtr' ? 1 : 0)
         .map((c) => kids(c))
     );
-  // KaTeX lines an align's columns up right and left; a matrix's sit in the middle
-  if (/\b(left|right)\b/.test(n.getAttribute('columnalign') || '')) {
-    const amp = `<m:r>${LOOK}<m:t>&amp;</m:t></m:r>`;
-    return `<m:eqArr>${rows.map((r) => `<m:e>${r.map(row).join(amp)}</m:e>`).join('')}</m:eqArr>`;
+  // KaTeX gives each column's alignment (an align's are right, left, right, left; an array's are its {rl}). In Word's
+  // equation array the & marks split a row into parts that sit right of an alignment point and left of it in turn, so
+  // each column goes in a part of its side, an empty part put before it where needed; a left column alone ({l}) is
+  // "&x", which lines its rows up on their left edge
+  const aligns = (n.getAttribute('columnalign') || '').split(/\s+/);
+  if (aligns.includes('left') || aligns.includes('right')) {
+    const amp = `<m:r>${LOOK}<m:t>&amp;</m:t></m:r>`,
+      cols = Math.max(...rows.map((r) => r.length));
+    const line = (r) => {
+      const parts = [];
+      for (let c = 0; c < cols; c++) {
+        // a part with an even place sits right of its point, an odd one left of it
+        const side = (aligns[c] || aligns[aligns.length - 1]) === 'right' ? 0 : 1;
+        if (parts.length % 2 !== side) parts.push('');
+        parts.push(row(r[c] || []));
+      }
+      while (parts.length > 2 && parts[parts.length - 1] === '') parts.pop();
+      if (parts.length === 1) parts.push('');
+      return parts.join(amp);
+    };
+    return `<m:eqArr>${rows.map((r) => `<m:e>${line(r)}</m:e>`).join('')}</m:eqArr>`;
   }
   const cols = Math.max(...rows.map((r) => r.length));
   const props = `<m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="${cols}"/><m:mcJc m:val="center"/></m:mcPr></m:mc></m:mcs></m:mPr>`;
@@ -150,7 +179,8 @@ function table(n) {
  * as Word numbers its own equations: the formula and "#(1)" in one row of an equation array, which Word sets with the
  * number at the right edge. It is text ("2.1"), or { prefix, value, field, bookmark }: the counting part as a field
  * Word works out (SEQ), the part before it as text, and the whole number inside a bookmark a cross-reference can
- * point at. The bookmark's ends carry its name only; the Word writer gives them their ids.
+ * point at; with `bare` it is set without its round brackets (\tag*). The bookmark's ends carry its name only; the
+ * Word writer gives them their ids.
  */
 export function toOMML(math, { display = false, number = '' } = {}) {
   let body = node(math);
@@ -168,8 +198,9 @@ export function toOMML(math, { display = false, number = '' } = {}) {
     const marked = n.bookmark
       ? `<w:bookmarkStart w:name="${esc(n.bookmark)}"/>${inner}<w:bookmarkEnd w:name="${esc(n.bookmark)}"/>`
       : inner;
-    // as Word writes it: the row's widest spacing (maxDist), a # run, then the number in round brackets
-    body = `<m:eqArr><m:eqArrPr><m:maxDist m:val="1"/></m:eqArrPr><m:e>${body}<m:r>${LOOK}<m:t>#</m:t></m:r><m:d><m:e>${marked}</m:e></m:d></m:e></m:eqArr>`;
+    // as Word writes it: the row's widest spacing (maxDist), a # run, then the number in round brackets (or as it is)
+    const shown = n.bare ? marked : `<m:d><m:e>${marked}</m:e></m:d>`;
+    body = `<m:eqArr><m:eqArrPr><m:maxDist m:val="1"/></m:eqArrPr><m:e>${body}<m:r>${LOOK}<m:t>#</m:t></m:r>${shown}</m:e></m:eqArr>`;
   }
   const ns = `xmlns:m="${OMML_NS}" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;
   return display ? `<m:oMathPara ${ns}><m:oMath>${body}</m:oMath></m:oMathPara>` : `<m:oMath ${ns}>${body}</m:oMath>`;

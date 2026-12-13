@@ -10,6 +10,8 @@ description = "DotAny Academic's typesetting: a project's folder, Tectonic and T
 serde = { version = "1", features = ["derive"] }
 # the SyncTeX map comes gzipped; the PNG that stands in for an EPS picture is deflated
 flate2 = "1"
+# a source saved in GBK or GB18030 (older Chinese templates and files) is read as such and written back the same way
+encoding_rs = "0.8"
 
 # deleting a file of a project puts it in the Recycle Bin
 [target.'cfg(windows)'.dependencies]

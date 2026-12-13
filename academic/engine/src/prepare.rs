@@ -13,6 +13,14 @@
 //!   Modern without stopping, or keeps the 8-bit font and drops every character outside it (curly quotes, dashes,
 //!   most accents). TeX Gyre is the same faces as OpenType, so the package loads it under the same family names just
 //!   before the document starts, and the log says which were swapped.
+//!
+//! The same package covers what Tectonic itself does differently from TeX Live:
+//!
+//! - Fonts that come with TeX, named by their names (`\setmainfont{TeX Gyre Termes}`, `\setCJKmainfont{FandolSong}`,
+//!   `\setmathfont{Latin Modern Math}`). TeX Live finds them by name; Tectonic finds only the system's fonts by name and
+//!   the bundle's by file name, so the package tells fontspec and unicode-math each one's files.
+//! - minted. It colours code by running Pygments, which the engine doesn't run; the package sets minted's verbatim
+//!   mode, the same code in black and white.
 
 use flate2::{Compression, write::ZlibEncoder};
 use std::io::Write;

@@ -95,6 +95,7 @@
   "公式未闭合，缺少 $。": "Eine Formel ist nicht beendet: Ein $ fehlt.",
   "\\begin{{env}} 缺少对应的 \\end。": "\\begin{{env}} hat kein passendes \\end.",
   "此行无法排版。": "Diese Zeile lässt sich nicht setzen.",
+  "文档无法排版。": "Das Dokument lässt sich nicht setzen.",
   "需置于 \\begin{document} 之后。": "Diese Zeile gehört hinter \\begin{document}.",
   "未找到 {name}。": "{name} nicht gefunden.",
   "未安装字体 {font}。": "Die Schrift {font} ist auf diesem Computer nicht vorhanden.",

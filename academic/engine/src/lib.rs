@@ -33,6 +33,15 @@ const PREVIEW: &str = "\\AddToHook{shipout/firstpage}{\\special{dvipdfmx:config 
 /// missing. Newer bundles have it, and the line does nothing there.
 const KERNEL: &str =
     "\\ExplSyntaxOn\\cs_if_exist:NF\\msg_warning:nnnV{\\cs_generate_variant:Nn\\msg_warning:nnnn{nnnV}}\\ExplSyntaxOff";
+/// Tectonic's TeX doesn't know which system it runs on (`\c_sys_platform_str` is `unknown`). ctex, and the thesis
+/// classes that ask the same question, then set Chinese in the Fandol fonts instead of the system's SimSun, SimHei,
+/// KaiTi and FangSong, with no warning: a thesis looks right but fails a format check that asks for SimSun. On
+/// Windows this line says so before the document class is read; where the platform is already known it does nothing.
+/// (On macOS ctex finds the system's fonts by itself, by a file only macOS has.)
+#[cfg(windows)]
+const PLATFORM: &str = "\\ExplSyntaxOn\\str_if_eq:VnT\\c_sys_platform_str{unknown}{\\str_gset:Nn\\c_sys_platform_str{windows}\\prg_set_conditional:Nnn\\sys_if_platform_windows:{p,T,F,TF}{\\prg_return_true:}\\prg_set_conditional:Nnn\\sys_if_platform_unix:{p,T,F,TF}{\\prg_return_false:}}\\ExplSyntaxOff";
+#[cfg(not(windows))]
+const PLATFORM: &str = "";
 const OFFLINE_FOR: Duration = Duration::from_secs(60);
 
 /// Where the engines are and where projects are set.
@@ -192,7 +201,8 @@ impl Engine {
                 eps.push((f.name.clone(), kind));
                 png
             } else if !typst && f.name == req.main {
-                let before = if req.final_copy { KERNEL.to_string() } else { format!("{KERNEL}{PREVIEW}") };
+                let before =
+                    if req.final_copy { format!("{KERNEL}{PLATFORM}") } else { format!("{KERNEL}{PLATFORM}{PREVIEW}") };
                 prepare::main_text(&String::from_utf8_lossy(&f.bytes), &before).into_bytes()
             } else {
                 f.bytes
@@ -245,12 +255,13 @@ impl Engine {
             .filter_map(|n| inside(n)?.parent().map(|p| dir.join(p)))
             .collect();
         style_dirs.dedup();
+        let fonts = system_font_dirs();
         let setup = &self.setup;
         // one run of Tectonic: every pass TeX needs (whole), or one
         let pass = |whole: bool| -> Result<(i32, String), String> {
             let mut c = Command::new(&setup.tectonic);
             c.current_dir(&dir).args(["-X", "compile", main, "--synctex", "--keep-logs", "-k"]);
-            for d in style_dirs.iter().chain(setup.texmf.iter()) {
+            for d in style_dirs.iter().chain(setup.texmf.iter()).chain(fonts.iter()) {
                 c.arg("-Z").arg(format!("search-path={}", d.display()));
             }
             if let Some(bundle) = &setup.bundle {
@@ -408,6 +419,35 @@ impl Engine {
     }
 }
 
+/// The system's font folders, those that exist. fontspec loads a font named by its file (`\setmainfont{times.ttf}`,
+/// `\setCJKmainfont{SIMSUN.TTC}`, as many school templates do) through TeX's file search, not through the system's
+/// font list; TeX Live finds such files because its search includes these folders (OSFONTDIR), Tectonic's does not.
+/// They come last, after the project's own folders and `texmf`, so a font a template ships with is found first.
+fn system_font_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    #[cfg(windows)]
+    {
+        if let Some(w) = std::env::var_os("WINDIR").or_else(|| std::env::var_os("SystemRoot")) {
+            dirs.push(PathBuf::from(w).join("Fonts"));
+        }
+        // fonts installed for the user alone
+        if let Some(l) = std::env::var_os("LOCALAPPDATA") {
+            dirs.push(PathBuf::from(l).join("Microsoft").join("Windows").join("Fonts"));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        dirs.extend(
+            ["/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts"].map(PathBuf::from),
+        );
+        if let Some(h) = std::env::var_os("HOME") {
+            dirs.push(PathBuf::from(h).join("Library").join("Fonts"));
+        }
+    }
+    dirs.retain(|d| d.is_dir());
+    dirs
+}
+
 #[cfg(windows)]
 fn hide_window(c: &mut Command) {
     use std::os::windows::process::CommandExt;
@@ -446,6 +486,14 @@ mod tests {
     }
 
     #[test]
+    fn system_font_folders_are_ones_that_exist() {
+        let dirs = system_font_dirs();
+        assert!(dirs.iter().all(|d| d.is_dir()));
+        #[cfg(windows)]
+        assert!(dirs.iter().any(|d| d.join("arial.ttf").exists() || d.ends_with("Fonts")));
+    }
+
+    #[test]
     fn a_project_it_does_not_know_is_sent_whole() {
         let mut e = engine("resend");
         let a = e.typeset(Request {
@@ -479,6 +527,7 @@ mod tests {
         let dir = e.setup.work.join("p-p1");
         let main = fs::read_to_string(dir.join("main.tex")).unwrap();
         assert!(main.starts_with(KERNEL) && main.contains("\\RequirePackage{dotany-xetex}\\documentclass"));
+        assert!(main.contains(PLATFORM));
         assert!(fs::read(dir.join("fig/a.eps")).unwrap().starts_with(&[137, 80, 78, 71]));
         assert!(dir.join(prepare::XETEX_FIX_NAME).exists());
         assert!(!e.setup.work.join("escape.tex").exists());

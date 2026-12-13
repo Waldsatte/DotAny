@@ -95,6 +95,7 @@
   "公式未闭合，缺少 $。": "Una ecuación no se cerró: falta un $.",
   "\\begin{{env}} 缺少对应的 \\end。": "\\begin{{env}} no tiene su \\end.",
   "此行无法排版。": "Esta línea no se puede componer.",
+  "文档无法排版。": "El documento no se puede componer.",
   "需置于 \\begin{document} 之后。": "Esta línea va después de \\begin{document}.",
   "未找到 {name}。": "No se encuentra {name}.",
   "未安装字体 {font}。": "La fuente {font} no está en esta computadora.",

@@ -16,6 +16,15 @@ pub const TEXT: [&str; 13] =
     ["tex", "ltx", "typ", "sty", "cls", "bib", "bst", "bbx", "cbx", "lbx", "cfg", "def", "clo"];
 /// Files kept as they are and handed to the engine when it runs: pictures and fonts.
 pub const BINARY: [&str; 8] = ["png", "jpg", "jpeg", "pdf", "eps", "otf", "ttf", "ttc"];
+/// Other files a document reads while it is typeset, also handed to the engine as they are: data that pgfplots or
+/// pgfplotstable draws (`\addplot table {data.csv}`), code that listings sets (`\lstinputlisting{code/demo.py}`),
+/// TikZ and PGF pictures kept in files of their own, and the other picture formats XeTeX reads. Not build output
+/// (.aux, .log, .bbl): a stale one from another TeX would be read by this one's run.
+pub const DATA: [&str; 47] = [
+    "csv", "tsv", "dat", "txt", "json", "xml", "yaml", "yml", "table", "tikz", "pgf", "mps", "gp", "gnuplot", "bmp",
+    "gif", "tif", "tiff", "ist", "py", "m", "r", "jl", "c", "h", "cpp", "hpp", "cc", "cs", "java", "js", "ts", "go",
+    "rs", "rb", "sh", "bat", "ps1", "sql", "html", "css", "lua", "pl", "f90", "v", "vhd", "asm",
+];
 
 /// A folder that is someone's whole Documents is not read to the end: a project is far smaller than this.
 const MAX_FILES: usize = 4000;
@@ -49,6 +58,35 @@ fn name_in(root: &Path, p: &Path) -> Option<String> {
 pub struct TextFile {
     pub name: String,
     pub text: String,
+    /// the file's encoding when it is not UTF-8 ("GB18030"); a save writes it back in the same one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<&'static str>,
+}
+
+/// A text file's words. UTF-8 when the bytes are UTF-8; otherwise GB18030 (which reads GBK and GB2312 too, what
+/// Chinese editors saved before UTF-8) when they are that without a fault, with the encoding said; otherwise UTF-8
+/// with the faults replaced, as before. Reading GBK as UTF-8 would turn every Chinese character into a replacement
+/// character, and a save would then write those over the original.
+pub fn decode(bytes: &[u8]) -> (String, Option<&'static str>) {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return (s.to_string(), None);
+    }
+    if let Some(s) = encoding_rs::GB18030.decode_without_bom_handling_and_without_replacement(bytes) {
+        return (s.into_owned(), Some("GB18030"));
+    }
+    (String::from_utf8_lossy(bytes).into_owned(), None)
+}
+
+/// The bytes a save writes for `text` at `p`: in GB18030 when the file there is in it now (GB18030 encodes every
+/// character, so nothing typed is lost), in UTF-8 otherwise.
+fn encode_for(p: &Path, text: &str) -> Vec<u8> {
+    let was_gb = fs::read(p).ok().is_some_and(|b| decode(&b).1.is_some());
+    if was_gb {
+        let (bytes, _, _) = encoding_rs::GB18030.encode(text);
+        bytes.into_owned()
+    } else {
+        text.as_bytes().to_vec()
+    }
 }
 
 #[derive(Serialize)]
@@ -90,7 +128,7 @@ fn pulled_in_from(dir: &Path, file: &Path) -> bool {
         if e.metadata().map(|m| m.len() > MAX_TEXT).unwrap_or(true) {
             return false;
         }
-        let text = fs::read(&p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let text = fs::read(&p).map(|b| decode(&b).0).unwrap_or_default();
         text.lines().any(|l| pulls(l) && l.contains(stem.as_str()))
     })
 }
@@ -125,16 +163,16 @@ pub fn read(file: &Path) -> Option<Found> {
     };
     // a bibliography opened on its own is a project of one
     if ext_of(&opened) == "bib" {
-        let text = String::from_utf8_lossy(&fs::read(file).ok()?).into_owned();
-        found.files.push(TextFile { name: opened, text });
+        let (text, encoding) = decode(&fs::read(file).ok()?);
+        found.files.push(TextFile { name: opened, text, encoding });
         return Some(found);
     }
     let mut seen = 0;
     walk(&root, &root, 0, &mut seen, &mut found);
     // the opened file is always there, however much the folder held
     if !found.files.iter().any(|f| f.name == opened) {
-        let text = String::from_utf8_lossy(&fs::read(file).ok()?).into_owned();
-        found.files.push(TextFile { name: opened, text });
+        let (text, encoding) = decode(&fs::read(file).ok()?);
+        found.files.push(TextFile { name: opened, text, encoding });
     }
     found.files.sort_by(|a, b| a.name.cmp(&b.name));
     found.assets.sort_by(|a, b| a.name.cmp(&b.name));
@@ -181,9 +219,10 @@ fn walk(root: &Path, dir: &Path, depth: usize, seen: &mut usize, found: &mut Fou
         if TEXT.contains(&ext.as_str()) && size <= MAX_TEXT {
             if let Ok(bytes) = fs::read(&p) {
                 *seen += 1;
-                found.files.push(TextFile { name, text: String::from_utf8_lossy(&bytes).into_owned() });
+                let (text, encoding) = decode(&bytes);
+                found.files.push(TextFile { name, text, encoding });
             }
-        } else if BINARY.contains(&ext.as_str()) && size <= MAX_BINARY {
+        } else if (BINARY.contains(&ext.as_str()) || DATA.contains(&ext.as_str())) && size <= MAX_BINARY {
             *seen += 1;
             found.assets.push(Asset { name, size });
         }
@@ -250,7 +289,9 @@ pub fn write<E>(
         put(&p, bytes).map_err(Failed::Put)
     };
     for f in &changes.files {
-        one(&f.name, f.text.as_bytes())?;
+        let bytes =
+            inside(root, &f.name).map(|p| encode_for(&p, &f.text)).unwrap_or_else(|| f.text.as_bytes().to_vec());
+        one(&f.name, &bytes)?;
     }
     for (name, bytes) in added {
         one(name, bytes)?;
@@ -360,6 +401,50 @@ mod tests {
         let whole = read_folder(&d);
         assert_eq!(whole.opened, "");
         assert_eq!(whole.files.len(), 3);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_gbk_source_is_read_as_chinese_and_saved_back_in_gbk() {
+        let mut plain = plain;
+        let d = folder("gbk");
+        // "\\section{引言}" in GBK
+        let gbk: &[u8] = b"\\section{\xd2\xfd\xd1\xd4}\n";
+        fs::write(d.join("main.tex"), gbk).unwrap();
+        let found = read_folder(&d);
+        let f = &found.files[0];
+        assert_eq!(f.text, "\\section{引言}\n");
+        assert_eq!(f.encoding, Some("GB18030"));
+        // an edit is written back in GBK, a character outside GBK in GB18030's four bytes, nothing lost
+        let changes = Changes {
+            files: vec![Write { name: "main.tex".into(), text: "\\section{引言 ✓}\n".into() }],
+            ..Default::default()
+        };
+        write(&d, &changes, &HashMap::new(), None, &mut plain).unwrap();
+        let back = fs::read(d.join("main.tex")).unwrap();
+        assert!(back.starts_with(b"\\section{\xd2\xfd\xd1\xd4 "));
+        assert_eq!(decode(&back), ("\\section{引言 ✓}\n".to_string(), Some("GB18030")));
+        // a UTF-8 file stays UTF-8
+        fs::write(d.join("b.tex"), "中文").unwrap();
+        let changes =
+            Changes { files: vec![Write { name: "b.tex".into(), text: "中文二".into() }], ..Default::default() };
+        write(&d, &changes, &HashMap::new(), None, &mut plain).unwrap();
+        assert_eq!(fs::read_to_string(d.join("b.tex")).unwrap(), "中文二");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn data_and_code_a_document_reads_go_with_it_and_build_output_does_not() {
+        let d = folder("data");
+        fs::create_dir_all(d.join("code")).unwrap();
+        fs::write(d.join("main.tex"), "\\documentclass{article}\n").unwrap();
+        fs::write(d.join("energy.csv"), "x,y\n1,2\n").unwrap();
+        fs::write(d.join("code/demo.py"), "print(1)\n").unwrap();
+        fs::write(d.join("main.aux"), "x").unwrap();
+        fs::write(d.join("main.synctex.gz"), "x").unwrap();
+        let found = read_folder(&d);
+        let assets: Vec<_> = found.assets.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(assets, ["code/demo.py", "energy.csv"]);
         let _ = fs::remove_dir_all(&d);
     }
 

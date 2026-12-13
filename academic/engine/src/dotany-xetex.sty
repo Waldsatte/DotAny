@@ -1,5 +1,8 @@
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{dotany-xetex}[2026/12/10 pdfLaTeX templates under XeTeX]
+\ProvidesPackage{dotany-xetex}[2026/12/13 pdfLaTeX templates under XeTeX]
+% minted colours code by running Pygments, an outside program the engine doesn't run; without it every minted block
+% stops the run. Its verbatim mode sets the same code, framed and numbered as asked, in black and white.
+\PassOptionsToPackage{verbatim}{minted}
 \def\dotany@eps{%
   \@namedef{Gin@rule@.eps}##1{{bmp}{.xbb}{##1}}%
   \@namedef{Gin@rule@.EPS}##1{{bmp}{.xbb}{##1}}%
@@ -42,6 +45,80 @@
         \__dotany_set:Nnn \l__dotany_rm_str \setmainfont { }
         \__dotany_set:Nnn \l__dotany_sf_str \setsansfont { , Scale = MatchLowercase }
         \__dotany_set:Nnn \l__dotany_tt_str \setmonofont { , Scale = MatchLowercase }
+      }
+  }
+% Fonts that come with TeX, named the way TeX Live finds them (by the name in the font). Tectonic finds a font by name
+% only among the system's fonts, and by file name in its bundle; this tells fontspec each one's files, so
+% \setmainfont{TeX Gyre Termes} or \setCJKmainfont{FandolSong} loads them from the bundle. Read only when the font is
+% asked for by this name; a font installed on the system under it is the same font.
+\cs_new_protected:Npn \__dotany_tex_font:nnnnn #1#2#3#4#5
+  {
+    \defaultfontfeatures [ #1 ]
+      {
+        Extension = .otf , UprightFont = #2
+        \tl_if_empty:nF {#3} { , BoldFont = #3 }
+        \tl_if_empty:nF {#4} { , ItalicFont = #4 }
+        \tl_if_empty:nF {#5} { , BoldItalicFont = #5 }
+      }
+  }
+\cs_new_protected:Npn \__dotany_gyre_font:nn #1#2
+  { \__dotany_tex_font:nnnnn {#1} { #2-regular } { #2-bold } { #2-italic } { #2-bolditalic } }
+\hook_gput_code:nnn { package/fontspec/after } { dotany-xetex }
+  {
+    \__dotany_tex_font:nnnnn { FandolSong } { FandolSong-Regular } { FandolSong-Bold } { } { }
+    \__dotany_tex_font:nnnnn { FandolHei } { FandolHei-Regular } { FandolHei-Bold } { } { }
+    \__dotany_tex_font:nnnnn { FandolKai } { FandolKai-Regular } { } { } { }
+    \__dotany_tex_font:nnnnn { FandolFang } { FandolFang-Regular } { } { } { }
+    \__dotany_gyre_font:nn { TeX~Gyre~Termes } { texgyretermes }
+    \__dotany_gyre_font:nn { TeX~Gyre~Pagella } { texgyrepagella }
+    \__dotany_gyre_font:nn { TeX~Gyre~Heros } { texgyreheros }
+    \__dotany_gyre_font:nn { TeX~Gyre~Cursor } { texgyrecursor }
+    \__dotany_gyre_font:nn { TeX~Gyre~Bonum } { texgyrebonum }
+    \__dotany_gyre_font:nn { TeX~Gyre~Schola } { texgyreschola }
+    \__dotany_gyre_font:nn { TeX~Gyre~Adventor } { texgyreadventor }
+    \__dotany_tex_font:nnnnn { Latin~Modern~Roman }
+      { lmroman10-regular } { lmroman10-bold } { lmroman10-italic } { lmroman10-bolditalic }
+    \__dotany_tex_font:nnnnn { Latin~Modern~Sans }
+      { lmsans10-regular } { lmsans10-bold } { lmsans10-oblique } { lmsans10-boldoblique }
+    \__dotany_tex_font:nnnnn { Latin~Modern~Mono }
+      { lmmono10-regular } { lmmonolt10-bold } { lmmono10-italic } { lmmonolt10-boldoblique }
+    \__dotany_tex_font:nnnnn { Libertinus~Serif } { LibertinusSerif-Regular } { LibertinusSerif-Bold }
+      { LibertinusSerif-Italic } { LibertinusSerif-BoldItalic }
+    \__dotany_tex_font:nnnnn { Libertinus~Sans } { LibertinusSans-Regular } { LibertinusSans-Bold }
+      { LibertinusSans-Italic } { }
+    \__dotany_tex_font:nnnnn { Libertinus~Mono } { LibertinusMono-Regular } { } { } { }
+    \__dotany_tex_font:nnnnn { STIX~Two~Text } { STIXTwoText-Regular } { STIXTwoText-Bold }
+      { STIXTwoText-Italic } { STIXTwoText-BoldItalic }
+    \__dotany_tex_font:nnnnn { XITS } { XITS-Regular } { XITS-Bold } { XITS-Italic } { XITS-BoldItalic }
+    \__dotany_tex_font:nnnnn { STIX~Two~Math } { STIXTwoMath-Regular } { } { } { }
+    \__dotany_tex_font:nnnnn { XITS~Math } { XITSMath-Regular } { XITSMath-Bold } { } { }
+    \__dotany_tex_font:nnnnn { Libertinus~Math } { LibertinusMath-Regular } { } { } { }
+    \__dotany_tex_font:nnnnn { TeX~Gyre~Termes~Math } { texgyretermes-math } { } { } { }
+    \__dotany_tex_font:nnnnn { TeX~Gyre~Pagella~Math } { texgyrepagella-math } { } { } { }
+    \__dotany_tex_font:nnnnn { TeX~Gyre~Bonum~Math } { texgyrebonum-math } { } { } { }
+    \__dotany_tex_font:nnnnn { TeX~Gyre~Schola~Math } { texgyreschola-math } { } { } { }
+  }
+% unicode-math loads a math font's sizes by its name again (SizeFeatures), past fontspec's per-font defaults; the
+% name becomes the file's name before it does.
+\prop_const_from_keyval:Nn \c__dotany_math_prop
+  {
+    Latin~Modern~Math = latinmodern-math , STIX~Two~Math = STIXTwoMath-Regular , XITS~Math = XITSMath-Regular ,
+    Libertinus~Math = LibertinusMath-Regular , TeX~Gyre~Termes~Math = texgyretermes-math ,
+    TeX~Gyre~Pagella~Math = texgyrepagella-math , TeX~Gyre~Bonum~Math = texgyrebonum-math ,
+    TeX~Gyre~Schola~Math = texgyreschola-math , TeX~Gyre~DejaVu~Math = texgyredejavu-math
+  }
+\tl_new:N \l__dotany_math_tl
+\hook_gput_code:nnn { package/unicode-math/after } { dotany-xetex }
+  {
+    \cs_if_exist:NT \__um_setmathfont:nn
+      {
+        \cs_new_eq:NN \__dotany_setmathfont:nn \__um_setmathfont:nn
+        \cs_set_protected:Npn \__um_setmathfont:nn #1#2
+          {
+            \prop_get:NnNTF \c__dotany_math_prop {#2} \l__dotany_math_tl
+              { \exp_args:Nnx \__dotany_setmathfont:nn {#1} { \l__dotany_math_tl .otf } }
+              { \__dotany_setmathfont:nn {#1} {#2} }
+          }
       }
   }
 \ExplSyntaxOff

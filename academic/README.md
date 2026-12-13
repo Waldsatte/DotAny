@@ -21,8 +21,11 @@ sections. A line written points at the place it lands on the page, and a click o
 Opening a file opens the paper it belongs to (`engine/src/project.rs`). From the file's folder it looks up to three
 folders higher for a `.tex`, `.ltx` or `.typ` file that pulls it in with `\input`, `\include`, `\subfile`, `\import`
 or Typst's `#include`; that file's folder is the project. Everything TeX or Typst could use there is read (sources,
-`.bib`, styles and classes, pictures and fonts), skipping hidden folders and `node_modules`, at most 4000 files six
-folders deep. A `.bib` opened alone is a project of one file. A folder dropped on the window is read the same way, and
+`.bib`, styles and classes, pictures and fonts, and the data and code files a document reads while it is set, such as
+`.csv` tables for pgfplots and source files for `\lstinputlisting`), skipping hidden folders and `node_modules`, at
+most 4000 files six folders deep. Text files are read as UTF-8, or as GB18030 when they aren't UTF-8 but are valid
+GB18030 (older Chinese files saved in GBK); such a file is written back in GB18030, and the status line names its
+encoding. A `.bib` opened alone is a project of one file. A folder dropped on the window is read the same way, and
 the page names its main file.
 
 A save writes back into that folder in one order: renames first, then each changed file (written whole or not at all),
@@ -44,7 +47,14 @@ Before a LaTeX run (`engine/src/prepare.rs`):
 
 - The main file gets `\RequirePackage{dotany-xetex}` on its first line, so no line moves. That package
   (`engine/src/dotany-xetex.sty`) has graphicx read EPS pictures as bitmaps, and swaps the Adobe-35 families that
-  pdfLaTeX templates name (`times`, `mathptmx`, `helvet` …) for the TeX Gyre faces, which XeTeX can use.
+  pdfLaTeX templates name (`times`, `mathptmx`, `helvet` …) for the TeX Gyre faces, which XeTeX can use. It also
+  tells fontspec and unicode-math the files of the fonts that come with TeX when a document names them by name
+  (`FandolSong`, `TeX Gyre Termes`, `Latin Modern Math` …), which Tectonic finds only by file name, and sets minted's
+  verbatim mode, since the engine doesn't run Pygments.
+- On Windows the main file's first line also tells TeX which system it runs on, which Tectonic leaves unknown; ctex
+  and the classes that ask then use the system's SimSun, SimHei, KaiTi and FangSong instead of the Fandol fonts.
+- Fonts named by file (`\setCJKmainfont{SIMSUN.TTC}`) are also looked for in the system's font folders, after the
+  project's own folders.
 - EPS pictures, which XeTeX's driver cannot read, are written as PNG: the preview inside a DOS EPS file, or an empty
   frame the size of the bounding box.
 - The preview PDF is written without compression, which halves the time of the last step for a thesis with photographs.

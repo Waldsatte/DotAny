@@ -95,6 +95,7 @@
   "公式未闭合，缺少 $。": "Unclosed equation: missing $.",
   "\\begin{{env}} 缺少对应的 \\end。": "\\begin{{env}} is missing a matching \\end.",
   "此行无法排版。": "Cannot typeset this line.",
+  "文档无法排版。": "Cannot typeset the document.",
   "需置于 \\begin{document} 之后。": "Must appear after \\begin{document}.",
   "未找到 {name}。": "{name} not found.",
   "未安装字体 {font}。": "Font {font} is not installed.",

@@ -315,6 +315,14 @@ valid.appendChild(validText);
 const posEl = el('span', 'cs-b dyn'),
   langEl = el('span', 'cs-lang', 'LaTeX'),
   encEl = el('span', 'cs-b', 'UTF-8');
+// the files not saved in UTF-8 (an older Chinese file in GBK reads as GB18030), by name; a save keeps each one's
+const encodings = new Map();
+const showEnc = (f) => (encEl.textContent = encodings.get(f) || 'UTF-8');
+function moveEnc(from, to) {
+  if (!encodings.has(from)) return;
+  encodings.set(to, encodings.get(from));
+  encodings.delete(from);
+}
 csL.append(valid);
 csR.append(posEl, encEl, langEl);
 status.append(csL, csR);
@@ -2051,7 +2059,8 @@ async function engineSet(key, settling = 0) {
     const p = {
       ...(r.typst ? typstProblem(r.message || '') : engineProblem(r)),
       file: own(r.file) ? r.file : project.main,
-      line: r.line,
+      // a stop inside a package's own file has a line number of that file, not of the main one
+      line: own(r.file) ? r.line : 0,
       raw: r.message,
     };
     // fontspec reports a font it can't find where the fonts are loaded, not where it is named; point at the naming
@@ -2430,6 +2439,19 @@ function sayIn(node, text) {
   node.said = performance.now();
 }
 // where a sentence is about: in a project of several files it names the file, by its own name
+// TeX's own words for a stop no message here names, its first sentence: something to search for, or to send along
+function texSays(raw) {
+  let t = String(raw || '')
+    .split('\n')[0]
+    .replace(/^!\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const end = t.search(/\.\s/);
+  if (end > 0) t = t.slice(0, end);
+  t = t.replace(/[.:;]$/, '');
+  if (t.length > 120) t = t.slice(0, 119) + '…';
+  return t ? ' ' + t : '';
+}
 function whereOf(p) {
   const f = p.file && project.files.filter((x) => !isBib(x)).length > 1 ? p.file.split('/').pop() : '';
   return !p.line
@@ -2509,7 +2531,7 @@ function sayProblem(p) {
     braces: () => T('大括号未闭合。'),
     dollar: () => T('公式未闭合，缺少 $。'),
     env: () => T('\\begin{{env}} 缺少对应的 \\end。', { env: p.env }),
-    other: () => T('此行无法排版。'),
+    other: () => (p.line ? T('此行无法排版。') : T('文档无法排版。')) + texSays(p.raw),
     nobegin: () => T('需置于 \\begin{document} 之后。'),
     missing: () => T('未找到 {name}。', { name: p.name }),
     font: () => T('未安装字体 {font}。', { font: p.font }),
@@ -2737,6 +2759,7 @@ function switchTo(f) {
   fileName = f;
   view.setState(states.get(f));
   langEl.textContent = langOf(f);
+  showEnc(f);
   view.dispatch({ effects: wrapPart.reconfigure(wrapOn ? EditorView.lineWrapping : []) });
   shell.named({ name: f });
   syncPos();
@@ -2988,6 +3011,7 @@ function renameFile(from, to) {
   states.set(to, state);
   savedText.delete(from);
   savedText.set(to, null);
+  moveEnc(from, to);
   // the next save renames the file on disk; a file renamed twice is renamed once, from its name there
   const was = renames.find((x) => x[1] === from);
   if (was) was[1] = to;
@@ -3367,6 +3391,7 @@ function mainRenamed(to) {
   states.set(to, state);
   savedText.delete(from);
   savedText.set(to, saved);
+  moveEnc(from, to);
   onDisk.delete(from);
   onDisk.add(to);
   project.main = to;
@@ -3381,6 +3406,7 @@ function renameMain(to) {
   states.set(to, state);
   savedText.delete(from);
   savedText.set(to, null);
+  moveEnc(from, to);
   project.main = to;
   if (fileName === from) {
     fileName = to;
@@ -3639,7 +3665,8 @@ async function openPaper(path) {
   const files = texts
     .map(([name, text]) => ({ name, text }))
     .sort((a, b) => (a.name === main ? -1 : b.name === main ? 1 : a.name.localeCompare(b.name)));
-  r.paper = { main, show, files, assets: pr.assets.map((a) => a.name) };
+  const enc = Object.fromEntries(pr.files.filter((f) => f.encoding).map((f) => [f.name, f.encoding]));
+  r.paper = { main, show, files, assets: pr.assets.map((a) => a.name), enc };
   return r;
 }
 // the main file is the one that begins a document: the shallowest, then one named like a main file, then the one that
@@ -3681,19 +3708,22 @@ function mainOf(texts) {
     );
   return free[0] || null;
 }
-// paper: { main, show, files: [{ name, text }], assets: [name] }; a single file is a project of one
+// paper: { main, show, files: [{ name, text }], assets: [name], enc: { name: encoding } }; a single file is a project
+// of one
 function hold(pr) {
   closeAsk();
   project = { main: pr.main, files: pr.files.map((f) => f.name) };
   states.clear();
   savedText.clear();
   assets.clear();
+  encodings.clear();
   unsavedAssets.clear();
   onDisk.clear();
   warns = [];
   renames = [];
   removed = [];
   for (const a of pr.assets || []) assets.set(a, null);
+  for (const [n, e] of Object.entries(pr.enc || {})) encodings.set(n, e);
   pr.files.forEach((f) => {
     states.set(f.name, EditorState.create({ doc: f.text, extensions: editorExtensions(f.name) }));
     savedText.set(f.name, pr.fresh ? null : f.text);
@@ -3704,6 +3734,7 @@ function hold(pr) {
   root.classList.add('code');
   view.setState(states.get(fileName));
   langEl.textContent = langOf(fileName);
+  showEnc(fileName);
   showPagesFor(project.main);
   const bib = project.files.find(isBib);
   bibEntries = readBib(bib ? textOf(bib) : bibLoaded);
@@ -3736,6 +3767,7 @@ function letGo() {
   states.clear();
   savedText.clear();
   assets.clear();
+  encodings.clear();
   unsavedAssets.clear();
   onDisk.clear();
   renames = [];
