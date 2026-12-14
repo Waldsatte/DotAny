@@ -66,7 +66,8 @@ symphonia, mp4parse, a Matroska crate, and the like) is anywhere in the Rust dep
 - `app.rs`: what makes Video itself (`TOOL`), the film open in each window, and the commands the page calls.
 - `formats.rs`: what a file is, from its name and its first bytes.
 - `media.rs`: what the two containers share: the facts the page wants, the edit a save asks for, and a save as a list of
-  pieces (`Plan`). `mp4.rs`: MP4, M4V and MOV. `mkv.rs`: MKV and WebM.
+  pieces (`Plan`). `mp4.rs`: MP4, M4V and MOV. `mkv.rs`: MKV and WebM. These four reach each other, and `limits`, as siblings
+  (`super::`), so the `dotany` console program builds them in from these files too.
 - `stream.rs`: one file served to `<video>` in stretches of at most 8 MB, from the program's own `dotfilm:` address.
 - `platform/`: everything that differs by system. `media_foundation.rs` (Windows) plays AVI and WMV through Media
   Foundation and shares each picture with the page; `macos.rs` (the Mac) hands the player a repackaged film instead.

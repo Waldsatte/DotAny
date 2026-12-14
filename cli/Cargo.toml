@@ -1,0 +1,48 @@
+[package]
+name = "dotany-cli"
+version = "1.3.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+description = "The dotany command: the DotAny family's reading and converting for scripts and harnesses, as a command line and as an MCP server"
+
+[lib]
+name = "dotany_cli"
+
+# a console program: what it prints is its answer
+[[bin]]
+name = "dotany"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# converting, and reading words, tables and pictures: the hub's converter, which reads with the tools' own crates
+dotany-convert = { path = "../shared/convert" }
+# what is inside an archive, and one entry read back out: Archive's own reader
+dotany-unpack = { path = "../shared/unpack" }
+# a sound's length and tags
+lofty = "0.25"
+# typesetting LaTeX and Typst, and the Zotero library on this computer: Academic's own engine
+dotany-academic-engine = { path = "../academic/engine" }
+# PNG for a film's frames
+image = { version = "0.25", default-features = false, features = ["png"] }
+# a film's container and subtitles are read by DotAny Video's own readers (fam/video.rs), which need this to undo the
+# zlib packing a Matroska subtitle track may use
+miniz_oxide = "0.8"
+
+# a film's facts, subtitles and frames: Windows' own Media Foundation, as DotAny Video plays them
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+
+# a film's facts and frames on the Mac: AVFoundation, called through the Objective-C runtime
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "unwind"
+strip = true

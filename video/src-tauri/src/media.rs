@@ -1,8 +1,8 @@
 //! What the two containers share: the facts the page wants, the edit a save asks for, and the save itself as a list of pieces.
 //! Nothing in this program decodes or encodes: a sample's bytes are copied, unread, from the old file to the new one.
 
-use crate::formats::Container;
-use crate::{mkv, mp4};
+use super::formats::Container;
+use super::{mkv, mp4};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};

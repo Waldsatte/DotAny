@@ -24,6 +24,8 @@ mod files;
 pub mod folder;
 pub mod fontnames;
 mod fonts;
+pub mod job;
+pub mod jobfile;
 pub mod limits;
 pub mod links;
 pub mod locks;
@@ -455,6 +457,10 @@ pub fn remember_recent(app: &AppHandle, path: &Path) {
 }
 
 fn remember(app: &AppHandle, state: &Base, path: &str) {
+    // a job (`job`) opens and writes files the person never chose: none of them is theirs to see again
+    if job::running() {
+        return;
+    }
     family::add_recent(&state.family_dir, state.tool.folder, path);
     // the system's list too (the Dock icon's menu, Open Recent)
     #[cfg(target_os = "macos")]
@@ -557,6 +563,23 @@ fn wants_dark(settings: &Settings) -> bool {
         Some("light") => false,
         _ => platform::system_is_dark(),
     }
+}
+
+/// A colour scheme's --bg in its light or dark version (family.css `:root[data-scheme]`, shared/web/schemes.js), so the
+/// window opens in it.
+fn scheme_bg(id: &str, dark: bool) -> Option<tauri::window::Color> {
+    let (r, g, b) = match (id, dark) {
+        ("snow", false) => (0xFF, 0xFF, 0xFF),
+        ("snow", true) => (0x1B, 0x1B, 0x1D),
+        ("study", false) => (0xF8, 0xF3, 0xEB),
+        ("study", true) => (0x1B, 0x15, 0x12),
+        ("concrete", false) => (0xE6, 0xE5, 0xE2),
+        ("concrete", true) => (0x21, 0x22, 0x23),
+        ("mediterranean", false) => (0xF5, 0xF1, 0xEA),
+        ("mediterranean", true) => (0x18, 0x19, 0x1D),
+        _ => return None,
+    };
+    Some(tauri::window::Color(r, g, b, 255))
 }
 
 /// A window of the family's: its label, the page it shows, its first and smallest size, and whether it shows at once.
@@ -664,7 +687,7 @@ pub(crate) fn open_window_at(
     let tool = state.tool;
     let settings = state.settings.lock().unwrap().clone();
     let test = testing();
-    let mut boot = serde_json::json!({ "settings": settings.values, "recents": state.recents(), "start": null, "version": app.package_info().version.to_string(), "update": waiting_update(app), "test": test });
+    let mut boot = serde_json::json!({ "settings": settings.values, "recents": state.recents(), "start": null, "version": app.package_info().version.to_string(), "update": waiting_update(app), "test": test, "job": job::boot() });
     // kept, to make the window again if its WebView goes (`webview`)
     let kept = spec.extra.clone();
     // its row in the table of open files, before its page can ask anything; a window made with a file takes no other
@@ -698,8 +721,13 @@ pub(crate) fn open_window_at(
         }
     }
     let dark = wants_dark(&settings);
-    let bg =
-        if dark { tauri::window::Color(0x16, 0x16, 0x16, 255) } else { tauri::window::Color(0xEC, 0xEB, 0xE7, 255) };
+    // the page's own --bg (family.css), the colour scheme's if one is picked, so the window opens in the colour the page
+    // then draws
+    let bg = match settings.values.get("dotany-scheme").and_then(|id| scheme_bg(id, dark)) {
+        Some(bg) => bg,
+        None if dark => tauri::window::Color(0x16, 0x16, 0x16, 255),
+        None => tauri::window::Color(0xEC, 0xEB, 0xE7, 255),
+    };
     // an explicit theme gives the frame its colour from the very first moment
     let theme = match settings.values.get("dotany-theme").map(String::as_str) {
         Some("dark") => Some(tauri::Theme::Dark),
@@ -717,7 +745,7 @@ pub(crate) fn open_window_at(
     .inner_size(size.0, size.1)
     .min_inner_size(spec.min_size.0, spec.min_size.1)
     // the window appears at once in the right colour; the work follows
-    .visible(spec.visible)
+    .visible(spec.visible && !job::running())
     .background_color(bg)
     .initialization_script(&script);
     if let Some(p) = place {
@@ -831,7 +859,8 @@ fn start(
         let p = PathBuf::from(a);
         std::path::absolute(&p).unwrap_or(p)
     });
-    let start_text = start_path.map(|p| p.to_string_lossy().into_owned());
+    // a job opens its file itself, from `window.__DOTANY__.job` (`job`)
+    let start_text = if job::running() { None } else { start_path.map(|p| p.to_string_lossy().into_owned()) };
     webview::sweep_old(tool);
     // the Mac's menu bar, its words in the family's language (Windows has none: `menu` gives the builder back as it was)
     let menu_lang = |app: &AppHandle| lock(&app.state::<Base>().settings).values.get("dotany-lang").cloned();
@@ -932,6 +961,12 @@ fn start(
         })
         .setup(move |app| {
             crash::set_version(&app.package_info().version.to_string());
+            if job::running() {
+                job::watch();
+                // no Dock icon and no menu bar for a program nobody sees
+                #[cfg(target_os = "macos")]
+                app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+            }
             watch_family(app.handle());
             #[cfg(target_os = "macos")]
             testdrive::start(app.handle());
@@ -1274,6 +1309,7 @@ macro_rules! handler {
             ::dotany_base::commands::startup_done, ::dotany_base::commands::close_window, ::dotany_base::commands::print_window,
             ::dotany_base::commands::set_menu_words, ::dotany_base::commands::set_edited,
             ::dotany_base::commands::open_update, ::dotany_base::commands::rename_open,
+            ::dotany_base::job::job_done, ::dotany_base::job::job_failed, ::dotany_base::job::job_write,
             $($cmd),*
         ]
     };

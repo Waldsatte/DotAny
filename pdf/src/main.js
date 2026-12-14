@@ -13,6 +13,8 @@ import * as own from './backend.js';
 import { isWebAddress } from './links.js';
 import { linesOf, paragraphs } from './paragraphs.js';
 import { pictureBoxes } from './pictures.js';
+import { pageEdit, pageMarkdown, outlineTree, fieldsOf } from './jobs.js';
+import { JobError, pagesOf } from '@dotany/web/job.js';
 import {
   begin as inkBegin,
   follow as inkFollow,
@@ -84,6 +86,9 @@ const ALL = {
 let rights = ALL;
 // a file that has been read but not yet shown: the shell shows it once Rust has adopted the file
 let pending = null;
+// a job the `dotany` command started this window on (it then never shows), and the open file being taken in (hold)
+let jobNow = null,
+  holding = null;
 // the PDFs and pictures this window holds, by the Rust side's id: 0 is the open file
 let docs = new Map();
 
@@ -109,7 +114,7 @@ const shell = createShell({
     if (pending) {
       const p = pending;
       pending = null;
-      hold(p);
+      holding = hold(p);
     }
   },
   clear: goEmpty,
@@ -143,6 +148,28 @@ const shell = createShell({
     else shell.openRequest(paths[0]);
   },
   dropLabel: () => (pagesMode && rights.assemble ? '松开以添加文件' : '松开以打开文件'),
+  // the `dotany` command's jobs (@dotany/web/job.js): the window never shows and nothing asks anything; a file that
+  // needs a password gets the job's own (loadPdf)
+  job: {
+    before(job) {
+      jobNow = job;
+    },
+    // the open file's pages are made after open, and each page's form fields are read as it is made: both are waited for
+    async opened() {
+      await holding;
+      await Promise.all(pages.map((p) => p.fieldsRead && p.fieldsRead.catch(() => {})));
+    },
+    // what Save As offers a file that may not be copied from: PDF only
+    prepare(job, fmt) {
+      const key = typeof fmt === 'string' ? fmt : Object.keys(FORMATS).find((k) => FORMATS[k] === fmt);
+      if (key !== 'pdf' && !rights.copy) throw new JobError('unsupported', 'the file does not allow copying');
+    },
+    read: (job, kit) => jobRead(kit),
+    info: () => jobInfo(),
+    look: (job, kit) => jobLook(kit),
+    pages: (job, kit) => jobPages(job, kit),
+    merge: (job, kit) => jobMerge(job, kit),
+  },
 });
 const { stage, head } = shell;
 const say = (text) => shell.say(T(text));
@@ -396,7 +423,7 @@ function makePage(src, w, h, vt) {
   seenIO.observe(pg.el);
   // a file opened right after this one ends it: what its fields were is no longer asked for (the document is destroyed)
   if (src.doc)
-    readFields(pg).catch((e) => {
+    pg.fieldsRead = readFields(pg).catch((e) => {
       if (!pg.gone) throw e;
     });
   return pg;
@@ -3040,45 +3067,48 @@ function insert(added) {
 const addPaths = async (paths) => addFiles(await own.addSources(paths));
 async function addFiles(added) {
   for (const f of added || []) {
-    if (f.kind === 'refused') {
-      say('暂不支持该文件格式。');
+    const got = await sourcePages(f);
+    if (!got) continue;
+    if (got.bad) {
+      say(got.bad === 'refused' ? '暂不支持该文件格式。' : '文件已损坏，或并非有效的 PDF 文档。');
       continue;
     }
-    let bytes;
-    try {
-      bytes = new Uint8Array(await own.readSource(f.id));
-    } catch {
-      say('文件已损坏，或并非有效的 PDF 文档。');
-      continue;
-    }
-    if (f.kind === 'pdf') {
-      let got;
-      try {
-        got = await pagesFrom(bytes, f.id, f.name);
-      } catch {
-        say('文件已损坏，或并非有效的 PDF 文档。');
-        continue;
-      }
-      if (!got) continue;
-      if (got.password) await own.sourcePassword(f.id, got.password);
-      docs.set(f.id, got.doc);
-      fileSize += f.size;
-      syncCount();
-      insert(got.out);
-    } else {
-      let img;
-      try {
-        img = await createImageBitmap(new Blob([bytes]));
-      } catch {
-        say('文件已损坏，或并非有效的 PDF 文档。');
-        continue;
-      }
-      const k = Math.min(595 / img.width, 842 / img.height, 1);
-      fileSize += f.size;
-      syncCount();
-      insert([makePage({ img, sid: f.id }, img.width * k, img.height * k)]);
-    }
+    fileSize += f.size;
+    syncCount();
+    insert(got.out);
   }
+}
+// one file to add, as the Rust side took it in ({ id, name, kind, size }): { out } its pages, not yet in the list; null
+// when it needs a password nobody gave; { bad: 'refused' | 'damaged' } when it can't be added
+async function sourcePages(f) {
+  if (f.kind === 'refused') return { bad: 'refused' };
+  let bytes;
+  try {
+    bytes = new Uint8Array(await own.readSource(f.id));
+  } catch {
+    return { bad: 'damaged' };
+  }
+  if (f.kind === 'pdf') {
+    let got;
+    try {
+      got = await pagesFrom(bytes, f.id, f.name);
+    } catch (e) {
+      if (e instanceof JobError) throw e;
+      return { bad: 'damaged' };
+    }
+    if (!got) return null;
+    if (got.password) await own.sourcePassword(f.id, got.password);
+    docs.set(f.id, got.doc);
+    return { out: got.out };
+  }
+  let img;
+  try {
+    img = await createImageBitmap(new Blob([bytes]));
+  } catch {
+    return { bad: 'damaged' };
+  }
+  const k = Math.min(595 / img.width, 842 / img.height, 1);
+  return { out: [makePage({ img, sid: f.id }, img.width * k, img.height * k)] };
 }
 
 // ---------- side panels: the same ones as DotAny Image's ----------
@@ -4545,6 +4575,95 @@ async function saveTo(path, fmt) {
   setTimeout(() => shell.setState('已存为', name), 0);
   return { status: 'saved', path: doc.path, name: doc.name, exported: true };
 }
+// ---------- jobs: what the `dotany` command asks of the open file, answered with the reading, drawing and saving above.
+// The window never shows, so nothing here depends on what is on screen: words come from readBlocks, pictures from
+// pagePicture (as the PNG export), files from the save plan (as Save As). A file's permissions hold as in the window:
+// its words and pictures only where it may be copied from, its pages changed only where it may be assembled.
+function jobMay(right, what) {
+  if (!rights[right]) throw new JobError('unsupported', 'the file does not allow ' + what);
+}
+async function jobRead(kit) {
+  jobMay('copy', 'copying');
+  const parts = [];
+  for (const n of kit.pages(pages.length)) parts.push({ n, markdown: pageMarkdown(await readBlocks(pages[n - 1])) });
+  return { unit: 'page', total: pages.length, parts };
+}
+function jobInfo() {
+  const facts = { pages: pages.length };
+  for (const k of ['title', 'author', 'subject', 'producer']) {
+    const v = String(meta_[k] || '').trim();
+    if (v) facts[k] = v;
+  }
+  facts.encrypted = !!rights.encrypted;
+  if (outline.length) facts.outline = outlineTree(outline);
+  const rows = [];
+  for (const pg of pages)
+    for (const f of pg.fieldsInfo || []) {
+      const a = f.a,
+        type = a.fieldType === 'Tx' ? 'text' : a.fieldType === 'Ch' ? 'choice' : a.radioButton ? 'radio' : 'checkbox';
+      let value;
+      if (type === 'checkbox') value = !!f.value();
+      else if (type === 'radio') value = f.value() ? a.buttonValue : undefined;
+      else value = f.value() || undefined;
+      rows.push({ name: a.fieldName, type, value });
+    }
+  const fields = fieldsOf(rows);
+  if (fields.length) facts.fields = fields;
+  return facts;
+}
+async function jobLook(kit) {
+  jobMay('copy', 'copying');
+  const files = [];
+  for (const n of kit.pages(pages.length)) {
+    // the PNG export's own picture: the page nowAt points at, at twice its size, on white
+    nowAt = n - 1;
+    const name = `page-${n}.png`;
+    files.push({ n, name, path: await kit.write(name, await pictureOf('png')) });
+  }
+  return { files };
+}
+// pages written as Save As writes them, to a file of the job's own; answers how many there are
+async function jobWrite(path, list_) {
+  const r = await own.savePdf(path, await planOf(list_));
+  if (r.status === 'unreadable') throw new JobError('damaged', r.detail || '');
+  if (r.status !== 'saved') throw new JobError('failed', r.kind || r.status || '');
+  return list_.length;
+}
+async function jobPages(job, kit) {
+  // a list of pages may come as the text the command was given ("1-3,7,10-"): pagesOf reads it as kit.pages does
+  const a = job.args || {},
+    asked = (v) => (typeof v === 'string' ? (v.trim() ? pagesOf(v, pages.length) : undefined) : v);
+  const edit = pageEdit(pages.length, {
+    keep: asked(a.keep),
+    delete: asked(a.delete),
+    rotate: a.rotate && { ...a.rotate, pages: asked(a.rotate.pages) },
+  });
+  if (edit.bad) throw new JobError('unsupported', edit.bad);
+  jobMay('assemble', 'changing its pages');
+  // a page turns as the page view's rotate buttons turn it (clockwise, added to the page's own turn)
+  const list_ = edit.pages.map(({ n, turn }) => {
+    const pg = pages[n - 1];
+    pg.rot += turn;
+    return pg;
+  });
+  return { pages: await jobWrite(kit.path('out.pdf'), list_) };
+}
+async function jobMerge(job, kit) {
+  jobMay('assemble', 'adding pages');
+  const more = Array.isArray(job.more) ? job.more : [],
+    added = more.length ? await own.addSources(more) : [];
+  // the Rust side leaves out a file it could not read
+  if (added.length !== more.length) throw new JobError('failed', 'a file to add could not be read');
+  let list_ = pages;
+  for (const f of added) {
+    const got = await sourcePages(f);
+    if (!got) throw new JobError('password', f.name);
+    if (got.bad) throw new JobError(got.bad === 'refused' ? 'unsupported' : 'damaged', f.name);
+    list_ = [...list_, ...got.out];
+  }
+  return { pages: await jobWrite(kit.path('out.pdf'), list_) };
+}
+
 function afterSave(r) {
   if (r.exported) return;
   savedSnap = history[hAt];
@@ -4581,6 +4700,15 @@ async function loadPdf(data, name) {
     } catch (e) {
       task.destroy();
       if (e && e.name === 'PasswordException') {
+        // a job asks nobody: it tries the password it was given, once
+        if (jobNow) {
+          const given = jobNow.args?.password;
+          if (pw == null && given) {
+            pw = String(given);
+            continue;
+          }
+          throw new JobError('password', pw == null ? 'the file needs a password' : 'wrong password');
+        }
         wrong = pw != null;
         pw = await askPassword(name, wrong);
         if (pw == null) return null;
@@ -4601,8 +4729,8 @@ async function openPdf(path) {
   let got;
   try {
     got = await loadPdf(bytes, name);
-  } catch {
-    return { status: 'damaged' };
+  } catch (e) {
+    return { status: e instanceof JobError ? e.why : 'damaged' };
   }
   if (!got) {
     setTimeout(() => shell.setState(''), 0);
@@ -4654,6 +4782,7 @@ async function hold(p) {
   meta_ = {
     title: info.Title,
     author: info.Author,
+    subject: info.Subject,
     producer: info.Producer,
     created: pdfDate(info.CreationDate),
     version: info.PDFFormatVersion,
@@ -4927,7 +5056,7 @@ function repaintPaper() {
   thumbed.forEach(standIn);
   pump();
 }
-new MutationObserver(repaintPaper).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+new MutationObserver(repaintPaper).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-scheme'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaintPaper);
 
 // ---------- the language: what's drawn here is drawn again ----------

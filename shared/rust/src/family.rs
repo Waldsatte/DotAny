@@ -16,7 +16,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// The settings every tool follows: every setting of the family's own (appearance, the top bar's labels, sound,
 /// language, and Text's autosave, which any tool that saves in place would follow). A tool's own settings stay its own:
 /// Recorder's microphone, Video's volume, Text's recent formats, PDF's dimmed pages, Books' reading choices.
-pub const SHARED_KEYS: [&str; 5] = ["dotany-theme", "dotany-sound", "dotany-lang", "dotany-labels", "dotany-autosave"];
+pub const SHARED_KEYS: [&str; 6] = [
+    "dotany-theme",
+    "dotany-scheme",
+    "dotany-sound",
+    "dotany-lang",
+    "dotany-labels",
+    "dotany-autosave",
+];
 /// The keys that were shared first: a settings file that exists but has no `SEEDED` entry already holds every
 /// program's choice of these.
 const FIRST_KEYS: [&str; 3] = ["dotany-theme", "dotany-sound", "dotany-lang"];

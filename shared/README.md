@@ -41,7 +41,8 @@ file reading and writing, its save formats and their options, and its own words 
 - **The commands every page calls**, listed once by `dotany_base::handler![…]`: `set_setting`, `forget_recent`,
   `can_open`, `pick_open`, `pick_save`, `default_folder`, `neighbour`, `close_document`, `keep_mine`, `set_frame`,
   `window_control`, `window_menu`, `set_snap_button`, `set_title`, `window_ready`, `startup_done`, `close_window`,
-  `print_window`, `set_menu_words`, `set_edited`, `open_update`. A tool adds its own after them. Commands that concern a
+  `print_window`, `set_menu_words`, `set_edited`, `open_update`, and the three a job answers with (`job_done`,
+  `job_failed`, `job_write`, below). A tool adds its own after them. Commands that concern a
   file take the window that asked; Tauri hands it over and the page never says which.
 - **Atomic saves** (`atomic`). `atomic_write` writes a temporary file in the same folder (its name starts with
   `.~dotany-`, which the watcher ignores), flushes it to disk and swaps it for the target, so the target is always the
@@ -85,6 +86,14 @@ file reading and writing, its save formats and their options, and its own words 
   `write_failure`, `same_name`), printing a page to a PDF (`print_to_pdf`), per-user folders, the window's frame, the menu bar and the program's life, the system's
   browser, and the way one tool starts another that is installed beside it (`sibling_tool`, `launch`).
 
+- **Job mode** (`job`, `jobfile`): a program started as `dotany-<tool> --dotany-job=<job.json>` does one piece of work
+  for the `dotany` command (`cli/`) and quits. Its window is never shown, nothing is added to recent files, no settings
+  or window place are written, and a watchdog ends it after the job's time limit. `jobfile.rs` is the format both sides
+  share: the job (`do`, `file`, `more`, `args`, `out`, `result`, `limit`) and the answer (`ok`, `value`, `why`,
+  `detail`). The page writes its files into the job's `out` folder with `job_write`, which takes only plain names in that
+  folder, and ends with `job_done` or `job_failed`. On the page side, `shell/begin.js` sees the job in the boot data and
+  hands it to `job.js` instead of starting normally.
+
 ### On the page side (`@dotany/web`)
 
 - **`createShell(cfg)`** (`shell.js`) draws the window around a tool's work and returns `shell`. The parts, made in this
@@ -96,12 +105,14 @@ file reading and writing, its save formats and their options, and its own words 
   `settings.js` (settings: Appearance, Interface, Sound, Language, About and the licences), `language.js` (the words on screen), `begin.js` (the shell a tool gets back, and start-up), with `morph.js` (the
   family's motion for a box whose contents change) and `later.js` (how a part calls a part made after it).
 - **Parts for the work area** (`parts.js`): the dock's `barBtn` and `pill`, `slider`, `toggleRow`, `chips`,
-  `languageRow` and `fitChips`; `new-panel.js` is the New panel that first asks which kind of file.
+  `languageRow`, `schemeRow` and `fitChips`; `new-panel.js` is the New panel that first asks which kind of file.
 - **Modules every tool uses**: `backend.js` (the family's commands as functions, and `fileSrc`), `shared.js` (`el`,
   `icon`, `store`, `sound`, `reduce`, `EASE`), `keys.js` (the shortcut key and the way each system writes keys),
-  `paths.js`, `fonts.js`, `sound.js` (the one soft click, synthesised), `inkfall-input.js` and `core.js` (the caret that
+  `paths.js`, `fonts.js`, `job.js` (a job's run: open the file with the tool's own opener, then do what `cfg.job[do]`
+  says or save through the tool's own Save As; `job-pages.js` turns `"1-3,10-"` into page numbers), `sound.js` (the one soft click, synthesised), `inkfall-input.js` and `core.js` (the caret that
   glides and letters that settle in), `gestures.js` (the Mac's trackpad), `window-frame.js` (the one layer between the
-  page and the window around it), `i18n.js` (words, below) and `licences.js`.
+  page and the window around it), `schemes.js` (the colour schemes Appearance offers, each with a light and a dark version,
+  and how to add one), `i18n.js` (words, below) and `licences.js`.
 - **`family.css`** comes first in the built stylesheet; a tool's own `src/styles.css` only adds to it. Its `:root` block
   holds the colours, the glass, the type and the motion (`--t-1`, `--t-2`, `--t-3`, `--e-out`); a tool uses those
   variables and writes no values of its own.

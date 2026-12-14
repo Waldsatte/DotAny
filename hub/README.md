@@ -26,12 +26,14 @@ which the open dialog offers but the Default apps page has no chip for.
 | Slides | `slides` | pptx, ppsx, potx |
 | Books | `books` | epub, fb2, cbz, djvu, mobi |
 | 3D | `model` | glb, gltf, obj, stl, fbx, 3mf |
+| Molecule | `molecule` | pdb, cif, sdf, mol, mol2, xyz, cdxml |
+| Academic | `academic` | tex, typ, bib |
 | Recorder | `recorder` | none (it records, it opens nothing) |
 
 ## What you can do
 
-- **Home.** Drop files on it to open them in their tools. Make a new file in the tool that makes it (a document, a workbook,
-  a deck, an archive, a recording, a source file, a subtitle file) from a list of kinds that can be searched. Pick up where you left off from the recent
+- **Home.** Drop a file on it to open it in its tool (when several are dropped, the first one opens). Make a new file in
+  the tool that makes it (a document, a paper, a workbook, an archive, a recording, a source file, a subtitle file) from a list of kinds that can be searched. Pick up where you left off from the recent
   list, which every tool writes to and the hub only reads; a row says which tool opened the file last, and offers Convert
   when the converter takes it. A file can be forgotten from the list, or the whole list cleared.
 - **Convert.** Drop files into the converter, or choose Convert with DotAny in the file manager's right-click menu, and

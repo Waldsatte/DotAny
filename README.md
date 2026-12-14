@@ -49,7 +49,7 @@ Click any tool name for its full feature list and technical notes.
 | [Books](books/README.md) | Page-turn & scroll reading, frequency-split Noto Serif SC, stable word-count page numbers, footnote popups, full-book search & bookmarks | epub, fb2, fbz, cbz, cbt, cb7, djvu, mobi, prc, txt |
 | [3D](model/README.md) | Material/clay/wireframe modes, corner-snapping measurement, 3-axis section cut, animations, manifold & volume calculation, 8K transparent PNG snapshots; converts to GLB/OBJ/STL | glb, gltf, obj, stl, fbx, 3mf; plus ply, off, vox, gcode, gco, nc |
 | [Molecule](molecule/README.md) | Cartoon, ball-and-stick, space-filling and surface views; biological assemblies, NMR models, ligand binding sites with hydrogen bonds, distance/angle/dihedral measurement, residue selection, depth cueing; ChemDraw files and small molecules as flat 2D drawings, with exact mass; converts to PDB/mmCIF/SDF/XYZ, PNG snapshots and SVG/PDF drawings | pdb, cif, sdf, mol, mol2, xyz, cdxml, cdx; plus ent, pdbqt, mmcif, sd, and any of them gzipped |
-| [Academic](academic/README.md) | LaTeX and Typst side by side with the typeset pages, jumping between a line and its place on the page; an outline of a thesis's files, chapters, figures and tables; BibTeX and biblatex bibliographies, with a pasted DOI looked up into the `.bib`; packages downloaded as a paper first needs them; saves as PDF, and LaTeX as an editable Word (`.docx`) copy; its typesetting engines (about 95 MB on Windows, 135 MB on macOS) download the first time it opens | tex, typ, bib; plus ltx |
+| [Academic](academic/README.md) | LaTeX and Typst side by side with typeset pages and two-way sync; outline of multi-file projects, chapters, figures, and tables; BibTeX and biblatex bibliographies with DOI lookup and local Zotero citations; on-demand LaTeX package downloads; exports PDF and editable Word (`.docx` for LaTeX); typesetting kit (~95 MB on Windows, ~135 MB on macOS) downloads on first launch | tex, typ, bib; plus ltx |
 | [Recorder](recorder/README.md) | Crash-safe real-time disk streaming (10 ms flush, auto header repair), live markers, handoff to Audio; exports WAV/FLAC/MP3 | Records 16-bit WAV; exports wav, flac, mp3 |
 | [Batch Converter](shared/convert/README.md) | Offline batch conversion via the hub or system right-click menu across 7 format families with live size estimation | Images, audio, tables/databases, documents, PDF→PNG, 3D models, archives |
 
@@ -77,6 +77,9 @@ Previous builds are archived in [Releases](https://github.com/Waldsatte/DotAny/r
 - **Launch at login.** On Windows and macOS, DotAny starts in the background at login without showing a window. To
   disable it, turn off **Launch DotAny at login** (Windows) or **Open DotAny at login** (macOS) in the hub's Settings,
   or use System Settings › General › Login Items on macOS.
+- **The `dotany` command.** The installer places `dotany.exe` in a dedicated `bin` subfolder and adds it to the current
+  user's `PATH`; uninstalling removes it. On macOS, the command is located at `DotAny.app/Contents/Helpers/dotany`.
+  MCP clients and harnesses can connect over stdio via `dotany mcp`. See [`cli/README.md`](cli/README.md).
 - **Install location.** Windows: `%LOCALAPPDATA%\Programs\DotAny`, current user only, no administrator rights
   required. Choose a full install or individual tools; the hub is always included. macOS: drag the DotAny folder from
   the dmg to Applications. To uninstall, move that folder to the Trash.
@@ -96,7 +99,7 @@ Previous builds are archived in [Releases](https://github.com/Waldsatte/DotAny/r
 - **DotAny Academic.** The typesetting engines and common packages download once from dotany.app the first time
   Academic is opened, and any further LaTeX package the first time a paper uses it (the request names only the file).
   Typst documents importing external packages fetch them from the Typst package registry. A DOI is sent to doi.org
-  only when you choose Look Up Reference.
+  only when you choose Look Up Reference. Zotero citations communicate only with the local Zotero application.
 
 </details>
 
@@ -175,6 +178,7 @@ included in this repository.
 | :--- | :--- |
 | `text/`, `image/`, `audio/`, `video/`, `pdf/`, `archive/`, `sheets/`, `slides/`, `books/`, `model/` (3D), `molecule/`, `academic/`, `recorder/` | One tool each: `src/` (web page), `src-tauri/` (Rust program), `scripts/` (page build) |
 | `hub/` | The DotAny hub: new files, recent files, converter, tool installation and updates, default apps |
+| `cli/` | `dotany`, the CLI and MCP server for reading, rendering, and converting files using DotAny's engines |
 | `installer/` | `DotAny-Setup.exe`, the single installer for the suite, and `dotany-pack`, which packages it |
 | `shared/` | Common foundation: `web/` (window, components, stylesheet, translations), `rust/` (`dotany-base`: saving, settings, recent files, window), shared readers and writers (`picture/`, `sound/`, `sound-encode/`, `table/`, `unpack/`, `repack/`, `words/`), `convert/` (the hub's converter), `fonts/`, `scripts/` (page build, license notices, macOS packaging), `upstream-licences/`, `starter/` (template for a new tool) |
 | `.github/` | Release and check workflows and their scripts |

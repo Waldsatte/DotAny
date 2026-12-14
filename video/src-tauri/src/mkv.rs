@@ -2,9 +2,9 @@
 //! shows, and only in the one cluster that starts before a cut.
 //! A new file is laid out as: header, seek table, info, tracks, chapters, attachments, tags, clusters, cues.
 
-use crate::formats::Container;
-use crate::media::{Cover, Cue, Edit, Facts, MOST_CUE_BYTES, MOST_CUES, Plan, SubTrack, finish_cues};
-use dotany_base::limits;
+use super::formats::Container;
+use super::media::{Cover, Cue, Edit, Facts, MOST_CUE_BYTES, MOST_CUES, Plan, SubTrack, finish_cues};
+use super::limits;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;

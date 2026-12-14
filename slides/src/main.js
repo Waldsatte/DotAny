@@ -41,8 +41,10 @@ import {
   setMainType,
   dropMacros,
 } from './edit.js';
-import { paintSlide } from './paint.js';
-import { exportPng, pngPaths } from './picture.js';
+import { paintSlide, slideWords } from './paint.js';
+import { exportPng, pngPaths, slidePng } from './picture.js';
+import { slideMarkdown, cardChoices } from './jobs.js';
+import { JobError } from '@dotany/web/job.js';
 import { modKey, platform, os, yRedoes } from '@dotany/web/keys.js';
 import { on as hear } from '@dotany/web/backend.js';
 import { presenterWindow } from './presenter.js';
@@ -99,6 +101,8 @@ let opened = false,
   kindOf = 'pptx';
 // a deck that has been read but not yet shown: the shell shows it once Rust has adopted the file
 let pending = null;
+// a job the `dotany` command started this window on: the window then never shows
+let jobNow = null;
 
 // the Mac with two screens: this window is the presenter's view of another window's show (presenter.js), and nothing else
 if (platform === 'mac' && window.__DOTANY__ && window.__DOTANY__.presenterOf) {
@@ -152,6 +156,23 @@ const shell = createShell({
   beforeSaveAs: () => settleTyping(),
   // from one panel to the next the glass morphs
   sideMorph: true,
+  // the `dotany` command's jobs (@dotany/web/job.js): the window never shows and nothing asks anything. A save takes
+  // what the save card would have chosen from the job's options (cardChoices), every slide by default
+  job: {
+    before(job) {
+      jobNow = job;
+    },
+    prepare(job) {
+      const c = cardChoices(job.args && job.args.options);
+      sizeKey = c.size;
+      rangeKey = 'all';
+      withHidden = c.hidden;
+      sharpKey = c.width;
+    },
+    read: (job, kit) => jobRead(kit),
+    info: () => jobInfo(),
+    look: (job, kit) => jobLook(job, kit),
+  },
 });
 const { stage, head } = shell;
 // how tall the top is now: the bar, and the notice row when there is one. The slide sits below it (Recorder does the same)
@@ -1088,6 +1109,7 @@ async function sendPresenter() {
     h: deck.h,
     startedAt,
     theme: root.dataset.theme || '',
+    scheme: root.dataset.scheme || '',
     lang: root.lang,
     sound: store.get('dotany-sound'),
     pics,
@@ -3785,6 +3807,62 @@ function afterSave(r, fmt) {
   kindOf = (r.name.split('.').pop() || 'pptx').toLowerCase();
 }
 
+// ---------- jobs: what the `dotany` command asks of the open presentation, answered from the deck as read ----------
+function jobRead(kit) {
+  const parts = kit.pages(deck.slides.length).map((n) => {
+    const s = deck.slides[n - 1],
+      part = { n },
+      title = String(s.title || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (title) part.title = title;
+    part.markdown = slideMarkdown(slideWords(deck, n - 1), s.notes);
+    if (s.hidden) part.hidden = true;
+    return part;
+  });
+  return { unit: 'slide', total: deck.slides.length, parts };
+}
+function jobInfo() {
+  const facts = {
+      slides: deck.slides.length,
+      width: Math.round(deck.w * 100) / 100,
+      height: Math.round(deck.h * 100) / 100,
+    },
+    hidden = deck.slides.map((s, i) => (s.hidden ? i + 1 : 0)).filter(Boolean);
+  if (hidden.length) facts.hidden = hidden;
+  const title = String(deck.title || '').trim(),
+    author = String(deck.author || '').trim();
+  if (title) facts.title = title;
+  if (author) facts.author = author;
+  return facts;
+}
+// each slide asked, drawn as the PNG export draws it (at the card's 1920 pixels wide unless the job says), one file each
+async function jobLook(job, kit) {
+  const width = +cardChoices(job.args).width,
+    files = [];
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  for (const n of kit.pages(deck.slides.length)) {
+    const name = `slide-${n}.png`;
+    let path;
+    if (platform === 'mac') {
+      // the Mac's PNG export: the slide printed, and the sheet drawn by the system (printPdf)
+      path = kit.path(name);
+      const r = await printPdf(path, [n - 1], width);
+      if (!r || r.status !== 'saved') throw new JobError('failed', (r && (r.detail || r.kind)) || 'picture');
+    } else {
+      let bytes;
+      try {
+        bytes = await slidePng(deck, n - 1, width);
+      } catch (e) {
+        throw new JobError('failed', String(e));
+      }
+      path = await kit.write(name, bytes);
+    }
+    files.push({ n, name, path });
+  }
+  return { files };
+}
+
 // ---------- a PDF: the slides laid out one to a sheet the slide's own size, printed by WebView2 itself ----------
 const printBox = el('div', 'print-deck');
 document.body.appendChild(printBox);
@@ -3885,7 +3963,9 @@ async function openDeck(path) {
     d = readDeck(bytes);
     if (!d.slides.length) throw new Error('no slides');
   } catch (e) {
-    return { status: e instanceof Encrypted ? 'encrypted' : 'damaged' };
+    // a job answers in the family's words: a presentation that needs a password is 'password'
+    if (e instanceof Encrypted) return { status: jobNow ? 'password' : 'encrypted' };
+    return { status: 'damaged' };
   }
   const r = await own.adoptDeck(path);
   pending = { deck: d, r: { ...r, ext } };

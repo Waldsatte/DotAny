@@ -1,7 +1,7 @@
 {
   "_": "What DotAny-Setup.exe carries. dotany-pack reads this, measures every file, and appends them to the installer. Paths in `from` are relative to the repository unless absolute; {build} is DOTANY_BUILD, or else the folder dotany-pack itself was built into, when it sits in {build}/cargo-target-installer/release. The order here is the order on the installer's cards.",
   "product": "DotAny",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "_claim": "Which types an install makes DotAny's default. never: only listed under Open with (html and htm stay the browser's; ts is also MPEG-TS video, nc NetCDF data, db any program's database, mod some camcorders' MPEG-2 video, snd other programs' sound files). polite: DotAny's only while neither HKCU nor HKLM names another program (code and data files people open with their own editors, LaTeX and Typst sources and bibliographies among them, which a TeX distribution may already open; cdx, also Visual FoxPro's compound index). Every other type becomes DotAny's, and the program the person had in HKCU comes back on uninstall. A choice made in Windows (UserChoice) is never touched.",
   "claim": {
     "never": ["html", "htm", "ts", "nc", "db", "mod", "snd"],
@@ -30,10 +30,12 @@
     {
       "id": "hub", "name": "DotAny", "required": true, "needs": ["fonts"],
       "exe": "dotany.exe", "version_from": "hub/src-tauri/tauri.conf.json",
-      "_files": "The hub has to be built before packing; dotany-pack stops if it isn't. Its converter writes MP3 with the same LAME 3.100 as Audio and Recorder, so the three share one libmp3lame.dll, which stays as long as DotAny does",
+      "_files": "The hub has to be built before packing; dotany-pack stops if it isn't. Its converter writes MP3 with the same LAME 3.100 as Audio and Recorder, so the three share one libmp3lame.dll, which stays as long as DotAny does. bin/ holds the dotany command (cli/), the one folder the installer puts on the user's PATH; it converts MP3 too, so it has its own copy of the DLL beside it",
       "files": [
         { "to": "dotany.exe", "from": "{build}/cargo-target-hub/release/dotany.exe" },
-        { "to": "libmp3lame.dll", "from": "{build}/cargo-target-audio/release/libmp3lame.dll" }
+        { "to": "libmp3lame.dll", "from": "{build}/cargo-target-audio/release/libmp3lame.dll" },
+        { "to": "bin/dotany.exe", "from": "{build}/cargo-target-cli/release/dotany.exe" },
+        { "to": "bin/libmp3lame.dll", "from": "{build}/cargo-target-audio/release/libmp3lame.dll" }
       ],
       "formats": [],
       "_cleanup": "The hub's own right-click entry 使用 DotAny 转换 (a switch in its settings; hub/src-tauri/src/system/windows.rs), one per kind of file in KNOWN in hub/src-tauri/src/app.rs; dotany-pack writes one key per {ext}. Then the application id the update notification is shown under, and the dotany: link a click on it opens (the same file)",

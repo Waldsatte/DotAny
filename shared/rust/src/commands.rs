@@ -250,6 +250,10 @@ pub fn open_update() -> bool {
 
 #[tauri::command]
 pub fn window_ready(window: WebviewWindow) {
+    // a job's window is never shown and takes no focus from the person's work
+    if crate::job::running() {
+        return;
+    }
     // a file the Mac handed this window before its page could hear it
     crate::page_ready(tauri::Manager::app_handle(&window), window.label());
     // a window that came back after its WebView went stays where it was, behind the others

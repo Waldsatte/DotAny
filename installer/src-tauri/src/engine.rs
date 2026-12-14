@@ -482,6 +482,17 @@ pub fn commit(
     }
     let created = hive.sweep(&created, &[]);
 
+    // the `dotany` command, in a folder of its own on the user's PATH; an install that moved takes the old folder off
+    if let Some(old_root) = old_root.as_ref().filter(|_| !same_place) {
+        let _ = hive.take_off_path(&old_root.join(reg::BIN));
+    }
+    if root.join(reg::BIN).join("dotany.exe").is_file() {
+        let _ = hive.put_on_path(&root.join(reg::BIN));
+        if real {
+            reg::announce_environment();
+        }
+    }
+
     // the Start menu: one folder, the hub and each tool
     let menu = system::start_menu();
     let mut shortcuts = Vec::new();
@@ -765,6 +776,10 @@ pub fn uninstall(record: &Record, hive: &Hive, remove_settings: bool) -> Result<
         }
     }
     hive.sweep(&record.created_keys, &[]);
+    let _ = hive.take_off_path(&root.join(reg::BIN));
+    if !hive.is_test() {
+        reg::announce_environment();
+    }
     for s in &record.shortcuts {
         remove_shortcut(s);
     }

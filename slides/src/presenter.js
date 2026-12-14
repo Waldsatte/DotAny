@@ -112,6 +112,8 @@ export function presenterWindow(lucide) {
     const w = next.words;
     if (next.theme) root.dataset.theme = next.theme;
     else delete root.dataset.theme;
+    if (next.scheme) root.dataset.scheme = next.scheme;
+    else delete root.dataset.scheme;
     if (next.lang) root.lang = next.lang;
     if (next.sound != null) store.took('dotany-sound', next.sound);
     endWord.textContent = w.end;

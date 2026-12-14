@@ -78,6 +78,18 @@ pub enum Reason { Refused(Refusal), Damaged, Unreadable, Locked, Unwritable, Too
 pub fn notices() -> &'static [Notice]                                    // every library carried, with its licence
 ```
 
+The `dotany` command (`cli/`) also reads and changes single files, and does it through the same readers and writers,
+listed in `parts`:
+
+```rust
+parts::picture::{facts, png_to_look_at, edit, edited_size, Edits}  // what a picture is; turn, crop, resize, then write
+parts::words::read_markdown(path, lang, picture_sink)              // Word, rtf, odt, doc, md, txt as Markdown, with
+                                                                   // the Word file's comments and tracked changes
+parts::table::{read_data, as_utf8}                                 // sheets as JSON (a formula with its value);
+                                                                   // a CSV/TSV written again as UTF-8
+parts::{Outputs, ext_of, stem_of, writes_for, decode_text}
+```
+
 - `Family` serialises as lower-case names: `picture`, `sound`, `table`, `page`, `pdf`, `words`, `model`, `pack`.
   `Options`, `Tone` and `Pack` read the same words, for example `{"quality":85,"tone":"high","pack":"normal"}`.
 - **What is offered.** All files must belong to one family, and a format is offered when at least one file is not
@@ -120,6 +132,8 @@ profile is size-optimised (`opt-level = "s"`, LTO, one code-generation unit).
 - `src/pack/`: archives, read through `dotany-unpack`; `write.rs` writes zip, 7z and tar.
 - `src/model.rs`: 3D models, as glTF, OBJ, STL, 3MF, PLY and OFF.
 - `src/pdf.rs`: PDF pages drawn by the system.
+- `src/parts.rs`: the pieces the `dotany` command uses one at a time; `src/words/notes.rs` writes a Word file's
+  comments and tracked changes as Markdown.
 - `src/notices.rs` and `notices.mjs`: the list of what the converter carries, and the licence texts of the C libraries.
 
 Two modules are copies of a program's file rather than shared code: `src/picture/encode.rs` (Image's encoder without

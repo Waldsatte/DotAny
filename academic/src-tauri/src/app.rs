@@ -13,9 +13,12 @@
 
 use crate::kit;
 use dotany_academic_engine::project::{self, Changes, Failed, Found};
-use dotany_academic_engine::{Answer, Engine, File, Request as RunRequest, Setup};
+use dotany_academic_engine::zotero;
+use dotany_academic_engine::engines;
+use dotany_academic_engine::{Answer, Engine, File, Request as RunRequest};
 use dotany_base::RunFamily;
 use dotany_base::atomic::{WriteFailure, atomic_write};
+use dotany_base::watcher::{self, FileWatch};
 use dotany_base::{FileWindows, PerWindow, Tool, file_name, lock};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -23,7 +26,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 /// A LaTeX or Typst source is text; what is in it is the engine's to judge.
 fn any_bytes(_: &Path) -> bool {
@@ -68,6 +71,9 @@ struct Win {
     added: HashMap<String, Vec<u8>>,
     /// the pictures already handed to the engine for this window's project
     sent: HashSet<String>,
+    /// the project's .bib files, watched for another program writing them (Zotero's Better BibTeX keeps one up to
+    /// date as the library changes)
+    bib_watch: Vec<FileWatch>,
 }
 
 type Wins = PerWindow<Mutex<Win>>;
@@ -76,72 +82,6 @@ type Staged = Mutex<HashMap<String, Vec<File>>>;
 
 /// One engine for the program: runs go one at a time, each window's project in a folder of its own.
 static ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
-
-/// Where the engines are: found elsewhere (`kit::found_elsewhere`), or the kit in the data folder.
-fn engines_dir(data: &Path) -> PathBuf {
-    kit::found_elsewhere().unwrap_or_else(|| data.join("engines"))
-}
-
-/// The package bundle the kit's packages are from, and Tectonic's when the engines' folder names none.
-const BUNDLE: &str = include_str!("../../engines/bundle.txt");
-
-/// The package bundle Tectonic reads, named on the first line of `bundle.txt` in the engines' folder (`BUNDLE` when it
-/// has none): a URL, or a path to a `.ttb` file (taken from that folder when it is relative).
-fn bundle(dir: &Path) -> Option<String> {
-    let text = fs::read_to_string(dir.join("bundle.txt")).unwrap_or_else(|_| BUNDLE.to_string());
-    let line = text.trim_start_matches('\u{feff}').lines().next()?.trim();
-    if line.is_empty() {
-        None
-    } else if line.contains("://") {
-        Some(line.to_string())
-    } else {
-        let path = dir.join(line);
-        Some(file_url(&std::path::absolute(&path).unwrap_or(path)))
-    }
-}
-
-/// Tectonic takes `--bundle` as a URL whenever it parses as one, and a Windows path such as `C:\b.ttb` does (with
-/// the scheme `c`), after which it finds no bundle at all. A `file:` URL is read back as a path on every system.
-fn file_url(path: &Path) -> String {
-    let mut s = path.to_string_lossy().replace('\\', "/");
-    if let Some(rest) = s.strip_prefix("//?/UNC/") {
-        s = format!("//{rest}");
-    } else if let Some(rest) = s.strip_prefix("//?/") {
-        s = rest.to_string();
-    }
-    let s = s.replace('%', "%25").replace('#', "%23").replace('?', "%3F");
-    if s.starts_with("//") {
-        format!("file:{s}")
-    } else if s.starts_with('/') {
-        format!("file://{s}")
-    } else {
-        format!("file:///{s}")
-    }
-}
-
-#[cfg(test)]
-mod bundle_tests {
-    use super::{BUNDLE, bundle, file_url};
-    use std::path::Path;
-
-    #[test]
-    fn without_bundle_txt_the_kits_bundle_is_read() {
-        let none = std::env::temp_dir().join("dotany-academic-no-engines-here");
-        assert_eq!(bundle(&none).as_deref(), Some(BUNDLE.trim()));
-        assert!(BUNDLE.trim().starts_with("https://"));
-    }
-
-    #[test]
-    fn a_local_bundle_is_passed_as_a_file_url() {
-        assert_eq!(
-            file_url(Path::new(r"C:\Program Files\DotAny\engines\b.ttb")),
-            "file:///C:/Program Files/DotAny/engines/b.ttb"
-        );
-        assert_eq!(file_url(Path::new(r"\\?\E:\x\b#1.ttb")), "file:///E:/x/b%231.ttb");
-        assert_eq!(file_url(Path::new(r"\\server\share\b.ttb")), "file://server/share/b.ttb");
-        assert_eq!(file_url(Path::new("/opt/tex/b.ttb")), "file:///opt/tex/b.ttb");
-    }
-}
 
 /// The engine, once there is one: until the kit is in, runs answer that there is no engine and the page sets the
 /// paper itself (LaTeX.js).
@@ -154,18 +94,7 @@ fn engine() -> Option<&'static Mutex<Engine>> {
         return None;
     }
     Some(ENGINE.get_or_init(|| {
-        let dir = engines_dir(&data);
-        Mutex::new(Engine::new(Setup {
-            tectonic: dir.join(kit::exe_name("tectonic")),
-            typst: dir.join(kit::exe_name("typst")),
-            bundle: bundle(&dir),
-            texmf: Some(dir.join("texmf")).filter(|d| d.is_dir()),
-            // Tectonic runs biber by name: it is found in the engines' folder
-            helpers: Some(dir.clone()),
-            work: std::env::temp_dir().join("dotany-academic"),
-            // the packages fetched once stay for every later run, and for runs without a network
-            cache: Some(data.join("packages")),
-        }))
+        Mutex::new(Engine::new(engines::setup(&data, std::env::temp_dir().join("dotany-academic"))))
     }))
 }
 
@@ -566,6 +495,76 @@ fn look_up_doi(doi: String) -> Work {
     }
 }
 
+/// A .bib file of the window's project was written by another program (or saved here): the page reads it again with
+/// `bib_text` and takes it when it has no changes of its own in that file.
+#[derive(Serialize, Clone)]
+struct BibChanged {
+    name: String,
+}
+
+/// Watches the project's .bib files (`names`, as the project names them), in place of the ones watched before.
+#[tauri::command(async)]
+fn watch_bibs(window: WebviewWindow, wins: State<Wins>, names: Vec<String>) {
+    let win = wins.of(window.label());
+    let root = lock(&win).root.clone();
+    let mut watches = Vec::new();
+    if let Some(root) = root {
+        for name in names.into_iter().filter(|n| project::ext_of(n) == "bib") {
+            let Some(path) = project::inside(&root, &name) else { continue };
+            let (app, label) = (window.app_handle().clone(), window.label().to_string());
+            let told = BibChanged { name };
+            if let Some(w) = watcher::watch(&path, move || {
+                let _ = app.emit_to(label.as_str(), "bib-changed", told.clone());
+            }) {
+                watches.push(w);
+            }
+        }
+    }
+    // the old watchers stop outside the lock: a watcher stopping can wait for its callback
+    let old = std::mem::replace(&mut lock(&win).bib_watch, watches);
+    drop(old);
+}
+
+/// A .bib file of the window's project as it is on disk now, read as the project was (UTF-8, or GB18030); None when
+/// it is gone or isn't a .bib inside the project.
+#[tauri::command(async)]
+fn bib_text(window: WebviewWindow, wins: State<Wins>, name: String) -> Option<String> {
+    if project::ext_of(&name) != "bib" {
+        return None;
+    }
+    let root = lock(&wins.of(window.label())).root.clone()?;
+    let bytes = fs::read(project::inside(&root, &name)?).ok()?;
+    Some(project::decode(&bytes).0)
+}
+
+/// Whether Zotero is there to search (`zotero::Status`): asked when a citation starts being written.
+#[tauri::command(async)]
+fn zotero_status() -> zotero::Status {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let installed = home.is_some_and(|h| zotero::installed(&h));
+    zotero::status_of(zotero::ask(zotero::BASE, "2").map(|(code, _)| code), installed)
+}
+
+/// The works in the writer's Zotero library that match what was typed into a citation, at most `zotero::SHOWN`.
+#[tauri::command(async)]
+fn zotero_search(typed: String) -> Vec<zotero::Work> {
+    let Some(url) = zotero::search_url(&typed) else { return Vec::new() };
+    match zotero::ask(&url, "4") {
+        Some((200, body)) => zotero::works(&body),
+        _ => Vec::new(),
+    }
+}
+
+/// One work of the library as Zotero exports it to BibTeX, picked from the citation menu.
+#[tauri::command(async)]
+fn zotero_bibtex(key: String) -> Option<String> {
+    let url = zotero::bibtex_url(&key)?;
+    match zotero::ask(&url, "8") {
+        Some((200, body)) => zotero::bibtex(&body),
+        _ => None,
+    }
+}
+
 /// Whether DotAny PDF is installed beside this program: then a PDF copy can be opened in it once saved.
 #[tauri::command]
 fn pdf_tool() -> bool {
@@ -604,6 +603,11 @@ pub fn run() {
             pick_template,
             template_bytes,
             look_up_doi,
+            zotero_status,
+            zotero_search,
+            zotero_bibtex,
+            watch_bibs,
+            bib_text,
             rename_main,
             pdf_tool,
             open_in_pdf,

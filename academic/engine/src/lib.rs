@@ -10,9 +10,11 @@
 //! found the network gone, the next minute's runs read the package cache only; a package that isn't in it is then
 //! reported as missing for want of a network.
 
+pub mod engines;
 pub mod logs;
 pub mod prepare;
 pub mod project;
+pub mod zotero;
 
 use flate2::read::GzDecoder;
 use logs::{Stopped, Warning};
@@ -129,6 +131,8 @@ pub struct Engine {
     projects: HashMap<String, Project>,
     runs: u64,
     offline_at: Option<Instant>,
+    /// never fetch a package: every run reads the package cache only
+    cache_only: bool,
 }
 
 /// A path inside the project: no drive, no root, no "..".
@@ -170,7 +174,14 @@ impl Engine {
     pub fn new(setup: Setup) -> Engine {
         // the folders of an earlier start are of no use to this one
         let _ = fs::remove_dir_all(&setup.work);
-        Engine { setup, projects: HashMap::new(), runs: 0, offline_at: None }
+        Engine { setup, projects: HashMap::new(), runs: 0, offline_at: None, cache_only: false }
+    }
+
+    /// An engine that never goes online: Tectonic reads its package cache only, as it does for a minute after a run
+    /// found no network, and a package that isn't there is answered as `Offline`.
+    pub fn without_network(mut self) -> Engine {
+        self.cache_only = true;
+        self
     }
 
     /// Writes the project's files and sets it. One run at a time: the caller holds the engine.
@@ -245,7 +256,7 @@ impl Engine {
         // the first run of a project makes as many passes as TeX needs; after that, one, and the page asks again
         let first = final_copy || !dir.join(format!("{base}.aux")).exists();
         let mut before = if first { None } else { Some(notes(&dir)) };
-        let cached_only = self.offline_at.is_some_and(|t| t.elapsed() < OFFLINE_FOR);
+        let cached_only = self.cache_only || self.offline_at.is_some_and(|t| t.elapsed() < OFFLINE_FOR);
         let started = Instant::now();
         // TeX and BibTeX look for a class, package or style by name in the run's folder only; a template that keeps
         // them in a folder of its own (Springer Nature's bst/) has that folder searched too
@@ -256,6 +267,7 @@ impl Engine {
             .collect();
         style_dirs.dedup();
         let fonts = system_font_dirs();
+        let scratch = ascii_temp();
         let setup = &self.setup;
         // one run of Tectonic: every pass TeX needs (whole), or one
         let pass = |whole: bool| -> Result<(i32, String), String> {
@@ -284,6 +296,9 @@ impl Engine {
                 if let Ok(path) = std::env::join_paths(all) {
                     c.env("PATH", path);
                 }
+            }
+            if let Some(t) = &scratch {
+                c.env("TEMP", t).env("TMP", t);
             }
             hide_window(&mut c);
             let o = c.output().map_err(|e| e.to_string())?;
@@ -360,6 +375,20 @@ impl Engine {
         let started = Instant::now();
         let mut c = Command::new(&self.setup.typst);
         c.current_dir(&dir).args(["compile", main]).arg(&pdf).args(["--root", ".", "--diagnostic-format", "short"]);
+        if self.cache_only {
+            // Typst fetches a package it doesn't have on its own and has no switch against it: a package not in its
+            // folders is answered here, and any fetch left goes to a proxy that isn't there, so it fails at once
+            if let Some(package) = names.iter().filter(|n| ext(n) == "typ").find_map(|n| {
+                let text = fs::read_to_string(dir.join(n)).unwrap_or_default();
+                typst_packages(&text).into_iter().find(|p| !typst_package_dirs().iter().any(|d| d.join(&p.1).is_dir()))
+            }) {
+                return Answer::Offline { package: package.0 };
+            }
+            for v in ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"] {
+                c.env(v, "http://127.0.0.1:9");
+            }
+            c.env_remove("NO_PROXY").env_remove("no_proxy");
+        }
         hide_window(&mut c);
         let (code, out) = match c.output() {
             Ok(o) => (
@@ -448,6 +477,50 @@ fn system_font_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// The packages a Typst source imports from a namespace (`#import "@preview/cetz:0.3.4"`): each as written, and as
+/// the folder Typst keeps it in under a package folder (`preview/cetz/0.3.4`).
+fn typst_packages(text: &str) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    for (i, _) in text.match_indices("\"@") {
+        let spec = &text[i + 2..];
+        let Some(end) = spec.find('"') else { continue };
+        let spec = &spec[..end];
+        let Some((ns, rest)) = spec.split_once('/') else { continue };
+        let Some((name, version)) = rest.split_once(':') else { continue };
+        let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+        let written = format!("@{spec}");
+        if [ns, name, version].iter().all(|s| plain(s)) && !out.iter().any(|(w, _)| *w == written) {
+            out.push((written, [ns, name, version].iter().collect()));
+        }
+    }
+    out
+}
+
+/// The folders Typst looks for a package in: its data folder (packages put there by hand) and its cache (packages it
+/// fetched), each as `TYPST_PACKAGE_PATH` and `TYPST_PACKAGE_CACHE_PATH` name them, or the system's own.
+fn typst_package_dirs() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let (data, cache) = if cfg!(windows) {
+        (std::env::var_os("APPDATA").map(PathBuf::from), std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+    } else if cfg!(target_os = "macos") {
+        let lib = home.map(|h| h.join("Library"));
+        (lib.as_ref().map(|l| l.join("Application Support")), lib.map(|l| l.join("Caches")))
+    } else {
+        (
+            std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|h| h.join(".local/share"))),
+            std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| home.map(|h| h.join(".cache"))),
+        )
+    };
+    let mut dirs = Vec::new();
+    for (var, base) in [("TYPST_PACKAGE_PATH", data), ("TYPST_PACKAGE_CACHE_PATH", cache)] {
+        match std::env::var_os(var) {
+            Some(d) => dirs.push(PathBuf::from(d)),
+            None => dirs.extend(base.map(|b| b.join("typst").join("packages"))),
+        }
+    }
+    dirs
+}
+
 #[cfg(windows)]
 fn hide_window(c: &mut Command) {
     use std::os::windows::process::CommandExt;
@@ -456,6 +529,35 @@ fn hide_window(c: &mut Command) {
 }
 #[cfg(not(windows))]
 fn hide_window(_: &mut Command) {}
+
+/// A temporary folder for Tectonic's runs when the system's own has a character outside ASCII in its path, as it has
+/// when the Windows user name is Chinese (`%TEMP%` is then under a user folder named, say, `张三`). Tectonic runs biber in a folder made
+/// there, and biber, a packed Perl program, unpacks itself there too; on Windows it then can't open the `.bcf` it was
+/// given ("Can't call method "binmode" on an undefined value" in Biber/Utils.pm) and every document with a biblatex
+/// bibliography stops. The folder is in ProgramData (or the Public profile), one per user's temporary folder. `None`
+/// when the system's folder is fine, elsewhere than Windows, or when no such folder can be made.
+#[cfg(windows)]
+fn ascii_temp() -> Option<PathBuf> {
+    let own = std::env::temp_dir();
+    let own = own.to_string_lossy();
+    if own.is_ascii() {
+        return None;
+    }
+    // FNV-1a: a name that stays the same from run to run, so biber unpacks itself once
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in own.as_bytes() {
+        h = (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    ["ProgramData", "PUBLIC"].iter().find_map(|var| {
+        let base = PathBuf::from(std::env::var_os(var)?);
+        let dir = base.join("DotAny").join("Academic").join(format!("temp-{h:016x}"));
+        (dir.to_string_lossy().is_ascii() && fs::create_dir_all(&dir).is_ok()).then_some(dir)
+    })
+}
+#[cfg(not(windows))]
+fn ascii_temp() -> Option<PathBuf> {
+    None
+}
 
 /// Removes the files in Tectonic's cache that say when each bundle's digest was last checked (`bundles/hashes/*.lock`),
 /// so that the next run checks it.
@@ -471,6 +573,20 @@ fn recheck_bundle(cache: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_packages_a_typst_source_imports_are_found() {
+        let text = "#import \"@preview/cetz:0.3.4\": canvas\n#import \"lib.typ\"\n#import \"@local/mine:1.0.0\"\n\
+                    // \"@preview/cetz:0.3.4\" again\n#import \"@bad/../x:1\"";
+        let found = typst_packages(text);
+        assert_eq!(
+            found,
+            vec![
+                ("@preview/cetz:0.3.4".to_string(), ["preview", "cetz", "0.3.4"].iter().collect::<PathBuf>()),
+                ("@local/mine:1.0.0".to_string(), ["local", "mine", "1.0.0"].iter().collect::<PathBuf>()),
+            ]
+        );
+    }
 
     fn engine(name: &str) -> Engine {
         let work = std::env::temp_dir().join(format!("dotany-academic-engine-test-{name}"));

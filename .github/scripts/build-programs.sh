@@ -21,7 +21,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 : "${DOTANY_BUILD:?set DOTANY_BUILD}"
 export CARGO_INCREMENTAL=0
 
-NAMES="${*:-hub text image audio video recorder model molecule academic archive books sheets slides pdf}"
+NAMES="${*:-hub cli text image audio video recorder model molecule academic archive books sheets slides pdf}"
 EXT=""; [ "$PLATFORM" = windows ] && EXT=".exe"
 
 mkdir -p "$DOTANY_BUILD"
@@ -33,19 +33,26 @@ all_start=$(date +%s)
 for name in $NAMES; do
   dir="$REPO/$name"; [ "$name" = starter ] && dir="$REPO/shared/starter"
   exe="dotany-$name$EXT"; [ "$name" = hub ] && exe="dotany$EXT"
+  # the `dotany` command: no page, and its program has the hub's name, so it is built in a target folder of its own
+  target="$CARGO_TARGET_DIR"
+  if [ "$name" = cli ]; then exe="dotany$EXT"; target="$CARGO_TARGET_DIR/cli"; fi
   echo "::group::build $name"
   start=$(date +%s)
   # npm ci: exactly what package-lock.json says. `tauri build --no-bundle` runs the page build (scripts/build.mjs,
   # which also writes the licence notices) and then cargo build --release; no installer/bundle is made per program.
   # What follows `--` goes to cargo: --locked builds exactly the crates Cargo.lock names, or stops.
-  ( cd "$dir" && npm ci --no-audit --no-fund && npx tauri build --no-bundle -- --locked )
+  if [ "$name" = cli ]; then
+    ( cd "$dir" && CARGO_TARGET_DIR="$target" cargo build --release --locked )
+  else
+    ( cd "$dir" && npm ci --no-audit --no-fund && npx tauri build --no-bundle -- --locked )
+  fi
   code=$?
   secs=$(( $(date +%s) - start ))
   echo "::endgroup::"
-  if [ $code -eq 0 ] && [ -f "$CARGO_TARGET_DIR/release/$exe" ]; then
+  if [ $code -eq 0 ] && [ -f "$target/release/$exe" ]; then
     dest="$DOTANY_BUILD/cargo-target-$name/release"
     mkdir -p "$dest"
-    cp "$CARGO_TARGET_DIR/release/$exe" "$dest/"
+    cp "$target/release/$exe" "$dest/"
     # Audio (and the hub and Recorder through it) write MP3 with libmp3lame.dll, which the build puts beside the program.
     # The installer's payload takes the one in cargo-target-audio.
     if [ "$PLATFORM" = windows ] && [ "$name" = audio ]; then

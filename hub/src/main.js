@@ -21,8 +21,9 @@ import {
 } from '@dotany/web/i18n.js';
 import { HARMONY_LICENCE } from '@dotany/web/licences.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
-import { mountWindowControls, syncFrame, setWindowTitle } from '@dotany/web/window-frame.js';
-import { languageRow, fitChips, barBtn } from '@dotany/web/parts.js';
+import { mountWindowControls, recolour, syncFrame, setWindowTitle } from '@dotany/web/window-frame.js';
+import { languageRow, schemeRow, fitChips, barBtn } from '@dotany/web/parts.js';
+import { SCHEME_KEY, currentScheme } from '@dotany/web/schemes.js';
 import { LUCIDE as ICONS } from './icons.js';
 import * as hub from './backend.js';
 import { modKey, os, platform } from '@dotany/web/keys.js';
@@ -305,6 +306,15 @@ const NEW_GROUPS = [
       ['Word', '.docx', '文档 document'],
       ['Markdown', '.md', '文档 document'],
       ['纯文本', '.txt', 'text plain 文本 便签'],
+    ],
+  },
+  {
+    key: 'paper',
+    label: '论文',
+    tool: 'academic',
+    items: [
+      ['LaTeX', '.tex', '论文 paper thesis latex'],
+      ['Typst', '.typ', '论文 paper thesis'],
     ],
   },
   {
@@ -2051,14 +2061,27 @@ const themeCards = [
   b.innerHTML = preview(v) + '<span>' + t + '</span>';
   b.addEventListener('click', () => {
     sound();
-    store.set('dotany-theme', v === 'system' ? null : v);
-    applyTheme();
-    syncSet();
+    recolour(() => {
+      store.set('dotany-theme', v === 'system' ? null : v);
+      applyTheme();
+      syncSet();
+    });
   });
   cards.appendChild(b);
   return b;
 });
 appearance.appendChild(cards);
+// the colour scheme, under the cards
+const schemeLine = schemeRow({
+  pick: (v) =>
+    recolour(() => {
+      store.set(SCHEME_KEY, v);
+      applyTheme();
+      syncSet();
+    }),
+  openPop: openLangMenu,
+});
+appearance.appendChild(schemeLine.row);
 const soundPage = mk('声音'),
   soundRow = el('button', 'row');
 soundRow.type = 'button';
@@ -2281,6 +2304,8 @@ licBack.addEventListener('click', () => {
 function syncSet() {
   const c = store.get('dotany-theme') || 'system';
   themeCards.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === c)));
+  schemeLine.sync();
+  cards.dataset.scheme = (currentScheme() || {}).id || '';
   soundRow.setAttribute('aria-checked', String(store.get('dotany-sound') === 'on'));
   langRow.sync();
 }
@@ -2346,12 +2371,16 @@ function applyLang() {
   if (changed && menuOn && !boot.packaged) hub.shellMenu(true, T('使用 DotAny 转换'));
 }
 // appearance, sound and language are the family's: a change in any tool reaches DotAny at once, and the other way round
-be.on('shared-settings', (values) => {
+const tookShared = (values) => {
   const was = store.get('dotany-lang');
   Object.entries(values).forEach(([k, v]) => store.took(k, v));
   applyTheme();
   if (store.get('dotany-lang') !== was) applyLang();
   else syncSet();
+};
+be.on('shared-settings', (values) => {
+  if ('dotany-theme' in values || SCHEME_KEY in values) recolour(() => tookShared(values));
+  else tookShared(values);
 });
 // the shared list changed: a tool opened or saved a file, or DotAny converted one
 be.on('recents', () => {

@@ -1,5 +1,5 @@
 // drawing a slide as real elements: 1 unit is 1 point, and the page scales the whole thing. Text stays text, so it can be selected and found
-import { kids, kid, num, str, unwrap, phOf } from './deck.js';
+import { kids, kid, num, str, unwrap, phOf, paraText } from './deck.js';
 import { drawChart } from './chart.js';
 
 const EMU = 12700,
@@ -726,6 +726,18 @@ const ROMAN = (n) => {
     }
   return s;
 };
+// an automatic number (buAutoNum) at level lvl: one more than the paragraph before at that level when it numbers the same
+// way, else where it starts; `counters` is the body's own, one per level, and forgets the deeper levels
+function nextNumber(counters, bu, lvl) {
+  const start = num(bu, 'startAt', 1);
+  while (counters.length <= lvl) counters.push(null);
+  counters.length = lvl + 1;
+  const key = str(bu, 'type') + start;
+  const was = counters[lvl];
+  const n = was && was.key === key ? was.n + 1 : start;
+  counters[lvl] = { key, n };
+  return autoNum(str(bu, 'type') || 'arabicPeriod', n);
+}
 function autoNum(type, n) {
   const circ = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳',
     cn = '〇一二三四五六七八九十';
@@ -1052,16 +1064,7 @@ function drawBody(host, shape, body, ctx, phInfo, phColor, box) {
         if (/Wingdings|Sorts|Webdings/i.test(fname)) ch = WING[ch] || '▪';
         else if (/Symbol/i.test(fname)) ch = ch === '·' ? '•' : ch;
         else if (fname && !fname.startsWith('+')) bu.style.fontFamily = `"${fname}",sans-serif`;
-      } else {
-        const start = num(none, 'startAt', 1);
-        while (counters.length <= lvl) counters.push(null);
-        counters.length = lvl + 1;
-        const key = str(none, 'type') + start;
-        const was = counters[lvl];
-        const n = was && was.key === key ? was.n + 1 : start;
-        counters[lvl] = { key, n };
-        ch = autoNum(str(none, 'type') || 'arabicPeriod', n);
-      }
+      } else ch = nextNumber(counters, none, lvl);
       const szp = lookChild(pPr, chain, ['buSzPct']),
         szpts = lookChild(pPr, chain, ['buSzPts']);
       const sizeB = szpts ? num(szpts, 'val', 0) / 100 : firstSize * (szp ? num(szp, 'val', 100000) / 100000 : 1);
@@ -1755,6 +1758,72 @@ function drawTree(list, parent, ctx, map) {
   }
 }
 const notPh = (list) => unwrap(list).filter((n) => !phOf(n));
+
+// ---------- a slide's words, set out as the slide sets them out (read as text, not drawn) ----------
+/** The words on slide i, shape by shape in the slide's own order (groups opened): { kind: 'title', text } for its title
+ *  placeholder, { kind: 'text', paras: [{ text, lvl, bullet }] } for any other text (bullet: '' for none, '•' for a
+ *  mark or a picture, or the number as drawn: '1.', 'a)' …, found as drawBody finds them), { kind: 'table', rows:
+ *  [[text]] } for a table (a merged-over cell is ''). Only the slide's own shapes: the layout's and master's
+ *  decorations aren't its words. */
+export function slideWords(deck, i) {
+  const s = deck.slides[i],
+    out = [],
+    tree = s && kid(s.xml, 'cSld', 'spTree');
+  if (!tree) return out;
+  const ctx = contextFor(deck, s, 'slide');
+  const walk = (list) => {
+    for (const n of unwrap(list)) {
+      const k = n.localName;
+      if (k === 'grpSp') walk(kids(n));
+      else if (k === 'sp') {
+        const body = kid(n, 'txBody');
+        if (!body) continue;
+        const phInfo = findPh(ctx, n),
+          paras = bodyWords(body, n, ctx, phInfo);
+        if (!paras.some((p) => p.text.trim())) continue;
+        if (phInfo && (phInfo.type === 'title' || phInfo.type === 'ctrTitle'))
+          out.push({
+            kind: 'title',
+            text: paras
+              .map((p) => p.text)
+              .join(' ')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          });
+        else out.push({ kind: 'text', paras });
+      } else if (k === 'graphicFrame') {
+        const tbl = kid(n, 'graphic', 'graphicData', 'tbl');
+        if (!tbl) continue;
+        const rows = kids(tbl, 'tr').map((tr) =>
+          kids(tr, 'tc').map((tc) => {
+            if (str(tc, 'hMerge') === '1' || str(tc, 'vMerge') === '1') return '';
+            return kids(kid(tc, 'txBody'), 'p').map(paraText).join('\n').trim();
+          })
+        );
+        if (rows.some((r) => r.some(Boolean))) out.push({ kind: 'table', rows });
+      }
+    }
+  };
+  walk(kids(tree));
+  return out;
+}
+function bodyWords(body, shape, ctx, phInfo) {
+  const counters = [],
+    out = [];
+  for (const p of kids(body, 'p')) {
+    const pPr = kid(p, 'pPr'),
+      lvl = num(pPr, 'lvl', 0),
+      chain = styleChain(ctx, shape, body, phInfo, lvl),
+      bu = lookChild(pPr, chain, ['buNone', 'buChar', 'buAutoNum', 'buBlip']),
+      hasText = kids(p).some((c) => c.localName === 'r' || c.localName === 'fld');
+    let bullet = '';
+    if (bu && bu.localName !== 'buNone' && hasText)
+      bullet = bu.localName === 'buAutoNum' ? nextNumber(counters, bu, lvl) : '•';
+    else if ((!bu || bu.localName === 'buNone') && !hasText) counters.length = 0;
+    out.push({ text: paraText(p), lvl, bullet });
+  }
+  return out;
+}
 
 // one slide, whole, at its natural size
 export function paintSlide(deck, i) {

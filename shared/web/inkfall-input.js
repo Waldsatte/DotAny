@@ -18,14 +18,14 @@ const recolors = new Set();
 let shade = '';
 const recolorAll = () => {
   const r = document.documentElement,
-    s = [r.dataset.theme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
+    s = [r.dataset.theme, r.dataset.scheme, r.className, matchMedia('(prefers-color-scheme: dark)').matches].join(' ');
   if (s === shade) return;
   shade = s;
   recolors.forEach((f) => f());
 };
 new MutationObserver(recolorAll).observe(document.documentElement, {
   attributes: true,
-  attributeFilter: ['data-theme', 'class'],
+  attributeFilter: ['data-theme', 'data-scheme', 'class'],
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolorAll);
 const COPY = [

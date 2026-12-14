@@ -135,15 +135,21 @@ function decodeURIComponentSafe(s) {
 }
 
 // The BibTeX doi.org answers with comes in one line, with the registry's own key (Dennard_1974, or the whole DOI for
-// arXiv) and some fields a reference list doesn't need. The entry is written again in the shape of a hand-kept .bib:
+// arXiv) and some fields a reference list doesn't need; Zotero's export adds the abstract, keywords, the date the page
+// was read and the paths of the PDFs it keeps. The entry is written again in the shape of a hand-kept .bib:
 // a key from the first author's family name and the year, one field a line, en dashes as --, plain quotes.
 const KEEP = [
   'author',
+  'editor',
   'title',
   'journal',
   'booktitle',
+  'edition',
+  'address',
   'publisher',
   'school',
+  'institution',
+  'organization',
   'year',
   'month',
   'volume',
@@ -159,17 +165,30 @@ const ASCII = (s) =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^A-Za-z]/g, '')
     .toLowerCase();
-export function entryOf(entry, taken) {
+// a key from a family name and a year (vaswani2017), with a letter after it while it is taken (vaswani2017a)
+export function keyFor(family, year, taken) {
+  const base = (ASCII(String(family).replace(/[{}]/g, '')) || 'ref') + (String(year || '').match(/\d{4}/) || [''])[0];
+  let key = base,
+    n = 0;
+  while (taken.has(key)) key = base + String.fromCharCode(97 + n++);
+  return key;
+}
+// The key a work from Zotero gets: the one its writer gave it there, or one made from its first creator's family name and
+// its year, as for a DOI
+export function zoteroKey(work, taken) {
+  if (work.cite_key && !taken.has(work.cite_key)) return work.cite_key;
+  const family = /\S*$/.exec(String(work.family || '').trim())[0];
+  return keyFor(family, work.year, taken);
+}
+// A work as entryOf writes it; `want` is the key it should have when that one is free (a Zotero work's)
+export function entryOf(entry, taken, want) {
   const f = entry.fields,
     type = /^(misc|article|inproceedings|book|incollection|phdthesis|mastersthesis|techreport)$/.test(entry.type)
       ? entry.type
       : 'misc';
   const first = String(f.author || '').split(/\s+and\s+/i)[0] || '';
   const family = first.includes(',') ? first.split(',')[0] : first.trim().split(/\s+/).pop() || '';
-  const base = (ASCII(family.replace(/[{}]/g, '')) || 'ref') + (String(f.year || '').match(/\d{4}/) || [''])[0];
-  let key = base,
-    n = 0;
-  while (taken.has(key)) key = base + String.fromCharCode(97 + n++);
+  const key = want && !taken.has(want) ? want : keyFor(family, f.year, taken);
   const tidy = (k, v) => {
     v = String(v)
       .replace(/\s+/g, ' ')

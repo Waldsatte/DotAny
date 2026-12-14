@@ -59,7 +59,9 @@ import { typeset, explain } from './typeset.js';
 import { readSync, lineAt as sheetLine, placeOf, mathOn } from './synctex.js';
 import { readBib, plain } from './bib.js';
 import { COMMANDS, ownCommands } from './commands.js';
-import { typstMode, headOf, includedBy, countTypstWords, typstFigure, typstTable, typstProblem } from './typst.js';
+import { headingsOf } from './headings.js';
+import { infoOf } from './job.js';
+import { typstMode, includedBy, countTypstWords, typstFigure, typstTable, typstProblem } from './typst.js';
 import { toBlocks, labelsOf, bibOf, tocOf } from './latex2word.js';
 import { lookOf as pageLook } from './pdflook.js';
 import { writeDocx, TEXT_WIDTH } from './docxwrite.js';
@@ -76,6 +78,7 @@ import {
   worthShowing,
   doiOf,
   entryOf,
+  zoteroKey,
 } from './texhelp.js';
 import {
   REF_STYLES,
@@ -201,6 +204,10 @@ const shell = createShell({
   },
   noteAtFoot: true,
   save: (path, key) => saveTo(path, key),
+  // the dotany command's questions (src/job.js): the paper's headings as the outline lists them, and its references
+  job: {
+    info: () => infoOf(project.main, headingsOf(assembleDoc(), isTyp(project.main)), bibEntries),
+  },
   saveInPlace: { save: () => saveHere(), auto: () => false },
   newFile: {
     label: '新建文件',
@@ -633,6 +640,89 @@ function texComplete(ctx) {
   }
   return null;
 }
+// ---------- the writer's Zotero library, searched while a citation is written ----------
+// The Zotero program on this computer answers (the window can't reach it itself). Its works are offered beside the
+// .bib's own, the ones the .bib already has left out; picking one adds it to the .bib, as a work found by its DOI is.
+// Without Zotero there is nothing; with Zotero there but not readable, the list's last row says what is missing.
+const zotero = { status: 'none', asked: -1e9, found: new Map() };
+async function zoteroNow() {
+  if (performance.now() - zotero.asked > 5000) {
+    zotero.asked = performance.now();
+    zotero.status = await be.zoteroStatus().catch(() => 'none');
+  }
+  return zotero.status;
+}
+const ZOTERO_HINT = {
+  ready: () => T('按作者、标题或年份搜索 Zotero'),
+  off: () => T('请在 Zotero 中开启本地连接权限（设置 › 高级）'),
+  closed: () => T('启动 Zotero 后即可在此搜索文献库'),
+  old: () => T('需要 Zotero 7 及以上版本'),
+};
+// a title as two writings of it compare: letters and digits only, in lower case
+const sameTitle = (t) =>
+  plain(t || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+// the .bib entry a work from Zotero already is: the same DOI, the key its writer gave it, or the same title
+function inBib(w) {
+  const doi = w.doi.toLowerCase(),
+    title = sameTitle(w.title);
+  return bibEntries.find(
+    (e) =>
+      (doi && String(e.fields.doi || '').toLowerCase() === doi)
+      || (w.cite_key && e.key === w.cite_key)
+      || (title && sameTitle(e.fields.title) === title)
+  );
+}
+async function zoteroComplete(ctx) {
+  let from, typed;
+  if (isTyp(fileName)) {
+    const at = ctx.matchBefore(/(^|[^\w@])@[\w:.-]*$/);
+    if (!at) return null;
+    from = at.from + at.text.indexOf('@') + 1;
+  } else {
+    const cite = ctx.matchBefore(CITE);
+    if (!cite) return null;
+    from = cite.from + Math.max(cite.text.indexOf('{'), cite.text.lastIndexOf(',')) + 1;
+  }
+  typed = ctx.state.sliceDoc(from, ctx.pos).trim();
+  if (doiOf(typed)) return null;
+  const status = await zoteroNow();
+  if (ctx.aborted || !ZOTERO_HINT[status]) return null;
+  // what the list says before anything is typed; once a key is being typed it goes, as the DOI's sentence does
+  if (!typed)
+    return {
+      from,
+      options: [{ label: '', displayLabel: ZOTERO_HINT[status](), type: 'text', boost: -99, apply: () => {} }],
+    };
+  if (status !== 'ready' || typed.length < 2) return null;
+  // a pause in the typing before Zotero is asked; what it answered once is kept for the same words
+  let found = zotero.found.get(typed);
+  if (!found) {
+    await new Promise((r) => setTimeout(r, 120));
+    if (ctx.aborted) return null;
+    found = await be.zoteroSearch(typed).catch(() => []);
+    if (zotero.found.size > 60) zotero.found.clear();
+    zotero.found.set(typed, found);
+  }
+  if (ctx.aborted) return null;
+  const taken = new Set(bibEntries.map((e) => e.key));
+  const options = found
+    .filter((w) => !inBib(w))
+    .map((w) => {
+      const key = zoteroKey(w, taken);
+      taken.add(key);
+      return {
+        label: typed,
+        displayLabel: key,
+        detail: 'Zotero · ' + plain(w.title).slice(0, 40),
+        type: 'text',
+        boost: -1,
+        apply: (v, c, f, to) => fromZotero(w, key, f, to),
+      };
+    });
+  return options.length ? { from, options, filter: false } : null;
+}
 
 // ---------- the editor: DotAny Text's code view, reading LaTeX ----------
 const wrapPart = new Compartment();
@@ -726,7 +816,7 @@ function editorExtensions(name) {
     StreamLanguage.define(isTyp(name) ? typstMode : stex),
     syntaxHighlighting(inkStyle),
     syntaxHighlighting(texInk),
-    autocompletion({ override: [texComplete], icons: false }),
+    autocompletion({ override: [texComplete, zoteroComplete], icons: false }),
     search({
       top: true,
       createPanel: () => {
@@ -1864,7 +1954,8 @@ const PAGE_CSS = `
 .pg .body { width: auto !important; margin: 0 !important; }
 .pg-no { position: absolute; left: 0; right: 0; bottom: 48px; text-align: center; font: 12pt "Computer Modern Serif", serif; }
 .pg.measure { position: absolute; visibility: hidden; left: 0; top: 0; height: auto; }
-.cjk-serif, .body, .title, .author, .date { font-family: "Computer Modern Serif", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", SimSun, serif; }
+/* Chinese in the fonts ctex uses: SimSun on Windows, Songti on macOS. Source Han Serif comes after them: installed in one weight only (often Heavy), it would set all the text in that weight */
+.cjk-serif, .body, .title, .author, .date { font-family: "Computer Modern Serif", SimSun, "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", serif; }
 .tx-bib { margin-top: 3.5ex; }
 .tx-bib-h { font-size: calc(1.4 * var(--size)); font-weight: bold; margin: 0 0 2.3ex; }
 .tx-ref { display: grid; grid-template-columns: 2.4em 1fr; margin-bottom: .6ex; text-align: justify; }
@@ -2145,7 +2236,8 @@ function engineProblem(r) {
   const m = r.message || '';
   if (/Undefined control sequence/.test(m)) {
     const c = /\\([A-Za-z]+)\s*$/.exec(r.context || '');
-    const pkg = c && project && !isTyp(project.main) && packageFor(textOf(project.main), '\\' + c[1], false);
+    const pkg =
+      c && project && !isTyp(project.main) && (gbtNeeded(c[1]) || packageFor(textOf(project.main), '\\' + c[1], false));
     if (pkg) return { key: 'needs', cmd: '\\' + c[1], pkg };
     if (c) return explain({ message: 'Undefined control sequence \\' + c[1] }, '');
   }
@@ -2164,6 +2256,13 @@ function engineProblem(r) {
   if (envPkg) return { key: 'needs', cmd: env[2], pkg: envPkg };
   if (env) return { key: 'env', env: env[1] || env[2] };
   return { key: 'other' };
+}
+// A GB/T 7714 style's reference list writes \doi, \cstr and \eprint for the gbt7714 package to define: with the style
+// named in \bibliographystyle but the package not loaded, the first entry with a DOI stops the run on \doi
+function gbtNeeded(cmd) {
+  if (!/^(doi|cstr|eprint)$/.test(cmd)) return null;
+  if (!/^[^%\n]*\\bibliographystyle\s*\{\s*gbt7714/m.test(assembleDoc().text)) return null;
+  return withPackage(textOf(project.main), 'gbt7714') ? 'gbt7714' : null;
 }
 // a point on a sheet, in the PDF's own points
 function onSheet(e) {
@@ -2776,8 +2875,6 @@ function switchTo(f) {
 }
 
 // ---------- the outline: DotAny Text's, listing the project's files and the sections in each ----------
-const LEVEL = { part: 0, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5, subparagraph: 6 };
-const HEAD = /\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)(\*?)\{([^}]*)\}/;
 let treeRows = [],
   treeT = 0,
   treeKnown = null;
@@ -2788,32 +2885,8 @@ const treeSoon = () => {
 function drawTree() {
   if (!opened || !treeOn) return;
   const doc = assembleDoc(),
-    heads = [];
-  // Typst numbers headings only when the document asks for it
-  const typNumbered = isTyp(project.main) && /#set\s+heading\s*\(\s*numbering/.test(doc.text);
-  doc.text.split('\n').forEach((line, i) => {
-    if (!doc.from[i]) return;
-    if (isTyp(doc.from[i].file)) {
-      const h = headOf(line);
-      if (h) heads.push({ ...h, star: !typNumbered, ...doc.from[i] });
-      return;
-    }
-    const m = HEAD.exec(line);
-    if (m) heads.push({ lv: LEVEL[m[1]], star: !!m[2], title: m[3], ...doc.from[i] });
-  });
-  // sections are numbered in the order the document reads them, from its highest level down
-  const top = heads.length ? Math.min(...heads.map((h) => h.lv)) : 0,
-    counts = [0, 0, 0, 0, 0, 0, 0];
-  // LaTeX numbers down to \subsubsection, or \subsection in a document with chapters, unless secnumdepth says otherwise;
-  // the levels below are headings without a number
-  const depthSet = /\\setcounter\s*\{secnumdepth\}\s*\{(-?\d+)\}/.exec(doc.text);
-  const deepest = depthSet ? +depthSet[1] + 1 : heads.some((h) => h.lv === 1) ? 3 : 4;
-  heads.forEach((h) => {
-    if (h.star || (!isTyp(h.file) && h.lv > deepest)) return;
-    counts[h.lv]++;
-    for (let k = h.lv + 1; k < counts.length; k++) counts[k] = 0;
-    h.num = counts.slice(top, h.lv + 1).join('.');
-  });
+    heads = headingsOf(doc, isTyp(project.main)),
+    top = heads.length ? Math.min(...heads.map((h) => h.lv)) : 0;
   // the files in the order they are read, then the ones that are only beside them
   const order = [...new Set(doc.from.map((w) => w.file))];
   project.files.forEach((f) => {
@@ -3241,12 +3314,31 @@ async function fetchWork(doi, from, to) {
     say(r.why === 'offline' ? T('网络不可用，无法查询文献。') : T('未找到该 DOI。'));
     return;
   }
+  putWork(got, typed, from, inFile, {
+    same: bibEntries.find((e) => String(e.fields.doi || '').toLowerCase() === doi.toLowerCase()),
+  });
+}
+// A work picked from the Zotero library in the citation list: Zotero's own BibTeX export of it, written into the .bib
+// as a work found by its DOI is, under the key the list showed
+async function fromZotero(w, want, from, to) {
+  const typed = view.state.sliceDoc(from, to),
+    inFile = fileName;
+  const got = readBib((await be.zoteroBibtex(w.key).catch(() => null)) || '')[0];
+  if (!got) {
+    say(T('Zotero 无法导出该条文献。'));
+    return;
+  }
+  if (w.doi && !got.fields.doi) got.fields.doi = w.doi;
+  putWork(got, typed, from, inFile, { same: inBib(w), wantKey: want });
+}
+// A work found (by its DOI, or in Zotero) goes into the project's .bib, and what was typed for it in the citation
+// becomes its key. `same` is the entry the .bib already has for it; `wantKey` the key it should have when that is free.
+function putWork(got, typed, from, inFile, { same, wantKey }) {
   let bib = project.files.find(isBib),
     key;
-  const same = bibEntries.find((e) => String(e.fields.doi || '').toLowerCase() === doi.toLowerCase());
   if (same) key = same.key;
   else {
-    const made = entryOf(got, new Set(bibEntries.map((e) => e.key)));
+    const made = entryOf(got, new Set(bibEntries.map((e) => e.key)), wantKey);
     key = made.key;
     if (!bib) {
       // the entries the page was citing from come along, so what was cited before stays found
@@ -3267,9 +3359,10 @@ async function fetchWork(doi, from, to) {
   }
   const listed = withReferences(bib);
   if (fileName === inFile) {
+    // where it was typed, unless the text moved while the work was being fetched: then its nearest writing before
     const doc = view.state.doc.toString(),
-      at = doc.indexOf(typed, Math.max(0, from - 400));
-    if (at >= 0)
+      at = doc.startsWith(typed, from) ? from : doc.lastIndexOf(typed, from);
+    if (at >= 0 && at > from - 400)
       view.dispatch({
         changes: { from: at, to: at + typed.length, insert: key },
         selection: { anchor: at + key.length },
@@ -3300,7 +3393,40 @@ function wroteAll(names) {
   renames = [];
   removed = [];
   unsavedAssets.clear();
+  watchBibs();
 }
+// ---------- a .bib written by another program ----------
+// Zotero's Better BibTeX can keep a .bib in the paper's folder up to date as the library changes. The project's .bib
+// files on disk are watched; one written from outside is taken in when it has no unsaved changes here (those win, and
+// the next save writes them), so the citation list and the reference list follow the library.
+function watchBibs() {
+  if (project) be.watchBibs(project.files.filter((f) => isBib(f) && onDisk.has(f))).catch(() => {});
+}
+be.onBibChanged(async ({ name }) => {
+  if (!project || !project.files.includes(name) || !onDisk.has(name)) return;
+  const disk = await be.bibText(name).catch(() => null);
+  if (disk == null || !project.files.includes(name)) return;
+  const now = textOf(name);
+  // this window's own save, or the same text written again
+  if (disk === now) {
+    savedText.set(name, disk);
+    noteDirty();
+    return;
+  }
+  if (now !== savedText.get(name)) return;
+  // only the part that changed is replaced, so the caret and the scroll stay where they were in a .bib being read
+  let a = 0,
+    b = 0;
+  while (a < now.length && a < disk.length && now[a] === disk[a]) a++;
+  while (b < now.length - a && b < disk.length - a && now[now.length - 1 - b] === disk[disk.length - 1 - b]) b++;
+  editFile(name, { from: a, to: now.length - b, insert: disk.slice(a, disk.length - b) });
+  savedText.set(name, disk);
+  if (name === project.files.find(isBib)) bibEntries = readBib(disk);
+  zotero.found.clear();
+  noteDirty();
+  drawTree();
+  soon();
+});
 // {Mod+S}: where the paper is; a new one that isn't anywhere yet goes through Save As
 async function saveHere() {
   if (!opened) return false;
@@ -3738,6 +3864,7 @@ function hold(pr) {
   showPagesFor(project.main);
   const bib = project.files.find(isBib);
   bibEntries = readBib(bib ? textOf(bib) : bibLoaded);
+  watchBibs();
   shownSrc = null;
   problem = null;
   engineRun++;

@@ -247,6 +247,8 @@ export async function readEpub(buf) {
     type: 'text',
     title: text('dc:title') || '',
     author: text('dc:creator') || '',
+    // the book's own language tag (en, zh-CN, …), when its package says it
+    language: (text('dc:language') || '').trim(),
     chapters,
     toc: list.length ? list : chapters.map((c, i) => ({ title: c.title, ch: i, depth: 0 })),
     notes,
@@ -434,6 +436,8 @@ export function readFb2(buf) {
     title:
       info && info.getElementsByTagName('book-title')[0] ? info.getElementsByTagName('book-title')[0].textContent : '',
     author: person ? [...person.children].map((c) => c.textContent).join(' ') : '',
+    language:
+      info && info.getElementsByTagName('lang')[0] ? info.getElementsByTagName('lang')[0].textContent.trim() : '',
     chapters,
     toc: chapters.map((c, i) => ({ title: c.title, ch: i, depth: 0 })),
     notes,

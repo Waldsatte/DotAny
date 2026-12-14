@@ -16,10 +16,11 @@ import * as be from '../backend.js';
 import { el, root, reduce, store, sound, EASE, icon, restingRect } from '../shared.js';
 import { T, LANGS } from '../i18n.js';
 import { HARMONY_LICENCE } from '../licences.js';
-import { onAppMenu, syncFrame } from '../window-frame.js';
+import { onAppMenu, recolour, syncFrame, syncScheme } from '../window-frame.js';
 import { platform } from '../keys.js';
 import { createNewPanel } from '../new-panel.js';
-import { languageRow } from '../parts.js';
+import { languageRow, schemeRow } from '../parts.js';
+import { SCHEME_KEY, currentScheme } from '../schemes.js';
 import { later } from './later.js';
 
 /** Takes from ctx: cfg, boot, setBtn, menu, focusWork, openPop and the close functions, NF; calls applyLang and
@@ -44,6 +45,7 @@ export function settings(ctx) {
   const preview = (v) => '<span class="pv">' + (v === 'system' ? face('light') + face('dark') : face(v)) + '</span>';
   const savedTheme = store.get('dotany-theme');
   if (savedTheme === 'light' || savedTheme === 'dark') root.dataset.theme = savedTheme;
+  syncScheme();
   if (store.get('dotany-labels') === 'off') root.classList.add('no-labels');
   const mk = (title) => {
     const p = el('section', 'set-pg');
@@ -61,17 +63,30 @@ export function settings(ctx) {
     b.type = 'button';
     b.dataset.v = v;
     b.innerHTML = preview(v) + '<span>' + t + '</span>';
-    b.addEventListener('click', () => {
-      if (v === 'system') delete root.dataset.theme;
-      else root.dataset.theme = v;
-      store.set('dotany-theme', v === 'system' ? null : v);
-      syncFrame();
-      syncSet();
-    });
+    b.addEventListener('click', () =>
+      recolour(() => {
+        if (v === 'system') delete root.dataset.theme;
+        else root.dataset.theme = v;
+        store.set('dotany-theme', v === 'system' ? null : v);
+        syncFrame();
+        syncSet();
+      })
+    );
     cards.appendChild(b);
     return b;
   });
   appearance.appendChild(cards);
+  // the colour scheme, under the cards
+  const schemeLine = schemeRow({
+    pick: (v) =>
+      recolour(() => {
+        store.set(SCHEME_KEY, v);
+        syncFrame();
+        syncSet();
+      }),
+    openPop,
+  });
+  appearance.appendChild(schemeLine.row);
   const iface = mk('界面'),
     labelRow = el('button', 'row');
   labelRow.type = 'button';
@@ -339,6 +354,8 @@ export function settings(ctx) {
     ownRows.forEach((f) => f());
     const c = root.dataset.theme || 'system';
     themeCards.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === c)));
+    schemeLine.sync();
+    cards.dataset.scheme = (currentScheme() || {}).id || '';
     labelRow.setAttribute('aria-checked', String(!root.classList.contains('no-labels')));
     soundRow.setAttribute('aria-checked', String(store.get('dotany-sound') === 'on'));
     langRow.sync();
@@ -419,6 +436,10 @@ export function settings(ctx) {
   // other tool reaches this window at once, as if it were made here
   const settingsHooks = [];
   function tookSettings(values) {
+    if ('dotany-theme' in values || SCHEME_KEY in values) recolour(() => took(values));
+    else took(values);
+  }
+  function took(values) {
     const was = store.get('dotany-lang');
     Object.entries(values).forEach(([k, v]) => store.took(k, v));
     const theme = store.get('dotany-theme');

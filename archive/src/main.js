@@ -10,6 +10,18 @@ import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { modKey, os } from '@dotany/web/keys.js';
 import { bare, taken, wholeUtf8 } from './names.js';
+import { JobError } from '@dotany/web/job.js';
+import {
+  chosen,
+  extractAnswer,
+  extractPlan,
+  oneTop as oneTopOf,
+  packFormat,
+  packName,
+  probeOf,
+  single as isSingle,
+  stemOf,
+} from './jobs.js';
 
 // the tool's own words in other languages: src/lang/<code>.json (the family's are in shared/web/lang)
 import en from './lang/en.json';
@@ -76,6 +88,8 @@ let opened = false,
   hasOdd = false,
   docDir = '';
 let installed = [];
+// the job the `dotany` command started this program on (cfg.job.before), or null
+let job = null;
 // a drag in the list (`startDrag`): the row it holds, what it moves, the folder it would go into (`dropRow`, when
 // that's a row); and a drag out of the window, while its files are on their way (`draggingOut`)
 let drag = null,
@@ -253,6 +267,15 @@ const shell = createShell({
     if (opened) addItems(await items);
   },
   dropLabel: () => (opened ? '松开以添加文件' : '松开以打开文件'),
+  // the `dotany` command's jobs (@dotany/web/job.js): the window never shows and nothing is asked
+  job: {
+    bare: ['compress'],
+    before(j) {
+      job = j;
+    },
+    extract: (j) => jobExtract(j),
+    compress: (j, kit) => jobCompress(j, kit),
+  },
 });
 const { app, stage, head } = shell;
 const where = head.querySelector('.where'),
@@ -1208,8 +1231,7 @@ function askPassword(canSkip, whole = null) {
         .slice(0, 2)
         .map((n) => baseOf(n.path))
         .join(T('、'));
-    // an empty file decrypts to nothing and proves nothing: the smallest one with something in it is read
-    const probe = locked.filter((n) => n.size > 0).sort((x, y) => x.size - y.size)[0] || locked[0];
+    const probe = probeOf(locked);
     pwDone = { ok, no, test: whole ? whole.test : (v) => own.tryPassword(probe.src.i, v) };
     pwTitle.textContent = whole ? T('此压缩包受密码保护') : N.needPassword(locked.length);
     pwWhich.textContent = whole ? whole.name : names + (locked.length > 2 ? N.more() : '');
@@ -1863,18 +1885,11 @@ function drawX() {
       )
     );
 }
-// a sensible folder: when everything already sits in one folder, it isn\'t wrapped in another
-const baseName = () =>
-  fileName.replace(
-    /\.(tar\.(gz|bz2|xz|zst)|tgz|tbz2?|txz|tzst|zip|7z|tar|gz|bz2|xz|zst|rar|lzh|lha|cpio|ar|deb|rpm)$/i,
-    ''
-  );
-// one file, compressed (.gz, .xz ...): it comes out as itself, not in a folder of its own name, as gunzip does
-const single = () => /^(gz|bz2|xz|zst)$/.test(kindExt);
-function oneTop() {
-  const tops = new Set(nodes.map((n) => n.path.split('/')[0]));
-  return tops.size === 1 && nodes.some((n) => n.dir && parentOf(n.path) === '') ? [...tops][0] : null;
-}
+// a sensible folder (jobs.js): when everything already sits in one folder, it isn't wrapped in another; one compressed
+// file comes out as itself
+const baseName = () => stemOf(fileName);
+const single = () => isSingle(kindExt);
+const oneTop = () => oneTopOf(nodes);
 async function openExtract() {
   if (!opened || root.classList.contains('extracting')) return;
   if (xOpen) {
@@ -2129,6 +2144,43 @@ function paintResult() {
   progPct.textContent = '';
 }
 
+// ---------- the `dotany` command's jobs: Extract and a new archive's Save As, with nothing asked ----------
+// extract: the entries asked (all when none), into the job's folder, in the folder Extract makes; a locked file needs
+// the job's password, checked as the password card checks it
+async function jobExtract(j) {
+  const { list, missing } = chosen(nodes, j.args?.entries);
+  if (missing.length) throw new JobError('failed', 'not in the archive: ' + missing.join(', '));
+  const locked = list.filter((n) => n.lock && n.src);
+  if (locked.length && password == null) {
+    if (kindExt === 'rar') throw new JobError('unsupported', 'encrypted RAR');
+    const pass = j.args?.password;
+    if (pass == null || pass === '') throw new JobError('password');
+    const answer = await own.tryPassword(probeOf(locked).src.i, String(pass));
+    if (answer === 'unsupported') throw new JobError('unsupported', 'encrypted RAR');
+    if (answer !== 'ok') throw new JobError('password');
+    password = String(pass);
+  }
+  const plan = extractPlan(nodes, list, { kind: kindExt, fileName, fallback: T('未命名') });
+  const a = extractAnswer(await own.extractTo(plainNodes(plan.items), j.out, plan.folder, password));
+  if (a.why) throw new JobError(a.why, a.detail);
+  return a;
+}
+// compress: the job's files and folders, as dropped on a new archive, saved as Save As writes, at the usual level
+async function jobCompress(j, kit) {
+  const fmt = packFormat(FORMATS, j.args?.format);
+  if (!fmt) throw new JobError('unsupported', String(j.args?.format || ''));
+  const items = await own.statPaths([j.file, ...(j.more || [])].filter(Boolean));
+  if (!items.length) throw new JobError('failed', 'nothing to pack');
+  const name = packName(j.args?.name, items[0], FORMATS[fmt].ext);
+  if (!name) throw new JobError('failed', 'bad name: ' + String(j.args?.name || ''));
+  shell.opened(await openArchive(NEW));
+  addItems(items);
+  const r = await saveArchive(kit.path(name), fmt);
+  if (r?.status !== 'saved')
+    throw new JobError(r?.kind === 'password' || r?.kind === 'damaged' ? r.kind : 'failed', r?.detail || r?.kind || '');
+  return { files: fileCount };
+}
+
 // ---------- opening ----------
 function buildNodes(entries) {
   const map = new Map();
@@ -2170,6 +2222,20 @@ async function openArchive(path) {
       items: [],
     };
   let r = await own.openFile(path);
+  if (job) {
+    // a job asks nothing: a 7z whose names are locked opens with the job's password, or fails for want of one; a file
+    // that isn't an archive is not made into a new one
+    if (r.status === 'locked') {
+      const pass = job.args?.password;
+      if (pass == null || pass === '') return { status: 'password' };
+      r = await own.openFile(path, String(pass));
+      if (r.status === 'wrong') return { status: 'password' };
+      if (r.status !== 'ok') return { status: 'damaged' };
+      r.headerPassword = String(pass);
+    }
+    if (r.status === 'fresh') return { status: 'unsupported' };
+    return r;
+  }
   if (r.status === 'locked') {
     const name = path.replace(/^.*[\\/]/, '');
     let good = null,

@@ -599,3 +599,77 @@ pub fn estimate(p: &Path, size: u64, target: &str) -> u64 {
 pub fn decode_text(b: &[u8]) -> String {
     text::decode(b, None).text
 }
+
+// ---------- for the `dotany` command: a workbook read as data, and a text table written again as UTF-8 ----------
+
+/// A cell as the `dotany` command gives it: a value (text, number, true or false), a date as `YYYY-MM-DD`, or for a
+/// formula `{"formula": "=SUM(A1:A3)", "value": …}` with the value the file stored.
+fn cell_out(v: &Value) -> Value {
+    match v {
+        Value::Object(o) if o.contains_key("f") => {
+            serde_json::json!({ "formula": o["f"], "value": cell_out(o.get("c").unwrap_or(&Value::Null)) })
+        }
+        Value::Object(o) => match (o.get("n").and_then(Value::as_f64), o.get("fmt").and_then(Value::as_str)) {
+            (Some(n), Some("date")) => Value::String(date_text(n)),
+            (Some(n), _) => serde_json::Number::from_f64(n).map(Value::Number).unwrap_or(Value::Null),
+            _ => Value::Null,
+        },
+        other => other.clone(),
+    }
+}
+
+/// What a workbook holds, sheet by sheet: `{"sheets": [{"name", "rows": [[cell…]…]}], "note"?}`. `note` says when some
+/// formulas can't be read reliably and only their values are given. A database is read a table at a time, cut to fit.
+pub fn read_data(p: &Path) -> Result<Value, Reason> {
+    let ext = crate::ext_of(p);
+    let (book, kind) = if is_database(&ext) {
+        (std::panic::catch_unwind(|| database(p)).unwrap_or(Err(Reason::Damaged))?, None)
+    } else {
+        let bytes = crate::read_all(p)?;
+        let kind = sniff(&bytes, &ext);
+        let (book, _) = std::panic::catch_unwind(|| read_book(kind, bytes, p)).unwrap_or(Err(Reason::Damaged))?;
+        (book, Some(kind))
+    };
+    let sheets: Vec<Value> = book
+        .sheets
+        .iter()
+        .map(|s| {
+            let rows: Vec<Value> = s.rows.iter().map(|r| Value::Array(r.iter().map(cell_out).collect())).collect();
+            serde_json::json!({ "name": s.name, "rows": rows })
+        })
+        .collect();
+    let mut v = serde_json::json!({ "sheets": sheets });
+    match kind {
+        Some(Kind::Xlsb) => v["note"] = "Formulas in XLSB files can't be read reliably: every cell is the value the file stored.".into(),
+        Some(Kind::Xls) => v["note"] = "Formulas that reach other sheets or use defined names can't be read reliably in XLS files: those cells are the values the file stored.".into(),
+        _ => {}
+    }
+    Ok(v)
+}
+
+/// A CSV or TSV written again as UTF-8 with the mark Excel looks for, its encoding found as Sheets finds it: what fixes
+/// a table that shows as garbled characters. The words are kept as they are; only the encoding changes.
+pub fn as_utf8(p: &Path, out: &mut Outputs) -> Result<String, Reason> {
+    let bytes = crate::read_all(p)?;
+    if bytes.contains(&0) && !bytes.starts_with(&[0xFF, 0xFE]) && !bytes.starts_with(&[0xFE, 0xFF]) {
+        return Err(Reason::Damaged);
+    }
+    let d = text::decode(&bytes, None);
+    let made = text::encode(&d.text, "utf-8", true).map_err(|_| Reason::Damaged)?;
+    let ext = crate::ext_of(p);
+    out.write(if ext == "tsv" || ext == "tab" { "tsv" } else { "csv" }, &made)?;
+    Ok(d.enc)
+}
+
+#[cfg(test)]
+mod data_tests {
+    use super::*;
+
+    #[test]
+    fn a_formula_keeps_its_value_and_a_date_reads_as_a_date() {
+        let f = serde_json::json!({ "f": "=A1*2", "c": { "n": 4.0 } });
+        assert_eq!(cell_out(&f), serde_json::json!({ "formula": "=A1*2", "value": 4.0 }));
+        assert_eq!(cell_out(&serde_json::json!({ "n": 45000.0, "fmt": "date" })), "2023-03-15");
+        assert_eq!(cell_out(&serde_json::json!("x")), "x");
+    }
+}

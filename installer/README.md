@@ -25,6 +25,7 @@ DotAny\
   dotany.exe                 the hub
   dotany-text.exe …          each chosen tool
   libmp3lame.dll             once, for the hub's converter, Audio and Recorder (the same LAME 3.100 build)
+  bin\dotany.exe             the dotany command (cli/), with its own libmp3lame.dll; the one folder put on PATH
   fonts\                     the family fonts and their licences, once
   uninstall.exe              the uninstaller
   install.json               exactly what this install put on the computer
@@ -73,6 +74,12 @@ them.
 Launch DotAny at login on the last step switches it at once, and `--no-autostart` leaves it off in a quiet install.
 The hub has the same switch in its Settings and writes the same value; its own first start leaves the value as the
 install set it.
+
+**The `dotany` command**: `<folder>\bin` is added once to the end of the person's own `PATH` (`Environment`, value
+`Path`, kept as the kind of value it was, usually one that expands `%VARIABLES%`), and running programs are told the
+environment changed, so a terminal opened afterwards finds `dotany`. It is a folder of its own so that `PATH` gains only
+that one program and none of the tools. An install that moved takes the old folder off; uninstalling takes it off and
+leaves every other entry as it was.
 
 **The rest**: the entry in Settings › Apps (`Software\Microsoft\Windows\CurrentVersion\Uninstall\DotAny`, with the
 uninstaller and its quiet form), and `Software\DotAny` → `InstallLocation` and `Version`, which tell the hub and the
@@ -160,7 +167,7 @@ from there, so it can remove its own folder. Its window has two pages (Uninstall
 is open, it says which one and stops; nothing is removed until the person closes it.
 
 It removes exactly what `install.json` lists: the files, the keys and the values, the keys the install had to create
-once they are empty, the fonts' registration, and the shortcuts; each type's default goes back to the program that
+once they are empty, the fonts' registration, the `bin` folder on `PATH`, and the shortcuts; each type's default goes back to the program that
 had it. It also removes the value that starts the hub with Windows (also when the hub's Settings turned it on later),
 the hub's Convert with DotAny entries in the right-click menu, and Archive's own right-click entries, which the
 programs write themselves when those settings are on and which would point at a removed program.
@@ -229,7 +236,8 @@ programs read them from the package's `fonts` folder, as any program does whose 
 A program tells which way it was installed with `dotany_base::platform::packaged()`.
 DotAny gets a command-line alias, `dotany.exe`, which Windows puts in `%LOCALAPPDATA%\Microsoft\WindowsApps` (an
 application may have only one); `dotany.exe --open-with dotany-text.exe <file>` starts a tool through it, and a
-program started that way runs as the package's.
+program started that way runs as the package's. That one alias is the hub's, and a package can't add to `PATH`, so the
+package's `bin\dotany.exe` (the `dotany` command) has no name in a terminal.
 
 `msix/pack.mjs` makes the package itself from the built programs, the same ones `dotany-pack` reads:
 

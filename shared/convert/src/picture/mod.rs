@@ -562,3 +562,143 @@ pub fn estimate(p: &Path, size: u64, target: &str, opts: &Options) -> u64 {
     let care = if to == Kind::Png && scale > 1.0 { 0.92 } else { 1.0 };
     (bytes.len() as f64 * scale * care) as u64 + extra as u64
 }
+
+// ---------- for the `dotany` command: what a picture is, a picture to look at, and changes before writing ----------
+
+/// What the `dotany` command does to a picture before writing it: turned clockwise by `rotate` (a multiple of 90), then
+/// cut to `crop` (x, y, width, height, in the turned picture's pixels), then resized. With only one side given, the
+/// other keeps the picture's proportions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edits {
+    pub rotate: i32,
+    pub crop: Option<(u32, u32, u32, u32)>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// The size a picture of `w` × `h` ends up at once the edits are made; `None` when the crop falls outside it.
+pub fn edited_size(w: u32, h: u32, e: &Edits) -> Option<(u32, u32)> {
+    let (w, h) = if e.rotate.rem_euclid(180) == 90 { (h, w) } else { (w, h) };
+    let (w, h) = match e.crop {
+        Some((x, y, cw, ch)) if cw > 0 && ch > 0 && x.checked_add(cw)? <= w && y.checked_add(ch)? <= h => (cw, ch),
+        Some(_) => return None,
+        None => (w, h),
+    };
+    let ratio = |a: u32, b: u32, c: u32| ((a as f64 * c as f64 / b as f64).round() as u32).max(1);
+    Some(match (e.width, e.height) {
+        (Some(nw), Some(nh)) => (nw.max(1), nh.max(1)),
+        (Some(nw), None) => (nw.max(1), ratio(h, w, nw)),
+        (None, Some(nh)) => (ratio(w, h, nh), nh.max(1)),
+        (None, None) => (w, h),
+    })
+}
+
+fn geo_of(rotate: i32) -> Geo {
+    match rotate.rem_euclid(360) {
+        90 => Geo::CW,
+        180 => Geo::CW.then(Geo::CW),
+        270 => Geo::CCW,
+        _ => Geo::NONE,
+    }
+}
+
+fn apply(img: Image8, e: &Edits) -> Result<Image8, Reason> {
+    let (w, h) = edited_size(img.w, img.h, e).ok_or(Reason::Refused(crate::Refusal::Unsupported))?;
+    let geo = geo_of(e.rotate);
+    let (tw, th) = geo.size(img.w, img.h);
+    let crop = match e.crop {
+        Some((x, y, cw, ch)) => Rect { x, y, w: cw, h: ch },
+        None => Rect { x: 0, y: 0, w: tw, h: th },
+    };
+    let placed = if geo == Geo::NONE && e.crop.is_none() { img } else { ops::place(&img.rgba, img.w, img.h, geo, crop) };
+    if !enough_memory(w, h) {
+        return Err(Reason::TooLarge);
+    }
+    Ok(if (placed.w, placed.h) == (w, h) { placed } else { ops::resize(&placed, w, h) })
+}
+
+/// The picture written as `target` (png, jpg, webp, tiff or bmp) with the edits made.
+pub fn edit(p: &Path, target: &str, e: &Edits, quality: u8, out: &mut Outputs) -> Result<(), Reason> {
+    let bytes = crate::read_all(p)?;
+    let r = read(&bytes, &name_of(p))?;
+    drop(bytes);
+    let to = kind_of(target);
+    let r = Read { img: apply(r.img, e)?, ..r };
+    if too_large_for(to, &r.img) {
+        return Err(Reason::TooLarge);
+    }
+    let m = carried(&r, to);
+    let encoded = encode_to(&r.img, to, quality.clamp(10, 100), &m, false).map_err(|_| Reason::TooLarge)?;
+    out.write(target, &encoded)
+}
+
+/// What the picture is: its format, size, whether it has see-through parts, what the camera wrote.
+pub fn facts(p: &Path) -> Result<serde_json::Value, Reason> {
+    let bytes = crate::read_all(p)?;
+    let r = read(&bytes, &name_of(p))?;
+    let mut v = serde_json::json!({
+        "format": r.kind.ext(),
+        "width": r.img.w,
+        "height": r.img.h,
+        "transparency": r.img.has_alpha(),
+        "colorProfile": r.meta.icc.is_some(),
+    });
+    if let Some(blob) = r.meta.exif.as_deref() {
+        let i = exif::info(blob);
+        let mut camera = serde_json::Map::new();
+        for (k, val) in
+            [("taken", i.time), ("camera", i.camera), ("lens", i.lens), ("settings", i.settings), ("place", i.place)]
+        {
+            if let Some(val) = val {
+                camera.insert(k.into(), val.into());
+            }
+        }
+        if !camera.is_empty() {
+            v["exif"] = camera.into();
+        }
+    }
+    Ok(v)
+}
+
+/// The picture as a PNG no longer than `longest` on its longer side, for looking at.
+pub fn png_to_look_at(p: &Path, longest: u32) -> Result<Vec<u8>, Reason> {
+    let bytes = crate::read_all(p)?;
+    let r = read(&bytes, &name_of(p))?;
+    drop(bytes);
+    let img = if r.img.w.max(r.img.h) > longest {
+        let (w, h) = ops::fit(r.img.w, r.img.h, longest);
+        ops::resize(&r.img, w, h)
+    } else {
+        r.img
+    };
+    encode::png(&img, &Meta::default(), true).map_err(|_| Reason::TooLarge)
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_swaps_the_sides_before_the_crop() {
+        let e = Edits { rotate: 90, crop: Some((0, 0, 30, 20)), ..Default::default() };
+        assert_eq!(edited_size(40, 60, &e), Some((30, 20)));
+        let e = Edits { rotate: 90, crop: Some((0, 0, 30, 50)), ..Default::default() };
+        assert_eq!(edited_size(40, 60, &e), None);
+    }
+
+    #[test]
+    fn one_side_keeps_the_proportions() {
+        let e = Edits { width: Some(100), ..Default::default() };
+        assert_eq!(edited_size(400, 300, &e), Some((100, 75)));
+        let e = Edits { height: Some(30), ..Default::default() };
+        assert_eq!(edited_size(400, 300, &e), Some((40, 30)));
+    }
+
+    #[test]
+    fn a_half_turn_and_a_crop_land_on_the_right_pixels() {
+        // 2×1: red, then blue; turned half way, blue comes first
+        let img = Image8 { w: 2, h: 1, rgba: vec![255, 0, 0, 255, 0, 0, 255, 255] };
+        let out = apply(img, &Edits { rotate: 180, crop: Some((0, 0, 1, 1)), ..Default::default() }).unwrap();
+        assert_eq!(out.rgba, vec![0, 0, 255, 255]);
+    }
+}

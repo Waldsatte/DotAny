@@ -9,6 +9,8 @@ import { num } from '@dotany/web/i18n.js';
 import { LUCIDE } from './icons.js';
 import { player } from './player.js';
 import * as be from './backend.js';
+import { cutSpans, keepSpans, lengthOf, editFrom } from './edit.js';
+import { JobError } from '@dotany/web/job.js';
 import { modKey, os, yRedoes } from '@dotany/web/keys.js';
 import { mac, wheelSource, pinch } from '@dotany/web/gestures.js';
 
@@ -40,7 +42,6 @@ let past = [],
   sel = null,
   vA = 0,
   vZ = 1;
-const lengthOf = (list) => list.reduce((n, [a, z]) => n + z - a, 0);
 const total = () => (doc ? lengthOf(spans) / doc.rate : 1);
 player.total = total;
 const gainNow = () => Math.pow(10, s.db / 20) * (s.level ? levelK : 1);
@@ -56,34 +57,7 @@ const recipe = () => ({
 const keyOf = (r) => JSON.stringify({ ...r, wet: r.space === 'off' ? 0 : r.wet });
 const recipeKey = () => keyOf(recipe());
 
-// ---------- editing spans: new lists, so undo is just keeping the old ones ----------
-function cutSpans(list, a, z) {
-  const out = [];
-  let at = 0;
-  for (const [x, y] of list) {
-    const len = y - x,
-      from = at,
-      to = at + len;
-    if (a > from) out.push([x, x + Math.min(len, a - from)]);
-    if (z < to) out.push([x + Math.max(0, z - from), y]);
-    at = to;
-  }
-  return out.filter(([x, y]) => y > x);
-}
-function keepSpans(list, a, z) {
-  const out = [];
-  let at = 0;
-  for (const [x, y] of list) {
-    const len = y - x,
-      from = at,
-      to = at + len;
-    const p = Math.max(a, from),
-      q = Math.min(z, to);
-    if (q > p) out.push([x + p - from, x + q - from]);
-    at = to;
-  }
-  return out;
-}
+// ---------- editing spans: new lists, so undo is just keeping the old ones (src/edit.js) ----------
 const envelope = (time, all, fadeIn, fadeOut) => {
   let e = 1;
   if (fadeIn > 0 && time < fadeIn) e *= time / fadeIn;
@@ -150,10 +124,9 @@ const shell = createShell({
   saveRows: (box, fmt, est) => drawRows(box, fmt, est),
   estimate: (fmt) => estimate(fmt),
   saveLine: (fmt) => saveLine(fmt),
-  save(path, fmt) {
-    lastRequest = saveRequest(fmt);
-    return be.saveAs(path, lastRequest);
-  },
+  save: (path, fmt) => saveTo(path, fmt),
+  // the dotany command's edit (src/edit.js): the editor's own Keep, fades, loudness levelling and tags, then Save As
+  job: { edit: editJob },
   saved: (r, fmt) => afterSave(r, fmt),
   keys: (e) => keys(e),
 });
@@ -252,7 +225,7 @@ function readColors() {
   };
   paint();
 }
-new MutationObserver(readColors).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+new MutationObserver(readColors).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-scheme'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
 const tox = (t) => GUT + ((t - vA) / (vZ - vA)) * (W - GUT * 2);
 const tot = (x) => clamp(vA + ((x - GUT) / (W - GUT * 2)) * (vZ - vA), 0, total());
@@ -1016,6 +989,27 @@ function estimate(fmt) {
 function saveLine(fmt) {
   if (!doc) return undefined;
   return be.saveNotes(saveRequest(fmt)).then((notes) => (notes ? notes.map(noteWords).join(' ') : undefined));
+}
+function saveTo(path, fmt) {
+  lastRequest = saveRequest(fmt);
+  return be.saveAs(path, lastRequest);
+}
+async function editJob(job, kit) {
+  let e;
+  try {
+    e = editFrom(job.args || {}, doc.frames, doc.rate, Object.keys(FORMAT));
+  } catch (err) {
+    throw new JobError('unsupported', err.message);
+  }
+  spans = e.spans;
+  s.fadeIn = e.fadeIn;
+  s.fadeOut = e.fadeOut;
+  s.level = e.level;
+  Object.assign(meta, e.tags);
+  const r = await saveTo(kit.path('out' + FORMAT[e.format].ext), e.format);
+  if (!r || r.status !== 'saved')
+    throw new JobError(r && r.status === 'toolarge' ? 'toolarge' : 'failed', (r && (r.detail || r.status)) || '');
+  return { seconds: +(lengthOf(spans) / doc.rate).toFixed(3) };
 }
 function afterSave(r, fmt) {
   doc.path = r.path;

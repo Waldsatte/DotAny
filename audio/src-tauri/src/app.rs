@@ -491,7 +491,11 @@ pub fn run() {
             player_stats,
             estimate_save,
             save_notes,
-            save_as
+            save_as,
+            // a job's answer (dotany_base::job): what dotany_base::handler! lists for the other tools
+            ::dotany_base::job::job_done,
+            ::dotany_base::job::job_failed,
+            ::dotany_base::job::job_write
         ])
         .run_family(tauri::generate_context!())
         .expect("error while running DotAny Audio");

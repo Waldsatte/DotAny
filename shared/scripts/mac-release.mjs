@@ -35,7 +35,10 @@
 //   - the hub: the shared fonts, the same files the Windows installer puts in its fonts folder (installer/payload.json's
 //     "fonts"), in Contents/Resources/fonts, where every tool looks for them (shared/rust/src/fonts.rs);
 //   - the hub, Audio and Recorder: libmp3lame.dylib in Contents/Frameworks (shared/sound-encode/src/lame.rs), its own
-//     file there so a person can replace it (LGPL).
+//     file there so a person can replace it (LGPL);
+//   - the hub: the dotany command (cli/, built first with cargo) in Contents/Helpers, where AI apps start it and where
+//     it finds libmp3lame.dylib one folder up. People who want it in a terminal link it into their PATH themselves:
+//     ln -s /Applications/DotAny/DotAny.app/Contents/Helpers/dotany /usr/local/bin/dotany
 // Then this script copies it into the DotAny folder with ditto, signs it there (each library inside first, then the
 // .app; codesign's --deep is for checking, not signing) and checks it (`check`, below).
 import {
@@ -124,12 +127,26 @@ function macConfig(name, p, target) {
     files[`Resources/${lang}.lproj/InfoPlist.strings`] = from;
   }
   if (name === 'hub') for (const [to, from] of Object.entries(fonts())) files[`Resources/${to}`] = from;
+  // the dotany command (cli/) rides in DotAny.app, beside its libraries: Contents/Frameworks is one folder up from it
+  if (name === 'hub') files['Helpers/dotany'] = join(target, 'cli', 'release', 'dotany');
   const macOS = { minimumSystemVersion: MIN_MAC, files };
   if (LAME.has(name)) macOS.frameworks = [join(target, 'release', 'libmp3lame.dylib')];
   return { mainBinaryName: p.bin, bundle: { active: true, targets: ['app'], macOS } };
 }
 
 function build(name, p, target, testHooks) {
+  if (name === 'hub') {
+    say(`== dotany command: cargo build --release (target ${join(target, 'cli')})`);
+    execFileSync('cargo', ['build', '--release', '--locked'], {
+      cwd: join(REPO, 'cli'),
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        CARGO_TARGET_DIR: join(target, 'cli'),
+        CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'false',
+      },
+    });
+  }
   const conf = join(tmpdir(), `dotany-release-mac-${name}.json`);
   writeFileSync(conf, JSON.stringify(macConfig(name, p, target), null, 2));
   rmSync(join(target, 'release', 'bundle', 'macos'), { recursive: true, force: true });
@@ -154,8 +171,10 @@ function sign(app, name, identity, hardened) {
     if (identity !== '-') opts.push('--timestamp');
   }
   // inside out: each library, then the .app, whose signature seals them
-  const fw = join(app, 'Contents', 'Frameworks');
-  if (existsSync(fw)) for (const f of readdirSync(fw)) run('codesign', [...opts, join(fw, f)]);
+  for (const inner of ['Frameworks', 'Helpers']) {
+    const dir = join(app, 'Contents', inner);
+    if (existsSync(dir)) for (const f of readdirSync(dir)) run('codesign', [...opts, join(dir, f)]);
+  }
   const e = entitlementsOf(name);
   if (hardened && Object.keys(e).length) {
     const file = join(tmpdir(), `dotany-entitlements-${name}.plist`);
@@ -203,6 +222,7 @@ export function check(app, name) {
   const exe = join(app, 'Contents', 'MacOS', p.bin);
   const code = [exe];
   if (LAME.has(name)) code.push(join(app, 'Contents', 'Frameworks', 'libmp3lame.dylib'));
+  if (name === 'hub') code.push(join(app, 'Contents', 'Helpers', 'dotany'));
   for (const f of code) {
     if (!existsSync(f)) bad.push(`no ${f.slice(app.length + 1)}`);
     else if (run('lipo', ['-archs', f]).trim() !== 'arm64') bad.push(`${f.slice(app.length + 1)} is not arm64 only`);

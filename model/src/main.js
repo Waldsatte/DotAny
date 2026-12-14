@@ -7,6 +7,8 @@ import { chips, toggleRow } from '@dotany/web/parts.js';
 import { baseName } from '@dotany/web/paths.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
+import { JobError } from '@dotany/web/job.js';
+import { infoOf, viewsOf, pictureOptions } from './job.js';
 // three.js, the stage and the readers are loaded when a model is opened, not with the empty window: they are most of
 // the page, and the empty window doesn't draw anything with them. Once the window is ready and quiet they are loaded in
 // the background, so opening the first model doesn't wait for them
@@ -104,6 +106,28 @@ const shell = createShell({
     if (fmt !== 'png' && written) src = { kind: fmt, bytes: written.bytes, key: written.key };
   },
   saveRows,
+  // the dotany command's questions (src/job.js), answered from the model as it opened
+  job: {
+    info: () => {
+      const { st, size, solid } = facts();
+      return infoOf({
+        format: model.format,
+        unit: model.unit,
+        fixedUnit: model.fixedUnit,
+        size,
+        solid,
+        tris: st.tris,
+        parts: treeRows().map((r) => ({ name: named(r.o), tris: M.statsOf(r.o).tris })),
+      });
+    },
+    look: lookViews,
+    // a picture's sharpness and background, as the card's options would have chosen them
+    prepare(job) {
+      const o = pictureOptions(job.args && job.args.options, { size: sharpKey, transparent: transparentOn });
+      sharpKey = o.size;
+      transparentOn = o.transparent;
+    },
+  },
   saveNote: (fmt) =>
     fmt === 'png'
       ? ''
@@ -126,7 +150,7 @@ over.appendChild(overSvg);
 stage.appendChild(over);
 new MutationObserver(() => {
   if (viewer) viewer.syncTheme();
-}).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+}).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-scheme'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   if (viewer) viewer.syncTheme();
 });
@@ -1068,6 +1092,8 @@ async function openModel(path) {
     if (e instanceof M.Compressed) return { status: 'compressed' };
     if (e instanceof M.OldFbx) return { status: 'oldfbx' };
     if (e instanceof M.Missing) {
+      // a job has nobody to tell: the file it names is the reason the model can't be read
+      if (window.__DOTANY__ && window.__DOTANY__.job) return { status: 'damaged', kind: 'missing ' + e.names[0] };
       const needs = T('缺少关联文件「{name}」；请将其置于模型同级目录。', { name: e.names[0] });
       shell.setState('');
       sound();
@@ -1285,6 +1311,25 @@ function saveRows(box, fmt, again) {
         },
       })
     );
+}
+// pictures of the model from each view a job asks for, as Save As draws a PNG of the stage
+async function lookViews(job, kit) {
+  let names;
+  try {
+    names = viewsOf(job.args && job.args.views);
+  } catch (e) {
+    throw new JobError('unsupported', e.message);
+  }
+  if (!stage.clientWidth || !stage.clientHeight) throw new JobError('failed', 'the stage has no size');
+  const files = [];
+  for (const [i, name] of names.entries()) {
+    viewer.setView(name, true);
+    const { blob } = await viewer.snapshot(+sharpKey, transparentOn);
+    if (!blob) throw new JobError('toolarge', name);
+    const file = `view-${name}.png`;
+    files.push({ n: i + 1, name: file, path: await kit.write(file, new Uint8Array(await blob.arrayBuffer())) });
+  }
+  return { files };
 }
 async function saveTo(path, fmt) {
   const bytes = await bytesFor(fmt);

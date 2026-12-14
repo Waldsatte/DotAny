@@ -6,8 +6,8 @@
 //! frames that only exist to complete a picture stay hidden and sound stays in step. Files whose edit lists do more than
 //! "wait, then play" can't be cut, but can still get a new title or cover.
 
-use crate::media::{Cover, Cue, Edit, Facts, MOST_CUE_BYTES, MOST_CUES, Plan, SubTrack, finish_cues};
-use dotany_base::limits;
+use super::media::{Cover, Cue, Edit, Facts, MOST_CUE_BYTES, MOST_CUES, Plan, SubTrack, finish_cues};
+use super::limits;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;

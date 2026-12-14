@@ -950,7 +950,7 @@ new ResizeObserver(() => root.style.setProperty('--chrome-now', shell.chrome.off
 new MutationObserver(() => {
   syncColors();
   draw();
-}).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+}).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-scheme'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   syncColors();
   draw();

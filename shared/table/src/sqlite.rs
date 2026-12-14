@@ -50,6 +50,12 @@ pub fn looks(head: &[u8]) -> bool {
 
 /// The database as a URI SQLite opens without locking or writing anything (`immutable`).
 fn immutable_uri(path: &Path) -> String {
+    // a file URI has no relative form: `file:///shop.db` is the root's, not the working folder's
+    let path = if path.has_root() {
+        path.to_path_buf()
+    } else {
+        std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+    };
     let s = path.to_string_lossy().replace('\\', "/");
     // Windows' extended paths: \\?\C:\… and \\?\UNC\server\share\…
     let s = match (s.strip_prefix("//?/UNC/"), s.strip_prefix("//?/")) {
@@ -331,6 +337,9 @@ mod tests {
         );
         assert_eq!(immutable_uri(Path::new(r"\\?\C:\x.db")), "file:///C:/x.db?mode=ro&immutable=1");
         assert_eq!(immutable_uri(Path::new("/home/me/100%.db")), "file:///home/me/100%25.db?mode=ro&immutable=1");
+        // a name alone is the working folder's file
+        let here = std::env::current_dir().unwrap().join("shop.db");
+        assert_eq!(immutable_uri(Path::new("shop.db")), immutable_uri(&here));
     }
 
     #[test]

@@ -72,7 +72,9 @@ libarchive. `src/notices.generated.js`, the licence notices the program shows, i
 **The page** (`src/`):
 
 - `main.js`: the window, the list, the panels, undo, and the extract and save cards. `backend.js`: the calls to the
-  Rust side. `lang/`: this tool's words in each language, added to the family's.
+  Rust side. `lang/`: this tool's words in each language, added to the family's. `names.js` and `jobs.js`: pure
+  helpers tested without a window (the list's name rules; the folder Extract makes, and the `extract` and `compress`
+  jobs the `dotany` command runs with the window never shown).
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings, the Save As card, fonts, the
   text caret, keys, sound, and the family's words and licences.
 

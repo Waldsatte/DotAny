@@ -2,6 +2,7 @@
 // a switch row (.row.compact + .tog) and chips (.chip). Each takes what it shows and what to do; the tool keeps the state.
 import { el, icon, sound } from './shared.js';
 import { T } from './i18n.js';
+import { SCHEMES, currentScheme, rawName } from './schemes.js';
 
 /** A button for the dock: an icon with its name on hover. */
 export function barBtn(id, n, tip, run) {
@@ -150,6 +151,42 @@ export function languageRow({ LANGS, get, pick, openPop }) {
       l = v && LANGS.find((x) => x.code === v);
     now.textContent = l ? l.name : T('跟随系统');
     btn.dataset.v = l ? l.code : 'system';
+  };
+  return { row, btn, sync };
+}
+
+/**
+ * Appearance's colour scheme row, under the theme cards: the family's menu with the default colours (named DotAny in
+ * every language), then every scheme (schemes.js). pick(value) gets the scheme's id, or null for the default; the
+ * caller stores it under SCHEME_KEY.
+ */
+export function schemeRow({ pick, openPop }) {
+  const row = el('div', 'row scheme-row');
+  row.innerHTML = '<span class="row-t"><b>配色方案</b></span>';
+  const btn = el('button', 'btn soft lang-pick');
+  btn.type = 'button';
+  btn.id = 'schemePick';
+  const now = el('span', 'dyn');
+  btn.append(now);
+  btn.insertAdjacentHTML('beforeend', icon('chevron'));
+  btn.addEventListener('mousedown', (e) => e.preventDefault());
+  btn.addEventListener('click', () => {
+    sound();
+    const v = (currentScheme() || { id: 'default' }).id;
+    openPop(
+      btn,
+      [
+        { value: 'default', label: 'DotAny', raw: true, on: v === 'default', id: 'scheme-default' },
+        ...SCHEMES.map((s) => ({ value: s.id, label: s.name, raw: rawName(s.name), on: v === s.id, id: 'scheme-' + s.id })),
+      ],
+      (c) => pick(c === 'default' ? null : c)
+    );
+  });
+  row.append(btn);
+  const sync = () => {
+    const s = currentScheme();
+    now.textContent = s ? (rawName(s.name) ? s.name : T(s.name)) : 'DotAny';
+    btn.dataset.v = s ? s.id : 'default';
   };
   return { row, btn, sync };
 }

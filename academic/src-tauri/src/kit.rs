@@ -19,12 +19,13 @@
 //! the files the kit was made from: a later program whose kit.json names other files gets those, and `kit/` is emptied.
 //!
 //! Engines found elsewhere come first, and then nothing is downloaded: `DOTANY_ACADEMIC_ENGINES`, or `engines/` beside
-//! the program (a build for development).
+//! the program (a build for development). What the kit is and where engines are found is the engine crate's
+//! (`dotany_academic_engine::engines`), so that whatever else typesets with the kit finds it the same way.
 //!
 //! Tests: under an automated test (`dotany_base::testing`) nothing is downloaded, unless `DOTANY_ACADEMIC_KIT_URL`
 //! points the downloads at a server on this computer (http://127.0.0.1:…/ only, and only in a build for tests).
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -32,32 +33,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-/// One file of the kit.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Part {
-    pub name: String,
-    pub size: u64,
-    pub sha256: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Kit {
-    /// the address the files are under, ending in "/"
-    pub base: String,
-    pub windows: Vec<Part>,
-    pub macos: Vec<Part>,
-}
-
-pub fn kit() -> Kit {
-    serde_json::from_str(include_str!("../kit.json")).expect("kit.json is the kit's list")
-}
-
-impl Kit {
-    /// This system's files.
-    pub fn parts(&self) -> &[Part] {
-        if cfg!(target_os = "macos") { &self.macos } else { &self.windows }
-    }
-}
+// what the kit is and where it is found, shared with whatever else typesets with it
+pub use dotany_academic_engine::engines::{Kit, Part, exe_name, found_elsewhere, kit, ready_in, stamp};
 
 /// What a window shows. `state`: "ready" (nothing to do), "waiting" (not started), "getting" (downloading),
 /// "unpacking", or "stopped" with `why`: "offline" (no answer), "space" (the disk is full) or "failed" (anything else:
@@ -75,31 +52,6 @@ static NOW: Mutex<Option<Status>> = Mutex::new(None);
 
 fn set(s: Status) {
     *NOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
-}
-
-/// Engines that need no kit: `DOTANY_ACADEMIC_ENGINES`, or `engines/` with Tectonic in it beside the program.
-pub fn found_elsewhere() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("DOTANY_ACADEMIC_ENGINES") {
-        return Some(PathBuf::from(dir));
-    }
-    let beside = std::env::current_exe().ok()?.parent()?.join("engines");
-    beside.join(exe_name("tectonic")).is_file().then_some(beside)
-}
-
-pub fn exe_name(name: &str) -> String {
-    if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
-}
-
-/// The names the kit is made from, as `engines/kit.txt` holds them.
-fn stamp(parts: &[Part]) -> String {
-    parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join("\n")
-}
-
-/// Whether the kit in `data` is the one this program takes.
-pub fn ready_in(data: &Path, parts: &[Part]) -> bool {
-    let engines = data.join("engines");
-    fs::read_to_string(engines.join("kit.txt")).is_ok_and(|s| s.trim() == stamp(parts))
-        && engines.join(exe_name("tectonic")).is_file()
 }
 
 /// Where things stand, for a window.

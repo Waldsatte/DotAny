@@ -6,6 +6,7 @@ import { invoke, on, setFrame, setMenuWords, setSnapButton, setTitle, windowCont
 import { platform } from './keys.js';
 import { el, icon, root, sound, tool } from './shared.js';
 import { T } from './i18n.js';
+import { applyScheme } from './schemes.js';
 
 // The traffic lights start at the top bar's own left margin (dotany-base's platform/macos.rs `buttons`): three 14px
 // buttons 23px apart take 60px (macOS 27; the tests check it), then the bar's own 16px gap
@@ -17,8 +18,28 @@ root.style.setProperty('--frame-inset-left', CONTROLS_INSET[platform] + 'px');
 const isDark = () =>
   root.dataset.theme === 'dark'
   || (root.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-export const syncFrame = () => setFrame(isDark());
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncFrame);
+/** The colour scheme of the mode now showing (schemes.js), without touching the frame: for the page's first moment. */
+export const syncScheme = () => applyScheme(isDark());
+/** The frame and the colour scheme, after the theme or the system's light and dark changed. */
+export const syncFrame = () => {
+  const dark = isDark();
+  applyScheme(dark);
+  setFrame(dark);
+};
+/** Runs `change` (a new theme or colour scheme) as one cross-fade of the whole page, so no part changes colour on its
+ *  own before the rest. Without motion, or while the window is hidden, it changes at once. */
+export const recolour = (change) => {
+  if (!document.startViewTransition || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches)
+    change();
+  else {
+    // a second change before the first has faded skips the first: its `ready` then rejects (AbortError), which only
+    // means that fade was cut short, so it is not left as an unhandled rejection
+    const t = document.startViewTransition(change);
+    t.ready.catch(() => {});
+    t.finished.catch(() => {});
+  }
+};
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => recolour(syncFrame));
 /** The window's title: the file's name and the tool's. On the Mac also where the file is (`path`), which the system shows
  *  from the title (⌘-click on it in Mission Control and the Window menu); none for a file with no place yet. */
 export const setWindowTitle = (name, path) => {

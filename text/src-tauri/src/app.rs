@@ -1210,7 +1210,11 @@ pub fn run() {
         long_text,
         set_setting,
         allow_images,
-        new_window
+        new_window,
+        // a job's answer (dotany_base::job): what dotany_base::handler! lists for the other tools
+        ::dotany_base::job::job_done,
+        ::dotany_base::job::job_failed,
+        ::dotany_base::job::job_write
     ])
     .run_family_with(tauri::generate_context!(), |app, paths| {
         // the Mac hands over files opened in Finder: a file already open brings its window forward; an empty window

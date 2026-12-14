@@ -25,6 +25,8 @@ import {
   releaseImages,
 } from './readers.js';
 import { foldQuery, foldChapter, foldWords, matches, rangeOf, boxesOf } from './find.js';
+import { JobError, pagesOf } from '@dotany/web/job.js';
+import { infoOf, readOf } from './job.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
 import en from './lang/en.json';
@@ -110,7 +112,21 @@ const shell = createShell({
   estimate: () => own.estimateSave(),
   save: (path) => own.saveFile(path),
   keys,
+  // the dotany command's questions, answered from the book as it opened (src/job.js): a locked book never gets here,
+  // the program refuses it as it opens
+  job: {
+    info: () => infoOf(book, chapterTitle),
+    read: (job) =>
+      readOf(
+        book,
+        book.type === 'text' ? pagesOf(job.args && job.args.chapters, book.chapters.length) : [],
+        chapterTitle
+      ),
+    look: lookPages,
+  },
 });
+// started on a job: nothing of this run is remembered as the place a book was left
+const JOB = !!(window.__DOTANY__ && window.__DOTANY__.job);
 
 // ---------- the window: words alone, with the family's glass only when asked for ----------
 const reader = el('main', 'reader'),
@@ -193,7 +209,7 @@ function syncFoot() {
 }
 let rememberTimer = 0;
 function remember() {
-  if (!book) return;
+  if (!book || JOB) return;
   const anchor =
     book.type === 'text' && prefs.mode === 'page' && pages > 1
       ? pageAt / (pages - 1)
@@ -578,6 +594,32 @@ async function showPlate(i) {
     [...plateCache.keys()].slice(0, plateCache.size - 8).forEach((k) => {
       if (k !== book.pages[chAt]) plateCache.delete(k);
     });
+}
+
+// pictures of the pages a job asks for, as the reader draws them (asElement), at their own size
+async function lookPages(job, kit) {
+  if (book.type !== 'pages') throw new JobError('unsupported', 'a text book has no pages to draw');
+  const files = [];
+  for (const n of kit.pages(book.pages.length)) {
+    let node;
+    try {
+      node = await asElement(book.pages[n - 1]);
+    } catch {
+      throw new JobError('damaged', 'page ' + n);
+    }
+    const w = node.naturalWidth || node.width,
+      h = node.naturalHeight || node.height;
+    if (!w || !h) throw new JobError('damaged', 'page ' + n);
+    const c = el('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d').drawImage(node, 0, 0);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+    if (!blob) throw new JobError('toolarge', 'page ' + n);
+    const name = `page-${n}.png`;
+    files.push({ n, name, path: await kit.write(name, new Uint8Array(await blob.arrayBuffer())) });
+  }
+  return { files };
 }
 
 // ---------- opening: the Rust side checks the file and its lock, the page lays it out ----------

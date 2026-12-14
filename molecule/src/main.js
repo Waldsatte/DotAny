@@ -10,6 +10,7 @@ import { canOpen as familyCanOpen } from '@dotany/web/backend.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
+import { infoOf, pictureOptions } from './job.js';
 // three.js, the stage and the readers are loaded when a structure is opened, not with the empty window: they are most
 // of the page, and the empty window doesn't draw anything with them. Once the window is ready and quiet they are loaded
 // in the background, so opening the first structure doesn't wait for them
@@ -142,7 +143,9 @@ let rep = 'cartoon',
 // a small molecule can also be seen flat, the way it is drawn. view: '3d' or '2d'. drawing: what the flat view draws
 // (null when there is no flat view): { input } for Indigo, { mols } how many molecules, { svg, w, h } once drawn
 let view = '3d',
-  drawing = null;
+  drawing = null,
+  // the view a structure opens in, on its way (setView): a ChemDraw drawing is drawn flat first
+  viewing = null;
 // with DOTANY_TEST set, shell.test.touch counts as a change the way an editing tool's edit would (DotAny Molecule only
 // views, so nothing else makes one)
 let edits = 0,
@@ -194,6 +197,25 @@ const shell = createShell({
     fillInfo();
   },
   saveRows,
+  // the dotany command's questions (src/job.js), answered from the structure as it opened
+  job: {
+    // the view it opens in (a ChemDraw drawing's flat one) is drawn before anything is asked of it
+    opened: () => viewing,
+    info: () => {
+      const several = !!drawing && drawing.mols > 1;
+      return infoOf(mol, {
+        formula: several ? '' : mol.facts ? mol.facts.formula : mol.polymerish ? '' : M.formulaOf(mol).text,
+        residues: mol.polymerish ? M.residuesOf(mol) : 0,
+      });
+    },
+    // the picture Save As makes as PNG: the stage in 3D, the drawing in 2D
+    async look(job, kit) {
+      takeOptions(job);
+      const name = 'molecule.png';
+      return { files: [{ n: 1, name, path: await kit.write(name, await bytesFor('png')) }] };
+    },
+    prepare: (job) => takeOptions(job),
+  },
   saveNote: (fmt) =>
     formatOff(fmt)
       ? formatOff(fmt)
@@ -233,7 +255,7 @@ const onTheme = () => {
   syncFogColor();
   if (mol) redraw(false);
 };
-new MutationObserver(onTheme).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+new MutationObserver(onTheme).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-scheme'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);
 // depth cueing: what is further back fades into the page, so the front of a busy structure reads first
 let fog = null;
@@ -1898,7 +1920,8 @@ function hold(m, size) {
   flatBox.textContent = '';
   viewPick.box.hidden = !drawing;
   viewPick.btns.forEach((b) => (b.disabled = false));
-  if (drawing) setView(m.kind === 'chemdraw' ? '2d' : '3d', true);
+  viewing = null;
+  if (drawing) viewing = setView(m.kind === 'chemdraw' ? '2d' : '3d', true);
   else leaveFlat();
   refitScheme();
   if (!reduce) viewer.renderer.domElement.animate([{ opacity: 0 }, { opacity: 1 }], GROW);
@@ -2052,6 +2075,13 @@ function saveRows(box, fmt, again) {
       },
     })
   );
+}
+// a job's picture options, as the card's rows would have set them
+function takeOptions(job) {
+  const o = pictureOptions(job.args && job.args.options, { size: sharpKey, transparent: transparentOn });
+  if (o.size !== sharpKey || o.transparent !== transparentOn) made = null;
+  sharpKey = o.size;
+  transparentOn = o.transparent;
 }
 async function saveTo(path, fmt) {
   const bytes = await bytesFor(fmt);

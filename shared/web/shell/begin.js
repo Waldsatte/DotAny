@@ -5,11 +5,12 @@
 // Started with --new (DotAny's New), a tool with newFile runs it as the window opens; --new=csv passes 'csv' to run.
 import * as be from '../backend.js';
 import { fontsChosen } from '../fonts.js';
-import { root, sound } from '../shared.js';
+import { app, root, sound } from '../shared.js';
 import { lang, langReady, loadLang, testLanguage } from '../i18n.js';
 import { setWindowTitle, syncFrame } from '../window-frame.js';
 import { fitChips } from '../parts.js';
 import { morph } from './morph.js';
+import { runJob } from '../job.js';
 
 /** Takes everything the parts gave ctx; reads ctx.doc, ctx.fileName, ctx.noticeKind, ctx.panelNew, ctx.popFor,
  *  ctx.popEl, ctx.setOpen and writes ctx.doc, ctx.fileName and ctx.testSave. Gives the shell. */
@@ -236,6 +237,16 @@ export function makeShell(ctx) {
       refit();
       (async () => {
         syncFrame();
+        // started by the dotany command on a job (../job.js): no window shows, and the program ends with the job
+        if (boot.job) {
+          // nothing a job does is heard: a tool's own sounds (a click on open) stay silent
+          app.quiet = () => true;
+          await fontsChosen;
+          // what the window waits for before it shows (Text: its fonts), so a job's pages are laid out the same
+          if (cfg.beforeShow) await cfg.beforeShow();
+          await runJob(boot.job, cfg, openDoc);
+          return;
+        }
         if (boot.start) {
           root.classList.remove('is-empty');
           const opened = await openPath(boot.start);

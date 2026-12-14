@@ -13,6 +13,7 @@
 mod epub;
 mod locked;
 pub mod md;
+mod notes;
 #[cfg(test)]
 mod md_tests;
 
@@ -30,6 +31,7 @@ enum Source {
         blocks: Vec<docx::Block>,
         word: Box<docx::Docx>,
         made: bool,
+        comments: Vec<docx::Comment>,
     },
     Markdown(String),
     Text(String),
@@ -66,15 +68,15 @@ fn read(p: &Path, b: Vec<u8>) -> Result<Source, Reason> {
     std::panic::catch_unwind(move || match import::sniff(&b) {
         _ if word => {
             let (word, opened) = docx::open(b).map_err(|_| Reason::Damaged)?;
-            Ok(Source::Word { blocks: opened.blocks, word: Box::new(word), made: false })
+            Ok(Source::Word { blocks: opened.blocks, word: Box::new(word), made: false, comments: opened.comments })
         }
         Some(import::Kind::Docx) => {
             let (word, opened) = docx::open(b).map_err(|_| Reason::Damaged)?;
-            Ok(Source::Word { blocks: opened.blocks, word: Box::new(word), made: false })
+            Ok(Source::Word { blocks: opened.blocks, word: Box::new(word), made: false, comments: opened.comments })
         }
         Some(_) => {
             let (word, opened) = import::open(&b, &ext).ok_or(Reason::Damaged)?;
-            Ok(Source::Word { blocks: opened.blocks, word: Box::new(word), made: true })
+            Ok(Source::Word { blocks: opened.blocks, word: Box::new(word), made: true, comments: opened.comments })
         }
         None => Err(Reason::Damaged),
     })
@@ -136,6 +138,48 @@ fn word_to_markdown(
         out.write_beside(name.strip_suffix(&format!(".{ext}")).unwrap_or(name), ext, bytes)?;
     }
     Ok(())
+}
+
+/// A document read as Markdown, for the `dotany` command: what Word to Markdown writes, then the comments (each with the
+/// words it is on) and the tracked changes, which Word to Markdown leaves out. Each picture is handed to `picture` once,
+/// with its extension and bytes, and linked by what it answers; one it answers `None` for keeps its place as `docx:`.
+/// Markdown and plain text come back as they are.
+pub fn read_markdown(
+    p: &Path,
+    lang: &str,
+    picture: &mut dyn FnMut(&str, &[u8]) -> Option<String>,
+) -> Result<String, Reason> {
+    let source = read(p, crate::read_all(p)?)?;
+    let (blocks, word, comments) = match source {
+        Source::Markdown(text) | Source::Text(text) => return Ok(text),
+        Source::Word { blocks, word, comments, .. } => (blocks, word, comments),
+    };
+    let mut doc = md::blocks_to_doc(&blocks, lang);
+    let mut links: Vec<(String, Option<String>)> = Vec::new();
+    md::each_image(&mut doc, &mut |src| {
+        let Some(rel) = src.strip_prefix("docx:") else { return Some(src.to_string()) };
+        let link = match links.iter().find(|l| l.0 == rel) {
+            Some(l) => l.1.clone(),
+            None => {
+                let made = word
+                    .media(rel)
+                    .and_then(|(bytes, mime)| Some((bytes, beside::picture_ext(&mime)?)))
+                    .and_then(|(bytes, ext)| picture(ext, &bytes));
+                links.push((rel.to_string(), made.clone()));
+                made
+            }
+        };
+        Some(link.unwrap_or_else(|| src.to_string()))
+    });
+    let mut text = md::serialize_markdown(&doc);
+    let extra = notes::comments(&blocks, &comments) + &notes::changes(&blocks);
+    if !extra.is_empty() {
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&extra);
+    }
+    Ok(text)
 }
 
 /// `Options::picture` names the pictures Word to Markdown writes beside the Markdown; `Options::lang` is the language

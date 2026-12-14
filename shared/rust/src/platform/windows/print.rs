@@ -10,7 +10,8 @@ pub fn print_to_pdf(window: &WebviewWindow, temp: &Path, sheet: Sheet) -> Result
     use std::sync::mpsc::channel;
     use std::time::Duration;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT, ICoreWebView2_7, ICoreWebView2Environment6,
+        COREWEBVIEW2_COLOR, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT, ICoreWebView2_7, ICoreWebView2Controller2,
+        ICoreWebView2Environment6,
     };
     use webview2_com::PrintToPdfCompletedHandler;
     use windows::core::{HSTRING, Interface};
@@ -39,7 +40,19 @@ pub fn print_to_pdf(window: &WebviewWindow, temp: &Path, sheet: Sheet) -> Result
                 e(s.SetShouldPrintSelectionOnly(false))?;
                 let core: ICoreWebView2_7 =
                     w.controller().CoreWebView2().map_err(|e| e.to_string())?.cast().map_err(|e| e.to_string())?;
+                // the printer fills the sheet's margins with the WebView's own background, which is the window's
+                // (dark at night, so it never flashes white): white paper while it prints, the window's colour after
+                let controller: Option<ICoreWebView2Controller2> = w.controller().cast().ok();
+                let mut was = COREWEBVIEW2_COLOR::default();
+                let paper = controller.as_ref().filter(|c| c.DefaultBackgroundColor(&mut was).is_ok());
+                if let Some(c) = paper {
+                    let _ = c.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 });
+                }
+                let back = paper.cloned();
                 let handler = PrintToPdfCompletedHandler::create(Box::new(move |res, ok| {
+                    if let Some(c) = &back {
+                        let _ = c.SetDefaultBackgroundColor(was);
+                    }
                     let _ = tx2.send(match (res, ok) {
                         (Ok(()), true) => Ok(()),
                         (Err(e), _) => Err(e.to_string()),
@@ -47,7 +60,11 @@ pub fn print_to_pdf(window: &WebviewWindow, temp: &Path, sheet: Sheet) -> Result
                     });
                     Ok(())
                 }));
-                core.PrintToPdf(&target, s, &handler).map_err(|e| e.to_string())
+                let printing = core.PrintToPdf(&target, s, &handler);
+                if let (Err(_), Some(c)) = (&printing, paper) {
+                    let _ = c.SetDefaultBackgroundColor(was);
+                }
+                printing.map_err(|e| e.to_string())
             })();
             if let Err(e) = started {
                 let _ = tx.send(Err(e));

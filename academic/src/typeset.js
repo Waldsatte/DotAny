@@ -82,6 +82,15 @@ export function typeset(src, bibText) {
     /^[ \t]*\\(usepackage|geometry|hypersetup|setmainfont|setCJKmainfont)(\[[^\]]*\])?\{[^}]*\}.*$/gm,
     ''
   );
+  // LaTeX.js writes \today with the weekday and always in English; TeX writes "December 14, 2026", ctex
+  // "2026 年 12 月 14 日". \maketitle without \date uses \today, so the date is named before \begin{document},
+  // on that line
+  const now = new Date();
+  const today = zh
+    ? `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日`
+    : now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  text = text.replace(/\\today(?![a-zA-Z@])\s*/g, today);
+  if (!/^[^%\n]*\\date\s*[{[]/m.test(text)) text = text.replace(/\\begin\{document\}/, `\\date{${today}}$&`);
 
   // a mark at the start of every line of words, so a click on the page finds its line again
   const out = text.split('\n');

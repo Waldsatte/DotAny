@@ -1,5 +1,5 @@
 // This tool's own commands. The family's are in @dotany/web/backend.js.
-import { invoke } from '@dotany/web/backend.js';
+import { invoke, on } from '@dotany/web/backend.js';
 
 // Opening a file opens the paper it belongs to: { status: 'ok', path, dir, name, size, project: { root, opened,
 // files: [{ name, text }], assets: [{ name, size }], cut } }. A dropped folder answers the same with opened empty: the
@@ -31,6 +31,17 @@ export const pickTemplate = (label) => invoke('pick_template', { label });
 export const templateBytes = (path) => invoke('template_bytes', { path });
 // A work looked up by its DOI at doi.org, as BibTeX: { ok, bibtex } or { ok: false, why: 'offline' | 'missing' }
 export const lookUpDoi = (doi) => invoke('look_up_doi', { doi });
+// The writer's Zotero library, through the Zotero program on this computer: whether it is there to search ('ready',
+// 'off' while Zotero doesn't let other programs read it, 'old' for Zotero 6, 'closed' while it isn't running, 'none'),
+// the works that match what was typed ([{ key, title, who, family, year, doi, cite_key }]), and one work as BibTeX (or null)
+export const zoteroStatus = () => invoke('zotero_status');
+export const zoteroSearch = (typed) => invoke('zotero_search', { typed });
+export const zoteroBibtex = (key) => invoke('zotero_bibtex', { key });
+// The project's .bib files on disk, watched for another program writing them: fn({ name }) hears each change, and
+// bibText reads the file as it is now (null when it is gone)
+export const watchBibs = (names) => invoke('watch_bibs', { names });
+export const bibText = (name) => invoke('bib_text', { name });
+export const onBibChanged = (fn) => on('bib-changed', fn);
 // a paper of one file renamed from the file menu: answers the new path, or fails with the family's reason ('exists', …)
 export const renameMain = (name) => invoke('rename_main', { name });
 // DotAny PDF beside this program (true or false), and a saved PDF opened in it

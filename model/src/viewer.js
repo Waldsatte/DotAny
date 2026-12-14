@@ -26,6 +26,10 @@ const VIEWS = {
   front: [0, Math.PI / 2],
   side: [Math.PI / 2, Math.PI / 2],
   top: [0, 0.0001],
+  // the other sides, for pictures from every way round; the dock offers the four above (side is right)
+  right: [Math.PI / 2, Math.PI / 2],
+  back: [Math.PI, Math.PI / 2],
+  left: [-Math.PI / 2, Math.PI / 2],
 };
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function cssColor(n, fallback) {

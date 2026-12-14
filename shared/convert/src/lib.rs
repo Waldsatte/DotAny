@@ -13,6 +13,7 @@ mod beside;
 mod model;
 mod out;
 mod pack;
+pub mod parts;
 mod pdf;
 mod picture;
 mod sound;

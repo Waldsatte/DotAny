@@ -374,6 +374,10 @@ pub fn run() {
             commands::print_window,
             commands::set_menu_words,
             commands::set_edited,
+            // a job's answer (dotany_base::job): what dotany_base::handler! lists for the other tools
+            ::dotany_base::job::job_done,
+            ::dotany_base::job::job_failed,
+            ::dotany_base::job::job_write,
             open_file,
             book_bytes,
             book_opened,

@@ -480,6 +480,92 @@ pub fn autostart(root: &Path) -> Op {
     Op::Value(sz(RUN, "DotAny", format!("\"{}\" --autostart", root.join("dotany.exe").display())))
 }
 
+/// The user's environment, where PATH lives.
+pub const ENVIRONMENT: &str = "Environment";
+
+/// Where the `dotany` command is installed: a folder of its own, so PATH gains only that one program.
+pub const BIN: &str = "bin";
+
+fn same_dir(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.trim().trim_end_matches(['\\', '/']).to_ascii_lowercase();
+    !a.trim().is_empty() && norm(a) == norm(b)
+}
+
+/// PATH with `dir` added at its end, or `None` when it is already there.
+pub fn path_with(old: &str, dir: &str) -> Option<String> {
+    if old.split(';').any(|p| same_dir(p, dir)) {
+        return None;
+    }
+    let old = old.trim_end_matches(';');
+    Some(if old.is_empty() { dir.to_string() } else { format!("{old};{dir}") })
+}
+
+/// PATH without `dir`, every other entry as it was, or `None` when it isn't there.
+pub fn path_without(old: &str, dir: &str) -> Option<String> {
+    if !old.split(';').any(|p| same_dir(p, dir)) {
+        return None;
+    }
+    Some(old.split(';').filter(|p| !same_dir(p, dir)).collect::<Vec<_>>().join(";"))
+}
+
+impl Hive {
+    /// The user's PATH as stored, and whether it is the kind that expands %VARIABLES% (it usually is).
+    fn user_path(&self) -> (String, bool) {
+        let Ok(k) = Self::hkcu().open_subkey_with_flags(self.path(ENVIRONMENT), KEY_READ) else {
+            return (String::new(), true);
+        };
+        match k.get_raw_value("Path") {
+            Ok(v) => {
+                let words: Vec<u16> = v.bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let text = String::from_utf16_lossy(&words).trim_end_matches('\0').to_string();
+                (text, v.vtype != winreg::enums::REG_SZ)
+            }
+            Err(_) => (String::new(), true),
+        }
+    }
+
+    fn set_user_path(&self, value: &str, expand: bool) -> io::Result<()> {
+        let (k, _) = Self::hkcu().create_subkey(self.path(ENVIRONMENT))?;
+        if value.is_empty() {
+            return match k.delete_value("Path") {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                other => other,
+            };
+        }
+        let bytes: Vec<u8> = value.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect();
+        let vtype = if expand { winreg::enums::REG_EXPAND_SZ } else { winreg::enums::REG_SZ };
+        k.set_raw_value("Path", &RegValue { bytes: bytes.into(), vtype })
+    }
+
+    /// Puts `dir` on the user's PATH, once, after everything already there.
+    pub fn put_on_path(&self, dir: &Path) -> io::Result<()> {
+        let (old, expand) = self.user_path();
+        match path_with(&old, &dir.display().to_string()) {
+            Some(new) => self.set_user_path(&new, expand),
+            None => Ok(()),
+        }
+    }
+
+    /// Takes `dir` off the user's PATH, leaving every other entry as it was.
+    pub fn take_off_path(&self, dir: &Path) -> io::Result<()> {
+        let (old, expand) = self.user_path();
+        match path_without(&old, &dir.display().to_string()) {
+            Some(new) => self.set_user_path(&new, expand),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Tells running programs the environment changed, so a terminal opened afterwards finds the new PATH.
+pub fn announce_environment() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
+    let what: Vec<u16> = "Environment".encode_utf16().chain(Some(0)).collect();
+    let mut result = 0usize;
+    unsafe {
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, what.as_ptr() as isize, SMTO_ABORTIFHUNG, 2000, &mut result);
+    }
+}
+
 /// Tells Explorer that file types changed, so icons and "Open with" catch up.
 pub fn announce() {
     use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
@@ -489,6 +575,30 @@ pub fn announce() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_command_folder_joins_path_once_and_leaves_alone() {
+        let dir = r"E:\Programs\DotAny\bin";
+        assert_eq!(path_with("%USERPROFILE%\\.cargo\\bin;", dir).unwrap(), format!("%USERPROFILE%\\.cargo\\bin;{dir}"));
+        assert_eq!(path_with("", dir).unwrap(), dir);
+        assert_eq!(path_with(&format!("x;{}\\", dir.to_uppercase()), dir), None);
+        assert_eq!(path_without(&format!("x;{dir};y"), dir).unwrap(), "x;y");
+        assert_eq!(path_without("x;y", dir), None);
+    }
+
+    #[test]
+    fn path_keeps_its_kind_and_every_other_entry() {
+        let key = format!(r"Software\DotAny-Test-Path-{}", std::process::id());
+        let hive = Hive::test(&key);
+        let dir = Path::new(r"C:\DotAny\bin");
+        hive.set_user_path("%SystemRoot%\\tools", true).unwrap();
+        hive.put_on_path(dir).unwrap();
+        hive.put_on_path(dir).unwrap();
+        assert_eq!(hive.user_path(), (r"%SystemRoot%\tools;C:\DotAny\bin".to_string(), true));
+        hive.take_off_path(dir).unwrap();
+        assert_eq!(hive.user_path(), (r"%SystemRoot%\tools".to_string(), true));
+        let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&key);
+    }
 
     #[test]
     fn harmonyos_sans_becomes_the_persons_windows_font_where_it_is() {

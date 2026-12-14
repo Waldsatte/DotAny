@@ -314,7 +314,8 @@ function readSlide(deck, part) {
   readSteps(s, d);
   return s;
 }
-const paraText = (p) =>
+/** A paragraph's words (<a:p>): its runs and fields, a line break as a newline. */
+export const paraText = (p) =>
   kids(p)
     .map((r) =>
       r.localName === 'br'

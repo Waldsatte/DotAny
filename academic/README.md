@@ -43,6 +43,10 @@ the answer says `again` and the page asks once more. When TeX stops in one of th
 `.aux` cut off mid-line, a `.bbl` written for a style the document no longer loads), they are deleted and the document
 is set from the start, once. The PDF is fetched on its own (`typeset_pdf`).
 
+On Windows, when the system's temporary folder has a character outside ASCII in its path (a Chinese user name, for
+one), Tectonic's runs get a temporary folder under `%ProgramData%\DotAny\Academic` instead: biber, which Tectonic runs
+in a folder of its own there, can't open its input files under such a path.
+
 Before a LaTeX run (`engine/src/prepare.rs`):
 
 - The main file gets `\RequirePackage{dotany-xetex}` on its first line, so no line moves. That package
@@ -66,11 +70,31 @@ after that, runs read the cache only instead of waiting for the network again.
 
 A template that keeps its classes or bibliography styles in a folder of its own (`bst/`) has that folder searched too.
 
+## Citing from Zotero
+
+While a citation is written (`\cite{`, the natbib and biblatex citation commands, Typst's `@`), the list offers the
+works of the writer's [Zotero](https://www.zotero.org) library that match what was typed, beside the entries of the
+project's `.bib`. They come from the local API that the Zotero desktop program (7 and later) serves at
+`http://127.0.0.1:23119/api/`, so nothing leaves the computer; the program asks through the system's `curl`, without a
+proxy. A work picked is fetched as Zotero's own BibTeX export and written into the `.bib` like a work found by its DOI:
+only the fields a reference list uses are kept, under the citation key it has in Zotero (its Citation Key field, or the
+key Better BibTeX pinned in Extra), or else a key made from the first author's family name and the year. Works the
+`.bib` already has (the same DOI, key or title) are not offered again.
+
+Zotero's local API is off until it is allowed in Zotero (Settings › Advanced, "Allow other applications on this
+computer to communicate with Zotero"). Before anything is typed, the list's last row says what is missing: that
+setting, Zotero not running (when its data folder is in the home folder), or a Zotero older than 7. Only the personal
+library is searched, not group libraries.
+
+The project's `.bib` files are also watched on disk. One written by another program, such as Better BibTeX's automatic
+export, is taken in when it has no unsaved changes in the window; unsaved changes win, and the next save writes them.
+
 ## Engines
 
 The engines don't ship with the program. The first time it opens, the program downloads its typesetting kit
 (`src-tauri/src/kit.rs`) into its data folder, while the window shows how far it has come and LaTeX.js sets the pages
-meanwhile:
+meanwhile. What the kit is and where the engines are found (`engine/src/engines.rs`) is the engine crate's, so that
+another program typesetting with the kit, such as the `dotany` console program, finds it the same way:
 
 ```
 engines/
@@ -136,6 +160,8 @@ cargo test
 - `src/texedit.js`, `src/texhelp.js`, `src/typst.js`, `src/commands.js`: what the editor does to LaTeX and Typst source
   (headings, the reference style, tables and pictures, completion).
 - `src/bib.js`: BibTeX read and written, and references laid out for the page.
+- `src/headings.js`: the paper's headings with their files, lines and numbers, for the outline.
+- `src/job.js`: what the `dotany` command is told about a paper (`dotany info`): its headings and references.
 - `src/synctex.js`: the SyncTeX map read, for going between a line and its place on a page.
 - `src/latex2word.js`, `src/docxwrite.js`, `src/mathml2omml.js`: the Word copy, its formulas as Word equations. The
   page follows the source (paper, margins, line spacing, indent, running heads, roman front matter); footnotes are
@@ -152,7 +178,10 @@ cargo test
 - `src-tauri/src/app.rs`: the `Tool`, each window's paper (its folder, its main file, pictures not yet saved), and the
   opening, saving and typesetting commands. Also the two that reach outside: a DOI typed into `\cite{` looked up at
   doi.org as BibTeX, only when that choice is picked, through the system's own `curl` (in Windows 10 and later and in
-  macOS); and a saved PDF opened in DotAny PDF when that tool is installed beside this one.
+  macOS); and a saved PDF opened in DotAny PDF when that tool is installed beside this one. The Zotero commands ask the
+  Zotero program on the same computer (below), and `watch_bibs` watches the project's `.bib` files for another program
+  writing them.
 - `engine/src/lib.rs`: a project's folder and the runs; `prepare.rs` and `logs.rs` as above.
 - `engine/src/project.rs`: the paper's folder on disk, read on opening and written on saving.
+- `engine/src/zotero.rs`: the addresses and answers of Zotero's local API, for citing from a Zotero library.
 - `shared/rust` (`dotany-base`) and `shared/web` (`@dotany/web`) are everything else.

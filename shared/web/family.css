@@ -55,6 +55,20 @@ img { max-width: 100%; }
   --c-gray: #9A9A9A; --c-red: #F2857D; --c-blue: #8FB0F5; --c-green: #7CC49B;
   --sel: color-mix(in srgb, var(--text) 24%, var(--bg));
 }
+/* colour schemes (schemes.js): a light and a dark version of each, set as data-scheme="<id>" or "<id>-dark" while that
+   theme is the one showing. Each comes after the cards above and takes their place; what it leaves out stays the card's */
+/* Mousse: pure white; at night a clean near-black */
+:root[data-scheme="snow"] { --bg: #FFFFFF; --tool: #EFEEEA; --text: #151413; --accent: #FF6A00; }
+:root[data-scheme="snow-dark"] { --bg: #1B1B1D; --tool: #27272A; --text: #F2F2F0; --accent: #FF6A00; }
+/* Library: clean paper, walnut ink, an oxblood bookplate; at night dark walnut */
+:root[data-scheme="study"] { --bg: #F8F3EB; --tool: #EDE5D8; --text: #2A1D17; --accent: #9A3A2A; }
+:root[data-scheme="study-dark"] { --bg: #1B1512; --tool: #281F1B; --text: #EEE2D0; --accent: #E0946A; }
+/* Concrete (灰砼): pale fair-faced concrete, a dim lit window; at night the block after dark */
+:root[data-scheme="concrete"] { --bg: #E6E5E2; --tool: #DAD8D4; --text: #1A1A1A; --accent: #8A5526; }
+:root[data-scheme="concrete-dark"] { --bg: #212223; --tool: #2D2E30; --text: #DEDCD8; --accent: #C9935A; }
+/* Mediterranean (地中海): limestone white and near-black ink, the cobalt of a jar on the caret and links; at night a quiet dark */
+:root[data-scheme="mediterranean"] { --bg: #F5F1EA; --tool: #E9E3D8; --text: #1A1B1F; --accent: #2457B5; }
+:root[data-scheme="mediterranean-dark"] { --bg: #18191D; --tool: #24252B; --text: #ECE8E1; --accent: #7FA6EC; }
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--text); font-family: var(--font-text); overflow: hidden; transition: background-color var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
 /* the words the layout gets in each language (shared/web/i18n.js sets <html lang>): Korean breaks between words, not inside
@@ -205,13 +219,22 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .face i { position: absolute; display: block; }
 .face-light { --f-bg: #ECEBE7; --f-tool: #E2E0DA; --f-ink: #151413; }
 .face-dark { --f-bg: #161616; --f-tool: #232323; --f-ink: #E6E6E6; }
+/* the cards show the colour scheme picked (schemes.js): .cards[data-scheme] is its id */
+.cards[data-scheme="snow"] .face-light { --f-bg: #FFFFFF; --f-tool: #EFEEEA; --f-ink: #151413; --f-accent: #FF6A00; }
+.cards[data-scheme="snow"] .face-dark { --f-bg: #1B1B1D; --f-tool: #27272A; --f-ink: #F2F2F0; --f-accent: #FF6A00; }
+.cards[data-scheme="study"] .face-light { --f-bg: #F8F3EB; --f-tool: #EDE5D8; --f-ink: #2A1D17; --f-accent: #9A3A2A; }
+.cards[data-scheme="study"] .face-dark { --f-bg: #1B1512; --f-tool: #281F1B; --f-ink: #EEE2D0; --f-accent: #E0946A; }
+.cards[data-scheme="concrete"] .face-light { --f-bg: #E6E5E2; --f-tool: #DAD8D4; --f-ink: #1A1A1A; --f-accent: #8A5526; }
+.cards[data-scheme="concrete"] .face-dark { --f-bg: #212223; --f-tool: #2D2E30; --f-ink: #DEDCD8; --f-accent: #C9935A; }
+.cards[data-scheme="mediterranean"] .face-light { --f-bg: #F5F1EA; --f-tool: #E9E3D8; --f-ink: #1A1B1F; --f-accent: #2457B5; }
+.cards[data-scheme="mediterranean"] .face-dark { --f-bg: #18191D; --f-tool: #24252B; --f-ink: #ECE8E1; --f-accent: #7FA6EC; }
 .face-light + .face-dark { clip-path: polygon(64% 0, 100% 0, 100% 100%, 36% 100%); }
 .face .top { inset: 0 0 auto; height: 16%; background: var(--f-tool); }
 .face .seg-m { left: 10%; top: 35%; width: 20%; height: 30%; border-radius: 99px; background: var(--f-ink); }
 .face .h { left: 10%; top: 33%; width: 46%; height: 8%; border-radius: 2px; background: var(--f-ink); }
 .face .l { left: 10%; top: 53%; width: 78%; height: 5%; border-radius: 2px; background: var(--f-ink); opacity: .4; }
 .face .l.s { top: 67%; width: 50%; }
-.face .cr { left: calc(60% + 3px); top: 62%; width: 1.5px; height: 14%; border-radius: 1px; background: #FF6A00; }
+.face .cr { left: calc(60% + 3px); top: 62%; width: 1.5px; height: 14%; border-radius: 1px; background: var(--f-accent, #FF6A00); }
 .opts { position: relative; display: grid; gap: 2px; }
 .lang-swap .set-tab, .lang-swap .set-pg > * { animation: fade-in var(--t-2) var(--e-out); }
 .opt { position: relative; z-index: 1; box-sizing: border-box; width: 100%; height: 34px; padding: 0; display: flex; align-items: center; justify-content: space-between; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--muted); transition: background-color var(--t-1) var(--e-out), color var(--t-2) var(--e-out); }
@@ -266,6 +289,8 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .pop-sep { height: 1px; margin: 4px 6px; background: var(--glass-edge); }
 .pop-title { padding: 5px 9px 3px; font-size: 11px; line-height: 1.3; color: var(--muted); }
 @keyframes fade-in { from { opacity: 0; } }
+/* a new theme or colour scheme cross-fades the whole page at once (window-frame.js `recolour`) */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--t-3); animation-timing-function: var(--e-out); }
 @keyframes blink { 0%, 44% { opacity: 1; } 54%, 92% { opacity: 0; } 100% { opacity: 1; } }
 @keyframes fresh { from { opacity: .06; } }
 
@@ -309,6 +334,7 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 /* a tool's own switch on a settings page: 14 under a row, as the panels stack their rows; 18 under the theme cards */
 .set-pg > .row + .row { margin-top: 14px; }
 .set-pg > .cards + .row { margin-top: 18px; }
+.row.scheme-row { align-items: center; }
 .row.compact b { font-size: 12px; font-weight: 400; }
 .row.compact small { font-size: 12px; }
 
