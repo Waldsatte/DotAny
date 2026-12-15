@@ -48,7 +48,7 @@ pub static TOOL: Tool = Tool {
     opens_files: true,
     // txt opens here on purpose, though double-clicking one belongs to DotAny Text. cbt, cb7 and fbz are the other ways
     // comics and FB2 come packed; a book.fb2.zip is opened too (kind_of), though .zip itself belongs to DotAny Archive
-    extensions: &["epub", "fb2", "cbz", "djvu", "djv", "mobi", "prc", "txt", "cbt", "cb7", "fbz"],
+    extensions: &["epub", "fb2", "cbz", "djvu", "djv", "mobi", "prc", "azw3", "txt", "cbt", "cb7", "fbz"],
     sniff: any_bytes,
     size: (1180.0, 800.0),
     min_size: (480.0, 420.0),
@@ -119,6 +119,7 @@ fn kind_of(name: &str) -> Option<&'static str> {
         "fbz" => "fbz",
         "djvu" | "djv" => "djvu",
         "mobi" | "prc" => "mobi",
+        "azw3" => "azw3",
         "txt" => "txt",
         _ => return None,
     })
@@ -178,20 +179,48 @@ pub fn only_fonts_obfuscated(xml: &str) -> bool {
     true
 }
 
-/// MOBI: a PalmDB whose first record carries the encryption type at byte 12. Anything but 0 is a lock.
-pub fn mobi(bytes: &[u8]) -> Verdict {
+/// MOBI and AZW3 (KF8): a PalmDB whose first record carries the encryption type at byte 12. Anything but 0 is a lock.
+/// A file that is both (an old MOBI part, a `BOUNDARY` record, then the KF8 part) has a record 0 of its own for the KF8
+/// part, and its lock is read the same way.
+fn palm_book(bytes: &[u8], kind: &'static str) -> Verdict {
     if bytes.len() < 86 || !(&bytes[60..68] == b"BOOKMOBI" || &bytes[60..68] == b"TEXtREAd") {
         return Verdict::Damaged;
     }
-    let first = u32::from_be_bytes([bytes[78], bytes[79], bytes[80], bytes[81]]) as usize;
-    if first + 16 > bytes.len() {
+    let count = u16::from_be_bytes([bytes[76], bytes[77]]) as usize;
+    if count == 0 || 78 + count * 8 > bytes.len() {
         return Verdict::Damaged;
     }
-    let lock = u16::from_be_bytes([bytes[first + 12], bytes[first + 13]]);
-    if lock != 0 {
-        return Verdict::Locked;
+    let start = |i: usize| {
+        let at = 78 + i * 8;
+        u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize
+    };
+    let locked = |first: usize| -> Option<bool> {
+        let field = bytes.get(first + 12..first + 14)?;
+        Some(u16::from_be_bytes([field[0], field[1]]) != 0)
+    };
+    match locked(start(0)) {
+        None => return Verdict::Damaged,
+        Some(true) => return Verdict::Locked,
+        Some(false) => {}
     }
-    Verdict::Book("mobi")
+    for i in 1..count.saturating_sub(1) {
+        if bytes.get(start(i)..start(i) + 8) == Some(b"BOUNDARY") {
+            match locked(start(i + 1)) {
+                None => return Verdict::Damaged,
+                Some(true) => return Verdict::Locked,
+                Some(false) => {}
+            }
+        }
+    }
+    Verdict::Book(kind)
+}
+
+pub fn mobi(bytes: &[u8]) -> Verdict {
+    palm_book(bytes, "mobi")
+}
+
+pub fn azw3(bytes: &[u8]) -> Verdict {
+    palm_book(bytes, "azw3")
 }
 
 /// CBZ: pictures in a ZIP. A password-protected archive can't be read, so it counts as damaged.
@@ -234,6 +263,7 @@ pub fn judge(kind: &'static str, bytes: &[u8]) -> Verdict {
     match kind {
         "epub" => epub(bytes),
         "mobi" => mobi(bytes),
+        "azw3" => azw3(bytes),
         "cbz" => cbz(bytes),
         "fb2" => fb2(bytes),
         "fbz" | "fb2zip" => zipped_fb2(bytes, kind),
@@ -410,6 +440,52 @@ mod tests {
         assert_eq!(mobi(&palm(0)), Verdict::Book("mobi"));
         assert_eq!(mobi(&palm(2)), Verdict::Locked);
         assert_eq!(mobi(b"not a book"), Verdict::Damaged);
+    }
+
+    /// A PalmDB with these records, each record's bytes as given.
+    fn palm_of(records: &[Vec<u8>]) -> Vec<u8> {
+        let mut b = vec![0u8; 78];
+        b[60..68].copy_from_slice(b"BOOKMOBI");
+        b[76..78].copy_from_slice(&(records.len() as u16).to_be_bytes());
+        let mut at = 78 + records.len() * 8 + 2;
+        for r in records {
+            b.extend_from_slice(&(at as u32).to_be_bytes());
+            b.extend_from_slice(&[0, 0, 0, 0]);
+            at += r.len();
+        }
+        b.extend_from_slice(&[0, 0]);
+        for r in records {
+            b.extend_from_slice(r);
+        }
+        b
+    }
+
+    fn record0(lock: u16) -> Vec<u8> {
+        let mut r = vec![0u8; 32];
+        r[12..14].copy_from_slice(&lock.to_be_bytes());
+        r
+    }
+
+    #[test]
+    fn azw3_lock_is_read_from_the_header() {
+        assert_eq!(azw3(&palm_of(&[record0(0), vec![0; 16]])), Verdict::Book("azw3"));
+        assert_eq!(azw3(&palm_of(&[record0(1), vec![0; 16]])), Verdict::Locked);
+        assert_eq!(azw3(&palm_of(&[record0(2), vec![0; 16]])), Verdict::Locked);
+        assert_eq!(azw3(b"not a book"), Verdict::Damaged);
+        assert_eq!(kind_of("Book.AZW3"), Some("azw3"));
+        // a record 0 cut off before its encryption field
+        assert_eq!(azw3(&palm_of(&[vec![0; 8]])), Verdict::Damaged);
+    }
+
+    #[test]
+    fn a_joint_file_is_locked_when_either_part_is() {
+        let joint = |kf8: u16| palm_of(&[record0(0), vec![1; 16], b"BOUNDARY".to_vec(), record0(kf8), vec![1; 16]]);
+        assert_eq!(mobi(&joint(0)), Verdict::Book("mobi"));
+        assert_eq!(mobi(&joint(2)), Verdict::Locked);
+        assert_eq!(azw3(&joint(2)), Verdict::Locked);
+        // a KF8 part whose record 0 is cut off before its encryption field
+        let cut = palm_of(&[record0(0), vec![1; 16], b"BOUNDARY".to_vec(), vec![0; 4]]);
+        assert_eq!(mobi(&cut), Verdict::Damaged);
     }
 
     #[test]

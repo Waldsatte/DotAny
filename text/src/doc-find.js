@@ -2,31 +2,9 @@
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { inkfall as fieldInk } from '@dotany/web/inkfall-input.js';
+import { findAll } from './doc-edit.js';
 
 const key = new PluginKey('docFind');
-
-// every match, as document positions; a word may span several bold or coloured runs within one paragraph
-function search(doc, query, matchCase) {
-  const out = [];
-  if (!query) return out;
-  const needle = matchCase ? query : query.toLowerCase();
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return true;
-    let text = '';
-    const map = [];
-    node.forEach((child, offset) => {
-      if (!child.isText) return;
-      for (let i = 0; i < child.text.length; i++) map.push(pos + 1 + offset + i);
-      text += child.text;
-    });
-    const hay = matchCase ? text : text.toLowerCase();
-    for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) {
-      out.push({ from: map[at], to: map[at + needle.length - 1] + 1 });
-    }
-    return false;
-  });
-  return out;
-}
 
 export const docFindPlugin = new Plugin({
   key,
@@ -37,7 +15,7 @@ export const docFindPlugin = new Plugin({
       let next = st;
       if (m) next = { ...st, ...m };
       if ((m && ('query' in m || 'matchCase' in m)) || (tr.docChanged && next.query)) {
-        const matches = search(tr.doc, next.query, next.matchCase);
+        const matches = findAll(tr.doc, next.query, { matchCase: next.matchCase });
         next = {
           ...next,
           matches,

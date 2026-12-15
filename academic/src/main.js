@@ -3,7 +3,7 @@
 // createShell); everything inside it is here. The pages come from the program's TeX and Typst engine (src-tauri,
 // engine/), reached through backend.js; LaTeX.js (typeset.js) stands in where the engine isn't there.
 import { createShell } from '@dotany/web/shell.js';
-import { el, icon, root, reduce, sound } from '@dotany/web/shared.js';
+import { el, icon, root, reduce, sound, store } from '@dotany/web/shared.js';
 import { toggleRow } from '@dotany/web/parts.js';
 import { T, num } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
@@ -2078,6 +2078,38 @@ addEventListener('online', () => {
   if (kit && kit.state === 'stopped') kitGo(be.kitStart);
 });
 
+// ---------- a TeX distribution and a Typst installed on the computer ----------
+// The program finds them when it starts (src-tauri/src/app.rs, `typesetter`) and sets papers with them, downloading
+// only what of the kit they leave. When it finds any, a page of Academic's own in the settings has a switch for them,
+// on unless turned off; off, the kit's engines set every paper, and whatever of the kit is missing comes down.
+const OWN_KEY = 'dotany-academic-own';
+be.typesetter().then(
+  (t) => {
+    if (!t || (!t.tex && !t.typst)) return;
+    shell.settingsPage('typesetting', '排版', 'language');
+    shell.settingRow('typesetting', {
+      id: 'ownTools',
+      title: '使用本机已安装的 TeX 与 Typst',
+      note: '使用本机的 TeX Live、MiKTeX 或 Typst 及其宏包排版；关闭则改用内置组件。',
+      get: () => store.get(OWN_KEY) !== 'off',
+      set: async (on) => {
+        store.set(OWN_KEY, on ? null : 'off');
+        try {
+          await be.typesetter(on);
+        } catch {
+          return;
+        }
+        // the paper is set again by what sets it now
+        kitGo(be.kitStart);
+        engine = null;
+        shownSrc = null;
+        setNow();
+      },
+    });
+  },
+  () => {}
+);
+
 // ---------- the engine: the program's Tectonic or Typst sets the project, and pdf.js draws its PDF ----------
 // Where the engine isn't there, LaTeX.js stands in, as before. SyncTeX says where each line landed, so the page and the
 // source still point at each other.
@@ -2144,6 +2176,11 @@ async function engineSet(key, settling = 0) {
   engine = true;
   if (r.status === 'offline') {
     showProblem({ key: 'offline', pkg: r.package, file: project.main, line: 0 });
+    return;
+  }
+  // the installed TeX doesn't have a package (or biber): installed with its own program, or the kit sets the paper
+  if (r.status === 'uninstalled') {
+    showProblem({ key: 'uninstalled', pkg: r.package, tool: r.manager, file: project.main, line: 0 });
     return;
   }
   if (r.status === 'stopped') {
@@ -2220,6 +2257,7 @@ async function engineSet(key, settling = 0) {
   shownSrc = key;
   problem = null;
   near = r.near || null;
+  setBy = r.by || null;
   if (!r.again) warns = placeWarnings(r.warnings || []);
   fitPages_();
   drawValid(pdf.numPages);
@@ -2397,6 +2435,7 @@ function setNow() {
   // LaTeX.js sets LaTeX only
   if (isTyp(project.main)) return;
   near = null;
+  setBy = null;
   warns = [];
   let out;
   try {
@@ -2479,6 +2518,8 @@ function showProblem(p) {
 }
 let pageCount = 0,
   near = null,
+  // the installed TeX or Typst that set the pages shown ("TeX Live 2025 (pdfLaTeX)"), said last
+  setBy = null,
   words = 0;
 // what the engine stood in for a pdfLaTeX template (texprep.mjs), said after the page count
 const FACE = {
@@ -2525,7 +2566,7 @@ function drawValid(n, out) {
     return;
   }
   const count = T('{n} 字 · 共 {pages} 页', { n: num(words), pages: pageCount });
-  const more = [...sayNear(), ...sayWarn()];
+  const more = [...sayNear(), ...sayWarn(), ...(setBy ? [T('由本机 {name} 排版', { name: setBy })] : [])];
   sayIn(countEl, count);
   sayIn(moreEl, more.length ? ' · ' + more.join(' · ') : '');
 }
@@ -2638,6 +2679,11 @@ function sayProblem(p) {
     'typ-unknown': () => T('未识别的 {name}。', { name: p.name }),
     'typ-other': () => p.text,
     offline: () => T('网络不可用，缺少宏包 {pkg}；联网后将自动下载。', { pkg: p.pkg }),
+    uninstalled: () =>
+      T('本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。', {
+        pkg: p.pkg,
+        tool: p.tool,
+      }),
     needs: () => T('{cmd} 依赖宏包 {pkg}，点击添加。', { cmd: p.cmd, pkg: p.pkg }),
   };
   return at + (words[p.key] || words.other)();

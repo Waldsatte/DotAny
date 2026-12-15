@@ -18,6 +18,12 @@
 //! into `engines.part/`, which becomes `engines/` whole once every file is out. `engines/kit.txt`, written last, names
 //! the files the kit was made from: a later program whose kit.json names other files gets those, and `kit/` is emptied.
 //!
+//! **Only what is needed**: a TeX distribution installed on the computer sets LaTeX in place of Tectonic, and an
+//! installed Typst Typst documents (`engines::Installed`, unless Academic's settings turn them off). With both, nothing
+//! is downloaded; with TeX alone, the engines' file without the packages' file (`engines::needed`). A file got later
+//! (the packages, once the installed TeX is turned off) goes into the cache beside what is there, and `kit.txt` names
+//! it too.
+//!
 //! Engines found elsewhere come first, and then nothing is downloaded: `DOTANY_ACADEMIC_ENGINES`, or `engines/` beside
 //! the program (a build for development). What the kit is and where engines are found is the engine crate's
 //! (`dotany_academic_engine::engines`), so that whatever else typesets with the kit finds it the same way.
@@ -34,7 +40,8 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
 // what the kit is and where it is found, shared with whatever else typesets with it
-pub use dotany_academic_engine::engines::{Kit, Part, exe_name, found_elsewhere, kit, ready_in, stamp};
+pub use dotany_academic_engine::engines::{Installed, Kit, Part, exe_name, found_elsewhere, kit, ready_in, stamp};
+use dotany_academic_engine::engines::{got, needed};
 
 /// What a window shows. `state`: "ready" (nothing to do), "waiting" (not started), "getting" (downloading),
 /// "unpacking", or "stopped" with `why`: "offline" (no answer), "space" (the disk is full) or "failed" (anything else:
@@ -54,35 +61,46 @@ fn set(s: Status) {
     *NOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
 }
 
-/// Where things stand, for a window.
-pub fn status(data: &Path) -> Status {
-    let total = kit().parts().iter().map(|p| p.size).sum();
-    // under an automated test nothing is downloaded unless the test serves a kit (the pages are then LaTeX.js's)
-    let untouched = dotany_base::testing() && std::env::var_os("DOTANY_ACADEMIC_KIT_URL").is_none();
-    if untouched || found_elsewhere().is_some() || ready_in(data, kit().parts()) {
-        return Status { state: "ready", got: total, total, why: None };
+/// The kit's files still to get beside the tools in `using`: those needed that `engines/kit.txt` doesn't name, or every
+/// one needed when the engines' folder has no Tectonic.
+pub fn to_get(data: &Path, using: &Installed) -> Vec<Part> {
+    let needed = needed(&kit(), using);
+    if needed.is_empty() || !data.join("engines").join(exe_name("tectonic")).is_file() {
+        return needed;
     }
-    NOW.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or(Status {
-        state: "waiting",
-        got: 0,
-        total,
-        why: None,
-    })
+    let got = got(data);
+    needed.into_iter().filter(|p| !got.contains(&p.name)).collect()
 }
 
-/// Starts getting the kit, unless it is there or already on its way. Answers where things stand.
-pub fn start(data: &Path) -> Status {
-    let now = status(data);
+/// Where things stand, for a window, with the installed tools in `using`.
+pub fn status(data: &Path, using: &Installed) -> Status {
+    // under an automated test nothing is downloaded unless the test serves a kit (the pages are then LaTeX.js's)
+    let untouched = dotany_base::testing() && std::env::var_os("DOTANY_ACADEMIC_KIT_URL").is_none();
+    let missing = to_get(data, using);
+    let total = missing.iter().map(|p| p.size).sum();
+    if untouched || found_elsewhere().is_some() || missing.is_empty() {
+        return Status { state: "ready", got: total, total, why: None };
+    }
+    // a download that ended before the installed tools were turned off got less than is needed now
+    let now = NOW.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|s| s.state != "ready");
+    now.unwrap_or(Status { state: "waiting", got: 0, total, why: None })
+}
+
+/// Starts getting what the kit still needs beside `using`, unless nothing is or it is already on its way. Answers
+/// where things stand.
+pub fn start(data: &Path, using: &Installed) -> Status {
+    let now = status(data, using);
     if matches!(now.state, "ready" | "getting" | "unpacking") {
         return now;
     }
+    let parts = to_get(data, using);
     let first = Status { state: "getting", got: 0, total: now.total, why: None };
     set(first.clone());
     let data = data.to_path_buf();
     std::thread::spawn(move || {
         let kit = kit();
         let total = first.total;
-        let end = match get(&base(&kit), kit.parts(), &data) {
+        let end = match get(&base(&kit), &parts, &data) {
             Ok(()) => Status { state: "ready", got: total, total, why: None },
             Err(why) => {
                 let got = NOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |s| s.got);
@@ -251,7 +269,8 @@ fn fetch(url: &str, p: &Part, dl: &Path, said: &dyn Fn(u64)) -> Result<(), Why> 
     Err("failed")
 }
 
-/// Takes every file of the kit out of `data/kit/`: `packages/` into the cache, the rest into `engines/`.
+/// Takes the files `parts` out of `data/kit/`: `packages/` into the cache, the rest into `engines/`, which is made anew
+/// when one of them is an engines' file. `kit.txt` then names these files and those the kit had that still hold.
 fn unpack(parts: &[Part], data: &Path, said: &dyn Fn(u64)) -> Result<(), Why> {
     let staging = data.join("engines.part");
     let _ = fs::remove_dir_all(&staging);
@@ -264,10 +283,32 @@ fn unpack(parts: &[Part], data: &Path, said: &dyn Fn(u64)) -> Result<(), Why> {
         unpack_tar(lzma_rust2::XzReader::new(counted, true), &staging, &cache)?;
         done += p.size;
     }
-    fs::write(staging.join("kit.txt"), stamp(parts)).map_err(|e| from_io(&e))?;
+    settle(parts, data, &staging)
+}
+
+/// The unpacked files `parts` in place: `engines.part/` becomes `engines/` when one of them is an engines' file, and
+/// `kit.txt` names them and the files the kit had that still hold (the packages stay in the cache whatever happens to
+/// the engines' folder).
+fn settle(parts: &[Part], data: &Path, staging: &Path) -> Result<(), Why> {
+    let new_engines = parts.iter().any(|p| !p.name.contains("-packages-"));
+    let listed = kit();
+    let mut names: Vec<String> = got(data)
+        .into_iter()
+        .filter(|n| listed.parts().iter().any(|p| &p.name == n) && (!new_engines || n.contains("-packages-")))
+        .collect();
+    for p in parts {
+        if !names.contains(&p.name) {
+            names.push(p.name.clone());
+        }
+    }
     let engines = data.join("engines");
+    if !new_engines {
+        let _ = fs::remove_dir_all(staging);
+        return fs::write(engines.join("kit.txt"), names.join("\n")).map_err(|e| from_io(&e));
+    }
+    fs::write(staging.join("kit.txt"), names.join("\n")).map_err(|e| from_io(&e))?;
     let _ = fs::remove_dir_all(&engines);
-    fs::rename(&staging, &engines).map_err(|e| from_io(&e))
+    fs::rename(staging, &engines).map_err(|e| from_io(&e))
 }
 
 /// A reader that says how many bytes have gone through it.
@@ -435,6 +476,60 @@ mod tests {
         assert!(!ready_in(&root, &parts), "a kit made from other files is fetched again");
         fs::write(root.join("engines/kit.txt"), "a.tar.xz\nb.tar.xz\n").unwrap();
         assert!(ready_in(&root, &parts));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_packages_got_later_join_the_engines_got_before() {
+        let root = temp("later");
+        let kit = kit();
+        let engines = kit.parts().iter().find(|p| !p.name.contains("-packages-")).unwrap().clone();
+        let packages = kit.parts().iter().find(|p| p.name.contains("-packages-")).unwrap().clone();
+        let (staging, cache) = (root.join("engines.part"), root.join("packages"));
+        // one file of the kit unpacked, as `unpack` does with what it took out of the download
+        let take = |part: &Part, tar: Vec<u8>| {
+            let _ = fs::remove_dir_all(&staging);
+            fs::create_dir_all(&staging).unwrap();
+            unpack_tar(&tar[..], &staging, &cache).unwrap();
+            settle(std::slice::from_ref(part), &root, &staging).unwrap();
+        };
+        let tectonic = exe_name("tectonic");
+        take(&engines, tar_of(&[(tectonic.as_str(), b"engine")]));
+        assert_eq!(got(&root), vec![engines.name.clone()]);
+        assert!(ready_in(&root, std::slice::from_ref(&engines)));
+        assert!(!ready_in(&root, kit.parts()));
+        take(&packages, tar_of(&[("packages/bundles/b.sty", b"b")]));
+        // the engines stay, and the kit is whole
+        assert_eq!(fs::read(root.join("engines").join(&tectonic)).unwrap(), b"engine");
+        assert_eq!(fs::read(root.join("packages/bundles/b.sty")).unwrap(), b"b");
+        assert!(ready_in(&root, kit.parts()));
+        // new engines later keep the packages' file named
+        take(&engines, tar_of(&[(tectonic.as_str(), b"engine 2")]));
+        assert_eq!(fs::read(root.join("engines").join(&tectonic)).unwrap(), b"engine 2");
+        assert!(ready_in(&root, kit.parts()));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn with_tex_installed_only_the_engines_are_needed() {
+        let root = temp("needed");
+        let all = status(&root, &Installed::default());
+        assert_eq!(all.total, kit().parts().iter().map(|p| p.size).sum::<u64>());
+        let bin = root.join("tex");
+        fs::create_dir_all(&bin).unwrap();
+        for n in ["pdflatex", "xelatex"] {
+            fs::write(bin.join(exe_name(n)), "").unwrap();
+        }
+        let places = dotany_academic_engine::installed::Places {
+            os: Some(dotany_academic_engine::installed::Os::here()),
+            path: vec![bin],
+            ..Default::default()
+        };
+        let tex = dotany_academic_engine::installed::find_tex(&places);
+        let some = to_get(&root, &Installed { tex: tex.clone(), typst: None });
+        assert_eq!(some.len(), 1);
+        assert!(some[0].name.contains("-engines-"));
+        assert!(to_get(&root, &Installed { tex, typst: Some(root.join("typst")) }).is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 

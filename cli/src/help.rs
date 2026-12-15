@@ -58,7 +58,11 @@ pub fn one(v: &Verb) -> String {
         s.push_str("\nOptions:\n");
         for name in v.opts {
             let o = OPTS.iter().find(|o| o.name == *name).expect("spec.rs checks this");
-            let head = if o.takes == Takes::Flag { format!("--{}", o.name) } else { format!("--{} {}", o.name, o.hint) };
+            let head = match o.takes {
+                Takes::Flag => format!("--{}", o.name),
+                Takes::List => format!("--{} {}...", o.name, o.hint),
+                _ => format!("--{} {}", o.name, o.hint),
+            };
             s.push_str(&format!("  {head:<24}{}\n", wrap(spec::about_for(v, o.name), 54, 26)));
         }
     }

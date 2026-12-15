@@ -77,10 +77,12 @@
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
 .textLayer.selecting .endOfContent { top: 0; }
 .textLayer .gone { visibility: hidden; }
-.tool-edit .textLayer, .tool-brush .textLayer, .tool-text .textLayer, .tool-sign .textLayer, .tool-redact .textLayer, .pages-mode .textLayer { pointer-events: none; }
+.tool-edit .textLayer, .tool-brush .textLayer, .tool-text .textLayer, .tool-sign .textLayer, .tool-redact .textLayer, .tool-capture .textLayer, .eyedrop .textLayer, .pages-mode .textLayer { pointer-events: none; }
 .tool-brush .stage { cursor: none; }
 .tool-text .stage, .tool-edit .stage { cursor: text; }
-.tool-redact .stage, .tool-sign .stage { cursor: crosshair; }
+.tool-redact .stage, .tool-sign .stage, .tool-capture .stage { cursor: crosshair; }
+/* the eyedropper: the stage's own cursor (the pipette) over everything on the pages */
+.eyedrop .stage * { cursor: inherit !important; }
 .tool-hl .textLayer span { cursor: text; }
 /* marks */
 .m-hl { fill-opacity: .28; mix-blend-mode: multiply; }
@@ -88,7 +90,10 @@
 .m-text { font-family: var(--font-text); dominant-baseline: central; }
 .dim-paper [data-ink="#151413"] { stroke: #E6E6E6; }
 .dim-paper text[data-ink="#151413"] { fill: #E6E6E6; stroke: none; }
-.dim-paper .m-redact { fill: #000; }
+.dim-paper .m-redact.ink { fill: #000; }
+.dim-paper .m-redact.paper { fill: var(--tool); }
+/* the snapshot's rectangle: the selection's blue */
+.m-cap { fill: var(--c-blue); fill-opacity: .08; stroke: var(--c-blue); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .m-hit { fill: color-mix(in srgb, var(--text) 13%, transparent); }
 .m-hit.cur { fill: color-mix(in srgb, var(--accent) 34%, transparent); }
 .m-pick { fill: none; stroke: var(--text); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -119,7 +124,7 @@
 .dim-paper .fld-c { color: #E6E6E6; }
 .lnk { position: absolute; display: block; pointer-events: auto; }
 .pages-mode .flds { display: none; }
-.tool-edit .flds, .tool-brush .flds, .tool-redact .flds, .tool-sign .flds, .tool-text .flds { visibility: hidden; }
+.tool-edit .flds, .tool-brush .flds, .tool-redact .flds, .tool-sign .flds, .tool-text .flds, .tool-capture .flds { visibility: hidden; }
 .txt-edit { position: absolute; z-index: 4; min-width: 4px; height: 1.2em; line-height: 1.2; white-space: pre; font-family: var(--font-text); }
 .txt-edit input { box-sizing: border-box; display: block; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; caret-color: var(--accent); }
 .txt-edit.is-inkfall > input { color: transparent; caret-color: transparent; }
@@ -179,6 +184,10 @@
 .cp-num { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .cp-num input { flex: 1; min-width: 0; width: 100%; height: 26px; box-sizing: border-box; padding: 0 2px; border: 0; border-bottom: 1px solid var(--glass-edge); outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
 .cp-num input:focus { border-bottom-color: var(--text); }
+/* the eyedropper, after the R, G and B fields */
+.cp-num input { caret-color: var(--accent); -moz-appearance: textfield; }
+.cp-num input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.cp-nums.has-drop { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; }
 .info-list { display: grid; margin: 0; }
 .info-list div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--glass-edge); font-size: 12px; line-height: 1.4; }
 .info-list div:first-child { border-top: 0; padding-top: 0; }
@@ -187,6 +196,7 @@
 /* the brush ring: DotAny Image's */
 .ring { position: fixed; z-index: 7; display: none; box-sizing: border-box; border-radius: 50%; border: 1px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .45); pointer-events: none; transform: translate(-50%, -50%); }
 .tool-brush .ring.on { display: block; }
+.eyedrop .ring.on { display: none; }
 /* the dock and arrows: DotAny Image's */
 .dock-row { position: absolute; z-index: 6; left: 50%; bottom: max(16px, env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); transform: translateX(-50%); transition: left var(--t-3) var(--e-out); }
 .pic-nav.tb { flex: none; width: 54px; height: 54px; padding: 0; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); box-sizing: border-box; color: var(--body); }
@@ -212,6 +222,23 @@
 .toc-row { position: relative; z-index: 1; flex: none; box-sizing: border-box; width: 100%; min-height: 34px; padding: 7px 12px; display: flex; align-items: center; border-radius: 7px; font-size: 13px; line-height: 1.4; color: var(--body); transition: color var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out); }
 .toc-row:hover { background: var(--glass-hover); }
 .toc-row[aria-current="true"] { color: var(--bg); background: transparent; }
+/* the contents' head: its title and the button that adds a bookmark, laid out as Recorder's list head */
+.toc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
+.toc-head h3 { margin: 0; }
+.f-b:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; background: transparent; }
+/* the list takes the keys; where they act shows as the picked rows */
+.toc-list:focus, .toc-list:focus-visible { outline: 0; }
+/* several bookmarks picked: Archive's picked rows, joined where they meet (the list's 2px gap filled) */
+.toc-row.on, .toc-row.on:hover { color: var(--bg); background: var(--text); }
+.toc-row.on:has(+ .toc-row.on) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: 0 2px 0 var(--text); }
+.toc-row.on + .toc-row.on { border-top-left-radius: 0; border-top-right-radius: 0; }
+/* a bookmark whose page was deleted: a save leaves it out */
+.toc-row.gone { color: var(--muted); }
+.toc-row.edit { background: var(--glass-hover); }
+.toc-name { flex: 1; height: 18px; font-size: 13px; }
+.toc-name input { padding: 0; }
+/* dragging: the row picked up rides on the pointer, a floating glass surface, as Archive's does */
+.toc-row.lifted, .toc-row.lifted:hover { z-index: 3; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--glass-edge); color: var(--text); border-radius: 7px; }
 /* find: DotAny Text's */
 .cfind { position: absolute; top: calc(var(--head-h) + 10px); right: 16px; z-index: 6; box-sizing: border-box; width: min(480px, calc(100% - 32px)); padding: 6px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); opacity: 0; pointer-events: none; transform: translateY(-6px) scale(.98); transform-origin: 100% 0; transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
 .cfind.on { opacity: 1; pointer-events: auto; transform: none; }

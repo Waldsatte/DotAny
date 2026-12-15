@@ -1,6 +1,7 @@
 //! The Tauri side of DotAny Academic: what makes this tool itself, the project a window opens, and typesetting. The
 //! engines (Tectonic for LaTeX, Typst, biber for biblatex bibliographies) are the typesetting kit the program downloads
-//! the first time it opens (`kit`); dotany-academic-engine runs them. Each window keeps its own project and its own folder for the engine's runs
+//! the first time it opens (`kit`), or a TeX distribution and a Typst already installed on the computer, found when
+//! the program starts and used unless Academic's settings say otherwise (`typesetter`); dotany-academic-engine runs them. Each window keeps its own project and its own folder for the engine's runs
 //! (shared/README.md, "A file per window").
 //!
 //! Opening a file opens the paper it belongs to: the folder of its main file, read by the engine crate's `project`. The page holds
@@ -12,9 +13,9 @@
 //! rather than inside the answer.
 
 use crate::kit;
+use dotany_academic_engine::engines;
 use dotany_academic_engine::project::{self, Changes, Failed, Found};
 use dotany_academic_engine::zotero;
-use dotany_academic_engine::engines;
 use dotany_academic_engine::{Answer, Engine, File, Request as RunRequest};
 use dotany_base::RunFamily;
 use dotany_base::atomic::{WriteFailure, atomic_write};
@@ -24,7 +25,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
@@ -37,8 +38,8 @@ fn any_bytes(_: &Path) -> bool {
 fn forget(app: &AppHandle, label: &str) {
     app.state::<Wins>().remove(label);
     lock(&app.state::<Staged>()).remove(label);
-    if let Some(engine) = ENGINE.get() {
-        lock(engine).forget(label);
+    if let Some(engine) = lock(&ENGINE).as_mut() {
+        engine.forget(label);
     }
 }
 
@@ -80,34 +81,87 @@ type Wins = PerWindow<Mutex<Win>>;
 /// Text files sent for the window's next run and not yet handed to the engine.
 type Staged = Mutex<HashMap<String, Vec<File>>>;
 
-/// One engine for the program: runs go one at a time, each window's project in a folder of its own.
-static ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
+/// One engine for the program: runs go one at a time, each window's project in a folder of its own. It is made anew
+/// when what it should set with changes (the kit came in, the installed tools were turned on or off); the projects'
+/// folders go with it, and the next run of each sends its files again.
+static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 
-/// The engine, once there is one: until the kit is in, runs answer that there is no engine and the page sets the
-/// paper itself (LaTeX.js).
-fn engine() -> Option<&'static Mutex<Engine>> {
-    if let Some(e) = ENGINE.get() {
-        return Some(e);
-    }
+/// The TeX and Typst installed on the computer, found once, and whether they are to be used (the setting
+/// `dotany-academic-own`, which the page keeps; `typesetter` tells this side when it changes).
+struct Tools {
+    found: engines::Installed,
+    own: bool,
+}
+
+static TOOLS: Mutex<Option<Tools>> = Mutex::new(None);
+
+/// The installed tools in use. Under an automated test none are looked for, unless `DOTANY_ACADEMIC_INSTALLED` is
+/// `on`, so a computer's own TeX doesn't change what the tests see.
+fn using(data: &Path) -> engines::Installed {
+    let mut tools = lock(&TOOLS);
+    let t = tools.get_or_insert_with(|| {
+        let look = !dotany_base::testing()
+            || std::env::var("DOTANY_ACADEMIC_INSTALLED").is_ok_and(|v| v.eq_ignore_ascii_case("on"));
+        Tools {
+            found: if look { engines::Installed::here() } else { engines::Installed::default() },
+            own: engines::own_wanted(data),
+        }
+    });
+    if t.own { t.found.clone() } else { engines::Installed::default() }
+}
+
+/// Runs `f` on the engine, made for what there is to set with now: none until the kit (or what of it the installed
+/// tools leave) is in, unless an installed TeX sets LaTeX meanwhile, and runs answer that there is no engine; the page
+/// then sets the paper itself (LaTeX.js).
+fn with_engine<R>(f: impl FnOnce(&mut Engine) -> R) -> Option<R> {
     let data = dotany_base::settings::data_dir(&TOOL);
-    if kit::status(&data).state != "ready" {
+    let using = using(&data);
+    if using.tex.is_none() && kit::status(&data, &using).state != "ready" {
         return None;
     }
-    Some(ENGINE.get_or_init(|| {
-        Mutex::new(Engine::new(engines::setup(&data, std::env::temp_dir().join("dotany-academic"))))
-    }))
+    let want = engines::setup_with(&data, std::env::temp_dir().join("dotany-academic"), &using);
+    let mut engine = lock(&ENGINE);
+    if engine.as_ref().map(|e| e.setup()) != Some(&want) {
+        *engine = Some(Engine::new(want));
+    }
+    engine.as_mut().map(f)
 }
 
 /// Where the typesetting kit is (`kit::Status`): ready, or how far its download has come.
-#[tauri::command]
+#[tauri::command(async)]
 fn kit_status() -> kit::Status {
-    kit::status(&dotany_base::settings::data_dir(&TOOL))
+    let data = dotany_base::settings::data_dir(&TOOL);
+    kit::status(&data, &using(&data))
 }
 
-/// Starts downloading the typesetting kit, unless it is there or on its way; again after it stopped.
-#[tauri::command]
+/// Starts downloading what the typesetting kit still needs, unless nothing is or it is on its way; again after it
+/// stopped.
+#[tauri::command(async)]
 fn kit_start() -> kit::Status {
-    kit::start(&dotany_base::settings::data_dir(&TOOL))
+    let data = dotany_base::settings::data_dir(&TOOL);
+    kit::start(&data, &using(&data))
+}
+
+/// The installed tools found, for the setting that turns them off: the TeX distribution's name ("TeX Live 2025",
+/// "MiKTeX"), whether there is a Typst, and whether they are used.
+#[derive(Serialize)]
+struct Typesetter {
+    tex: Option<String>,
+    typst: bool,
+    own: bool,
+}
+
+/// What `Typesetter` says; `own` first turns the installed tools on or off, as the setting now says.
+#[tauri::command(async)]
+fn typesetter(own: Option<bool>) -> Typesetter {
+    let data = dotany_base::settings::data_dir(&TOOL);
+    using(&data);
+    let mut tools = lock(&TOOLS);
+    let t = tools.as_mut().expect("found above");
+    if let Some(own) = own {
+        t.own = own;
+    }
+    Typesetter { tex: t.found.tex.as_ref().map(|x| x.name.clone()), typst: t.found.typst.is_some(), own: t.own }
 }
 
 #[derive(Serialize)]
@@ -339,9 +393,10 @@ fn typeset(
             }
         }
     }
-    let Some(engine) = engine() else { return Answer::NoEngine { detail: "the typesetting kit isn't in yet".into() } };
-    let answer =
-        lock(engine).typeset(RunRequest { project: window.label().to_string(), main, names, changed, final_copy });
+    let request = RunRequest { project: window.label().to_string(), main, names, changed, final_copy };
+    let Some(answer) = with_engine(|e| e.typeset(request)) else {
+        return Answer::NoEngine { detail: "the typesetting kit isn't in yet".into() };
+    };
     // the engine started again and lost the project: every picture goes across again with the page's next run
     if matches!(answer, Answer::Resend) {
         lock(&win).sent.clear();
@@ -352,7 +407,7 @@ fn typeset(
 /// The PDF of the window's run `run`, once.
 #[tauri::command(async)]
 fn typeset_pdf(window: WebviewWindow, run: u64) -> Result<Response, String> {
-    engine().and_then(|e| lock(e).pdf(window.label(), run)).map(Response::new).ok_or_else(|| "gone".into())
+    with_engine(|e| e.pdf(window.label(), run)).flatten().map(Response::new).ok_or_else(|| "gone".into())
 }
 
 #[derive(Serialize)]
@@ -364,7 +419,7 @@ struct Noted {
 /// What TeX wrote down in the window's last run, for a Word copy that keeps TeX's numbers and reference list.
 #[tauri::command(async)]
 fn typeset_noted(window: WebviewWindow) -> Noted {
-    let (aux, bbl) = engine().map(|e| lock(e).noted(window.label())).unwrap_or_default();
+    let (aux, bbl) = with_engine(|e| e.noted(window.label())).unwrap_or_default();
     Noted { aux, bbl }
 }
 
@@ -423,28 +478,6 @@ struct Work {
     why: Option<&'static str>,
 }
 
-/// A DOI as the web address doi.org reads: the characters an address can't hold as they are, percent-encoded.
-fn doi_url(doi: &str) -> Option<String> {
-    let doi = doi.trim();
-    let (prefix, _) = doi.split_once('/')?;
-    let digits = prefix.strip_prefix("10.")?;
-    if !(4..=9).contains(&digits.len())
-        || !digits.bytes().all(|b| b.is_ascii_digit())
-        || doi.chars().any(char::is_whitespace)
-    {
-        return None;
-    }
-    let mut url = String::from("https://doi.org/");
-    for b in doi.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~/:;()".contains(&b) {
-            url.push(b as char);
-        } else {
-            url.push_str(&format!("%{b:02X}"));
-        }
-    }
-    Some(url)
-}
-
 /// Renames a paper of one file on disk, from the file menu: the family's rename of the window's file, after which a save
 /// goes to the new name. A paper of several files renames them from its outline instead, where the lines naming a file
 /// are changed with it. Errors as the family's rename gives them ("exists", "refused", …).
@@ -455,43 +488,14 @@ fn rename_main(window: WebviewWindow, wins: State<Wins>, name: String) -> Result
     Ok(to.to_string_lossy().into_owned())
 }
 
-/// Looks a work up by its DOI, only when the person picks that choice: the DOI is all that is sent. The system's own
-/// curl asks (Windows 10 and later and macOS carry it), so the program needs no web library of its own.
+/// Looks a work up by its DOI, only when the person picks that choice: the DOI is all that is sent.
 #[tauri::command(async)]
 fn look_up_doi(doi: String) -> Work {
-    let missing = Work { ok: false, bibtex: None, why: Some("missing") };
-    let offline = Work { ok: false, bibtex: None, why: Some("offline") };
-    let Some(url) = doi_url(&doi) else { return missing };
-    let mut c = std::process::Command::new("curl");
-    c.args([
-        "-s",
-        "-L",
-        "--max-time",
-        "20",
-        "-H",
-        "Accept: application/x-bibtex; charset=utf-8",
-        "-w",
-        "\n%{http_code}",
-        &url,
-    ]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: curl is a console program; without it each lookup flashes a console window
-        c.creation_flags(0x0800_0000);
-    }
-    let Ok(out) = c.output() else { return offline };
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (body, code) = text.rsplit_once('\n').unwrap_or(("", &text));
-    match code.trim() {
-        "200" if body.trim_start().starts_with('@') => {
-            Work { ok: true, bibtex: Some(body.trim().to_string()), why: None }
-        }
-        // curl reached nobody: no network, no name lookup, a timeout
-        _ if !out.status.success() => offline,
-        "000" => offline,
-        c if c.starts_with('5') => offline,
-        _ => missing,
+    use dotany_academic_engine::doi::{Lookup, look_up};
+    match look_up(&doi) {
+        Lookup::Found(bibtex) => Work { ok: true, bibtex: Some(bibtex), why: None },
+        Lookup::Missing => Work { ok: false, bibtex: None, why: Some("missing") },
+        Lookup::Offline => Work { ok: false, bibtex: None, why: Some("offline") },
     }
 }
 
@@ -612,7 +616,8 @@ pub fn run() {
             pdf_tool,
             open_in_pdf,
             kit_status,
-            kit_start
+            kit_start,
+            typesetter
         ])
         .run_family(tauri::generate_context!())
         .expect("error while running DotAny Academic");
@@ -620,23 +625,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{doi_url, unescape};
-
-    #[test]
-    fn a_doi_becomes_the_address_doi_org_reads() {
-        assert_eq!(doi_url("10.1109/JSSC.1974.1050511").as_deref(), Some("https://doi.org/10.1109/JSSC.1974.1050511"));
-        assert_eq!(
-            doi_url("10.1002/(SICI)1097-0258<2::AID>3.0.CO;2-X").as_deref(),
-            Some("https://doi.org/10.1002/(SICI)1097-0258%3C2::AID%3E3.0.CO;2-X")
-        );
-        assert_eq!(
-            doi_url("10.48550/arXiv.2401.00001#x").as_deref(),
-            Some("https://doi.org/10.48550/arXiv.2401.00001%23x")
-        );
-        assert_eq!(doi_url("11.1000/x"), None);
-        assert_eq!(doi_url("10.12/x"), None);
-        assert_eq!(doi_url("10.1000/a b"), None);
-    }
+    use super::unescape;
 
     #[test]
     fn names_come_back_from_headers() {

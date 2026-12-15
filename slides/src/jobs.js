@@ -71,3 +71,71 @@ export function cardChoices(options) {
     width: ['1280', '1920', '3840'].includes(String(o.width)) ? String(o.width) : '1920',
   };
 }
+
+/** An edit job's arguments, checked: `{ name, replace: [{ find, put }], notes: [{ slide, text }] }`, line ends as
+ *  `\n`, or `{ bad }`, one sentence saying what is wrong. `with` may be empty or left out (the words are taken away). */
+export function editPlan(args) {
+  const a = args && typeof args === 'object' ? args : {};
+  if (typeof a.name !== 'string' || !a.name.trim()) return { bad: 'The edit needs the name of the file to write.' };
+  const lines = (t) => t.replace(/\r\n?/g, '\n');
+  const replace = [],
+    notes = [];
+  if (a.replace != null) {
+    if (!Array.isArray(a.replace)) return { bad: 'replace must be a list of { find, with } pairs.' };
+    for (const r of a.replace) {
+      if (!r || typeof r.find !== 'string' || !r.find)
+        return { bad: 'Each replacement needs a find text that is not empty.' };
+      if (r.with != null && typeof r.with !== 'string') return { bad: "Each replacement's with must be text." };
+      replace.push({ find: lines(r.find), put: lines(r.with || '') });
+    }
+  }
+  if (a.notes != null) {
+    if (!Array.isArray(a.notes)) return { bad: 'notes must be a list of { slide, text } entries.' };
+    for (const n of a.notes) {
+      const slide = n && typeof n.slide === 'string' && /^\d+$/.test(n.slide) ? +n.slide : n && n.slide;
+      if (!Number.isInteger(slide) || slide < 1)
+        return { bad: 'Each notes entry needs a slide number, counted from 1.' };
+      if (typeof n.text !== 'string') return { bad: 'Each notes entry needs its text.' };
+      notes.push({ slide, text: lines(n.text) });
+    }
+  }
+  return { name: a.name, replace, notes };
+}
+
+/** `find` replaced by `put` in one paragraph, given as the words of its runs in order (`null` for what a match can't
+ *  run across: a line break, a field). A match may run over several runs; its new words go into the run it starts in,
+ *  so they take that run's look, and the rest of the matched words come out of the runs they were in. Matches are
+ *  found left to right and don't overlap. Answers the runs' new words and how many matches there were. */
+export function replacePieces(pieces, find, put) {
+  const out = pieces.slice();
+  let count = 0;
+  if (!find) return { pieces: out, count };
+  for (let a = 0; a < out.length;) {
+    if (out[a] == null) {
+      a++;
+      continue;
+    }
+    let b = a;
+    while (b < out.length && out[b] != null) b++;
+    // a stretch of runs with nothing between them: each character knows the run it belongs to
+    const whole = out.slice(a, b).join(''),
+      owner = [];
+    for (let k = a; k < b; k++) for (let c = 0; c < out[k].length; c++) owner.push(k);
+    let at = whole.indexOf(find);
+    if (at >= 0) {
+      const fresh = out.slice(a, b).map(() => '');
+      let pos = 0;
+      while (at >= 0) {
+        for (let c = pos; c < at; c++) fresh[owner[c] - a] += whole[c];
+        fresh[owner[at] - a] += put;
+        count++;
+        pos = at + find.length;
+        at = whole.indexOf(find, pos);
+      }
+      for (let c = pos; c < whole.length; c++) fresh[owner[c] - a] += whole[c];
+      for (let k = a; k < b; k++) out[k] = fresh[k - a];
+    }
+    a = b;
+  }
+  return { pieces: out, count };
+}

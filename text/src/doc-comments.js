@@ -7,6 +7,7 @@ import { inkfall as fieldInk } from '@dotany/web/inkfall-input.js';
 import { MOVE } from '@dotany/web/shell/morph.js';
 import { app, el, reduce, root, sound, store } from '@dotany/web/shared.js';
 import { schema } from './schema.js';
+import { markWords } from './doc-edit.js';
 import { T } from './i18n.js';
 import { ICON } from './icons.js';
 import * as be from './backend.js';
@@ -609,11 +610,7 @@ function add(text) {
   const c = freshComment(text);
   const mark = M.comment.create({ id: c.id });
   const tr = st.tr;
-  st.doc.nodesBetween(draft.from, draft.to, (n, pos) => {
-    if (n.type === N.table) return false;
-    if (n.isInline) tr.addMark(Math.max(pos, draft.from), Math.min(pos + n.nodeSize, draft.to), mark);
-    return !n.isInline;
-  });
+  markWords(tr, draft.from, draft.to, mark);
   tr.setDocAttribute('comments', [...listOf(st), c]);
   // the words are done with: the caret goes after them, and the floating bar with the selection
   tr.setSelection(TextSelection.create(tr.doc, draft.to));
@@ -626,6 +623,18 @@ function add(text) {
   }
   view().dispatch(tr);
   view().focus();
+}
+/** A new comment on the words from `from` to `to` (outside a table), signed and dated as one added in the panel: one
+ *  step of the editor's history. For the `dotany` command's edit job, where nothing is shown. */
+export async function addComment(from, to, text) {
+  await signature();
+  const st = state(),
+    c = freshComment(text),
+    tr = st.tr;
+  markWords(tr, from, to, M.comment.create({ id: c.id }));
+  tr.setDocAttribute('comments', [...listOf(st), c]);
+  view().dispatch(tr);
+  return view().state !== st;
 }
 function reply(rootId, text) {
   const st = state(),

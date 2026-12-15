@@ -1,6 +1,7 @@
 // What the `dotany` command's jobs on a PDF work out without a window (main.js's cfg.job runs them): which pages a page
 // edit leaves and how far each turns, a page's paragraphs as Markdown, the outline as a tree, the form's fields one per
-// name. Nothing here reads the file or draws.
+// name, and for an edit: a paragraph's text with words replaced, the value a field takes, where added pages go. Nothing
+// here reads the file or draws.
 
 const pageSet = (list, count) =>
   new Set((Array.isArray(list) ? list : []).filter((n) => Number.isInteger(n) && n >= 1 && n <= count));
@@ -94,4 +95,111 @@ export function fieldsOf(rows) {
     } else if (has && was.value === undefined) was.value = r.value;
   }
   return [...out.values()];
+}
+
+// ---------- the edit job: a file changed the way a person changes it in the window ----------
+
+/** How many times `needle` stands in `hay`, counted without overlap from the start (as a replace takes them). */
+export function countIn(hay, needle) {
+  if (!needle) return 0;
+  let n = 0;
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) n++;
+  return n;
+}
+
+/** A paragraph's text with each of `list` ([{ find, with }], in order, each on the text the ones before it left)
+ *  replaced wherever it stands. Answers { text, found: [n], changed: [n] }, one count per entry: how often its `find`
+ *  stood there, and how often that changed something (none when `with` is `find` itself). */
+export function replaceIn(text, list) {
+  const found = [],
+    changed = [];
+  for (const r of list || []) {
+    const find = String(r?.find ?? ''),
+      put = String(r?.with ?? ''),
+      n = countIn(text, find);
+    found.push(n);
+    changed.push(put === find ? 0 : n);
+    if (n && put !== find) text = text.split(find).join(put);
+  }
+  return { text, found, changed };
+}
+
+/** What an edit job's page edit changed, for its answer: { keep, delete, rotate } (only the ones asked), counting the
+ *  pages `keep` left out, the pages `delete` took that `keep` had left, and the pages turned. `pages` is pageEdit's. */
+export function pageEditDone(count, edit, pages) {
+  const done = {},
+    left = new Set(pages.map((p) => p.n)),
+    kept = Array.isArray(edit.keep) ? pageSet(edit.keep, count) : null;
+  if (edit.keep != null) done.keep = kept ? count - kept.size : 0;
+  if (edit.delete != null) {
+    const gone = pageSet(edit.delete, count);
+    done.delete = [...gone].filter((n) => !kept || kept.has(n)).filter((n) => !left.has(n)).length;
+  }
+  if (edit.rotate != null) done.rotate = pages.filter((p) => p.turn).length;
+  return done;
+}
+
+/** Where pages added after page `after` of the file go among the pages left: `nums` is each page's number in the file
+ *  as it was opened, in the order they stand now (null for one that wasn't in it). After the last page numbered `after`
+ *  or less (a page taken out puts them after the one before it); 0 puts them first, null or undefined last. */
+export function insertAt(nums, after) {
+  if (after == null) return nums.length;
+  let at = 0;
+  nums.forEach((n, i) => {
+    if (n != null && n <= after) at = i + 1;
+  });
+  return at;
+}
+
+/** The save card's file size choices that make the file smaller, by the key the save plan takes ('small', 'least');
+ *  the words the card shows them by ('balanced', 'compact') are taken too. Anything else is null. */
+export function compressKey(level) {
+  const k = String(level ?? '')
+    .trim()
+    .toLowerCase();
+  return { small: 'small', balanced: 'small', least: 'least', compact: 'least' }[k] || null;
+}
+
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+/** The value a form field takes when a job fills it: `f` is { name, type: 'text' | 'checkbox' | 'radio' | 'choice',
+ *  readOnly?, maxLen?, on? (a checkbox's export value), values? (a radio group's buttons' values), options? ([{ value,
+ *  label }] of a choice) }. A text field takes the text; a checkbox true or false (as words, or its export value for
+ *  true, 'Off' for false); a radio group the value of one of its buttons; a choice one of its options, by value or by
+ *  the words it shows (matched exactly first, then ignoring case). Answers { value } as the window keeps it (a
+ *  checkbox's is true or false), or { bad } with the sentence saying why it can't. */
+export function fillValue(f, given) {
+  const name = `"${f.name}"`;
+  if (f.readOnly) return { bad: `The field ${name} is read-only.` };
+  const v = typeof given === 'string' ? given : given == null ? '' : String(given);
+  if (f.type === 'text') {
+    if (f.maxLen && [...v].length > f.maxLen) return { bad: `The field ${name} takes at most ${f.maxLen} characters.` };
+    return { value: v };
+  }
+  if (f.type === 'checkbox') {
+    const t = v.trim().toLowerCase();
+    if (['true', 'yes', 'on', '1'].includes(t) || (f.on && v.trim() === f.on)) return { value: true };
+    if (['false', 'no', 'off', '0', ''].includes(t)) return { value: false };
+    return { bad: `The checkbox ${name} takes true or false.` };
+  }
+  const want = v.trim();
+  if (f.type === 'radio') {
+    const vals = [...new Set((f.values || []).filter((x) => x != null).map(String))];
+    const hit = vals.find((x) => x === want) ?? vals.find((x) => same(x, want));
+    if (hit != null) return { value: hit };
+    return { bad: `The field ${name} takes one of: ${vals.join(', ')}.` };
+  }
+  if (f.type === 'choice') {
+    const opts = (f.options || []).map((o) => ({
+      value: String(o.value ?? ''),
+      label: String(o.label ?? o.value ?? ''),
+    }));
+    const hit =
+      opts.find((o) => o.value === want)
+      ?? opts.find((o) => o.label === want)
+      ?? opts.find((o) => same(o.value, want) || same(o.label, want));
+    if (hit) return { value: hit.value };
+    return { bad: `The field ${name} takes one of: ${opts.map((o) => o.label).join(', ')}.` };
+  }
+  return { bad: `The field ${name} can't be filled in.` };
 }

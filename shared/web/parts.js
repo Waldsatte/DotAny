@@ -177,7 +177,13 @@ export function schemeRow({ pick, openPop }) {
       btn,
       [
         { value: 'default', label: 'DotAny', raw: true, on: v === 'default', id: 'scheme-default' },
-        ...SCHEMES.map((s) => ({ value: s.id, label: s.name, raw: rawName(s.name), on: v === s.id, id: 'scheme-' + s.id })),
+        ...SCHEMES.map((s) => ({
+          value: s.id,
+          label: s.name,
+          raw: rawName(s.name),
+          on: v === s.id,
+          id: 'scheme-' + s.id,
+        })),
       ],
       (c) => pick(c === 'default' ? null : c)
     );

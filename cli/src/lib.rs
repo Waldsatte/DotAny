@@ -4,12 +4,15 @@
 //! the tools build from where the work has no window, and the tool itself, started on a job with its window never
 //! shown, where the work lives in its page (`job`).
 //!
-//! Its rules: an original is never opened for writing, and what is made goes beside it under a free name; nothing is
-//! deleted; only the files named are read (there is no listing of folders); nothing goes over the network; DRM is
-//! never removed, and a password is used only when given.
+//! Its rules: `edit` changes the file named, saved in its own format, after moving the previous version to the
+//! Recycle Bin (the Trash on macOS); every other command leaves the original as it is and puts what it makes beside
+//! it under a free name. Nothing else is deleted; only the files named are read (there is no listing of folders);
+//! the network is used only where DotAny Academic uses it (fetching a LaTeX package, looking a DOI up at doi.org);
+//! DRM is never removed, and a password is used only when given.
 
 mod answer;
 mod args;
+mod edit;
 mod fail;
 mod fam;
 mod help;

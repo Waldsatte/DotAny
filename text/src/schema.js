@@ -139,16 +139,86 @@ const colorCss = (c) => {
   return ((v >> 16) & 255) < 48 && ((v >> 8) & 255) < 48 && (v & 255) < 48 ? 'var(--text)' : c;
 };
 
+// ---------- a Word table's borders and its cells' fill, as the page draws them ----------
+// An edge is { v: Word's line style, sz: eighths of a point, c: 'auto' or RRGGBB }; null is none (docx-view.js reads
+// and writes them). Each of the table's edges goes to the page as a CSS variable: the outside ones are the table's own
+// border, which `hidden` turns off over the cells' too; the inside ones are every cell's. An edge the file leaves to
+// the table style, and a table whose borders are a plain grid (the one a table made here gets), keep Text's own line.
+const TEXT_LINE = '1px solid var(--tool)';
+const HEX_VAR = Object.fromEntries(Object.entries(COLOR_HEX).map(([k, v]) => [v, `var(--c-${k})`]));
+const lineCss = (v) =>
+  /double|triple|thinThick|thickThin/.test(v)
+    ? 'double'
+    : /dash/i.test(v)
+      ? 'dashed'
+      : /dot/i.test(v)
+        ? 'dotted'
+        : 'solid';
+/** The colour a border is drawn in: Word's automatic colour and anything near black in the text's own. */
+const borderColor = (c) => (c === 'auto' ? 'var(--text)' : HEX_VAR[c] || colorCss('#' + c));
+const edgeCss = (e, off) => {
+  if (e === undefined) return TEXT_LINE;
+  if (!e) return off;
+  const style = lineCss(e.v),
+    // a double line is two lines of the width with a gap between: CSS needs three pixels to draw one
+    px = style === 'double' ? Math.max(3, e.sz / 2) : e.sz / 6;
+  return +px.toFixed(2) + 'px ' + style + ' ' + borderColor(e.c);
+};
+const OUTSIDE = { t: 'top', r: 'right', b: 'bottom', l: 'left' };
+const PLAIN = (e) => !!e && e.v === 'single' && e.sz === 4 && e.c === 'auto';
+/** The attributes a Word table is drawn with, for its borders; null where Text draws its own lines. */
+export function bordersDom(bd, hh) {
+  const edges = bd || {};
+  if (!hh && ['t', 'b', 'l', 'r', 'ih', 'iv'].every((k) => edges[k] === undefined || PLAIN(edges[k]))) return null;
+  const vars = Object.keys(OUTSIDE).map((k) => `--bd-${k}:${edgeCss(edges[k], 'hidden')}`);
+  vars.push(`--bd-ih:${edgeCss(edges.ih, 'none')}`, `--bd-iv:${edgeCss(edges.iv, 'none')}`);
+  if (hh) vars.push(`--bd-hh:${edgeCss(hh, 'none')}`);
+  return { 'data-bd': '', ...(hh ? { 'data-hh': '' } : {}), style: vars.join(';') };
+}
+/** How a cell's fill is drawn: Text's light grey as itself, white as the page, any other as the highlighter is. */
+export const shadeCss = (fill) =>
+  !fill || fill === 'FFFFFF'
+    ? null
+    : fill === 'E2E0DA'
+      ? 'var(--tool)'
+      : `color-mix(in srgb, #${fill} 45%, transparent)`;
+
 // a Word cell's properties travel unread; a cell merged down also keeps, as the file has them, the cells that continue
-// it in the rows below (Word writes one in each), so an edit elsewhere doesn't change them
+// it in the rows below (Word writes one in each), so an edit elsewhere doesn't change them. Its fill is read from them
+// (docx-view.js) so the page can draw it
 const baseTables = tableNodes({
   tableGroup: 'block',
   cellContent: 'block+',
-  cellAttributes: { tcpr: { default: '' }, below: { default: null } },
+  cellAttributes: {
+    tcpr: { default: '' },
+    below: { default: null },
+    shd: {
+      default: null,
+      setDOMAttr(fill, attrs) {
+        const css = shadeCss(fill);
+        if (!css) return;
+        attrs['data-shd'] = fill;
+        attrs.style = (attrs.style ? attrs.style + ';' : '') + '--shd:' + css;
+      },
+    },
+  },
 });
 const wordTables = {
   ...baseTables,
-  table: { ...baseTables.table, attrs: { tid: { default: null }, tblpr: { default: '' }, grid: { default: '' } } },
+  table: {
+    ...baseTables.table,
+    attrs: {
+      tid: { default: null },
+      tblpr: { default: '' },
+      grid: { default: '' },
+      bd: { default: null },
+      hh: { default: null },
+    },
+    toDOM: (node) => {
+      const b = bordersDom(node.attrs.bd, node.attrs.hh);
+      return b ? ['table', b, ['tbody', 0]] : ['table', ['tbody', 0]];
+    },
+  },
   table_row: { ...baseTables.table_row, attrs: { trpr: { default: '' }, prex: { default: '' } } },
 };
 

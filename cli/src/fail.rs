@@ -17,9 +17,18 @@ pub enum What {
     /// This command doesn't apply to this kind of file; the text says what does.
     NotFor(String),
     /// The format asked for can't be made from this file; the formats that can.
-    CantMake { to: String, can: Vec<String> },
+    CantMake {
+        to: String,
+        can: Vec<String>,
+    },
     TooLarge,
     Unwritable,
+    /// Another program has the file open, so it can't be replaced.
+    InUse,
+    /// The file's drive has no Recycle Bin (a network share), so the previous version couldn't be kept.
+    NoTrash,
+    /// The edit was done but the new version couldn't take the original's place; the text says where each one is.
+    Swap(String),
     /// A DotAny tool this needs isn't installed.
     NoTool(&'static str),
     /// A DotAny tool took too long.
@@ -82,7 +91,21 @@ impl Fail {
             What::Unwritable => "Couldn't save beside it: the folder is read only, full, or not allowed. Copy the \
                                  file to another folder and try again."
                 .into(),
-            What::NoTool(name) => format!("This needs DotAny {name}, which isn't installed. Install it, then try again."),
+            What::InUse => "Another program has the file open. Close it there, then try again.".into(),
+            What::NoTrash => {
+                #[cfg(target_os = "macos")]
+                let bin = "the Trash";
+                #[cfg(not(target_os = "macos"))]
+                let bin = "the Recycle Bin";
+                format!(
+                    "This drive has no {bin}, so the previous version couldn't be kept and nothing was changed. \
+                     Copy the file to a local folder and edit it there."
+                )
+            }
+            What::Swap(s) => s.clone(),
+            What::NoTool(name) => {
+                format!("This needs DotAny {name}, which isn't installed. Install it, then try again.")
+            }
             What::Timeout(name) => {
                 format!("DotAny {name} took too long and was stopped. Try fewer pages at a time with --pages.")
             }
@@ -134,7 +157,8 @@ mod tests {
 
     #[test]
     fn what_can_be_made_instead_is_listed() {
-        let f = Fail::at(Path::new("a.mp3"), What::CantMake { to: "pdf".into(), can: vec!["flac".into(), "wav".into()] });
+        let f =
+            Fail::at(Path::new("a.mp3"), What::CantMake { to: "pdf".into(), can: vec!["flac".into(), "wav".into()] });
         assert!(f.sentence().ends_with("It can be converted to flac, wav."));
     }
 }

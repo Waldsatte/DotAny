@@ -103,7 +103,18 @@ pub fn stopped(out: &str, names: &[String]) -> Stopped {
         }
     }
     let bang = out.lines().find_map(|l| l.strip_prefix("! ")).map(str::to_string);
-    s.message = bang.or(tex_message).unwrap_or_else(|| out.trim().lines().last().unwrap_or("").to_string());
+    // biber stops with "ERROR - ..." lines, or, when it fails before it can say so, with Perl's own words in what
+    // Tectonic quotes as its stderr; Tectonic's own last line then only says that the external tool failed
+    let stderr = out.split_once("error: its stderr was:").and_then(|(_, rest)| {
+        rest.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("====") && !l.starts_with("error: "))
+    });
+    let biber = out
+        .lines()
+        .find_map(|l| l.strip_prefix("ERROR - "))
+        .or(stderr)
+        .filter(|_| out.contains("external tool"))
+        .map(|m| format!("biber: {m}"));
+    s.message = bang.or(tex_message).or(biber).unwrap_or_else(|| out.trim().lines().last().unwrap_or("").to_string());
     s
 }
 
@@ -255,6 +266,24 @@ pub fn synctex_own_names(map: &str, root: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_biber_error_is_said_rather_than_tectonics_last_line() {
+        let out = "note: Running external tool biber ...\nERROR - Cannot find 'x.bib'!\nINFO - ERRORS: 1\nerror: the external tool exited with error code 2\n";
+        assert_eq!(stopped(out, &[]).message, "biber: Cannot find 'x.bib'!");
+    }
+
+    #[test]
+    fn a_biber_crash_is_said_in_perls_words() {
+        let out = "note: Running external tool biber ...\nerror: the external tool exited with an error code; its stdout was:\n\n\
+                   ====\nINFO - This is Biber 2.20\n====\nerror: its stderr was:\n\n====\n\
+                   Can't load 'C:/t/par/Encode.xs.dll' for module Encode: Access is denied.\n====\n\
+                   error: the external tool exited with error code 255\n";
+        assert_eq!(
+            stopped(out, &[]).message,
+            "biber: Can't load 'C:/t/par/Encode.xs.dll' for module Encode: Access is denied."
+        );
+    }
 
     fn names() -> Vec<String> {
         vec!["main.tex".into(), "chapters/model.tex".into()]

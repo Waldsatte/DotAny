@@ -44,7 +44,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Books (fb2, cbz, djvu, djv, mobi, prc, cbt, cb7, fbz)</string>
+			<string>Books (fb2, cbz, djvu, djv, mobi, prc, azw3, cbt, cb7, fbz)</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -57,6 +57,7 @@
 				<string>djv</string>
 				<string>mobi</string>
 				<string>prc</string>
+				<string>azw3</string>
 				<string>cbt</string>
 				<string>cb7</string>
 				<string>fbz</string>

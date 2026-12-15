@@ -96,7 +96,7 @@ its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mj
 - The three views: `doc-editor.js` (the article view), `code-mode.js` (the code view, with `latex.js` for LaTeX and
   BibTeX) and `long-scroll.js` (the long scroll), and `art-view.js` with `ansi.js` for text art. `markdown.js`: Markdown and the article view. `docx-view.js`:
   Word blocks and the editor's document. `equation.js`: an equation's one-line writing, read into MathML and Office
-  Math; `equations.js`: equations in the article view, their edit card and tools. `notes.js`: links and footnotes in Word documents, their card and the footnote list. `fonts.js`: the font button and its list, for Word documents. `margins.js`: a Word document's header and footer in page view, and their card. `toc.js`: a Word document's table of contents. `changes.js`: a Word paragraph's tracked changes, accepted or rejected from the right-click menu. `doc-find.js`: find and replace in documents. `schema.js`: the editor's
+  Math; `equations.js`: equations in the article view, their edit card and tools. `notes.js`: links and footnotes in Word documents, their card and the footnote list. `fonts.js`: the font button and its list, for Word documents. `margins.js`: a Word document's header and footer in page view, and their card. `toc.js`: a Word document's table of contents. `table-format.js`: a Word table's borders and shading, in the side panel opened from the table bar. `changes.js`: a Word paragraph's tracked changes, accepted or rejected from the right-click menu. `doc-find.js`: find and replace in documents. `doc-edit.js`: the steps find, Replace All, a new comment and added Markdown take on the editor's document; `edit-job.js` runs them for the `dotany` command's edit job on a Word document and saves the result. `schema.js`: the editor's
   document shape. `backend.js`: the calls to the Rust side.
 - From `shared/web` (`@dotany/web/…`): the window frame, fonts, the text caret, keys, paths, sound, and the family's words
   and licences. `shared/web/family.css` comes first in the built stylesheet; `src/styles.css` only adds to it.
@@ -213,6 +213,16 @@ as it was. Anything else (pictures, several paragraphs, a different first page o
 change from section to section) is shown and kept. A document with none gets a header or footer part of its own when
 one is typed. In page view (`src/margins.js`) they are drawn in each sheet's margins with the page numbers filled in;
 clicking one opens the same card as an equation, where the page number is a token the # button puts in or takes out.
+
+A table's borders are read from its `w:tblBorders` and each cell's fill from its `w:shd`; the rule under a header row
+is each first-row cell's own bottom border (`w:tcBorders`), as Word keeps it. The table bar's Borders and Shading opens
+a side panel (`src/table-format.js`) that sets which edges have a line, one line style, weight and colour for all of
+them, a fill for the selected cells or the whole table (both with the family's custom colour after their swatches), and four one-click looks: all borders, outside borders, the
+three-line table (1.5 pt above and below, 0.75 pt under the header) and none. Only what changed is written back
+(`src/docx-view.js`): a changed edge is rewritten in place among the table's other properties, and a table nobody
+touched keeps its `w:tblPr` byte for byte. When the fill or header rule of a cell merged down changes, the cells that
+continue it below are written again from it. A table whose borders are Word's plain grid is drawn with the editor's own
+light lines; any other is drawn as the file sets it, Word's automatic colour following the theme's text colour.
 
 A table of contents is Word's own: a `Table of Contents` content control, or a `TOC` field over several paragraphs,
 read as one block. It is drawn from the headings as they are now, with their pages in page view, and each entry goes to

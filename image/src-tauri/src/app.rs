@@ -594,7 +594,11 @@ pub fn run() {
             clear_tiles,
             save_as,
             copy_png,
-            open_in_text
+            open_in_text,
+            // a job's answer (dotany_base::job): what dotany_base::handler! lists for the other tools
+            ::dotany_base::job::job_done,
+            ::dotany_base::job::job_failed,
+            ::dotany_base::job::job_write
         ])
         .run_family(tauri::generate_context!())
         .expect("error while running DotAny Image");

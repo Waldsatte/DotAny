@@ -152,5 +152,10 @@
   "网络不可用；排版组件需联网下载。": "Réseau indisponible ; une connexion est requise pour télécharger le moteur de composition.",
   "磁盘空间不足；排版组件未能安装。": "Espace disque insuffisant ; impossible d’installer le moteur de composition.",
   "排版组件下载失败。": "Échec du téléchargement du moteur de composition.",
-  "重试": "Réessayer"
+  "重试": "Réessayer",
+  "排版": "Composition",
+  "使用本机已安装的 TeX 与 Typst": "Utiliser TeX et Typst installés",
+  "使用本机的 TeX Live、MiKTeX 或 Typst 及其宏包排版；关闭则改用内置组件。": "Utilise votre TeX Live, MiKTeX ou Typst local et ses paquets. Désactivez pour utiliser le moteur intégré.",
+  "由本机 {name} 排版": "Composé avec {name} local",
+  "本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。": "Il manque {pkg} au TeX local. Installez-le avec {tool} ou désactivez « Utiliser TeX et Typst installés » dans les Réglages."
 }

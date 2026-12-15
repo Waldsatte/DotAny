@@ -1,6 +1,6 @@
 # dotany
 
-`dotany` reads, renders, and converts files locally using DotAny's engines. Scripts and harnesses use it as a CLI,
+`dotany` reads, renders, converts, and edits files using DotAny's engines. Scripts and harnesses use it as a CLI,
 and MCP clients use it as an MCP server. It is a single program without a window. On Windows it is installed as
 `bin\dotany.exe` in the DotAny folder, and that folder is on the user's `PATH`. On macOS it is
 `DotAny.app/Contents/Helpers/dotany`.
@@ -13,6 +13,9 @@ dotany look slides.pptx --pages 2           the second slide as a PNG image; pri
 dotany convert notes.md --to pdf            notes.pdf alongside notes.md
 dotany convert scan.pdf --delete-pages 2,5  a copy of scan.pdf without pages 2 and 5
 dotany merge cover.pdf body.pdf             one merged PDF, beside the first
+dotany edit contract.pdf --find Alice --replace Bob
+                                            every Alice in the PDF becomes Bob, in place
+dotany edit budget.xlsx --set B3=1200       one cell changed; styles and charts stay
 dotany extract photos.zip                   a new folder beside the archive
 dotany compress a.docx b.xlsx --to zip      one archive, beside the first file
 dotany cite 10.1038/nature14539             BibTeX from the local Zotero library
@@ -23,11 +26,20 @@ dotany mcp                                  an MCP server over stdio
 
 ## Behavior
 
-- Originals are never opened for writing. Every output is a new file beside the original, named after it. When that
-  name is taken, the next free one is used (`report (2).pdf`), the same way the hub's converter does. Existing files
-  are never overwritten.
+- `edit` changes the file itself and saves it in its own format, the way the file's own tool saves an edit. The tool
+  writes the edited file into a hidden folder beside the original; the original then goes to the Recycle Bin (the
+  Trash on macOS) and the edited file takes its name. On a drive whose Recycle Bin wouldn't keep the file (a network
+  share, a bin set to delete at once, a file larger than the bin allows), nothing is changed. Nothing is saved when
+  nothing would change, and text that wasn't found is reported. Formats DotAny only reads (.doc, .rtf, .odt, .xls,
+  .pptm, AVI…) have to be converted first.
+- Every other command leaves the original as it is. Its output is a new file beside the original, named after it.
+  When that name is taken, the next free one is used (`report (2).pdf`), the same way the hub's converter does.
+  Existing files are never overwritten.
 - Only the files specified are read. There is no command to list a folder or search a disk.
-- Everything runs offline.
+- Everything runs on this computer. The network is used only where DotAny Academic uses it: typesetting with Academic's
+  own engine fetches a LaTeX package that isn't cached yet (a TeX distribution installed on the computer, which
+  `typeset` uses as Academic does, never fetches anything), and `cite` looks a DOI up at doi.org when Zotero doesn't
+  have it or isn't open (only the DOI is sent).
 - A password is used only when one is given with `--password`.
 
 ## Output
@@ -40,6 +52,8 @@ dotany mcp                                  an MCP server over stdio
   - books by `--chapters` (3);
   - Word and plain text by `--part` (about 60,000 characters);
   - workbooks by `--rows` (500 per sheet).
+- An .xlsm becomes an .xlsx through DotAny Sheets' own Save As, which keeps styles, charts and pivot tables and
+  leaves out the macros. Other workbooks are converted cell by cell, as the hub's converter does.
 - In a workbook, a formula cell is `{"formula": "=SUM(A1:A3)", "value": 6}`. XLSB files store no formulas a reader can
   rely on, so they give values only. So do some cells of old XLS files. The output says when this is the case.
 - Errors go to standard error as `dotany: <file>: <what happened and what to do>`.
@@ -62,11 +76,12 @@ The work itself is always the tools' own:
     formats, 3D formats;
   - `shared/unpack`: archive listings and single entries;
   - `academic/engine`: typesetting and the Zotero library;
-  - DotAny Video's own MP4 and Matroska readers (built in from `video/src-tauri/src`): a video's tracks and
-    subtitles; Media Foundation (Windows) and AVFoundation (macOS) for what only decoding tells, and frames, decoded
+  - DotAny Video's own MP4 and Matroska readers and writers (built in from `video/src-tauri/src`): a video's tracks
+    and subtitles, and `edit`'s lossless cuts at keyframes, title and cover, which copy the samples unread; Media Foundation (Windows) and AVFoundation (macOS) for what only decoding tells, and frames, decoded
     by the system only.
 - **Work that lives in a tool's page** runs in the tool itself, started on a job (`src/job.rs`). Examples are PDF
-  pages and edits, slides, books, 3D views, molecules, audio edits, and packing archives. The tool runs as
+  pages and edits, slides and their edits, Word and workbook edits, picture edits, books, 3D views, molecules, audio edits, and
+  packing archives. The tool runs as
   `dotany-<tool> --dotany-job=<job.json>`: its window is never shown, it adds nothing to recent files, and a watchdog
   ends it if it runs too long. It does what `job.json` asks and writes `result.json` and its files into a temporary
   folder. This program then reads that folder and keeps what it asked for. The job file's format is
@@ -75,7 +90,9 @@ The work itself is always the tools' own:
 The tools are found next to this program, in the folder above it, or in the DotAny folder of `.app`s on macOS.
 `DOTANY_TOOLS` names another folder, which is useful when running from a build.
 
-`src/place.rs` places what is made beside the original. It writes into a hidden temporary file beside it first, then
+`src/edit.rs` turns `edit`'s options into one set of changes, the same keys whichever tool makes them, and reports what
+the tool changed and what it didn't find. `src/place.rs` places what is made beside the original, and for `edit` puts
+the original in the Recycle Bin before the edited file takes its place. It writes into a hidden temporary file beside it first, then
 gives the result its name, so a half-made file never shows under a real name.
 
 ## Building

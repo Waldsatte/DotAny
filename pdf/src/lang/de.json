@@ -18,6 +18,7 @@
   "画笔": "Freihand",
   "签名": "Unterschrift",
   "密文涂黑": "Schwärzen",
+  "截图": "Ausschnitt",
   "撤销 · {Mod+Z}": "Rückgängig · {Mod+Z}",
   "重做 · {Mod+Y}": "Wiederholen · {Mod+Y}",
   "上一页": "Vorherige Seite",
@@ -96,5 +97,13 @@
   " 第{range}页": " S. {range}",
   "打开": "Öffnen",
   "清除全部笔迹": "Alle Zeichnungen löschen",
-  "已清除全部笔迹": "Alle Zeichnungen gelöscht."
+  "已清除全部笔迹": "Alle Zeichnungen gelöscht.",
+  "添加书签": "Lesezeichen hinzufügen",
+  "降级": "Tiefer stufen",
+  "升级": "Höher stufen",
+  "重命名": "Umbenennen",
+  "已复制": "Kopiert",
+  "已拷贝": "Kopiert",
+  "未能复制。": "Kopieren fehlgeschlagen.",
+  "未能拷贝。": "Kopieren fehlgeschlagen."
 }

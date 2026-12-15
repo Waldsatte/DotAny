@@ -105,7 +105,9 @@ file reading and writing, its save formats and their options, and its own words 
   `settings.js` (settings: Appearance, Interface, Sound, Language, About and the licences), `language.js` (the words on screen), `begin.js` (the shell a tool gets back, and start-up), with `morph.js` (the
   family's motion for a box whose contents change) and `later.js` (how a part calls a part made after it).
 - **Parts for the work area** (`parts.js`): the dock's `barBtn` and `pill`, `slider`, `toggleRow`, `chips`,
-  `languageRow`, `schemeRow` and `fitChips`; `new-panel.js` is the New panel that first asks which kind of file.
+  `languageRow`, `schemeRow` and `fitChips`; `new-panel.js` is the New panel that first asks which kind of file;
+  `colour-picker.js` is the custom colour at the end of a row of swatches (a square, a hue bar, R, G and B fields, and
+  an eyedropper for a tool that gives it one), with its arithmetic in `colour.js` (hex, HSV, and one pixel of a canvas).
 - **Modules every tool uses**: `backend.js` (the family's commands as functions, and `fileSrc`), `shared.js` (`el`,
   `icon`, `store`, `sound`, `reduce`, `EASE`), `keys.js` (the shortcut key and the way each system writes keys),
   `paths.js`, `fonts.js`, `job.js` (a job's run: open the file with the tool's own opener, then do what `cfg.job[do]`

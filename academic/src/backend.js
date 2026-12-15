@@ -51,3 +51,6 @@ export const openInPdf = (path) => invoke('open_in_pdf', { path });
 // 'stopped', got, total, why: 'offline' | 'space' | 'failed' }. kitStart starts it, or again after it stopped.
 export const kitStatus = () => invoke('kit_status');
 export const kitStart = () => invoke('kit_start');
+// The TeX distribution and the Typst installed on the computer: { tex: 'TeX Live 2025' | 'MiKTeX' | null, typst, own }.
+// `own` (true or false) first turns their use on or off, as the setting dotany-academic-own now says.
+export const typesetter = (own) => invoke('typesetter', { own: own ?? null });

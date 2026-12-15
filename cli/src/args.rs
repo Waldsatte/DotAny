@@ -5,6 +5,9 @@ use crate::spec::{self, Given, Takes, Verb};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+/// Between the values of an option given more than once: a character no text to find or write has.
+const LIST_SEP: char = '\u{1f}';
+
 #[derive(Debug)]
 pub struct Call {
     pub verb: &'static Verb,
@@ -48,6 +51,11 @@ impl Call {
         self.get("password")
     }
 
+    /// Every value of an option given more than once (`Takes::List`), in the order given.
+    pub fn list(&self, name: &str) -> Vec<&str> {
+        self.get(name).map(|v| v.split(LIST_SEP).collect()).unwrap_or_default()
+    }
+
     /// Sets an option after checking it belongs to this command and its value is the right kind.
     pub fn set(&mut self, name: &str, value: Option<String>) -> Result<(), Fail> {
         let v = self.verb;
@@ -76,6 +84,20 @@ impl Call {
                 return Err(Fail::usage(format!(
                     "--{name} takes times like 90, 1:30 or 0:01:30.5, not \u{201c}{s}\u{201d}."
                 )));
+            }
+            // a list's items are kept as written: a text to find may begin or end with a space
+            (Takes::List, Some(s)) => {
+                let item = s.replace(LIST_SEP, "");
+                match self.opts.get_mut(o.name) {
+                    Some(was) => {
+                        was.push(LIST_SEP);
+                        was.push_str(&item);
+                    }
+                    None => {
+                        self.opts.insert(o.name, item);
+                    }
+                }
+                return Ok(());
             }
             (_, Some(s)) => s.trim().to_string(),
         };
@@ -226,6 +248,15 @@ mod tests {
         let e = run("merge a.pdf").unwrap_err();
         assert!(e.sentence().contains("two PDFs"));
         assert!(parse(&["paint".into()]).unwrap_err().sentence().contains("no command"));
+    }
+
+    #[test]
+    fn a_list_option_keeps_every_value_in_order() {
+        let mut c = Call::new(spec::verb("edit").unwrap());
+        c.set("find", Some(" a ".into())).unwrap();
+        c.set("find", Some("b".into())).unwrap();
+        assert_eq!(c.list("find"), vec![" a ", "b"]);
+        assert!(c.list("replace").is_empty());
     }
 
     #[test]

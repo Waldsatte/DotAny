@@ -125,7 +125,8 @@ const shell = createShell({
   estimate: (fmt) => estimate(fmt),
   saveLine: (fmt) => saveLine(fmt),
   save: (path, fmt) => saveTo(path, fmt),
-  // the dotany command's edit (src/edit.js): the editor's own Keep, fades, loudness levelling and tags, then Save As
+  // the dotany command's edit (src/edit.js): the editor's own Keep, fades, loudness levelling, reverb, tags and cover,
+  // then Save As
   job: { edit: editJob },
   saved: (r, fmt) => afterSave(r, fmt),
   keys: (e) => keys(e),
@@ -1005,7 +1006,16 @@ async function editJob(job, kit) {
   s.fadeIn = e.fadeIn;
   s.fadeOut = e.fadeOut;
   s.level = e.level;
+  s.space = e.space;
+  s.wet = e.wet;
   Object.assign(meta, e.tags);
+  // the cover goes the way the info panel's picker takes one: read and checked by the Rust side, kept until the save
+  if (e.cover) {
+    const c = await be.setCoverPath(e.cover);
+    if (!c || c.status !== 'ok') throw new JobError('unsupported', 'the cover must be a JPEG or PNG picture');
+    meta.cover = c.cover;
+    coverNew = true;
+  }
   const r = await saveTo(kit.path('out' + FORMAT[e.format].ext), e.format);
   if (!r || r.status !== 'saved')
     throw new JobError(r && r.status === 'toolarge' ? 'toolarge' : 'failed', (r && (r.detail || r.status)) || '');

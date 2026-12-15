@@ -8,6 +8,8 @@ import { T, money } from './i18n.js';
 import { keyLabel, modKey, os, yRedoes } from '@dotany/web/keys.js';
 import { mac, wheelSource, quarterTurns, pinch } from '@dotany/web/gestures.js';
 import { createShell } from '@dotany/web/shell.js';
+import { colourState, swatchRow } from '@dotany/web/colour-picker.js';
+import { JobError } from '@dotany/web/job.js';
 import * as be from './backend.js';
 import { initRender, setPixels, setLut, draw, adjustSmall, usesGpu } from './render.js';
 
@@ -102,6 +104,8 @@ const shell = createShell({
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r) => afterSave(r),
   keys: (e) => keys(e),
+  // the `dotany` command's jobs (@dotany/web/job.js): an edit made with the tools below and written by Save As
+  job: { edit: (job, kit) => jobEdit(job, kit) },
 });
 const { app, chrome, head } = shell;
 const infoBtn = shell.headButton('infoBtn', 'info', '信息');
@@ -942,191 +946,9 @@ function slider({ id, label, min, max, value, center, unit = '', onInput, onChan
     },
   };
 }
-let colorOpen = false,
-  customColor = null;
-const toHex = (r, g, b) =>
-  '#'
-  + [r, g, b]
-    .map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0'))
-    .join('')
-    .toUpperCase();
-const fromHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-function toHsv(r, g, b) {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const x = Math.max(r, g, b),
-    d = x - Math.min(r, g, b);
-  let h = 0;
-  if (d) h = x === r ? ((g - b) / d + 6) % 6 : x === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, x ? d / x : 0, x];
-}
-function fromHsv(h, v_s, v) {
-  const c = v * v_s,
-    x = c * (1 - Math.abs(((h / 60) % 2) - 1)),
-    m = v - c,
-    t = [
-      [c, x, 0],
-      [x, c, 0],
-      [0, c, x],
-      [0, x, c],
-      [x, 0, c],
-      [c, 0, x],
-    ][Math.floor(h / 60) % 6];
-  return t.map((n) => (n + m) * 255);
-}
-function swatches(cur, pick) {
-  const wrap = el('div'),
-    row = el('div', 'sw-row'),
-    fixed = [];
-  if (!SWATCHES.includes(cur)) customColor = cur;
-  const mark = (c) => {
-    fixed.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === c)));
-    more.setAttribute('aria-pressed', String(!SWATCHES.includes(c)));
-  };
-  SWATCHES.forEach((c) => {
-    const b = el('button', 'swatch');
-    b.type = 'button';
-    b.dataset.c = c;
-    b.style.setProperty('--c', c);
-    b.setAttribute('aria-label', c);
-    b.addEventListener('mousedown', (e) => e.preventDefault());
-    b.addEventListener('click', () => {
-      sound();
-      mark(c);
-      setFrom(c);
-      pick(c, true);
-    });
-    fixed.push(b);
-    row.appendChild(b);
-  });
-  const more = el('button', 'swatch custom');
-  more.type = 'button';
-  more.id = 'colorMore';
-  more.setAttribute('aria-label', 'Custom color');
-  more.setAttribute('aria-expanded', String(colorOpen));
-  const paintMore = () => {
-    if (customColor) {
-      more.style.setProperty('--c', customColor);
-      more.classList.add('has');
-    }
-  };
-  paintMore();
-  row.appendChild(more);
-  const box = el('div', 'cp' + (colorOpen ? ' on' : '')),
-    inner = el('div', 'cp-in');
-  const sq = el('div', 'cp-sq'),
-    sqKnob = el('i', 'cp-knob'),
-    hue = el('div', 'cp-hue'),
-    hueKnob = el('i', 'cp-knob');
-  sq.appendChild(sqKnob);
-  hue.appendChild(hueKnob);
-  const nums = el('div', 'cp-nums');
-  const fields = ['R', 'G', 'B'].map((n) => {
-    const w = el('label', 'cp-num'),
-      i = document.createElement('input');
-    i.type = 'number';
-    i.min = 0;
-    i.max = 255;
-    i.id = 'color' + n;
-    i.setAttribute('aria-label', n);
-    w.append(el('span', '', n), i);
-    nums.appendChild(w);
-    return i;
-  });
-  inner.append(sq, hue, nums);
-  box.appendChild(inner);
-  let H = 0,
-    S = 0,
-    V = 0;
-  const show = (fromFields) => {
-    const rgb = fromHsv(H, S, V);
-    sq.style.setProperty('--h', H);
-    sqKnob.style.left = S * 100 + '%';
-    sqKnob.style.top = (1 - V) * 100 + '%';
-    sqKnob.style.background = toHex(...rgb);
-    hueKnob.style.left = H / 3.6 + '%';
-    hueKnob.style.background = `hsl(${H} 100% 50%)`;
-    if (!fromFields)
-      fields.forEach((f, i) => {
-        f.value = Math.round(rgb[i]);
-      });
-  };
-  function setFrom(c) {
-    const [h, a, b] = toHsv(...fromHex(c));
-    if (a) H = h;
-    S = a;
-    V = b;
-    show();
-  }
-  const emit = (final) => {
-    const c = toHex(...fromHsv(H, S, V));
-    customColor = c;
-    paintMore();
-    mark(c);
-    pick(c, final);
-  };
-  const dragOn = (node, onMove) => {
-    node.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      node.setPointerCapture(e.pointerId);
-      onMove(e);
-      emit(false);
-    });
-    node.addEventListener('pointermove', (e) => {
-      if (node.hasPointerCapture(e.pointerId)) {
-        onMove(e);
-        emit(false);
-      }
-    });
-    node.addEventListener('pointerup', () => emit(true));
-  };
-  dragOn(sq, (e) => {
-    const r = sq.getBoundingClientRect();
-    S = clamp((e.clientX - r.left) / r.width, 0, 1);
-    V = 1 - clamp((e.clientY - r.top) / r.height, 0, 1);
-    show();
-  });
-  dragOn(hue, (e) => {
-    const r = hue.getBoundingClientRect();
-    H = clamp((e.clientX - r.left) / r.width, 0, 0.9999) * 360;
-    show();
-  });
-  fields.forEach((f) => {
-    const read = () => {
-      const [h, a, b] = toHsv(...fields.map((i) => clamp(+i.value || 0, 0, 255)));
-      if (a) H = h;
-      S = a;
-      V = b;
-      show(true);
-    };
-    f.addEventListener('input', () => {
-      read();
-      emit(false);
-    });
-    f.addEventListener('change', () => {
-      read();
-      show();
-      emit(true);
-    });
-  });
-  more.addEventListener('mousedown', (e) => e.preventDefault());
-  more.addEventListener('click', () => {
-    sound();
-    colorOpen = !colorOpen;
-    box.classList.toggle('on', colorOpen);
-    more.setAttribute('aria-expanded', String(colorOpen));
-    if (colorOpen && customColor) {
-      setFrom(customColor);
-      mark(customColor);
-      pick(customColor, true);
-    }
-  });
-  wrap.append(row, box);
-  setFrom(cur);
-  mark(cur);
-  return wrap;
-}
+// the custom colour after the swatches: the family's part (shared/web/colour-picker.js), kept open across panels
+const customKeep = colourState();
+const swatches = (cur, pick) => swatchRow({ colours: SWATCHES, cur, pick, state: customKeep });
 const label = (t) => el('span', 'side-label dyn', T(t));
 const softBtn = (id, text, cls = 'btn soft') => {
   const b = el('button', cls + ' dyn', T(text));
@@ -2418,6 +2240,48 @@ async function saveTo(path, fmt) {
   }
   if (r.status === 'saved') return { ...r, exported: !r.whole };
   return { status: 'failed', kind: r.status === 'toolarge' ? 'toolarge' : r.kind || 'other' };
+}
+// an `edit` job: the picture changed as job.args says and written in its own format to kit.path(job.args.name), by the
+// same recipe and save as the window's own. The `dotany` command (cli/src/fam/picture.rs) has already checked the
+// request against the picture and put it in this page's terms: `geo` (a turn), `crop`, `w` and `h` (the size written),
+// `quality`, `lossless`, `adjust` (the sliders) and `items` (what is drawn, in the turned picture's pixels)
+async function jobEdit(job, kit) {
+  const a = job.args || {},
+    refuse = (sentence) => {
+      throw new JobError('unsupported', sentence);
+    };
+  if (!file || file.svg || !FORMAT[file.kind]) refuse(`DotAny can't write ${String(file?.kind).toUpperCase()} images`);
+  if (file.slots.length > 1)
+    refuse(
+      file.kind === 'ico'
+        ? `This icon holds ${file.slots.length} sizes, and DotAny only edits an icon with one size`
+        : `This image has ${file.slots.length} pages, and DotAny only edits an image with one page`
+    );
+  const items = a.items || [],
+    adj = { ...zeroAdj(), ...a.adjust };
+  // a moving picture is only turned, cropped and resized, as the window allows
+  if (s.moving && (items.length || Object.values(adj).some((v) => v)))
+    refuse("DotAny can't change the colors of a moving image or draw on it");
+  stopPlay();
+  frameAt = 0;
+  s.geo = a.geo || NO_TURN.slice();
+  s.crop = a.crop || null;
+  s.adj = adj;
+  s.items = items;
+  // the words are drawn in the page's own fonts, which load only once something asks for them
+  await Promise.all(
+    items.filter((it) => it.t === 'text').map((it) => document.fonts.load(textFont(it), it.text).catch(() => {}))
+  );
+  quality = a.quality || quality;
+  qualityTouched = !!a.quality;
+  lossless = !!a.lossless;
+  stripExif = false;
+  const o = outSize();
+  outW = a.w || o.w;
+  outH = a.h || o.h;
+  const r = await saveTo(kit.path(a.name), file.kind);
+  if (r.status !== 'saved') throw new JobError(r.kind === 'toolarge' ? 'toolarge' : 'failed', r.kind || '');
+  return { saved: true, done: a.done || {}, notFound: [] };
 }
 // what's on disk now is this state of the picture; later edits still count as unsaved
 function afterSave(r) {

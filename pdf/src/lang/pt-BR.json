@@ -18,6 +18,7 @@
   "画笔": "Caneta",
   "签名": "Assinar",
   "密文涂黑": "Tarjar",
+  "截图": "Captura",
   "撤销 · {Mod+Z}": "Desfazer · {Mod+Z}",
   "重做 · {Mod+Y}": "Refazer · {Mod+Y}",
   "上一页": "Página anterior",
@@ -96,5 +97,13 @@
   " 第{range}页": " páginas {range}",
   "打开": "Abrir",
   "清除全部笔迹": "Apagar todos os traços",
-  "已清除全部笔迹": "Todos os traços foram apagados."
+  "已清除全部笔迹": "Todos os traços foram apagados.",
+  "添加书签": "Adicionar marcador",
+  "降级": "Rebaixar",
+  "升级": "Promover",
+  "重命名": "Renomear",
+  "已复制": "Copiado",
+  "已拷贝": "Copiado",
+  "未能复制。": "Não foi possível copiar.",
+  "未能拷贝。": "Não foi possível copiar."
 }

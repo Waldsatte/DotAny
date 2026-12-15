@@ -75,9 +75,14 @@ pub fn info(file: &Path) -> Result<Answer, Fail> {
         .iter()
         .map(|s| {
             let rows = s["rows"].as_array().map_or(0, Vec::len);
-            let cols = s["rows"].as_array().map_or(0, |r| r.iter().map(|r| r.as_array().map_or(0, Vec::len)).max().unwrap_or(0));
+            let cols = s["rows"]
+                .as_array()
+                .map_or(0, |r| r.iter().map(|r| r.as_array().map_or(0, Vec::len)).max().unwrap_or(0));
             let formulas = s["rows"].as_array().map_or(0, |r| {
-                r.iter().flat_map(|r| r.as_array().cloned().unwrap_or_default()).filter(|c| c.get("formula").is_some()).count()
+                r.iter()
+                    .flat_map(|r| r.as_array().cloned().unwrap_or_default())
+                    .filter(|c| c.get("formula").is_some())
+                    .count()
             });
             let mut o = json!({ "name": s["name"], "rows": rows, "columns": cols });
             if formulas > 0 {
@@ -105,7 +110,8 @@ pub fn convert(file: &Path, to: &str) -> Result<Vec<PathBuf>, Fail> {
         let can = ["xlsx", "csv", "tsv"].iter().filter(|f| **f != ext).map(|s| s.to_string()).collect();
         return Err(Fail::at(file, What::CantMake { to: to.into(), can }));
     }
-    dotany_convert::convert(&[file.to_path_buf()], to, &Default::default(), |_| {}).map_err(|e| from_reason(&e.file, &e.reason))
+    dotany_convert::convert(&[file.to_path_buf()], to, &Default::default(), |_| {})
+        .map_err(|e| from_reason(&e.file, &e.reason))
 }
 
 #[cfg(test)]

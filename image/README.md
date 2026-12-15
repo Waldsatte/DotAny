@@ -31,6 +31,10 @@ brush, add text, undo and redo, resize it when saving, remove its photo details,
 turned, flipped and cropped; an SVG is shown, printed and saved, and its source opens in DotAny Text when Text is
 installed. A picture can also be pasted from the clipboard.
 
+The `dotany` command (`../cli`) uses Image for its picture edits: it starts Image on an `edit` job
+(`@dotany/web/job.js`), and the page makes the edit with the tools above and writes it with its own save, without
+showing a window.
+
 ## Building
 
 From this folder, with Node.js and Rust stable (on Windows, the MSVC toolchain):

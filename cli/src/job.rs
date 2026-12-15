@@ -138,7 +138,8 @@ fn run_in(ask: Ask, base: Option<&Path>) -> Result<Answer, Fail> {
     let exe = program(ask.tool).ok_or_else(|| Fail::at(ask.file, What::NoTool(ask.tool.name)))?;
     let work = Work::new()?;
     let out = base.unwrap_or(&work.dir).join("out");
-    std::fs::create_dir_all(&out).map_err(|_| Fail::at(ask.file, What::Failed("couldn't make a temporary folder".into())))?;
+    std::fs::create_dir_all(&out)
+        .map_err(|_| Fail::at(ask.file, What::Failed("couldn't make a temporary folder".into())))?;
     let password_given = ask.args.get("password").is_some_and(|p| p.is_string());
     // the format a save asks for, for saying it when the tool can't write it
     let format = ask.args.get("format").and_then(|f| f.as_str()).filter(|_| ask.what == "save").map(String::from);
@@ -177,10 +178,10 @@ fn run_in(ask: Ask, base: Option<&Path>) -> Result<Answer, Fail> {
             Err(_) => break,
         }
     }
-    let done: Done = std::fs::read_to_string(&job.result)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .ok_or_else(|| Fail::at(ask.file, What::Failed(format!("DotAny {} stopped without an answer", ask.tool.name))))?;
+    let done: Done =
+        std::fs::read_to_string(&job.result).ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or_else(|| {
+            Fail::at(ask.file, What::Failed(format!("DotAny {} stopped without an answer", ask.tool.name)))
+        })?;
     if !done.ok {
         // a file the tool opens but can't write in the format asked for (Text writes no PDF of a plain .txt): said as
         // such, not as a file it doesn't take

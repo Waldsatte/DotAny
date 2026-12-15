@@ -39,6 +39,10 @@ Mac); Sheets keeps the size for its next window.
 CSV and TSV files are read again in another encoding (UTF-8, GBK, Big5, Shift JIS) from the Info panel, which fixes a
 garbled file; saving writes the encoding you choose. A filtered and sorted view can be saved as a copy of what is shown.
 
+The `dotany` command (`../cli`) starts Sheets on a job (`@dotany/web/job.js`) without showing a window: `save` is Save
+As, and `edit` sets cells and sorts rows of an XLSX, CSV or TSV file with the same code the window uses, then writes the
+result in the same format with the same save (see "Jobs" below).
+
 ## Building
 
 From this folder, with Node.js and Rust stable (on Windows, the MSVC toolchain):
@@ -70,9 +74,9 @@ a file by its bytes (`judge`), and the commands the page calls: `open_file`, `sh
 
 **The page** (`src/`):
 
-- `main.js`: the window, the table and everything done to it. `sheet.js`: what a sheet is, parsing and writing
-  delimited text, and the formula engine. `xlsx.js`: reading and writing the XML of an XLSX package. `backend.js`: the
-  calls to the Rust side. `lang/`: Sheets' words in each language, added to the family's.
+- `main.js`: the window, the table and everything done to it, and the jobs. `sheet.js`: what a sheet is, parsing and
+  writing delimited text, and the formula engine. `xlsx.js`: reading and writing the XML of an XLSX package. `edit.js`:
+  an `edit` job's args read and checked, and rows moved by its sort. `backend.js`: the calls to the Rust side. `lang/`: Sheets' words in each language, added to the family's.
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings and the Save As card, fonts,
   keys, sound, and the family's words and licences. `shared/web/family.css` comes first in the built stylesheet;
   `src/styles.css` only adds to it.
@@ -113,6 +117,20 @@ formulas with their results, dates and percentages. CSV and TSV (`writeDelimited
 is its old line again, with its quotes, its line ending and its last line with or without an ending; in a changed row
 only the changed fields are written anew, quoted only when they must be. The encoding is the file's own unless another
 is chosen. After any save other than a copy of the shown view, the window is on the new file.
+
+**Jobs.** Started as `dotany-sheets --dotany-job=<job.json>`, the program opens the job's file as Open does and never
+shows its window. `save` writes the file as Save As would (`args.format`: `xlsx`, `csv` or `tsv`; `args.options.encoding`
+for CSV and TSV; `args.sheet`, the sheet a CSV or TSV is made from). `edit` changes the sheet `args.sheet` (the first
+when none is named) in the order its args give: `set` (`[{ cell: "B3", value }]`) sets each cell as typing into it does,
+so `=` starts a formula and a number typed into a workbook is written as a number; `sort` (`{ column: "C", descending,
+header }`) orders the block of rows under the header (to the first empty row, leaving a total at its foot where it is)
+as the window's sort orders them, and moves each whole row with its styles, its height and its formulas (relative
+references move with them, as when a formula is copied). Formula results the edit changed are worked out again and
+written beside their formulas. The result is saved in the file's own format under `args.name` in the job's folder, and
+the answer is `{ saved, done: { set, sort }, notFound }` (`notFound`: sort columns with nothing in them); nothing is
+saved when nothing changed. A file the window only views (XLSM, XLS, XLSB, ODS, FODS, DBF, SQLite) is refused, and so
+is a filter, which in Sheets only changes what is shown, and a sort over rows with merged cells, hyperlinks, comments or
+array formulas, whose places are kept outside the rows.
 
 ## What it is careful about
 

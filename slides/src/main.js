@@ -7,7 +7,7 @@ import { T, size as sizeText, langInfo } from '@dotany/web/i18n.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { SystemFilm } from './system-film.js';
-import { readDeck, Encrypted, fontInstalled, kids, kid, str } from './deck.js';
+import { readDeck, Encrypted, fontInstalled, kids, kid, str, phOf, paraText } from './deck.js';
 import {
   NS,
   NAMES,
@@ -43,7 +43,7 @@ import {
 } from './edit.js';
 import { paintSlide, slideWords } from './paint.js';
 import { exportPng, pngPaths, slidePng } from './picture.js';
-import { slideMarkdown, cardChoices } from './jobs.js';
+import { slideMarkdown, cardChoices, editPlan, replacePieces } from './jobs.js';
 import { JobError } from '@dotany/web/job.js';
 import { modKey, platform, os, yRedoes } from '@dotany/web/keys.js';
 import { on as hear } from '@dotany/web/backend.js';
@@ -172,6 +172,7 @@ const shell = createShell({
     read: (job, kit) => jobRead(kit),
     info: () => jobInfo(),
     look: (job, kit) => jobLook(job, kit),
+    edit: (job, kit) => jobEdit(job, kit),
   },
 });
 const { stage, head } = shell;
@@ -3861,6 +3862,135 @@ async function jobLook(job, kit) {
     files.push({ n, name, path });
   }
   return { files };
+}
+
+// edit: the words changed the way typing them on a slide changes them (writeBody, which keeps each run's look), the
+// notes set the way the notes panel sets them (setNotes), then saved as Save As saves a file of the same kind. A PPTM,
+// PPSM or POTM is only read, as in the window, whose Save As makes it a new PPTX: here it is refused instead.
+async function jobEdit(job, kit) {
+  if (locked)
+    throw new JobError(
+      'unsupported',
+      `A .${kindOf} file can only be read, not edited in place; convert it to .pptx first.`
+    );
+  const plan = editPlan(job.args);
+  if (plan.bad) throw new JobError('unsupported', plan.bad);
+  const count = deck.slides.length;
+  for (const n of plan.notes)
+    if (n.slide > count)
+      throw new JobError(
+        'unsupported',
+        `The presentation has ${count} slide${count === 1 ? '' : 's'}, so there is no slide ${n.slide}.`
+      );
+  const done = {},
+    notFound = [],
+    scope = kit.pages(count).map((n) => deck.slides[n - 1]);
+  for (const { find, put } of plan.replace) {
+    // words replaced by themselves change nothing
+    if (find === put) continue;
+    let hits = 0,
+      copies = 0;
+    for (const s of scope) {
+      // every text on the slide: shapes, placeholders, grouped shapes and table cells (a:tc's own txBody). A shape
+      // inside mc:AlternateContent is there twice (mc:Choice and mc:Fallback): both are changed, and the copy is
+      // counted only when the words are in nothing else
+      for (const body of [...s.xml.getElementsByTagNameNS('*', 'txBody')]) {
+        const n = replaceInBody(body.parentNode, body, find, put, s.part);
+        if (inFallback(body)) copies += n;
+        else hits += n;
+      }
+      const nb = notesBodyOf(s);
+      if (nb) hits += replaceInBody(nb.shape, nb.body, find, put, nb.part);
+    }
+    hits = hits || copies;
+    if (hits) done.replace = (done.replace || 0) + hits;
+    else notFound.push(find);
+  }
+  let set = 0;
+  for (const { slide, text } of plan.notes) {
+    const s = deck.slides[slide - 1],
+      nb = notesBodyOf(s),
+      now = nb ? kids(nb.body, 'p').map(paraText).join('\n').trim() : '',
+      want = text.replace(/\s+$/, '');
+    // as the notes panel does: notes that are already these words aren't written again
+    if (now === want) continue;
+    if (E_setNotes(deck, s, want)) set++;
+  }
+  if (set) done.notes = set;
+  if (!Object.keys(done).length) return { saved: false, done: {}, notFound };
+  const r = await saveTo(kit.path(plan.name), 'pptx');
+  if (!r || r.status !== 'saved') throw new JobError('failed', (r && (r.detail || r.kind || r.status)) || '');
+  return { saved: true, done, notFound };
+}
+function inFallback(n) {
+  for (let p = n.parentNode; p; p = p.parentNode) if (p.localName === 'Fallback') return true;
+  return false;
+}
+// a slide's speaker notes: the notes page's body placeholder (the last one, as reading the deck and setNotes take it)
+function notesBodyOf(s) {
+  const rel = deck.relOfType(deck.relsOf(s.part), 'notesSlide'),
+    tree = rel && kid(deck.xml(rel.target), 'cSld', 'spTree');
+  let found = null;
+  for (const c of kids(tree)) {
+    const ph = phOf(c);
+    if (ph && str(ph, 'type') === 'body' && kid(c, 'txBody'))
+      found = { shape: c, body: kid(c, 'txBody'), part: rel.target };
+  }
+  return found;
+}
+// One text's matches replaced, written back by writeBody as finishing typing writes it. The words are laid out as
+// paint.js lays them out for typing: a <p> for each paragraph (data-p its place), a span for each run or field (data-rk
+// its place among them), a <br> for each line break. A match doesn't run across a line break or a field. A text with no
+// match is left exactly as it was.
+function replaceInBody(shape, body, find, put, part) {
+  const t = document.createElement('div'),
+    runs = [],
+    rows = [];
+  t._body = body;
+  kids(body, 'p').forEach((p, i) => {
+    const pe = document.createElement('p'),
+      row = [];
+    pe.dataset.p = i;
+    for (const c of kids(p)) {
+      if (c.localName === 'r' || c.localName === 'fld') {
+        const sp = document.createElement('span'),
+          words = kid(c, 't') ? kid(c, 't').textContent : '';
+        sp.dataset.rk = runs.length;
+        sp.textContent = words;
+        runs.push(c);
+        pe.appendChild(sp);
+        row.push({ sp, words: c.localName === 'r' ? words : null });
+      } else if (c.localName === 'br') {
+        pe.appendChild(document.createElement('br'));
+        row.push({ words: null });
+      }
+    }
+    t.appendChild(pe);
+    rows.push(row);
+  });
+  let hits = 0;
+  for (const row of rows) {
+    const r = replacePieces(
+      row.map((x) => x.words),
+      find,
+      put
+    );
+    if (!r.count) continue;
+    hits += r.count;
+    row.forEach((x, k) => {
+      if (x.words == null || r.pieces[k] === x.words) return;
+      // a new line in the new words: a <br> inside the run's span, which writeBody writes as a line break (a:br)
+      x.sp.textContent = '';
+      r.pieces[k].split('\n').forEach((line, j) => {
+        if (j) x.sp.appendChild(document.createElement('br'));
+        if (line) x.sp.appendChild(document.createTextNode(line));
+      });
+    });
+  }
+  if (!hits) return 0;
+  E_writeBody(shape, t, runs);
+  deck.touched.add(part);
+  return hits;
 }
 
 // ---------- a PDF: the slides laid out one to a sheet the slide's own size, printed by WebView2 itself ----------

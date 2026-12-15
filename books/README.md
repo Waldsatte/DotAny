@@ -13,7 +13,8 @@ esbuild) and a Rust program in `src-tauri/`. It runs on Windows (on Microsoft Ed
 |---|---|---|
 | EPUB | `.epub` | Without DRM. Obfuscated fonts are not a lock. |
 | FB2 | `.fb2`, `.fbz`, `.fb2.zip` | One XML file, or the same inside a ZIP. |
-| MOBI | `.mobi`, `.prc` | PalmDOC and HUFF/CDIC compression, without DRM. |
+| MOBI | `.mobi`, `.prc` | PalmDOC and HUFF/CDIC compression, without DRM. A MOBI that also carries a KF8 part is read from that part. |
+| AZW3 (KF8) | `.azw3` | Without DRM. Its files, contents, links and pictures; PalmDOC, HUFF/CDIC or no compression. |
 | Plain text | `.txt` | Chapters found by their headings. UTF-8, UTF-16 with a byte order mark, or GB 18030. |
 | Comics | `.cbz`, `.cbt`, `.cb7` | Pictures in a ZIP, a tar or a 7z. |
 | DjVu scans | `.djvu`, `.djv` | Decoded a page at a time; searched where the file has a text layer. |
@@ -21,8 +22,8 @@ esbuild) and a Rust program in `src-tauri/`. It runs on Windows (on Microsoft Ed
 A book is saved only as a copy of the file, in its own format and byte for byte. A book's kind comes from its extension,
 and its bytes are then checked against it.
 
-Not opened: KFX, AZW3, CBR and CBA, a password-protected CBZ or CB7, and any book locked by DRM. A `.txt` file opens
-here when asked, though double-clicking one belongs to DotAny Text.
+Not opened: KFX, AZW and AZW4, CBR and CBA, a password-protected CBZ or CB7, and any book locked by DRM. A `.txt` file
+opens here when asked, though double-clicking one belongs to DotAny Text.
 
 ## What you can do
 
@@ -67,6 +68,8 @@ the watcher that notices when another program changes the file, fonts and the pl
 - `main.js`: the window, the layout, turning, the contents, the type panel, find, page numbers and bookmarks.
 - `readers.js`: each format into a book: chapters of clean HTML (`readEpub`, `readFb2`, `readMobi`, `readTxt`) or a list
   of pictures (`readCbz`, `readDjvu`).
+- `kindle.js`: the bytes of a MOBI or AZW3 file (PalmDB records, the MOBI header and EXTH, PalmDOC and HUFF/CDIC, the
+  INDX indexes), and a KF8 book's skeletons and fragments put back into its files, with its contents, links and pictures.
 - `find.js`: the matching: folding the typed words and the page's words alike, and turning a match into a range on the
   page or boxes over a scan.
 - `backend.js`: the calls to the Rust side. `lang/`: Books' words in each language, added to the family's.
@@ -80,8 +83,8 @@ the watcher that notices when another program changes the file, fonts and the pl
 ## How it works
 
 **The Rust side looks first.** `open_file` reads the file, names its format from the extension and checks the bytes
-against it: a ZIP that opens and has what an EPUB must have, a PalmDB header for MOBI, `AT&TFORM` for DjVu, the 7z
-signature for CB7, a tar header's checksum for CBT. A locked book is refused with its own message and never reaches
+against it: a ZIP that opens and has what an EPUB must have, a PalmDB header for MOBI and AZW3, `AT&TFORM` for DjVu, the
+7z signature for CB7, a tar header's checksum for CBT. A locked book is refused with its own message and never reaches
 the page. A CBT or CB7 is unpacked there and the page reads its pictures as a ZIP. The bytes then go to the page, which
 tells the Rust side when it has read them (`book_opened`); only then does the book become the window's open book,
 watched and on the recent list.
@@ -132,15 +135,18 @@ same way.
 
 ## What it is careful about
 
-- **Locks.** A book is looked at for a lock before the page gets it: MOBI's encryption field (record 0, byte 12), an EPUB's
+- **Locks.** A book is looked at for a lock before the page gets it: the encryption field of a MOBI or AZW3 (record 0,
+  byte 12, and in a file that carries both, the same field of the KF8 part's record 0 after its `BOUNDARY`), an EPUB's
   `META-INF/rights.xml` or `license.lcpl`, or an `encryption.xml` that encrypts anything beyond fonts. A locked book is
   refused with a message, never reaches the page and is not remembered. Nothing is ever decrypted: the `zip` crate is
   compiled with deflate only, there is no decryption code in the program, and a password-protected CBZ or CB7 is refused
   as unreadable. The page checks again as a second look.
 - **Size.** A ZIP's declared sizes are not trusted: deflate cannot shrink anything more than about 1032 to 1, so an
   entry claiming more than that is refused, and a book may unpack to at most 8 times its file (256 MB for any small one,
-  never over 2 GB). The same limit applies to a CBT or CB7 on the Rust side. An EPUB's `encryption.xml` is read up to
-  1 MB.
+  never over 2 GB). The same limit applies to a CBT or CB7 on the Rust side, and to the text of a MOBI or AZW3, each of
+  whose text records may unpack to at most 1 MB. A record, index entry or compressed copy that points outside the file,
+  or a fragment that doesn't fit its skeleton, makes the book unreadable rather than half read. An EPUB's
+  `encryption.xml` is read up to 1 MB.
 - **What survives.** Only plain reading content: no scripts, styles, forms, media or links; pictures are `blob:`
   addresses, let go when the book closes. The window's content security policy allows scripts and styles only from the
   program itself, and the DjVu decoder is fetched from the program, never from the network.

@@ -24,7 +24,16 @@ import { app, el, root, reduce, sound } from '@dotany/web/shared.js';
 import { os } from '@dotany/web/keys.js';
 import { T } from './i18n.js';
 import { ICON } from './icons.js';
-import { schema, DEFAULT_SIZE, DEFAULT_LH, ALERT_TITLE, columnShares, getBodyFont, HIGHLIGHT_CSS } from './schema.js';
+import {
+  schema,
+  DEFAULT_SIZE,
+  DEFAULT_LH,
+  ALERT_TITLE,
+  columnShares,
+  getBodyFont,
+  HIGHLIGHT_CSS,
+  bordersDom,
+} from './schema.js';
 import { docFindPlugin } from './doc-find.js';
 import { commentsPlugin, canComment, startComment } from './doc-comments.js';
 import { linkRanges } from './markdown.js';
@@ -34,6 +43,7 @@ import { setupFonts } from './fonts.js';
 import { setupMargins } from './margins.js';
 import { setupToc } from './toc.js';
 import { outlinePlugin } from './outline.js';
+import { tableFormatPlugin } from './table-format.js';
 import { setTocPages } from './docx-view.js';
 import { setupChanges, SETTLING } from './changes.js';
 import {
@@ -653,6 +663,11 @@ class Motion {
     ].forEach(([t, c]) => {
       this.tbl.appendChild(makeBtn('tb', t, t, null, tc(c)));
     });
+    // a Word table's borders and shading, in the side panel (table-format.js); Markdown keeps neither
+    this.tblFormat = makeBtn('tb', '边框与底纹', '边框与底纹', null, (b) => app.tableFormat.toggle(b));
+    this.tblFormat.classList.add('word-only');
+    this.tblFormat.setAttribute('aria-pressed', 'false');
+    this.tbl.insertBefore(this.tblFormat, this.tbl.lastChild);
     // merging and splitting only where they can be done (cells picked across, a merged cell), and only in a Word
     // document: a Markdown table has no merged cells
     this.tblMerge = [...this.tbl.children].slice(4, 6).map((b, i) => [b, i ? splitCell : mergeCells]);
@@ -1084,7 +1099,15 @@ class TableView {
     this.dom = document.createElement('table');
     this.cols = this.dom.appendChild(document.createElement('colgroup'));
     this.contentDOM = this.dom.appendChild(document.createElement('tbody'));
+    this.paint();
     this.layout();
+  }
+  // this view draws the table itself, so the borders in the node's attrs (schema.js bordersDom) are put on it here
+  paint() {
+    const b = bordersDom(this.node.attrs.bd, this.node.attrs.hh) || {};
+    for (const name of ['data-bd', 'data-hh', 'style'])
+      if (b[name] == null) this.dom.removeAttribute(name);
+      else if (this.dom.getAttribute(name) !== b[name]) this.dom.setAttribute(name, b[name]);
   }
   layout() {
     const shares = columnShares(this.node.attrs.grid, TableMap.get(this.node).width) || [];
@@ -1102,6 +1125,7 @@ class TableView {
   update(node) {
     if (node.type !== this.node.type) return false;
     this.node = node;
+    this.paint();
     this.layout();
     return true;
   }
@@ -1366,6 +1390,7 @@ view = new EditorView(editorHost, {
       linksPlugin,
       commentsPlugin,
       outlinePlugin,
+      tableFormatPlugin,
       freshPlugin,
       motionPlugin,
       ...equations.plugins,

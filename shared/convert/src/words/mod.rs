@@ -13,9 +13,9 @@
 mod epub;
 mod locked;
 pub mod md;
-mod notes;
 #[cfg(test)]
 mod md_tests;
+mod notes;
 
 use crate::beside;
 use crate::out::Outputs;

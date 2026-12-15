@@ -2,6 +2,7 @@
 // the editor's document and back. Blocks that come back unchanged are written as their original bytes, so this must
 // give back exactly what it was given for anything not edited. Pure, so it can be tested under Node.
 import { Fragment } from 'prosemirror-model';
+import { TableMap } from 'prosemirror-tables';
 import { schema, COLOR_HEX, ALERT_TITLE, DEFAULT_SIZE } from './schema.js';
 import { toOMML, lookOf, paraPrOf, placed } from './equation.js';
 
@@ -163,6 +164,7 @@ function tableNode(b, tid) {
         return (c.head ? N.table_header : N.table_cell).create(
           {
             tcpr: c.tcpr || '',
+            shd: shdOf(c.tcpr),
             colspan: c.colspan || 1,
             rowspan: c.rowspan || 1,
             below: c.below && c.below.length ? c.below : null,
@@ -172,7 +174,8 @@ function tableNode(b, tid) {
       })
     )
   );
-  return N.table.create({ tid, tblpr: b.tblpr || '', grid: b.grid || '' }, rows);
+  const hh = b.rows.length ? headRule(b.rows[0].cells.map((c) => c.tcpr || '')) : null;
+  return N.table.create({ tid, tblpr: b.tblpr || '', grid: b.grid || '', bd: bdOf(b.tblpr), hh }, rows);
 }
 
 /** The document from the file's blocks, with the comments the file shows (`Opened.comments`). */
@@ -354,22 +357,254 @@ function cellOf(node) {
   return tables.length ? { paras, tables } : { paras };
 }
 
+// ---------- a table's borders and a cell's shading ----------
+// An edge is { v: Word's line style, sz: its width in eighths of a point, c: 'auto' or the colour as RRGGBB }, or
+// null where the file turns it off. A table's `bd` holds the edges its tblBorders names, by key (t, l, b, r, ih, iv);
+// an edge the file leaves out is the table style's, and stays out. `hh` is the rule under the first row: Word keeps it
+// as each of that row's cells' own bottom border. A cell's `shd` is its fill, RRGGBB. Each is written back only where
+// it differs from what the XML already says, so a table that wasn't changed goes back exactly as it came.
+const EDGE_NAMES = { top: 't', left: 'l', start: 'l', bottom: 'b', right: 'r', end: 'r', insideH: 'ih', insideV: 'iv' };
+const EDGE_TAG = { t: 'top', l: 'left', b: 'bottom', r: 'right', ih: 'insideH', iv: 'insideV' };
+export const EDGE_KEYS = ['t', 'b', 'l', 'r', 'ih', 'iv'];
+// the schema's order of a border element's children, and of the properties that may follow one
+const BORDER_ORDER = ['top', 'left', 'start', 'bottom', 'right', 'end', 'insideH', 'insideV', 'tl2br', 'tr2bl'];
+const AFTER_TBL_BORDERS = ['shd', 'tblLayout', 'tblCellMar', 'tblLook', 'tblCaption', 'tblDescription', 'tblPrChange'];
+const AFTER_TC_SHD = [
+  'noWrap',
+  'tcMar',
+  'textDirection',
+  'tcFitText',
+  'vAlign',
+  'hideMark',
+  'headers',
+  'cellIns',
+  'cellDel',
+  'cellMerge',
+  'tcPrChange',
+];
+const AFTER_TC_BORDERS = ['shd', ...AFTER_TC_SHD];
+/** The edge Word draws when a new table is written: what a table made here has until its borders are set. */
+export const PLAIN_EDGE = { v: 'single', sz: 4, c: 'auto' };
+
+/** The top-level elements of a run of XML: { name (without `w:`, or null for another namespace), start, end }. */
+function childrenOf(xml) {
+  const out = [],
+    open = /<([A-Za-z0-9]+):([A-Za-z0-9]+)\b[^>]*?(\/?)>/y;
+  let at = 0;
+  while (at < xml.length) {
+    const lt = xml.indexOf('<', at);
+    if (lt < 0) break;
+    open.lastIndex = lt;
+    const m = open.exec(xml);
+    if (!m) break;
+    let end = open.lastIndex;
+    if (!m[3]) {
+      const close = xml.indexOf('</' + m[1] + ':' + m[2] + '>', end);
+      if (close < 0) break;
+      end = close + m[1].length + m[2].length + 4;
+    }
+    out.push({ name: m[1] === 'w' ? m[2] : null, start: lt, end });
+    at = end;
+  }
+  return out;
+}
+const attrOf = (tag, name) => {
+  const m = new RegExp('\\bw:' + name + '="([^"]*)"').exec(tag);
+  return m ? m[1] : null;
+};
+/** An edge as a border element has it: null for one that is turned off. */
+export function edgeOf(tag) {
+  const v = attrOf(tag, 'val') || 'single',
+    sz = attrOf(tag, 'sz'),
+    c = attrOf(tag, 'color');
+  if (v === 'none' || v === 'nil') return null;
+  return { v, sz: sz && +sz > 0 ? +sz : 4, c: !c || c.toLowerCase() === 'auto' ? 'auto' : c.toUpperCase() };
+}
+/** Two edges that draw the same line; an edge left out (undefined) is only ever the same as another left out. */
+export const sameEdge = (a, b) => a === b || (!!a && !!b && a.v === b.v && a.sz === b.sz && a.c === b.c);
+const edgeTag = (name, e) =>
+  e
+    ? '<w:' + name + ' w:val="' + e.v + '" w:sz="' + e.sz + '" w:space="0" w:color="' + e.c + '"/>'
+    : '<w:' + name + ' w:val="none" w:sz="0" w:space="0" w:color="auto"/>';
+/** The element `name` among xml's top-level ones. */
+const childNamed = (xml, name) => childrenOf(xml).find((c) => c.name === name) || null;
+const innerOf = (xml, c) => {
+  const tag = xml.slice(c.start, c.end);
+  return tag.endsWith('/>') ? '' : tag.slice(tag.indexOf('>') + 1, tag.lastIndexOf('</'));
+};
+/** xml with `piece` put where the schema wants it: before the first of `before` that is there, else at the end. */
+function placeIn(xml, piece, before) {
+  const next = childrenOf(xml).find((c) => before.includes(c.name));
+  return next ? xml.slice(0, next.start) + piece + xml.slice(next.start) : xml + piece;
+}
+/** A border element's children, with some edges set (an edge, or null for none) or taken out (undefined). */
+function bordersWith(inner, edges) {
+  const kids = childrenOf(inner).map((c) => ({ name: c.name, xml: inner.slice(c.start, c.end) }));
+  for (const [name, e] of edges) {
+    const key = EDGE_NAMES[name],
+      i = kids.findIndex((k) => k.name && EDGE_NAMES[k.name] === key);
+    if (e === undefined) {
+      if (i >= 0) kids.splice(i, 1);
+    } else if (i >= 0) kids[i] = { name: kids[i].name, xml: edgeTag(kids[i].name, e) };
+    else kids.push({ name, xml: edgeTag(name, e) });
+  }
+  const rank = (k) => (BORDER_ORDER.includes(k.name) ? BORDER_ORDER.indexOf(k.name) : BORDER_ORDER.length);
+  return kids
+    .map((k, i) => [k, i])
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1])
+    .map(([k]) => k.xml)
+    .join('');
+}
+/** Properties with their border element `tag` (tblBorders, tcBorders) changed; one left empty goes. */
+function withBorders(xml, tag, edges, before) {
+  const z = childNamed(xml, tag);
+  const inner = bordersWith(z ? innerOf(xml, z) : '', edges);
+  const piece = inner ? '<w:' + tag + '>' + inner + '</w:' + tag + '>' : '';
+  return z ? xml.slice(0, z.start) + piece + xml.slice(z.end) : piece ? placeIn(xml, piece, before) : xml;
+}
+
+/** The borders a table's properties (tblPr's contents) name, or null when they name none. */
+export function bdOf(tblpr) {
+  const z = tblpr && childNamed(tblpr, 'tblBorders');
+  if (!z) return null;
+  const inner = innerOf(tblpr, z),
+    bd = {};
+  for (const c of childrenOf(inner))
+    if (c.name in EDGE_NAMES) bd[EDGE_NAMES[c.name]] = edgeOf(inner.slice(c.start, c.end));
+  return bd;
+}
+/** Two sets of table borders that are the same, edge by edge. */
+export const sameBd = (a, b) => EDGE_KEYS.every((k) => sameEdge((a || {})[k], (b || {})[k]));
+
+/** A cell's own bottom border: undefined when it has none of its own, null when it turns it off. */
+function bottomOf(tcpr) {
+  const z = tcpr && childNamed(tcpr, 'tcBorders');
+  if (!z) return undefined;
+  const inner = innerOf(tcpr, z),
+    c = childrenOf(inner).find((k) => k.name === 'bottom');
+  return c ? edgeOf(inner.slice(c.start, c.end)) : undefined;
+}
+/** The rule under a header: the bottom border every first-row cell has of its own, when they all have the same. */
+export function headRule(tcprs) {
+  if (!tcprs.length) return null;
+  const first = bottomOf(tcprs[0]);
+  return first && tcprs.every((t) => sameEdge(bottomOf(t), first)) ? first : null;
+}
+/** A cell's fill, RRGGBB, or null. */
+export function shdOf(tcpr) {
+  const z = tcpr && childNamed(tcpr, 'shd');
+  if (!z) return null;
+  const fill = attrOf(tcpr.slice(z.start, z.end), 'fill');
+  return fill && /^[0-9A-Fa-f]{6}$/.test(fill) ? fill.toUpperCase() : null;
+}
+
+// a table made here has no properties of its own: shared/words gives it these (its NEW_TABLE_PROPS, and for a table
+// whose grid has a column for each of its columns, as wide as they are and laid out fixed), which the borders change
+const newTablePr = (grid, columns) => {
+  const borders =
+    '<w:tblBorders>'
+    + ['t', 'l', 'b', 'r', 'ih', 'iv'].map((k) => edgeTag(EDGE_TAG[k], PLAIN_EDGE)).join('')
+    + '</w:tblBorders>';
+  const g = grid || '';
+  if (g && (g.match(/<w:gridCol/g) || []).length === Math.max(columns, 1)) {
+    const total = g
+      .split('<w:gridCol w:w="')
+      .slice(1)
+      .map((x) => parseInt(x.split('"')[0], 10))
+      .filter((n) => n >= 0)
+      .reduce((a, b) => a + b, 0);
+    const width = '<w:tblW w:w="' + total + '" w:type="dxa"/>';
+    return width + borders + '<w:tblLayout w:type="fixed"/><w:tblLook w:firstRow="1"/>';
+  }
+  return '<w:tblW w:w="5000" w:type="pct"/>' + borders + '<w:tblLook w:firstRow="1"/>';
+};
+/** A table's properties with its borders as the table now has them; the same string when they haven't changed. */
+export function tblprOf(attrs, columns) {
+  const had = attrs.tblpr || '';
+  if (!attrs.bd || sameBd(attrs.bd, bdOf(had))) return had;
+  const base = had || newTablePr(attrs.grid, columns),
+    was = bdOf(base) || {},
+    bd = attrs.bd || {};
+  // an edge the table doesn't name is left as the properties have it: the style's, or a new table's plain line
+  const edges = EDGE_KEYS.filter((k) => bd[k] !== undefined && !sameEdge(bd[k], was[k])).map((k) => [
+    EDGE_TAG[k],
+    bd[k],
+  ]);
+  return withBorders(base, 'tblBorders', edges, AFTER_TBL_BORDERS);
+}
+/** A cell's properties with its own bottom border: an edge, turned off (null) or given back to the table (undefined). */
+export function withBottom(tcpr, e) {
+  if (sameEdge(bottomOf(tcpr), e)) return tcpr || '';
+  return withBorders(tcpr || '', 'tcBorders', [['bottom', e]], AFTER_TC_BORDERS);
+}
+/** A cell's properties with its fill: RRGGBB, or null for none. */
+export function tcprOf(tcpr, fill) {
+  const x = tcpr || '';
+  if (shdOf(x) === (fill || null)) return x;
+  const z = childNamed(x, 'shd');
+  const tag = fill ? '<w:shd w:val="clear" w:color="auto" w:fill="' + fill + '"/>' : '';
+  return z ? x.slice(0, z.start) + tag + x.slice(z.end) : tag ? placeIn(x, tag, AFTER_TC_SHD) : x;
+}
+
+/** The panel's one-click borders, each in a pen (an edge's look) except the three-line table, which has its own. */
+export const PRESETS = {
+  all: (pen = PLAIN_EDGE) => ({ bd: Object.fromEntries(EDGE_KEYS.map((k) => [k, { ...pen }])), hh: null }),
+  box: (pen = PLAIN_EDGE) => ({
+    bd: Object.fromEntries(EDGE_KEYS.map((k) => [k, k === 'ih' || k === 'iv' ? null : { ...pen }])),
+    hh: null,
+  }),
+  // the academic three-line table: a 1.5 pt rule above and below, a 0.75 pt one under the header, nothing else
+  three: () => ({
+    bd: {
+      t: { v: 'single', sz: 12, c: 'auto' },
+      b: { v: 'single', sz: 12, c: 'auto' },
+      l: null,
+      r: null,
+      ih: null,
+      iv: null,
+    },
+    hh: { v: 'single', sz: 6, c: 'auto' },
+  }),
+  none: () => ({ bd: Object.fromEntries(EDGE_KEYS.map((k) => [k, null])), hh: null }),
+};
+/** Which of the presets a table's borders are, in whatever pen: 'all', 'box', 'three', 'none' or null. */
+export function presetOf(bd, hh) {
+  const e = bd || {};
+  if (sameBd(e, PRESETS.three().bd) && sameEdge(hh || null, PRESETS.three().hh)) return 'three';
+  if (hh) return null;
+  if (sameBd(e, PRESETS.none().bd)) return 'none';
+  const pen = e.t;
+  if (!pen) return null;
+  if (sameBd(e, PRESETS.all(pen).bd)) return 'all';
+  if (sameBd(e, PRESETS.box(pen).bd)) return 'box';
+  return null;
+}
+
 function tableOf(n) {
   const b = { rows: [] };
-  if (n.attrs.tblpr) b.tblpr = n.attrs.tblpr;
+  const tp = tblprOf(n.attrs, TableMap.get(n).width);
+  if (tp) b.tblpr = tp;
   if (n.attrs.grid) b.grid = n.attrs.grid;
-  n.forEach((row) => {
+  // the rule under the first row goes to that row's cells only when it is not what they already have
+  const first = [];
+  if (n.childCount) n.firstChild.forEach((cell) => first.push(cell.attrs.tcpr || ''));
+  const rule = sameEdge(n.attrs.hh || null, headRule(first)) ? null : { e: n.attrs.hh || undefined };
+  n.forEach((row, ri) => {
     const r = { cells: [] };
     if (row.attrs.trpr) r.trpr = row.attrs.trpr;
     if (row.attrs.prex) r.prex = row.attrs.prex;
     row.forEach((cell) => {
       const { paras, tables } = cellOf(cell);
       const c = { paras };
-      if (cell.attrs.tcpr) c.tcpr = cell.attrs.tcpr;
+      let tc = tcprOf(cell.attrs.tcpr, cell.attrs.shd);
+      if (ri === 0 && rule) tc = withBottom(tc, rule.e);
+      if (tc) c.tcpr = tc;
       if (cell.type === N.table_header) c.head = true;
       if (cell.attrs.colspan > 1) c.colspan = cell.attrs.colspan;
       if (cell.attrs.rowspan > 1) c.rowspan = cell.attrs.rowspan;
-      if (cell.attrs.below) c.below = cell.attrs.below;
+      // a cell merged down whose fill or border changed: the cells that continue it are made again from it, so they
+      // have the same (shared/words makes them when there are none)
+      if (cell.attrs.below && tc === (cell.attrs.tcpr || '')) c.below = cell.attrs.below;
       if (tables) c.tables = tables;
       r.cells.push(c);
     });

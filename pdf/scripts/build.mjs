@@ -26,6 +26,8 @@ await buildTool({
     type: 'type',
     sign: 'signature',
     redact: 'eye-off',
+    capture: 'scan',
+    pipette: 'pipette',
     undo: 'undo-2',
     redo: 'redo-2',
     prev: 'chevron-left',

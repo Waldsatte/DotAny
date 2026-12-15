@@ -34,18 +34,24 @@ fn schema(v: &Verb) -> Value {
     }
     for name in v.opts {
         let o = OPTS.iter().find(|o| o.name == *name).expect("spec.rs checks this");
-        let t = match o.takes {
-            Takes::Flag => "boolean",
-            Takes::Number => "integer",
-            _ => "string",
+        let about = spec::about_for(v, o.name);
+        let p = match o.takes {
+            Takes::Flag => json!({ "type": "boolean", "description": about }),
+            Takes::Number => json!({ "type": "integer", "description": about }),
+            Takes::List => json!({ "type": "array", "items": { "type": "string" }, "description": about }),
+            _ => json!({ "type": "string", "description": about }),
         };
-        props.insert(o.name.into(), json!({ "type": t, "description": spec::about_for(v, o.name) }));
+        props.insert(o.name.into(), p);
     }
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })
 }
 
 fn description(v: &Verb) -> String {
-    if v.about.is_empty() { v.summary.to_string() } else { format!("{} {}", v.summary, v.about.split_whitespace().collect::<Vec<_>>().join(" ")) }
+    if v.about.is_empty() {
+        v.summary.to_string()
+    } else {
+        format!("{} {}", v.summary, v.about.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
 }
 
 pub fn tools() -> Value {
@@ -64,9 +70,20 @@ pub fn call_of(v: &'static Verb, args: &Map<String, Value>) -> Result<Call, Fail
         match (k.as_str(), v.given) {
             ("file", Given::File) => c.files = vec![val.as_str().unwrap_or("").into()],
             ("files", Given::Files) => {
-                c.files = val.as_array().map(|a| a.iter().filter_map(Value::as_str).map(Into::into).collect()).unwrap_or_default()
+                c.files = val
+                    .as_array()
+                    .map(|a| a.iter().filter_map(Value::as_str).map(Into::into).collect())
+                    .unwrap_or_default()
             }
             ("query", Given::Query) => c.query = val.as_str().unwrap_or("").to_string(),
+            _ if spec::opt(k).is_some_and(|o| o.takes == Takes::List) && val.is_array() => {
+                for item in val.as_array().into_iter().flatten() {
+                    let Some(t) = item.as_str() else {
+                        return Err(Fail::usage(format!("{k} takes a list of strings.")));
+                    };
+                    c.set(k, Some(t.to_string()))?;
+                }
+            }
             _ => {
                 let text = match val {
                     Value::String(s) => s.clone(),
@@ -194,7 +211,9 @@ pub fn serve() -> i32 {
                 (!all.is_empty()).then(|| Value::Array(all))
             }
             Ok(msg) => handle(&msg),
-            Err(_) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Not JSON." } })),
+            Err(_) => {
+                Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Not JSON." } }))
+            }
         };
         if let Some(a) = answer {
             if writeln!(out, "{a}").and_then(|_| out.flush()).is_err() {
@@ -213,7 +232,7 @@ mod tests {
     fn the_tools_are_the_commands() {
         let t = tools();
         let names: Vec<&str> = t["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["read", "info", "look", "convert", "merge", "extract", "compress", "cite"]);
+        assert_eq!(names, ["read", "info", "look", "convert", "edit", "merge", "extract", "compress", "cite"]);
         let read = &t["tools"][0];
         assert_eq!(read["inputSchema"]["required"], json!(["file"]));
         assert_eq!(read["inputSchema"]["properties"]["pages"]["type"], "string");
@@ -242,7 +261,8 @@ mod tests {
     #[test]
     fn a_failed_call_is_an_error_result() {
         let r = handle(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-            "params": { "name": "read", "arguments": { "file": "Z:/no/such/file.docx" } } })).unwrap();
+            "params": { "name": "read", "arguments": { "file": "Z:/no/such/file.docx" } } }))
+        .unwrap();
         assert_eq!(r["result"]["isError"], true);
         assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("no file at this path"));
     }

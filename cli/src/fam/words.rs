@@ -21,9 +21,11 @@ pub fn parts(text: &str, most: usize) -> Vec<&str> {
     while text.len() - start > most {
         let window = &text[start..];
         let mut cut = window.char_indices().take_while(|(i, _)| *i <= most).last().map_or(window.len(), |(i, _)| i);
-        cut = window[..cut].rfind("\n\n").map(|i| i + 2).filter(|&i| i > 0).unwrap_or_else(|| {
-            window[..cut].rfind('\n').map(|i| i + 1).filter(|&i| i > 0).unwrap_or(cut)
-        });
+        cut = window[..cut]
+            .rfind("\n\n")
+            .map(|i| i + 2)
+            .filter(|&i| i > 0)
+            .unwrap_or_else(|| window[..cut].rfind('\n').map(|i| i + 1).filter(|&i| i > 0).unwrap_or(cut));
         if cut == 0 {
             cut = window.len();
         }
@@ -78,7 +80,8 @@ pub fn read(file: &Path, call: &Call) -> Result<Answer, Fail> {
 }
 
 fn plain_text(file: &Path) -> Result<String, Fail> {
-    let bytes = std::fs::read(file).map_err(|_| Fail::at(file, if file.exists() { What::Unreadable } else { What::Missing }))?;
+    let bytes = std::fs::read(file)
+        .map_err(|_| Fail::at(file, if file.exists() { What::Unreadable } else { What::Missing }))?;
     Ok(dotany_convert::parts::decode_text(&bytes))
 }
 
@@ -110,13 +113,16 @@ pub fn info(file: &Path) -> Result<Answer, Fail> {
     let mut v = counts(&text);
     v["format"] = crate::kind::ext(file).into();
     v["size"] = size.into();
-    v["headings"] = text.lines().filter(|l| l.starts_with('#') && l.trim_start_matches('#').starts_with(' ')).count().into();
+    v["headings"] =
+        text.lines().filter(|l| l.starts_with('#') && l.trim_start_matches('#').starts_with(' ')).count().into();
     v["parts"] = parts(&text, PART).len().into();
     if pictures > 0 {
         v["pictures"] = pictures.into();
     }
-    let comments = section_items(&text, "Comments", |l| l.split_once(". ").is_some_and(|(n, _)| n.parse::<u32>().is_ok()));
-    let changes = section_items(&text, "Tracked changes", |l| l.starts_with("- Inserted") || l.starts_with("- Deleted"));
+    let comments =
+        section_items(&text, "Comments", |l| l.split_once(". ").is_some_and(|(n, _)| n.parse::<u32>().is_ok()));
+    let changes =
+        section_items(&text, "Tracked changes", |l| l.starts_with("- Inserted") || l.starts_with("- Deleted"));
     if comments > 0 {
         v["comments"] = comments.into();
     }
@@ -158,13 +164,24 @@ pub fn convert(file: &Path, call: &Call, to: &str) -> Result<Vec<std::path::Path
             if crate::kind::ext(file) == to || (to == "md" && crate::kind::ext(file) == "markdown") {
                 return Err(Fail::at(file, What::NotFor(format!("The file is already {to}."))));
             }
-            let opts = dotany_convert::Options { lang: "en".into(), picture: "Figure {n}".into(), ..Default::default() };
+            let opts =
+                dotany_convert::Options { lang: "en".into(), picture: "Figure {n}".into(), ..Default::default() };
             dotany_convert::convert(&[file.to_path_buf()], to, &opts, |_| {})
                 .map_err(|e| from_reason(&e.file, &e.reason))
         }
         _ => {
-            let can: &[&str] = if crate::kind::of(file) == Some(crate::kind::Kind::Words) { &["pdf", "docx", "md", "txt"] } else { &["pdf"] };
-            Err(Fail::at(file, What::CantMake { to: to.into(), can: can.iter().filter(|c| **c != crate::kind::ext(file)).map(|s| s.to_string()).collect() }))
+            let can: &[&str] = if crate::kind::of(file) == Some(crate::kind::Kind::Words) {
+                &["pdf", "docx", "md", "txt"]
+            } else {
+                &["pdf"]
+            };
+            Err(Fail::at(
+                file,
+                What::CantMake {
+                    to: to.into(),
+                    can: can.iter().filter(|c| **c != crate::kind::ext(file)).map(|s| s.to_string()).collect(),
+                },
+            ))
         }
     }
 }
@@ -193,7 +210,10 @@ mod tests {
     #[test]
     fn the_comments_section_is_counted() {
         let text = "Body\n\n## Comments\n\n1. **A**: one\n   On: \"x\"\n2. **B**: two\n\n## Tracked changes\n\n- Inserted: \"y\"\n";
-        assert_eq!(section_items(text, "Comments", |l| l.split_once(". ").is_some_and(|(n, _)| n.parse::<u32>().is_ok())), 2);
+        assert_eq!(
+            section_items(text, "Comments", |l| l.split_once(". ").is_some_and(|(n, _)| n.parse::<u32>().is_ok())),
+            2
+        );
         assert_eq!(section_items(text, "Tracked changes", |l| l.starts_with("- Inserted")), 1);
     }
 }

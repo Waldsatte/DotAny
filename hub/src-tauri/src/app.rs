@@ -105,7 +105,7 @@ pub const FAMILY: &[Member] = &[
         exe: "dotany-books",
         folder: "Books",
         exts: &["epub", "fb2", "cbz", "djvu", "mobi"],
-        rare: &["cbt", "cb7", "fbz"],
+        rare: &["azw3", "cbt", "cb7", "fbz"],
     },
     Member {
         key: "model",

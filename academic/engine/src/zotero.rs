@@ -316,10 +316,7 @@ mod tests {
 
     #[test]
     fn only_an_item_key_is_fetched() {
-        assert_eq!(
-            bibtex_url("ABCD2345"),
-            Some(format!("{BASE}users/0/items/ABCD2345?format=bibtex"))
-        );
+        assert_eq!(bibtex_url("ABCD2345"), Some(format!("{BASE}users/0/items/ABCD2345?format=bibtex")));
         assert_eq!(bibtex_url("abcd2345"), None);
         assert_eq!(bibtex_url("ABCD234"), None);
         assert_eq!(bibtex_url("../ABCDE"), None);

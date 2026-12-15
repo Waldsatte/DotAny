@@ -18,6 +18,7 @@
   "画笔": "Dessin libre",
   "签名": "Signer",
   "密文涂黑": "Caviarder",
+  "截图": "Capture",
   "撤销 · {Mod+Z}": "Annuler · {Mod+Z}",
   "重做 · {Mod+Y}": "Rétablir · {Mod+Y}",
   "上一页": "Page précédente",
@@ -96,5 +97,13 @@
   " 第{range}页": " pages {range}",
   "打开": "Ouvrir",
   "清除全部笔迹": "Effacer tous les tracés",
-  "已清除全部笔迹": "Tous les tracés ont été effacés."
+  "已清除全部笔迹": "Tous les tracés ont été effacés.",
+  "添加书签": "Ajouter un signet",
+  "降级": "Abaisser",
+  "升级": "Hausser",
+  "重命名": "Renommer",
+  "已复制": "Copié",
+  "已拷贝": "Copié",
+  "未能复制。": "Impossible de copier.",
+  "未能拷贝。": "Impossible de copier."
 }

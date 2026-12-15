@@ -119,5 +119,7 @@
   "更新": "Update",
   "重命名…": "Rename…",
   "该位置已存在同名文件。": "A file with that name already exists here.",
-  "无法重命名该文件。": "Unable to rename this file."
+  "无法重命名该文件。": "Unable to rename this file.",
+  "自定义颜色": "Custom Color",
+  "取色": "Eyedropper"
 }

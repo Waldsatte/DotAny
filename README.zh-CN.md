@@ -46,7 +46,7 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
 | [Video](video/README.md) | 调用系统原生解码播放、零重编码关键帧无损剪辑、改标题与封面、外挂字幕和片内字幕轨 | mp4、m4v、mkv、mov、webm、avi、wmv，及 srt、vtt、ass、ssa 字幕 |
 | [Audio](audio/README.md) | 32 位浮点非破坏剪辑、BS.1770 响度均衡（-16 LUFS）、混响与淡入淡出、标签封面编辑；支持互转 MP3/FLAC/WAV/AIFF/OGG | mp3、flac、wav、aiff、aifc、ogg、oga、m4a，及 mod、xm、s3m、it、au、snd、voc |
 | [Archive](archive/README.md) | 单趟流式解压与重组、ZIP/7z AES-256 加密、空格直览包内文件、拖出解压、乱码文件名切编码；只读包可转存 ZIP / TAR.GZ | zip、7z、tar、gz、rar，及 tar.bz2、tar.xz、tar.zst、bz2、xz、zst、lzh/lha、cpio、ar、deb、rpm |
-| [Books](books/README.md) | 翻页与长卷阅读、按字频分片的思源宋体排版、固定字数页码、脚注弹窗、全文搜索与书签 | epub、fb2、fbz、cbz、cbt、cb7、djvu、mobi、prc、txt |
+| [Books](books/README.md) | 翻页与长卷阅读、按字频分片的思源宋体排版、固定字数页码、脚注弹窗、全文搜索与书签 | epub、fb2、fbz、cbz、cbt、cb7、djvu、mobi、prc、azw3、txt |
 | [3D](model/README.md) | 材质/白模/线框预览、点对点吸附测距、三轴剖切、动画回放、流形闭合与体积计算、最高 8K 透明背景出图；支持互转 GLB/OBJ/STL | glb、gltf、obj、stl、fbx、3mf，及 ply、off、vox、gcode、gco、nc |
 | [Molecule](molecule/README.md) | 卡通、球棍、空间填充与分子表面；生物组装体、NMR 多模型、配体结合位点与氢键、距离/夹角/二面角测量、按残基选择、深度渐隐；ChemDraw 文件与小分子可看平面结构式，显示精确质量；支持互转 PDB/mmCIF/SDF/XYZ，可导出 PNG 图与 SVG/PDF 结构式 | pdb、cif、sdf、mol、mol2、xyz、cdxml、cdx，及 ent、pdbqt、mmcif、sd，均可为 .gz 压缩 |
 | [Academic](academic/README.md) | LaTeX 与 Typst 源码和排版预览双向跳转；多文件论文的章节与图表大纲；BibTeX 与 biblatex 参考文献，支持粘贴 DOI 自动补全 `.bib` 及引用本机 Zotero 文献；LaTeX 宏包按需自动下载；可导出 PDF，LaTeX 另支持导出可编辑 Word（`.docx`）；排版组件（Windows 约 95 MB，macOS 约 135 MB）于首次打开时下载 | tex、typ、bib，及 ltx |
@@ -163,7 +163,7 @@ macOS（Apple 芯片，需 Xcode 命令行工具、Node.js 与 Rust）：在各�
 | :--- | :--- |
 | `text/`、`image/`、`audio/`、`video/`、`pdf/`、`archive/`、`sheets/`、`slides/`、`books/`、`model/`（3D）、`molecule/`、`academic/`、`recorder/` | 各对应一款工具：`src/`（页面）、`src-tauri/`（Rust 程序）、`scripts/`（页面构建） |
 | `hub/` | 中枢 DotAny：新建、最近打开、格式转换、工具的安装与更新、默认应用 |
-| `cli/` | `dotany`：命令行工具与 MCP 服务，调用各工具底层能力读取、渲染与转换文件 |
+| `cli/` | `dotany`：命令行工具与 MCP 服务，调用各工具底层能力读取、渲染、转换与编辑文件 |
 | `installer/` | 全套件唯一的安装程序 `DotAny-Setup.exe`，以及为其打包的 `dotany-pack` |
 | `shared/` | 公共基础：`web/`（窗口、组件、样式表、各语言词表）、`rust/`（`dotany-base`：保存、设置、最近打开、窗口）、多款工具共用的读写模块（`picture/`、`sound/`、`sound-encode/`、`table/`、`unpack/`、`repack/`、`words/`）、`convert/`（中枢的转换器）、`fonts/`、`scripts/`（页面构建、许可声明、macOS 打包）、`upstream-licences/`、`starter/`（新工具模板） |
 | `.github/` | 发布与检查流程及其脚本 |

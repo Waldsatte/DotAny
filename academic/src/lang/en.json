@@ -152,5 +152,10 @@
   "网络不可用；排版组件需联网下载。": "Network unavailable; an internet connection is required to download the typesetting engine.",
   "磁盘空间不足；排版组件未能安装。": "Insufficient disk space; unable to install typesetting engine.",
   "排版组件下载失败。": "Failed to download typesetting engine.",
-  "重试": "Retry"
+  "重试": "Retry",
+  "排版": "Typesetting",
+  "使用本机已安装的 TeX 与 Typst": "Use installed TeX and Typst",
+  "使用本机的 TeX Live、MiKTeX 或 Typst 及其宏包排版；关闭则改用内置组件。": "Uses your local TeX Live, MiKTeX, or Typst and its packages. Turn off to use the built-in engine.",
+  "由本机 {name} 排版": "Typeset with local {name}",
+  "本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。": "Local TeX is missing {pkg}. Install it with {tool}, or turn off \"Use installed TeX and Typst\" in Settings."
 }

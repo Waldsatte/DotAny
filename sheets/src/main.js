@@ -29,7 +29,9 @@ import {
   typedFormula,
   epoch,
 } from './sheet.js';
-import { readXlsx, patchXlsx, freshXlsx } from './xlsx.js';
+import { readXlsx, patchXlsx, freshXlsx, cellAnchors } from './xlsx.js';
+import { editPlan, blockOf, rowsOf, moveRows, boundFormula, sharedFormula, sameValue } from './edit.js';
+import { JobError } from '@dotany/web/job.js';
 import { modKey, yRedoes } from '@dotany/web/keys.js';
 import { pageZoom } from '@dotany/web/page-zoom.js';
 
@@ -98,6 +100,17 @@ const shell = createShell({
   newFile: { label: '新建表格', run: (fmt) => makeBook(fmt) },
   beforeGuard: () => commitTyping(),
   beforeSaveAs: () => commitTyping(),
+  // the `dotany` command's jobs (@dotany/web/job.js): the window never shows and nothing asks anything. A save takes
+  // what the save card would have chosen from the job's options; an edit is the window's own edits, then its save
+  job: {
+    before(job) {
+      jobNow = job;
+    },
+    // the Rust side has made the file the open one (sheet_opened): a save over an XLSX copies from it
+    opened: () => openedNow,
+    prepare: (job) => jobPrepare(job),
+    edit: (job, kit) => editJob(job, kit),
+  },
 });
 const { stage: shellStage, head, metaEl } = shell;
 
@@ -2287,7 +2300,8 @@ function afterSave(r, fmt) {
 // ---------- opening: the Rust side looks at the file, the page reads it ----------
 // a new workbook has no file yet: it opens through the same door, under a path of its own
 const NEW = '\u0000new';
-let pendingNames = [];
+let pendingNames = [],
+  openedNow = null;
 async function openPath(path) {
   if (path.startsWith(NEW))
     return pending && pending.path === NEW
@@ -2295,6 +2309,9 @@ async function openPath(path) {
       : { status: 'abandoned' };
   pendingNames = [];
   const r = await own.openFile(path);
+  // a job says why in words of its own: Sheets opens no encrypted workbook, whatever the password
+  if (jobNow && r.status === 'locked')
+    throw new JobError('unsupported', "DotAny Sheets can't open workbooks that are encrypted with a password");
   if (r.status !== 'ok') return r;
   try {
     let sheets,
@@ -2346,7 +2363,7 @@ function holdPending(r) {
   const p = pending;
   pending = null;
   hold(p.sheets, p.size, p.kind, p.info, p.ex, p.pkg, p.names, p.readonly);
-  own.sheetOpened(r.path);
+  openedNow = own.sheetOpened(r.path);
 }
 function hold(sheets, size, k, info, ex, p, nm, ro) {
   closeFind();
@@ -2564,6 +2581,188 @@ shell.onLang(() => {
   }
 });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => placeTabs());
+
+// ---------- the dotany command's jobs (@dotany/web/job.js) ----------
+// `jobNow`: the job this program was started on. Its edit is the window's own: cells set as typing sets them
+// (applyCells), rows ordered by the window's sort (dataRows), the file written by its save (saveTo), in the format it
+// was opened in. A file the window only views can't be edited, and is said so.
+let jobNow = null;
+const jobFileName = () =>
+  String(jobNow?.file || '')
+    .split(/[\\/]/)
+    .pop();
+// args.sheet: a workbook's sheet by its name (any case); none is the first. A text table has the one
+function jobSheet(name) {
+  if (name == null || name === '' || !isBook()) return switchSheet(0);
+  const i = book.findIndex((b) => b.name.toLowerCase() === String(name).toLowerCase());
+  if (i < 0)
+    throw new JobError(
+      'unsupported',
+      `There's no sheet “${name}”. The sheets are ${book.map((b) => b.name).join(', ')}`
+    );
+  switchSheet(i);
+}
+// a save: the card as it opens (the file's own encoding, the whole table), then the options a job may give, and the
+// sheet a text table is made from
+function jobPrepare(job) {
+  const o = (job.args && job.args.options) || {};
+  resetCard();
+  const asked = typeof o.encoding === 'string' ? o.encoding.toLowerCase() : '',
+    enc = encodings().find(([k, t]) => k === asked || t.toLowerCase() === asked);
+  if (enc) encKey = enc[0];
+  jobSheet(job.args && job.args.sheet);
+}
+function jobSet(cells) {
+  const s = sheet(),
+    last = new Map();
+  // a cell named twice takes the later value
+  for (const x of cells) last.set(x.r + ':' + x.c, x);
+  const list = [];
+  for (const x of last.values()) {
+    const old = cellRaw(s, x.r, x.c);
+    if (x.text === sourceOf(old)) continue;
+    list.push({ s: at, r: x.r, c: x.c, old: old === undefined ? '' : old, now: fromTyped(x.text, old, true) });
+  }
+  if (list.length) applyCells(list);
+  return list.length;
+}
+// a sort of the block of rows under the header: the window's order (dataRows) made the file's. Answers how many rows
+// moved, or null when the column holds nothing to sort by
+function jobSort(step) {
+  const s = sheet(),
+    header = step.header == null ? s.headerOn : step.header,
+    [a, b] = blockOf(s.rows, header ? 1 : 0);
+  let any = false;
+  for (let r = a; r <= b && !any; r++) any = cellRaw(s, r, step.c) != null && cellRaw(s, r, step.c) !== '';
+  if (!any) return null;
+  const span = `rows ${a + 1}–${b + 1} of “${s.name}”`;
+  const inBlock = (ref) => {
+    const rr = rowsOf(ref);
+    return rr && rr[0] <= b && rr[1] >= a;
+  };
+  const kept = [
+    ...new Set(
+      cellAnchors(s, pkg)
+        .filter((x) => inBlock(x.ref))
+        .map((x) => x.what)
+    ),
+  ];
+  if (kept.length) {
+    const words = { mergeCell: 'merged cells', hyperlink: 'hyperlinks', comment: 'comments' };
+    throw new JobError(
+      'unsupported',
+      `DotAny Sheets can't sort rows that have ${kept.map((w) => words[w]).join(' or ')}, and ${span} have some`
+    );
+  }
+  if (s.x)
+    for (let r = a; r <= b; r++)
+      if ((s.x.src[r] || []).some(boundFormula))
+        throw new JobError(
+          'unsupported',
+          `DotAny Sheets can't sort rows that hold array formulas or data tables, and ${span} have some`
+        );
+  const was = { sort: s.sort, headerOn: s.headerOn, filters: s.filters };
+  let order;
+  try {
+    Object.assign(s, { sort: { c: step.c, up: !step.descending }, headerOn: header, filters: {}, view: null });
+    order = dataRows(s).filter((r) => r >= a && r <= b);
+  } finally {
+    Object.assign(s, was, { view: null });
+  }
+  if (order.every((r, i) => r === a + i)) return 0;
+  let moved = 0;
+  structuralAll((t) => {
+    moved = moveRows(t, a, order);
+  });
+  return moved;
+}
+// the results a workbook keeps beside its formulas, worked out again where an edit changed them, so a program that
+// reads the file without calculating reads the right ones. Only a result the edit changed is written: one it didn't
+// change keeps what the file holds, and so does a formula whose XML can't be written again from its text (an array
+// formula). Excel works out every formula of a changed sheet when it opens it (fullCalcOnLoad)
+function eachFormula(run) {
+  book.forEach((s, i) => {
+    if (s.x)
+      s.rows.forEach((row, r) =>
+        (row || []).forEach((x, c) => {
+          const so = s.x.src[r] && s.x.src[r][c];
+          if (x && typeof x === 'object' && x.f != null && so && !boundFormula(so))
+            run(s, i + ':' + r + ':' + c, r, c, so);
+        })
+      );
+  });
+}
+const resultOf = (s, r, c) => {
+  try {
+    return valueOf(s, r, c);
+  } catch (e) {
+    return e instanceof FormulaError ? e : undefined;
+  }
+};
+function formulaResults() {
+  const out = new Map();
+  eachFormula((s, key, r, c) => out.set(key, resultOf(s, r, c)));
+  return out;
+}
+function refreshResults(before) {
+  cache = new Map();
+  eachFormula((s, key, r, c, so) => {
+    const now = resultOf(s, r, c);
+    if (now === undefined || !before.has(key) || sameValue(before.get(key), now)) return;
+    if (!sharedFormula(so)) s.x.src[r][c] = undefined;
+    s.x.touched = true;
+  });
+}
+async function editJob(job, kit) {
+  const args = job.args || {};
+  if (!args.name) throw new JobError('failed', 'no file name to write');
+  if (readOnly) {
+    const name = jobFileName(),
+      ext = /\.([^.]+)$/.exec(name),
+      what =
+        kind === 'xlsm'
+          ? 'workbooks with macros'
+          : kind === 'sqlite'
+            ? 'SQLite databases'
+            : (ext ? ext[1] : kind).toUpperCase() + ' files';
+    throw new JobError(
+      'unsupported',
+      `DotAny Sheets can't save changes to ${what}: convert it to XLSX first with dotany convert "${name}" --to xlsx, then edit the .xlsx file`
+    );
+  }
+  let plan;
+  try {
+    plan = editPlan(args);
+  } catch (e) {
+    throw new JobError('unsupported', e.message);
+  }
+  jobSheet(args.sheet);
+  const before = formulaResults(),
+    done = {},
+    notFound = [];
+  const count = (op, n) => {
+    if (n) done[op] = (done[op] || 0) + n;
+  };
+  for (const step of plan) {
+    if (step.op === 'set') count('set', jobSet(step.cells));
+    else {
+      const n = jobSort(step);
+      if (n == null) notFound.push(step.column);
+      else count('sort', n);
+    }
+  }
+  if (!Object.keys(done).length) return { saved: false, done: {}, notFound };
+  refreshResults(before);
+  resetCard();
+  const r = await saveTo(kit.path(args.name), kind);
+  if (r && r.status === 'failed' && r.kind === 'encoding')
+    throw new JobError(
+      'unsupported',
+      `The new values have characters that this file's encoding (${encKey.toUpperCase()}) can't hold`
+    );
+  if (!r || r.status !== 'saved') throw new JobError('failed', (r && (r.detail || r.kind || r.status)) || '');
+  return { saved: true, done, notFound };
+}
 
 // ---------- begin ----------
 stage.tabIndex = -1;

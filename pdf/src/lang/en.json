@@ -18,6 +18,7 @@
   "画笔": "Freehand",
   "签名": "Sign",
   "密文涂黑": "Redact",
+  "截图": "Snapshot",
   "撤销 · {Mod+Z}": "Undo · {Mod+Z}",
   "重做 · {Mod+Y}": "Redo · {Mod+Y}",
   "上一页": "Previous Page",
@@ -96,5 +97,13 @@
   " 第{range}页": " pages {range}",
   "打开": "Open",
   "清除全部笔迹": "Clear All Drawings",
-  "已清除全部笔迹": "All drawings cleared."
+  "已清除全部笔迹": "All drawings cleared.",
+  "添加书签": "Add Bookmark",
+  "降级": "Demote",
+  "升级": "Promote",
+  "重命名": "Rename",
+  "已复制": "Copied",
+  "已拷贝": "Copied",
+  "未能复制。": "Couldn't copy.",
+  "未能拷贝。": "Couldn't copy."
 }

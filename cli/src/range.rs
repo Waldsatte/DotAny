@@ -81,7 +81,11 @@ pub fn clock(t: f64) -> String {
     let whole = t.floor() as u64;
     let frac = t - whole as f64;
     let (h, m, s) = (whole / 3600, whole / 60 % 60, whole % 60);
-    let tail = if frac >= 0.0005 { format!("{:.3}", frac).trim_start_matches('0').trim_end_matches('0').to_string() } else { String::new() };
+    let tail = if frac >= 0.0005 {
+        format!("{:.3}", frac).trim_start_matches('0').trim_end_matches('0').to_string()
+    } else {
+        String::new()
+    };
     if h > 0 { format!("{h}:{m:02}:{s:02}{tail}") } else { format!("{m}:{s:02}{tail}") }
 }
 

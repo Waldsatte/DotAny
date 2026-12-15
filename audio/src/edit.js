@@ -32,6 +32,9 @@ export function keepSpans(list, a, z) {
 }
 export const lengthOf = (list) => list.reduce((n, [a, z]) => n + z - a, 0);
 
+// the adjust panel's reverb spaces, besides off (fx.rs's Space)
+const SPACES = ['room', 'hall'];
+
 const seconds = (v, what) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0) throw new Error(`${what} must be a number of seconds, 0 or more`);
@@ -40,9 +43,11 @@ const seconds = (v, what) => {
 
 /**
  * A job's edit of a whole song (frames long, at rate): args { format, trim?: [start, end] seconds, fadeIn?, fadeOut?,
- * normalize?, tags?: { title?, artist?, album? } }. Answers the editor's own settings for it: the spans kept (the
- * selection's Keep), the fades (no longer than half the song, as the sliders keep them), loudness levelling, and the
- * tags to change. formats: the formats the song can be saved in. Throws for an edit the editor can't make.
+ * normalize?, reverb?: { space: 'room' | 'hall', amount?: 0-100 }, tags?: { title?, artist?, album? }, cover?: path
+ * of a JPEG or PNG }. Answers the editor's own settings for it: the spans kept (the selection's Keep), the fades (no
+ * longer than half the song, as the sliders keep them), loudness levelling, the reverb's space and strength (the
+ * adjust panel's chips and slider, 50 when no strength is given), the tags to change and the cover to set. formats:
+ * the formats the song can be saved in. Throws for an edit the editor can't make.
  */
 export function editFrom(args, frames, rate, formats) {
   const format = String(args.format || '').toLowerCase();
@@ -57,6 +62,23 @@ export function editFrom(args, frames, rate, formats) {
     if (!lengthOf(spans)) throw new Error('trim leaves nothing of the song');
   }
   const half = lengthOf(spans) / rate / 2;
+  let space = 'off',
+    wet = 50;
+  if (args.reverb != null) {
+    const r = typeof args.reverb === 'string' ? { space: args.reverb } : args.reverb;
+    space = String(r?.space ?? '').toLowerCase();
+    if (!SPACES.includes(space)) throw new Error(`reverb is one of ${SPACES.join(', ')}`);
+    if (r.amount != null) {
+      wet = Number(r.amount);
+      if (!Number.isFinite(wet) || wet < 0 || wet > 100) throw new Error('reverb amount is from 0 to 100');
+      wet = Math.round(wet);
+    }
+  }
+  let cover = null;
+  if (args.cover != null) {
+    if (typeof args.cover !== 'string' || !args.cover.trim()) throw new Error('cover is the path of a JPEG or PNG');
+    cover = args.cover;
+  }
   const tags = {};
   for (const k of ['title', 'artist', 'album']) if (args.tags && args.tags[k] != null) tags[k] = String(args.tags[k]);
   return {
@@ -65,6 +87,9 @@ export function editFrom(args, frames, rate, formats) {
     fadeIn: Math.min(args.fadeIn == null ? 0 : seconds(args.fadeIn, 'fadeIn'), half),
     fadeOut: Math.min(args.fadeOut == null ? 0 : seconds(args.fadeOut, 'fadeOut'), half),
     level: !!args.normalize,
+    space,
+    wet,
     tags,
+    cover,
   };
 }

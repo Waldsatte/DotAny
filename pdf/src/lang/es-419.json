@@ -18,6 +18,7 @@
   "画笔": "Dibujar",
   "签名": "Firmar",
   "密文涂黑": "Censurar",
+  "截图": "Captura",
   "撤销 · {Mod+Z}": "Deshacer · {Mod+Z}",
   "重做 · {Mod+Y}": "Rehacer · {Mod+Y}",
   "上一页": "Página anterior",
@@ -96,5 +97,13 @@
   " 第{range}页": " páginas {range}",
   "打开": "Abrir",
   "清除全部笔迹": "Borrar todos los trazos",
-  "已清除全部笔迹": "Se borraron todos los trazos."
+  "已清除全部笔迹": "Se borraron todos los trazos.",
+  "添加书签": "Agregar marcador",
+  "降级": "Bajar nivel",
+  "升级": "Subir nivel",
+  "重命名": "Cambiar nombre",
+  "已复制": "Copiado",
+  "已拷贝": "Copiado",
+  "未能复制。": "No se pudo copiar.",
+  "未能拷贝。": "No se pudo copiar."
 }

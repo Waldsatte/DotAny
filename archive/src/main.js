@@ -157,7 +157,7 @@ const OPENER = [
   [/\.pdf$/i, 'PDF', 'dotany-pdf'],
   [/\.(mp4|m4v|mov|mkv|webm|avi|wmv)$/i, 'Video', 'dotany-video'],
   [/\.(mp3|flac|wav|aiff?|ogg|oga|m4a|xm|s3m|it|au|voc)$/i, 'Audio', 'dotany-audio'],
-  [/\.(epub|fb2|fbz|cbz|cbt|cb7|djvu?|mobi|prc)$/i, 'Books', 'dotany-books'],
+  [/\.(epub|fb2|fbz|cbz|cbt|cb7|djvu?|mobi|prc|azw3)$/i, 'Books', 'dotany-books'],
   [/\.(glb|gltf|obj|stl|3mf|fbx|ply|off|gcode|gco|vox)$/i, '3D', 'dotany-model'],
   [/\.(pdb|ent|pdbqt|cif|mmcif|sdf|sd|mol|mol2|xyz|cdx|cdxml)$/i, 'Molecule', 'dotany-molecule'],
   [/\.(tex|ltx|typ|bib)$/i, 'Academic', 'dotany-academic'],
@@ -2165,16 +2165,22 @@ async function jobExtract(j) {
   if (a.why) throw new JobError(a.why, a.detail);
   return a;
 }
-// compress: the job's files and folders, as dropped on a new archive, saved as Save As writes, at the usual level
+// compress: the job's files and folders, as dropped on a new archive, saved as Save As writes, at the usual level; a
+// password in the job's args is the save card's password row switched on (AES-256 in a ZIP or a 7z, the 7z's names left
+// readable, as Save As writes them). A TAR has no encryption, so a password for one is refused, not dropped
 async function jobCompress(j, kit) {
   const fmt = packFormat(FORMATS, j.args?.format);
   if (!fmt) throw new JobError('unsupported', String(j.args?.format || ''));
+  const pass = j.args?.password == null ? '' : String(j.args.password);
+  if (pass && (fmt === 'tar' || fmt === 'tgz')) throw new JobError('unsupported', 'a TAR archive cannot be encrypted');
   const items = await own.statPaths([j.file, ...(j.more || [])].filter(Boolean));
   if (!items.length) throw new JobError('failed', 'nothing to pack');
   const name = packName(j.args?.name, items[0], FORMATS[fmt].ext);
   if (!name) throw new JobError('failed', 'bad name: ' + String(j.args?.name || ''));
   shell.opened(await openArchive(NEW));
   addItems(items);
+  wantPass = !!pass;
+  passValue = pass;
   const r = await saveArchive(kit.path(name), fmt);
   if (r?.status !== 'saved')
     throw new JobError(r?.kind === 'password' || r?.kind === 'damaged' ? r.kind : 'failed', r?.detail || r?.kind || '');

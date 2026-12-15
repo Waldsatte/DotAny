@@ -119,5 +119,7 @@
   "更新": "Atualizar",
   "重命名…": "Renomear…",
   "该位置已存在同名文件。": "Já existe um arquivo com esse nome aqui.",
-  "无法重命名该文件。": "Não foi possível renomear o arquivo."
+  "无法重命名该文件。": "Não foi possível renomear o arquivo.",
+  "自定义颜色": "Cor personalizada",
+  "取色": "Conta-gotas"
 }

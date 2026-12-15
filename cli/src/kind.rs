@@ -29,6 +29,7 @@ pub struct Tool {
 }
 
 pub const TEXT: Tool = Tool { exe: "dotany-text", name: "Text" };
+pub const SHEETS: Tool = Tool { exe: "dotany-sheets", name: "Sheets" };
 pub const SLIDES: Tool = Tool { exe: "dotany-slides", name: "Slides" };
 pub const PDF: Tool = Tool { exe: "dotany-pdf", name: "PDF" };
 pub const BOOKS: Tool = Tool { exe: "dotany-books", name: "Books" };
@@ -52,7 +53,7 @@ pub fn of(p: &Path) -> Option<Kind> {
         | "db" => Kind::Sheets,
         "pptx" | "ppsx" | "potx" | "pptm" | "ppsm" | "potm" => Kind::Slides,
         "pdf" => Kind::Pdf,
-        "epub" | "fb2" | "fbz" | "cbz" | "cbt" | "cb7" | "djvu" | "djv" | "mobi" | "prc" => Kind::Books,
+        "epub" | "fb2" | "fbz" | "cbz" | "cbt" | "cb7" | "djvu" | "djv" | "mobi" | "prc" | "azw3" => Kind::Books,
         "jpg" | "jpeg" | "jfif" | "png" | "webp" | "gif" | "bmp" | "ico" | "tif" | "tiff" | "tga" | "qoi" | "pbm"
         | "pgm" | "ppm" | "pnm" | "pam" | "ff" | "farbfeld" | "pcx" | "iff" | "ilbm" | "lbm" => Kind::Picture,
         "mp3" | "flac" | "wav" | "aif" | "aiff" | "ogg" | "oga" | "m4a" | "mod" | "xm" | "s3m" | "it" | "au"
@@ -97,7 +98,7 @@ mod tests {
     #[test]
     fn every_tool_that_takes_jobs_answers_them() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        for tool in [TEXT, SLIDES, PDF, BOOKS, AUDIO, ARCHIVE, MODEL, MOLECULE, ACADEMIC] {
+        for tool in [TEXT, SHEETS, SLIDES, PDF, BOOKS, AUDIO, ARCHIVE, MODEL, MOLECULE, ACADEMIC] {
             let app = root.join(tool.exe.trim_start_matches("dotany-")).join("src-tauri/src/app.rs");
             let src = std::fs::read_to_string(&app).unwrap_or_else(|e| panic!("{}: {e}", app.display()));
             let by_name = ["job::job_done", "job::job_failed", "job::job_write"].iter().all(|c| src.contains(c));

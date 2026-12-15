@@ -7,13 +7,43 @@ import { el, root, reduce, icon, sound, EASE, store } from '@dotany/web/shared.j
 import { T, size as sizeText, lang } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { slider as familySlider } from '@dotany/web/parts.js';
+import { colourState, swatchRow } from '@dotany/web/colour-picker.js';
+import { pixelHex } from '@dotany/web/colour.js';
 import { fileSrc, on as hear, printWindow } from '@dotany/web/backend.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { isWebAddress } from './links.js';
 import { linesOf, paragraphs } from './paragraphs.js';
 import { pictureBoxes } from './pictures.js';
-import { pageEdit, pageMarkdown, outlineTree, fieldsOf } from './jobs.js';
+import { INK, redactFill, paintRedact, keptColour, captureRect, captureScale, canvasSpot } from './region.js';
+import {
+  normalize,
+  headsOf,
+  subtreeEnd,
+  indent,
+  outdent,
+  moveTo,
+  removeAll,
+  renamed,
+  placeOf,
+  insertAt as insertBookmark,
+  titleOf,
+  outlineKey,
+  treeOf,
+  destAt,
+  destY,
+} from './bookmarks.js';
+import {
+  pageEdit,
+  pageEditDone,
+  pageMarkdown,
+  outlineTree,
+  fieldsOf,
+  replaceIn,
+  insertAt,
+  compressKey,
+  fillValue,
+} from './jobs.js';
 import { JobError, pagesOf } from '@dotany/web/job.js';
 import {
   begin as inkBegin,
@@ -25,7 +55,7 @@ import {
   touches as inkTouches,
 } from './ink.js';
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs';
-import { modKey, os, yRedoes, macEdge } from '@dotany/web/keys.js';
+import { modKey, os, yRedoes, macEdge, keyLabel } from '@dotany/web/keys.js';
 import { mac, pinch, rescueScroll } from '@dotany/web/gestures.js';
 
 // PDF.js reads in a thread of its own: the worker built beside this page (scripts/build.mjs), with the HTJ2K guard in it
@@ -102,11 +132,13 @@ const shell = createShell({
   soundNote: '触发按钮操作时播放提示音。',
   licences: [['PDF.js', 'PDF 渲染引擎', 'Apache-2.0']],
   formats: FORMATS,
-  // the card always opens on PDF, at the size the file has
+  // the card always opens on PDF, at the size the file has; a snapshot's card is for its PNG alone
   formatOf: () => {
     sizeKey = 'same';
-    return 'pdf';
+    return captureOut ? 'png' : 'pdf';
   },
+  oneFormat: () => !!captureOut,
+  saveAsName: () => (captureOut ? captureOut.name : null),
   cantOpen: { damaged: '文件已损坏，或并非有效的 PDF 文档。' },
   failWords: { unreadable: '无法解析该文档的底层结构，未能保存修改。当前编辑仍完整保留在此窗口中。' },
   open: openPdf,
@@ -169,6 +201,7 @@ const shell = createShell({
     look: (job, kit) => jobLook(kit),
     pages: (job, kit) => jobPages(job, kit),
     merge: (job, kit) => jobMerge(job, kit),
+    edit: (job, kit) => jobEdit(job, kit),
   },
 });
 const { stage, head } = shell;
@@ -216,6 +249,7 @@ const TOOLS = [
   ['text', 'type', '笔注'],
   ['sign', 'sign', '签名'],
   ['redact', 'redact', '密文涂黑'],
+  ['capture', 'capture', '截图'],
 ];
 let tool = '';
 const toolBtns = TOOLS.map(([k, ic, label]) => {
@@ -1073,6 +1107,7 @@ function whereAmI() {
   if (best !== nowAt) {
     nowAt = best;
     syncPageNo();
+    letGoRows();
     markToc();
   }
   rememberSoon();
@@ -1329,7 +1364,6 @@ const pageAt = (e) => {
   const c = e.target.closest ? e.target.closest('.pg') : null;
   return c ? c.__pg : null;
 };
-const INK = '#151413';
 const HL = { red: 'var(--c-red)', blue: 'var(--c-blue)', green: 'var(--c-green)', gray: 'var(--c-gray)' };
 // the same four, as the day's colours, for the file: a highlight on paper is the day's
 const HL_HEX = { red: '#B3261E', blue: '#1F4FA8', green: '#2C6E49', gray: '#75716B' };
@@ -1413,9 +1447,22 @@ function drawMarks(pg) {
       );
       if (m.font) t.style.fontFamily = noteFace(m);
       t.textContent = m.words;
-    } else if (m.t === 'redact')
-      svgEl('rect', { x: m.x, y: m.y, width: m.w, height: m.h, fill: INK, class: 'm-redact' }, pg.svg);
-    else if (m.t === 'sign') {
+    } else if (m.t === 'redact') {
+      // at night the ink stays black and white stays the paper, as each looks on the page
+      const c = (m.color || INK).toUpperCase();
+      svgEl(
+        'rect',
+        {
+          x: m.x,
+          y: m.y,
+          width: m.w,
+          height: m.h,
+          fill: c,
+          class: 'm-redact' + (c === INK ? ' ink' : c === '#FFFFFF' ? ' paper' : ''),
+        },
+        pg.svg
+      );
+    } else if (m.t === 'sign') {
       const s = svgEl('svg', { x: m.x, y: m.y, width: m.w, height: m.h, viewBox: `0 0 ${m.sig.w} ${m.sig.h}` }, pg.svg);
       if (m.sig.img) svgEl('image', { href: m.sig.img, width: m.sig.w, height: m.sig.h }, s);
       else
@@ -1452,6 +1499,9 @@ function drawMarks(pg) {
       )
     )
   );
+  // the snapshot's rectangle, until it is copied, saved or let go
+  if (capture && capture.pg === pg)
+    svgEl('rect', { x: capture.x, y: capture.y, width: capture.w, height: capture.h, class: 'm-cap' }, pg.svg);
   if (picked && picked.pg === pg) {
     const b = boxOf(picked.m);
     svgEl('rect', { x: b.x - 2, y: b.y - 2, width: b.w + 4, height: b.h + 4, rx: 2, class: 'm-pick' }, pg.svg);
@@ -1524,7 +1574,9 @@ const pageUnder = (cx, cy) => {
 let picked = null,
   editing = null,
   editingPg = null,
-  drag = null;
+  drag = null,
+  // the snapshot tool's rectangle: { pg, x, y, w, h } in the page's units
+  capture = null;
 // a PDF only knows where each word sits, so its paragraphs are worked out from its lines (paragraphs.js)
 async function readBlocks(pg) {
   if (pg.blocks || !pg.src.doc) return pg.blocks || [];
@@ -2141,7 +2193,11 @@ blockBox.addEventListener('keydown', (e) => {
 const brush = { color: '#B3261E', size: 2, erase: false },
   words = { color: INK, size: 12, bold: false, font: null };
 let hlColor = 'green',
-  signature = null;
+  signature = null,
+  // the colour new redactions get: the last one chosen, kept from one session to the next
+  redactColor = keptColour(store.get('dotany-pdf-redact'), INK),
+  // the colour the redaction panel shows
+  redactShown = null;
 try {
   signature = JSON.parse(store.get('dotany-pdf-sign') || 'null');
 } catch {
@@ -2153,6 +2209,9 @@ function pick(pg, m) {
   picked = m ? { pg, m } : null;
   if (was && was !== pg) drawMarks(was);
   if (pg) drawMarks(pg);
+  // the redaction panel shows the picked box's colour, or the one new boxes get
+  if (tool === 'redact' && redactShown !== (m && m.t === 'redact' ? keptColour(m.color, INK) : redactColor))
+    renderPanel();
 }
 function removePicked() {
   if (!picked) return;
@@ -2182,6 +2241,14 @@ list.addEventListener('pointerdown', (e) => {
       drag = { t: 'block', pg, src, m: null, sx: q.x, sy: q.y, ox: src.x, oy: src.y, moved: false };
       list.setPointerCapture(e.pointerId);
     }
+    return;
+  }
+  if (tool === 'capture') {
+    if (!pg) return;
+    e.preventDefault();
+    const q = toPage(pg, e.clientX, e.clientY);
+    drag = { t: 'capture', pg, sx: q.x, sy: q.y, moved: false, cx: e.clientX, cy: e.clientY };
+    list.setPointerCapture(e.pointerId);
     return;
   }
   if (!pg) {
@@ -2239,7 +2306,7 @@ list.addEventListener('pointerdown', (e) => {
     list.setPointerCapture(e.pointerId);
   } else if (tool === 'redact') {
     e.preventDefault();
-    const m = { t: 'redact', x: p.x, y: p.y, w: 0, h: 0 };
+    const m = { t: 'redact', x: p.x, y: p.y, w: 0, h: 0, color: redactColor };
     pg.marks.push(m);
     drag = { t: 'redact', pg, m, sx: p.x, sy: p.y };
     list.setPointerCapture(e.pointerId);
@@ -2314,6 +2381,17 @@ list.addEventListener('pointermove', (e) => {
   }
   const p = toPage(drag.pg, e.clientX, e.clientY),
     m = drag.m;
+  if (drag.t === 'capture') {
+    if (!drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 4) return;
+    if (!drag.moved) hideSelBar();
+    drag.moved = true;
+    const was = capture && capture.pg;
+    const r = captureRect({ x: drag.sx, y: drag.sy }, p, drag.pg.w, drag.pg.h);
+    capture = r ? { pg: drag.pg, ...r } : null;
+    if (was && was !== drag.pg) drawMarks(was);
+    drawMarks(drag.pg);
+    return;
+  }
   if (drag.t === 'block') {
     if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) < 4) return;
     drag.moved = true;
@@ -2363,6 +2441,21 @@ function endDrag(e) {
   drag = null;
   if (d.t === 'erase') {
     if (d.gone) commit();
+    return;
+  }
+  if (d.t === 'capture') {
+    // a click inside the rectangle brings its choices back; anywhere else lets it go
+    const p = e ? toPage(d.pg, e.clientX, e.clientY) : null,
+      inside =
+        p
+        && capture
+        && capture.pg === d.pg
+        && p.x >= capture.x
+        && p.x <= capture.x + capture.w
+        && p.y >= capture.y
+        && p.y <= capture.y + capture.h;
+    if (d.moved || inside) offerCapture();
+    else clearCapture();
     return;
   }
   if (d.t === 'move' && !d.moved && d.m.t === 'redact' && e) {
@@ -2589,7 +2682,7 @@ addEventListener('pointerup', (e) => {
   if (pagesMode || selBar.contains(e.target) || !pages.length || (e.target.closest && e.target.closest('.lnk.web')))
     return;
   setTimeout(() => {
-    if (picked && picked.m.t === 'redact') return;
+    if ((picked && picked.m.t === 'redact') || tool === 'capture') return;
     const got = selected();
     if (got) {
       if (tool === 'hl') {
@@ -2648,6 +2741,111 @@ async function copyText(t) {
     a.remove();
   }
 }
+
+// ---------- the snapshot: a rectangle of a page, to the clipboard or to a PNG ----------
+// It is drawn as the page is, with the marks on it, in the day's colours (as the file prints), at 300 dots to the inch
+// or the screen's own sharpness when zoomed in further (region.js captureScale).
+// a Chinese Mac has its own word for copying to the clipboard
+const COPIED = os({ windows: '已复制', mac: '已拷贝' }),
+  COPY_FAILED = os({ windows: '未能复制。', mac: '未能拷贝。' });
+// the picture on its way to the Save As card, and the name the card suggests for it
+let captureOut = null;
+function clearCapture() {
+  const was = capture && capture.pg;
+  capture = null;
+  hideSelBar();
+  if (was) drawMarks(was);
+}
+function offerCapture() {
+  const r = capture && capture.pg.svg.querySelector('.m-cap');
+  if (!r) return;
+  const b = r.getBoundingClientRect();
+  showSelBar(b.left + b.width / 2, Math.max(b.top, stage.getBoundingClientRect().top + 8), [
+    ['capCopy', 'copy', os({ windows: '复制', mac: '拷贝' }), copyCapture],
+    ['capSave', 'saveAs', '另存为…', saveCapture],
+  ]);
+}
+async function capturePng(c) {
+  const pic = await pagePicture(c.pg, captureScale(c.w, c.h, zoom, devicePixelRatio), { clip: c }),
+    blob = await blobOf(pic, 'image/png');
+  pic.width = pic.height = 0;
+  return blob;
+}
+function copyCapture() {
+  if (!capture || !rights.copy) return;
+  const png = capturePng(capture);
+  clearCapture();
+  // the clipboard is asked at once, while the click still counts as the person's; the picture follows when it is drawn
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(
+    () => say(COPIED),
+    () => say(COPY_FAILED)
+  );
+}
+async function saveCapture() {
+  if (!capture || !rights.copy) return;
+  const c = capture,
+    n = pages.indexOf(c.pg) + 1;
+  const bytes = new Uint8Array(await (await capturePng(c)).arrayBuffer());
+  captureOut = { bytes, name: fileName.replace(/\.[^.]+$/, '') + T(' 第{range}页', { range: String(n) }) + '.png' };
+  shell.openSaveAs(document.getElementById('saveAs'));
+}
+
+// ---------- the eyedropper: the next click on a page gives that pixel's colour to the custom colour ----------
+// Read from the page's canvas, as drawn by day; at night (or before the page is drawn) that spot is drawn by day first,
+// so the colour taken is the file's own and not the night's.
+let picking = null;
+function startPicking(done) {
+  stopPicking();
+  picking = done;
+  stage.style.cursor = pickCursor();
+  root.classList.add('eyedrop');
+}
+function stopPicking(c = null) {
+  if (!picking) return;
+  const done = picking;
+  picking = null;
+  stage.style.cursor = '';
+  root.classList.remove('eyedrop');
+  done(c);
+}
+let pickCursorCss = '';
+// Lucide's pipette, dark with a light edge so it shows on any page, its tip where the colour is read
+function pickCursor() {
+  if (pickCursorCss) return pickCursorCss;
+  const draw = (stroke, width) =>
+    `<g fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${LUCIDE.pipette}</g>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${draw('#FFFFFF', 4)}${draw(INK, 1.75)}</svg>`;
+  pickCursorCss = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 2 22, crosshair`;
+  return pickCursorCss;
+}
+async function colourAt(pg, p) {
+  const c = pg.canvas;
+  if (c && pg.canvasKey !== 'dim') {
+    const at = canvasSpot(c, pg.w, pg.h, p),
+      got = pixelHex(c, at.x, at.y);
+    if (got) return got;
+  }
+  const spot = { x: clamp(p.x - 0.5, 0, pg.w - 1), y: clamp(p.y - 0.5, 0, pg.h - 1), w: 1, h: 1 },
+    pic = await pagePicture(pg, 4, { clip: spot, upright: true }),
+    got = pixelHex(pic, pic.width / 2, pic.height / 2);
+  pic.width = pic.height = 0;
+  return got;
+}
+// first, before anything else a click on a page would start
+list.addEventListener(
+  'pointerdown',
+  async (e) => {
+    if (!picking) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pg = pageAt(e) || pageUnder(e.clientX, e.clientY);
+    if (!pg) return;
+    const got = await colourAt(pg, toPage(pg, e.clientX, e.clientY));
+    if (got) stopPicking(got);
+  },
+  true
+);
+
 // a file that says it mustn't be copied isn't, by any keyboard either
 document.addEventListener('copy', (e) => {
   if (opened && !rights.copy && list.contains(e.target)) e.preventDefault();
@@ -2662,6 +2860,8 @@ const snap = () => ({
   rots: pages.map((p) => p.rot),
   marks: pages.map((p) => structuredClone(p.marks.filter((m) => m !== editing))),
   vals: { ...values },
+  // the bookmarks' list is never changed in place (bookmarks.js), so the list itself is the snapshot
+  book: outline,
 });
 function commit() {
   history = history.slice(0, hAt + 1);
@@ -2669,6 +2869,7 @@ function commit() {
   hAt = history.length - 1;
   syncHist();
   syncCount();
+  syncBookRows();
   shell.changed();
 }
 function restore(s) {
@@ -2692,6 +2893,10 @@ function restore(s) {
   };
   if (pagesMode) flip(change, MOVE);
   else change();
+  if (s.book !== outline) {
+    outline = s.book;
+    drawToc();
+  } else syncBookRows();
   syncHist();
   syncCount();
   shell.changed();
@@ -3112,192 +3317,19 @@ async function sourcePages(f) {
 }
 
 // ---------- side panels: the same ones as DotAny Image's ----------
-let colorOpen = false,
-  customColor = null;
-const toHex = (r, g, b) =>
-  '#'
-  + [r, g, b]
-    .map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0'))
-    .join('')
-    .toUpperCase();
-const fromHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-function toHsv(r, g, b) {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const x = Math.max(r, g, b),
-    d = x - Math.min(r, g, b);
-  let h = 0;
-  if (d) h = x === r ? ((g - b) / d + 6) % 6 : x === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, x ? d / x : 0, x];
-}
-function fromHsv(h, s, v) {
-  const c = v * s,
-    x = c * (1 - Math.abs(((h / 60) % 2) - 1)),
-    m = v - c,
-    t = [
-      [c, x, 0],
-      [x, c, 0],
-      [0, c, x],
-      [0, x, c],
-      [x, 0, c],
-      [c, 0, x],
-    ][Math.floor(h / 60) % 6];
-  return t.map((n) => (n + m) * 255);
-}
-function swatches(cur, pickColor) {
-  const wrap = el('div'),
-    row = el('div', 'sw-row'),
-    fixed = [];
-  if (!SWATCHES.includes(cur)) customColor = cur;
-  const mark = (c) => {
-    fixed.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === c)));
-    more.setAttribute('aria-pressed', String(!SWATCHES.includes(c)));
-  };
-  SWATCHES.forEach((c) => {
-    const b = el('button', 'swatch');
-    b.type = 'button';
-    b.dataset.c = c;
-    b.style.setProperty('--c', c);
-    b.setAttribute('aria-label', c);
-    b.addEventListener('mousedown', (e) => e.preventDefault());
-    b.addEventListener('click', () => {
-      sound();
-      mark(c);
-      setFrom(c);
-      pickColor(c, true);
-    });
-    fixed.push(b);
-    row.appendChild(b);
+// the custom colour after the swatches is the family's part (shared/web/colour-picker.js), with the eyedropper; it is
+// kept open across panels
+const customKeep = colourState();
+const swatches = (cur, pick) =>
+  swatchRow({
+    colours: SWATCHES,
+    cur,
+    pick,
+    state: customKeep,
+    holdKeys: true,
+    eyedrop: startPicking,
+    eyedropStop: () => stopPicking(),
   });
-  const more = el('button', 'swatch custom');
-  more.type = 'button';
-  more.id = 'colorMore';
-  more.setAttribute('aria-label', '#');
-  more.setAttribute('aria-expanded', String(colorOpen));
-  const paintMore = () => {
-    if (customColor) {
-      more.style.setProperty('--c', customColor);
-      more.classList.add('has');
-    }
-  };
-  paintMore();
-  row.appendChild(more);
-  const box = el('div', 'cp' + (colorOpen ? ' on' : '')),
-    inner = el('div', 'cp-in');
-  const sq = el('div', 'cp-sq'),
-    sqKnob = el('i', 'cp-knob'),
-    hue = el('div', 'cp-hue'),
-    hueKnob = el('i', 'cp-knob');
-  sq.appendChild(sqKnob);
-  hue.appendChild(hueKnob);
-  const nums = el('div', 'cp-nums');
-  const fields = ['R', 'G', 'B'].map((n) => {
-    const w = el('label', 'cp-num'),
-      i = document.createElement('input');
-    i.type = 'number';
-    i.min = 0;
-    i.max = 255;
-    i.id = 'color' + n;
-    i.setAttribute('aria-label', n);
-    w.append(el('span', '', n), i);
-    nums.appendChild(w);
-    return i;
-  });
-  inner.append(sq, hue, nums);
-  box.appendChild(inner);
-  let H = 0,
-    S = 0,
-    V = 0;
-  const show = (fromFields) => {
-    const rgb = fromHsv(H, S, V);
-    sq.style.setProperty('--h', H);
-    sqKnob.style.left = S * 100 + '%';
-    sqKnob.style.top = (1 - V) * 100 + '%';
-    sqKnob.style.background = toHex(...rgb);
-    hueKnob.style.left = H / 3.6 + '%';
-    hueKnob.style.background = `hsl(${H} 100% 50%)`;
-    if (!fromFields)
-      fields.forEach((f, i) => {
-        f.value = Math.round(rgb[i]);
-      });
-  };
-  function setFrom(c) {
-    const [h, a, b] = toHsv(...fromHex(c));
-    if (a) H = h;
-    S = a;
-    V = b;
-    show();
-  }
-  const emit = (final) => {
-    const c = toHex(...fromHsv(H, S, V));
-    customColor = c;
-    paintMore();
-    mark(c);
-    pickColor(c, final);
-  };
-  const dragOn = (node, onMove) => {
-    node.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      node.setPointerCapture(e.pointerId);
-      onMove(e);
-      emit(false);
-    });
-    node.addEventListener('pointermove', (e) => {
-      if (node.hasPointerCapture(e.pointerId)) {
-        onMove(e);
-        emit(false);
-      }
-    });
-    node.addEventListener('pointerup', () => emit(true));
-  };
-  dragOn(sq, (e) => {
-    const r = sq.getBoundingClientRect();
-    S = clamp((e.clientX - r.left) / r.width, 0, 1);
-    V = 1 - clamp((e.clientY - r.top) / r.height, 0, 1);
-    show();
-  });
-  dragOn(hue, (e) => {
-    const r = hue.getBoundingClientRect();
-    H = clamp((e.clientX - r.left) / r.width, 0, 0.9999) * 360;
-    show();
-  });
-  fields.forEach((f) => {
-    const read = () => {
-      const [h, a, b] = toHsv(...fields.map((i) => clamp(+i.value || 0, 0, 255)));
-      if (a) H = h;
-      S = a;
-      V = b;
-      show(true);
-    };
-    f.addEventListener('input', () => {
-      read();
-      emit(false);
-    });
-    f.addEventListener('change', () => {
-      read();
-      show();
-      emit(true);
-    });
-    f.addEventListener('keydown', (e) => e.stopPropagation());
-  });
-  more.addEventListener('mousedown', (e) => e.preventDefault());
-  more.addEventListener('click', () => {
-    sound();
-    colorOpen = !colorOpen;
-    box.classList.toggle('on', colorOpen);
-    more.setAttribute('aria-expanded', String(colorOpen));
-    if (colorOpen && customColor) {
-      setFrom(customColor);
-      mark(customColor);
-      pickColor(customColor, true);
-    }
-  });
-  wrap.append(row, box);
-  setFrom(cur);
-  mark(cur);
-  return wrap;
-}
 const SWATCHES = ['#FFFFFF', '#151413', '#75716B', '#B3261E', '#1F4FA8', '#2C6E49'];
 const label = (t) => el('span', 'side-label dyn', T(t));
 const softBtn = (id, text, cls = 'btn soft') => {
@@ -3326,19 +3358,22 @@ const slider = ({ id, label: name, min, max, value, unit, onInput, onChange }) =
   s.querySelector('input').addEventListener('change', () => onChange && onChange(v));
   return { root: s };
 };
-const allowed = (k) => (k === 'edit' || k === 'redact' ? rights.modify : rights.annotate);
+const allowed = (k) =>
+  k === 'edit' || k === 'redact' ? rights.modify : k === 'capture' ? rights.copy : rights.annotate;
 function setTool(k) {
   if (editing) finishEdit();
   finishBlock();
   hoverBlock = null;
   if (k && !allowed(k)) return;
+  stopPicking();
+  if (capture) clearCapture();
   if (k && pagesMode) leavePages();
   if (k && findBox.classList.contains('on')) closeFind();
   // the brush button always starts drawing: the eraser is a choice made in its panel each time
   if (k === 'brush' && tool !== 'brush') brush.erase = false;
   tool = k;
   pick(null);
-  ['edit', 'hl', 'brush', 'text', 'sign', 'redact'].forEach((t) => root.classList.toggle('tool-' + t, t === k));
+  TOOLS.forEach(([t]) => root.classList.toggle('tool-' + t, t === k));
   if (k === 'edit') pages.forEach(readBlocks);
   toolBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
   if (k) infoBtn.setAttribute('aria-pressed', 'false');
@@ -3351,20 +3386,22 @@ function setTool(k) {
 function renderPanel() {
   const info = infoBtn.getAttribute('aria-pressed') === 'true',
     was = side.classList.contains('on');
-  if (!opened || ((!tool || tool === 'edit' || tool === 'redact') && !info)) {
+  stopPicking();
+  if (!opened || ((!tool || tool === 'edit' || tool === 'capture') && !info)) {
     side.classList.remove('on');
     if (was) syncPads();
     return;
   }
   side.textContent = '';
   const body = el('div', 'side-body'),
-    titles = { hl: '高亮', brush: '画笔', text: '笔注', sign: '签名' };
+    titles = { hl: '高亮', brush: '画笔', text: '笔注', sign: '签名', redact: '密文涂黑' };
   side.append(el('h3', 'dyn', T(info ? '信息' : titles[tool])), body);
   if (info) panelInfo(body);
   else if (tool === 'hl') panelHl(body);
   else if (tool === 'brush') panelBrush(body);
   else if (tool === 'text') panelText(body);
   else if (tool === 'sign') panelSign(body);
+  else if (tool === 'redact') panelRedact(body);
   side.classList.add('on');
   if (!was) syncPads();
 }
@@ -3449,6 +3486,26 @@ function panelBrush(body) {
       },
     }).root
   );
+}
+// the colour new redactions are filled with, and the picked one's: it is what the saved page is burned with
+function panelRedact(body) {
+  const m = picked && picked.m.t === 'redact' ? picked.m : null,
+    cur = m ? keptColour(m.color, INK) : redactColor;
+  redactShown = cur;
+  const c = el('div');
+  c.append(
+    label('色彩'),
+    swatches(cur, (v, final) => {
+      redactColor = redactShown = v;
+      if (final) store.set('dotany-pdf-redact', v);
+      const t = picked && picked.m.t === 'redact' ? picked : null;
+      if (!t) return;
+      t.m.color = v;
+      drawMarks(t.pg);
+      if (final) commit();
+    })
+  );
+  body.append(c);
 }
 function panelText(body) {
   const m = picked && picked.m.t === 'text' ? picked.m : editing,
@@ -3716,6 +3773,8 @@ async function infoFonts(body) {
   body.appendChild(sec);
 }
 function closePanels() {
+  // a bookmark being renamed keeps its name when its panel closes
+  if (bmRename) bmRename.input.blur();
   const was = tocPanel.classList.contains('on') || infoBtn.getAttribute('aria-pressed') === 'true';
   tocPanel.classList.remove('on');
   root.classList.remove('toc-on');
@@ -3772,15 +3831,64 @@ new MutationObserver(() => {
   familyOpen = now;
 }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
-// the contents, on the left, laid out as DotAny Books's
+// ---------- the contents, on the left, laid out as DotAny Books's ----------
+// The file's bookmarks (its outline) as one flat list with depths (bookmarks.js). Picking, dragging and renaming a row are
+// Archive's rows'; Tab and Shift+Tab move the picked rows a level in or out while the list has the focus. Bookmarks are
+// part of the file, so they change only where the file allows assembling it (ISO 32000-1, table 22, bit 11), and every
+// change goes on the undo list. A save sends them only when they differ from the file's own (planOf).
 let tocRows = [],
-  tocPill = null;
+  tocPill = null,
+  tocList = null,
+  bmPicked = new Set(),
+  bmAnchor = null,
+  bmRename = null,
+  bmDrag = null,
+  bmSerial = 0,
+  outlineWas = '';
+const canBook = () => opened && rights.assemble;
+// where a bookmark leads, in the pages as they are now: [page index, how far down]; null for a page that's gone
+const whereOf = (e) => {
+  const i = pages.indexOf(e.key);
+  return i < 0 ? null : [i, e.y || 0];
+};
+function tocHead() {
+  const head = el('div', 'toc-head'),
+    add = el('button', 'f-b');
+  add.type = 'button';
+  add.id = 'tocAdd';
+  add.innerHTML = icon('plus');
+  add.setAttribute('aria-label', T('添加书签'));
+  add.dataset.tip = T('添加书签');
+  add.disabled = !canBook();
+  // the words chosen on the page stay chosen: they are the new bookmark's title
+  add.addEventListener('mousedown', (e) => e.preventDefault());
+  add.addEventListener('click', () => {
+    sound();
+    addBookmark();
+  });
+  head.append(el('h3', 'dyn', T('目录')), add);
+  return head;
+}
 function drawToc() {
+  if (bmRename) bmRename.done = true;
+  bmRename = null;
+  const y = tocList ? tocList.scrollTop : 0,
+    focused = !!tocList && tocList.contains(document.activeElement);
   tocPanel.textContent = '';
   const list_ = el('div', 'toc-list');
-  tocPill = el('i', 'toc-pl');
+  tocList = list_;
+  list_.id = 'tocList';
+  // the same block, so that after a change it glides from the row it was on to the one it is on now
+  tocPill = tocPill || el('i', 'toc-pl');
   list_.appendChild(tocPill);
-  const rows = outline.length
+  const marks = outline.length > 0;
+  if (marks) {
+    list_.tabIndex = 0;
+    list_.setAttribute('role', 'tree');
+    list_.setAttribute('aria-multiselectable', 'true');
+  }
+  bmPicked = new Set([...bmPicked].filter((id) => outline.some((e) => e.id === id)));
+  const rows = marks
     ? outline
     : pages.map((_, i) => ({ title: T('第 {n} 页', { n: i + 1 }), key: pages[i], depth: 0 }));
   tocRows = rows.map((t) => {
@@ -3788,57 +3896,474 @@ function drawToc() {
     b.type = 'button';
     b.style.paddingLeft = 12 + (t.depth || 0) * 14 + 'px';
     b.textContent = t.title;
-    if (outline.length) b.dataset.file = '';
+    if (marks) {
+      // the list takes the focus and the keys, not each row
+      b.tabIndex = -1;
+      b.dataset.file = '';
+      b.dataset.id = t.id;
+      b.setAttribute('role', 'treeitem');
+      b.setAttribute('aria-level', t.depth + 1);
+      if (t.key && !pages.includes(t.key)) b.classList.add('gone');
+    }
     b.addEventListener('mousedown', (e) => e.preventDefault());
-    b.addEventListener('click', () => {
+    b.addEventListener('click', (e) => {
       sound();
-      const i = pages.findIndex((p) => p === t.key || (t.n && p.src.doc === t.doc && p.src.n === t.n));
-      if (i >= 0) goPage(i);
+      if (!marks) return goTo(t);
+      pickRow(t, e);
+      list_.focus({ preventScroll: true });
+      if (!e.shiftKey && !modKey(e)) goTo(t);
     });
     b.__t = t;
     list_.appendChild(b);
     return b;
   });
-  tocPanel.append(el('h3', 'dyn', T('目录')), list_);
+  tocPanel.append(tocHead(), list_);
+  list_.scrollTop = y;
+  if (focused && marks) list_.focus({ preventScroll: true });
+  paintPicks();
+}
+const rowOf = (id) => tocRows.find((b) => b.__t.id === id);
+function goTo(t) {
+  const i = pages.indexOf(t.key);
+  // a little of what is above the place shows too
+  if (i >= 0) goPage(i, Math.max(0, (t.y || 0) - 8));
+  else if (t.url) own.openWebLink(t.url);
+}
+// one picked row shows as the dark block that moves between rows; several, as Archive's picked rows
+function paintPicks() {
+  const many = bmPicked.size > 1;
+  tocRows.forEach((b) => {
+    const on = many && bmPicked.has(b.__t.id);
+    b.classList.toggle('on', on);
+    if (b.__t.id != null) b.setAttribute('aria-selected', String(bmPicked.has(b.__t.id)));
+  });
   markToc();
+}
+function pickRow(t, e) {
+  const ids = outline.map((x) => x.id);
+  if (e && e.shiftKey && bmAnchor != null && ids.includes(bmAnchor)) {
+    const a = ids.indexOf(bmAnchor),
+      b = ids.indexOf(t.id);
+    bmPicked = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
+  } else if (e && modKey(e)) {
+    if (bmPicked.has(t.id)) bmPicked.delete(t.id);
+    else bmPicked.add(t.id);
+    bmAnchor = t.id;
+  } else {
+    bmPicked = new Set([t.id]);
+    bmAnchor = t.id;
+  }
+  paintPicks();
+}
+// reading on in the page (the list no longer has the focus) lets go of the rows picked: the block follows the page
+function letGoRows() {
+  if (!bmPicked.size || bmDrag || bmRename || tocPanel.contains(document.activeElement)) return;
+  bmPicked = new Set();
+  tocRows.forEach((b) => {
+    b.classList.remove('on');
+    if (b.__t.id != null) b.setAttribute('aria-selected', 'false');
+  });
 }
 function markToc() {
   if (!tocRows.length) return;
-  const p = pages[nowAt];
-  if (!p) return;
   let on = null;
-  for (const b of tocRows) {
-    const t = b.__t;
-    if (t.key === p || (t.n && t.doc === p.src.doc && t.n <= p.src.n)) on = b;
-  }
+  if (bmPicked.size === 1) on = tocRows.find((b) => bmPicked.has(b.__t.id)) || null;
+  else if (!bmPicked.size)
+    for (const b of tocRows) {
+      const i = pages.indexOf(b.__t.key);
+      if (i >= 0 && i <= nowAt) on = b;
+    }
   tocRows.forEach((b) => b.setAttribute('aria-current', String(b === on)));
   placeTocPill();
 }
 function placeTocPill() {
   const on = tocRows.find((b) => b.getAttribute('aria-current') === 'true');
   if (!tocPill) return;
-  tocPill.style.opacity = on ? 1 : 0;
-  if (!on) return;
+  const shows = !!on && on.isConnected && !bmRename;
+  tocPill.style.opacity = shows ? 1 : 0;
+  if (!shows) return;
   tocPill.style.transform = `translateY(${on.offsetTop}px)`;
   tocPill.style.height = on.offsetHeight + 'px';
 }
+// a page deleted in the pages view takes its bookmarks' place away: their rows go grey, and a save leaves them out
+function syncBookRows() {
+  if (outline.length) tocRows.forEach((b) => b.classList.toggle('gone', !!b.__t.key && !pages.includes(b.__t.key)));
+}
+// the rows as they were, so a change can glide each from there (FLIP): where each sat and how far in
+function rowsNow() {
+  return new Map(
+    tocRows.filter((b) => b.isConnected).map((b) => [b.__t.id, [b.getBoundingClientRect().top, b.style.paddingLeft]])
+  );
+}
+function glideRows(was, skip) {
+  if (reduce) return;
+  for (const b of tocRows) {
+    const w = was.get(b.__t.id);
+    if (!w || b.__t.id === skip) continue;
+    const dy = w[0] - b.getBoundingClientRect().top;
+    if (Math.abs(dy) > 0.5) b.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], MOVE);
+    if (w[1] !== b.style.paddingLeft) b.animate([{ paddingLeft: w[1] }, { paddingLeft: b.style.paddingLeft }], MOVE);
+  }
+}
+/** The bookmarks changed: drawn again (each row gliding to its new place), and a step on the undo list. */
+function setOutline(next, skip) {
+  if (outlineKey(next) === outlineKey(outline)) return false;
+  const was = rowsNow();
+  outline = next;
+  drawToc();
+  glideRows(was, skip);
+  commit();
+  return true;
+}
+// the picked rows a level in (Tab) or out (Shift+Tab)
+const shifted = (out) => (out ? outdent : indent)(outline, bmPicked);
+function shiftPicked(out) {
+  if (!canBook() || !bmPicked.size) return;
+  setOutline(shifted(out));
+}
+function deleteBookmarks() {
+  if (!canBook() || !bmPicked.size) return;
+  const ids = outline.map((e) => e.id),
+    first = Math.min(...[...bmPicked].map((id) => ids.indexOf(id))),
+    next = removeAll(outline, bmPicked);
+  // the row that takes the first one's place is picked, so Delete can go on
+  const then = next[Math.min(first, next.length - 1)];
+  bmPicked = then ? new Set([then.id]) : new Set();
+  bmAnchor = then ? then.id : null;
+  if (!next.length) bmPicked = new Set();
+  setOutline(next);
+  if (tocList && outline.length) tocList.focus({ preventScroll: true });
+}
+// a new bookmark: at the words chosen on a page, named after them; without any, at the top of the page in view, named
+// after the page and opened for its name to be typed
+function addBookmark() {
+  if (!canBook() || !pages.length) return;
+  const got = selected();
+  let pg = null,
+    y = 0,
+    title = '';
+  if (got) {
+    pg = pages.find((p) => got.r.intersectsNode(p.tl)) || null;
+    const rects = pg ? textRects(got.r, pg) : [];
+    title = titleOf(got.text);
+    if (rects.length && title) y = Math.min(...rects.map((r) => r[1]));
+    else pg = null;
+  }
+  const typed = !pg;
+  if (!pg) {
+    pg = pages[nowAt];
+    if (!pg) return;
+    const r = pg.el.getBoundingClientRect(),
+      top = stage.getBoundingClientRect().top + topGap();
+    y = r.top < top && !(pg.rot % 360) ? toPage(pg, r.left + r.width / 2, top).y : 0;
+    title = T('第 {n} 页', { n: nowAt + 1 });
+  }
+  // the top of the words, with a little room above them
+  y = clamp(y - 4, 0, pg.h);
+  const entry = { id: ++bmSerial, title, depth: 0, key: pg, y, dest: destAt(pg.vt, y), url: '', open: false };
+  const at = placeOf(outline, [pages.indexOf(pg), y], whereOf);
+  if (got) got.s.removeAllRanges();
+  hideSelBar();
+  bmPicked = new Set([entry.id]);
+  bmAnchor = entry.id;
+  setOutline(insertBookmark(outline, entry, at));
+  const b = rowOf(entry.id);
+  if (b) {
+    b.scrollIntoView({ block: 'nearest' });
+    if (!reduce) b.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
+  }
+  if (typed) startRename(entry.id);
+  else tocList.focus({ preventScroll: true });
+}
+// renaming: the row becomes a field, as an Academic outline's row does; Enter or leaving it keeps the name, Esc doesn't
+function startRename(id) {
+  if (!canBook()) return;
+  const b = rowOf(id);
+  if (!b || !b.isConnected) return;
+  const t = b.__t,
+    box = el('div', 'toc-row edit'),
+    wrap = el('span', 'fi toc-name'),
+    input = document.createElement('input');
+  box.style.paddingLeft = b.style.paddingLeft;
+  input.type = 'text';
+  input.id = 'tocRename';
+  input.value = t.title;
+  input.spellcheck = false;
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', T('重命名'));
+  wrap.appendChild(input);
+  box.appendChild(wrap);
+  box.__t = t;
+  b.replaceWith(box);
+  tocRows[tocRows.indexOf(b)] = box;
+  inkfall(input);
+  const r = (bmRename = { id, input, done: false });
+  placeTocPill();
+  const finish = (keep) => {
+    if (r.done) return;
+    r.done = true;
+    bmRename = null;
+    if (!(keep && setOutline(renamed(outline, id, input.value)))) drawToc();
+    if (tocList) tocList.focus({ preventScroll: true });
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      finish(true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      finish(false);
+    }
+  });
+  input.addEventListener('blur', () => setTimeout(() => finish(true), 0));
+  input.focus();
+  input.select();
+}
+// the keys while the list has the focus: Tab and Shift+Tab, Delete, F2 to rename, Enter to go there, the arrows to move
+function tocKeys(e) {
+  if (!outline.length || bmRename || e.target !== tocList) return;
+  const k = e.key,
+    ids = outline.map((x) => x.id),
+    one = bmAnchor != null && bmPicked.has(bmAnchor) ? bmAnchor : [...bmPicked][0];
+  let done = true;
+  if (k === 'Tab' && bmPicked.size && canBook()) shiftPicked(e.shiftKey);
+  else if ((k === 'Delete' || k === 'Backspace') && bmPicked.size && canBook()) deleteBookmarks();
+  else if (k === 'F2' && bmPicked.size === 1 && canBook()) startRename(one);
+  else if (k === 'Enter' && one != null) goTo(outline.find((x) => x.id === one));
+  else if ((k === 'ArrowDown' || k === 'ArrowUp') && !modKey(e)) {
+    const at = one == null ? (k === 'ArrowDown' ? -1 : ids.length) : ids.indexOf(one),
+      to = outline[clamp(at + (k === 'ArrowDown' ? 1 : -1), 0, ids.length - 1)];
+    if (e.shiftKey && bmAnchor != null) {
+      const a = ids.indexOf(bmAnchor),
+        b = ids.indexOf(to.id);
+      bmPicked = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
+      paintPicks();
+    } else {
+      pickRow(to);
+      goTo(to);
+    }
+    const r = rowOf(to.id);
+    if (r) r.scrollIntoView({ block: 'nearest' });
+  } else if (k === 'Escape' && bmPicked.size) {
+    bmPicked = new Set();
+    paintPicks();
+  } else if (modKey(e) && k.toLowerCase() === 'a') {
+    bmPicked = new Set(ids);
+    paintPicks();
+  } else done = false;
+  if (!done) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+// a row's own menu, at the pointer: what the keys do, named with them
+function tocMenu(e) {
+  const b = e.target.closest && e.target.closest('.toc-row');
+  if (!outline.length || !b || b.__t.id == null || bmRename) return;
+  e.preventDefault();
+  if (!canBook()) return;
+  if (!bmPicked.has(b.__t.id)) pickRow(b.__t);
+  tocList.focus({ preventScroll: true });
+  const key = outlineKey(outline),
+    items = [];
+  if (bmPicked.size === 1) items.push({ value: 'rename', label: '重命名…', hint: keyLabel('F2') });
+  if (outlineKey(shifted(false)) !== key) items.push({ value: 'in', label: '降级', hint: keyLabel('Tab') });
+  if (outlineKey(shifted(true)) !== key) items.push({ value: 'out', label: '升级', hint: keyLabel('Shift+Tab') });
+  if (items.length) items.push({ sep: true });
+  items.push({ value: 'delete', label: '删除', hint: keyLabel(os({ windows: 'Delete', mac: 'Backspace' })) });
+  const x = e.clientX,
+    y = e.clientY,
+    at = {
+      getBoundingClientRect: () => ({ left: x, top: y, right: x, bottom: y, width: 0, height: 0 }),
+      contains: () => false,
+    };
+  shell.openPop(
+    at,
+    items,
+    (v) => {
+      if (v === 'rename') startRename([...bmPicked][0]);
+      else if (v === 'in') shiftPicked(false);
+      else if (v === 'out') shiftPicked(true);
+      else if (v === 'delete') deleteBookmarks();
+    },
+    { at: [x, y] }
+  );
+}
+tocPanel.addEventListener('keydown', tocKeys);
+tocPanel.addEventListener('contextmenu', tocMenu);
+tocPanel.addEventListener('dblclick', (e) => {
+  const b = e.target.closest && e.target.closest('.toc-row');
+  if (outline.length && b && b.__t.id != null) startRename(b.__t.id);
+});
+
+// dragging a row: it rides on the pointer and the others make room, as Archive's rows do; let go, the picked rows and
+// those under them go there, at the level of the place (bookmarks.js, moveTo)
+tocPanel.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest && e.target.closest('button.toc-row');
+  if (e.button || bmDrag || bmRename || !b || b.__t.id == null || !canBook()) return;
+  bmDrag = { id: b.__t.id, sx: e.clientX, sy: e.clientY, pid: e.pointerId, moved: false };
+});
+addEventListener('pointermove', (e) => {
+  const d = bmDrag;
+  if (!d || e.pointerId !== d.pid) return;
+  if (!d.moved) {
+    if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) return;
+    startRowDrag(d, e);
+  }
+  d.last = { x: e.clientX, y: e.clientY };
+  moveRowDrag(d);
+});
+addEventListener('pointerup', (e) => {
+  const d = bmDrag;
+  if (!d || e.pointerId !== d.pid) return;
+  bmDrag = null;
+  if (d.moved) endRowDrag(d, true);
+});
+addEventListener('pointercancel', (e) => {
+  const d = bmDrag;
+  if (!d || e.pointerId !== d.pid) return;
+  bmDrag = null;
+  if (d.moved) endRowDrag(d, false);
+});
+function startRowDrag(d, e) {
+  d.moved = true;
+  if (!bmPicked.has(d.id)) pickRow(outline.find((x) => x.id === d.id));
+  d.before = outline;
+  d.now = outline;
+  const heads = headsOf(outline, bmPicked);
+  d.group = new Set(heads.flatMap((i) => outline.slice(i, subtreeEnd(outline, i)).map((x) => x.id)));
+  const r = rowOf(d.id);
+  d.grabY = r ? e.clientY - r.getBoundingClientRect().top : 0;
+  if (r) r.classList.add('lifted');
+  try {
+    tocPanel.setPointerCapture(d.pid);
+  } catch {
+    /* the pointer is already gone */
+  }
+  tocList.focus({ preventScroll: true });
+  scrollRowsNear(d);
+}
+function moveRowDrag(d) {
+  const p = d.last,
+    rest = tocRows.filter((b) => !d.group.has(b.__t.id));
+  // the place among the rows that stay: after every row whose middle is above the pointer
+  let at = 0;
+  rest.forEach((b, k) => {
+    const r = b.getBoundingClientRect();
+    if (r.top + r.height / 2 < p.y) at = k + 1;
+  });
+  const next = moveTo(d.before, bmPicked, at);
+  if (outlineKey(next) !== outlineKey(d.now)) {
+    const was = rowsNow();
+    d.now = next;
+    // the same rows, in the new order and at the new levels
+    for (const t of next) {
+      const b = rowOf(t.id);
+      b.__t = t;
+      b.style.paddingLeft = 12 + t.depth * 14 + 'px';
+      tocList.appendChild(b);
+    }
+    tocRows = next.map((t) => rowOf(t.id));
+    glideRows(was, d.id);
+    markToc();
+  }
+  const r = rowOf(d.id);
+  if (r) {
+    const lt = tocList.getBoundingClientRect().top - tocList.scrollTop + r.offsetTop;
+    r.style.transform = `translate(0, ${p.y - d.grabY - lt}px)`;
+  }
+}
+// near the top or the bottom of the list it scrolls, faster the nearer
+function scrollRowsNear(d) {
+  if (d !== bmDrag) return;
+  if (d.last && tocList) {
+    const b = tocList.getBoundingClientRect(),
+      up = b.top + 24 - d.last.y,
+      down = d.last.y - (b.bottom - 24);
+    const by = up > 0 ? -Math.min(12, up / 2) : down > 0 ? Math.min(12, down / 2) : 0;
+    if (by) {
+      tocList.scrollTop += by;
+      moveRowDrag(d);
+    }
+  }
+  requestAnimationFrame(() => scrollRowsNear(d));
+}
+// a click ends every drag: the one that ends this one isn't a click on a row
+function swallowRowClick() {
+  const stop = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => removeEventListener('click', stop, { capture: true }), 0);
+}
+function endRowDrag(d, dropped) {
+  try {
+    tocPanel.releasePointerCapture(d.pid);
+  } catch {
+    /* already let go */
+  }
+  swallowRowClick();
+  const r0 = rowOf(d.id),
+    from = r0 && r0.getBoundingClientRect();
+  if (r0) {
+    r0.classList.remove('lifted');
+    r0.style.transform = '';
+  }
+  // let go: the order the drag made, or given up, the one before; the rows glide from where the drag left them
+  const was = rowsNow(),
+    changed = dropped && outlineKey(d.now) !== outlineKey(d.before);
+  outline = changed ? d.now : d.before;
+  drawToc();
+  glideRows(was, d.id);
+  if (changed) commit();
+  const r1 = rowOf(d.id);
+  if (r1 && from && !reduce) {
+    const b = r1.getBoundingClientRect();
+    r1.animate([{ transform: `translateY(${from.top - b.top}px)` }, { transform: 'none' }], MOVE);
+  }
+}
+// the file's own bookmarks: each one's page among the pages opened, its destination as the file wrote it (in the
+// page's user space) and how far down the page that is; one that opens a web address keeps the address. A bookmark that
+// leads to neither (another file, a named action) isn't listed; the ones under it are.
 async function readOutline(doc) {
   const out = [],
     walk = async (items, depth) => {
       for (const it of items || []) {
-        let n = 0;
+        let pg = null,
+          dest = null;
         try {
           const d = typeof it.dest === 'string' ? await doc.getDestination(it.dest) : it.dest;
-          if (d) n = (await doc.getPageIndex(d[0])) + 1;
+          if (Array.isArray(d) && d[0] != null) {
+            const n = (typeof d[0] === 'number' ? d[0] : await doc.getPageIndex(d[0])) + 1;
+            pg = pages.find((p) => p.src.doc === doc && p.src.n === n) || null;
+            const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+            dest = [(d[1] && d[1].name) || 'Fit', ...d.slice(2).map(num)];
+          }
         } catch {
-          n = 0;
+          pg = null;
         }
-        if (n) out.push({ title: it.title, n, doc, depth });
+        const url = !pg && it.url && isWebAddress(it.url) ? it.url : '';
+        if (pg || url) {
+          const c = it.color && [...it.color].map((v) => v / 255);
+          out.push({
+            id: ++bmSerial,
+            title: String(it.title || ''),
+            depth,
+            key: pg,
+            dest: pg ? dest : null,
+            y: pg ? destY(dest, pg.vt, pg.h) : 0,
+            url,
+            open: it.count > 0,
+            color: c && c.some((v) => v > 0) ? c : null,
+            style: (it.italic ? 1 : 0) | (it.bold ? 2 : 0),
+          });
+        }
         await walk(it.items, depth + 1);
       }
     };
   await walk(await doc.getOutline(), 0);
-  return out;
+  return normalize(out);
 }
 
 // ---------- find: laid out as DotAny Text's, with the same two highlights ----------
@@ -3910,6 +4435,48 @@ function closeFind() {
   pages.forEach(drawMarks);
   return true;
 }
+// Where `q` stands on a page, as find sees it: in the words over the page and in its edited paragraphs, in the order the
+// page reads. Answers one list of rects ([x, y, w, h] in the page's coordinates) per match. `caseless` matches whatever
+// the case (find's way; `q` is then lower case already).
+async function hitsOn(pg, q, caseless = true) {
+  await buildText(pg);
+  const w = document.createTreeWalker(pg.tl, NodeFilter.SHOW_TEXT);
+  let text = '';
+  const map = [];
+  // an edited paragraph's words stand where its old words were (they're gone from the text layer), so a match
+  // is found in them in the order the page reads; one whose old words aren't found there comes last
+  const edits = pg.marks.filter((m) => m.t === 'edit' && m.text),
+    put = new Set();
+  const putEdit = (m) => {
+    put.add(m);
+    for (let i = 0; i < m.text.length; i++) map.push([m, i]);
+    text += m.text;
+  };
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.parentElement.classList.contains('gone')) {
+      const m = put.size < edits.length ? editAt(pg, n.parentElement, edits) : null;
+      if (m && !put.has(m)) putEdit(m);
+      continue;
+    }
+    for (let i = 0; i < n.nodeValue.length; i++) map.push([n, i]);
+    text += n.nodeValue;
+  }
+  edits.forEach((m) => put.has(m) || putEdit(m));
+  const hay = caseless ? text.toLowerCase() : text,
+    out = [];
+  for (let at = hay.indexOf(q); q && at >= 0; at = hay.indexOf(q, at + q.length)) {
+    const a = map[at],
+      b = map[at + q.length - 1];
+    if (a[0] instanceof Node && b[0] instanceof Node) {
+      const r = document.createRange();
+      r.setStart(a[0], a[1]);
+      r.setEnd(b[0], b[1] + 1);
+      out.push(textRects(r, pg));
+    } else if (a[0] === b[0]) out.push(editRects(a[0], a[1], b[1] + 1));
+    // a match running from an edited paragraph into the page's own words isn't one
+  }
+  return out;
+}
 async function runFind() {
   const token = ++findToken,
     q = findIn.value.trim().toLowerCase();
@@ -3919,43 +4486,9 @@ async function runFind() {
   if (q) {
     for (const pg of pages) {
       if (!pg.src.doc) continue;
-      await buildText(pg);
+      const hits = await hitsOn(pg, q);
       if (token !== findToken) return;
-      const w = document.createTreeWalker(pg.tl, NodeFilter.SHOW_TEXT);
-      let text = '';
-      const map = [];
-      // an edited paragraph's words stand where its old words were (they're gone from the text layer), so a match
-      // is found in them in the order the page reads; one whose old words aren't found there comes last
-      const edits = pg.marks.filter((m) => m.t === 'edit' && m.text),
-        put = new Set();
-      const putEdit = (m) => {
-        put.add(m);
-        for (let i = 0; i < m.text.length; i++) map.push([m, i]);
-        text += m.text;
-      };
-      for (let n = w.nextNode(); n; n = w.nextNode()) {
-        if (n.parentElement.classList.contains('gone')) {
-          const m = put.size < edits.length ? editAt(pg, n.parentElement, edits) : null;
-          if (m && !put.has(m)) putEdit(m);
-          continue;
-        }
-        for (let i = 0; i < n.nodeValue.length; i++) map.push([n, i]);
-        text += n.nodeValue;
-      }
-      edits.forEach((m) => put.has(m) || putEdit(m));
-      const hay = text.toLowerCase();
-      for (let at = hay.indexOf(q); at >= 0; at = hay.indexOf(q, at + q.length)) {
-        const a = map[at],
-          b = map[at + q.length - 1];
-        let rects;
-        if (a[0] instanceof Node && b[0] instanceof Node) {
-          const r = document.createRange();
-          r.setStart(a[0], a[1]);
-          r.setEnd(b[0], b[1] + 1);
-          rects = textRects(r, pg);
-        } else if (a[0] === b[0]) rects = editRects(a[0], a[1], b[1] + 1);
-        // a match running from an edited paragraph into the page's own words isn't one
-        else continue;
+      for (const rects of hits) {
         findHits.push({ pg, rects });
         was.add(pg);
       }
@@ -4011,12 +4544,16 @@ const syncCount = () => {
 };
 
 // ---------- a page drawn whole as a picture: for PNG and JPG, for Word's scans, and for a page with a redaction ----------
-// Everything on it goes in: the page, its annotations, the form's values, and the marks, with redactions black
+// Everything on it goes in: the page, its annotations, the form's values, and the marks, with redactions in their colours
 // upright: the page as it stands in the file, not as it was turned in the window (Word's pictures sit among its words)
-async function pagePicture(pg, k, { white = true, upright = false } = {}) {
-  const c = document.createElement('canvas'),
-    W = Math.max(1, Math.round(pg.w * k)),
-    H = Math.max(1, Math.round(pg.h * k));
+// clip: only this part of the page ({ x, y, w, h } in its units), for the snapshot tool
+async function pagePicture(pg, k, { white = true, upright = false, clip = null } = {}) {
+  const box = clip || { x: 0, y: 0, w: pg.w, h: pg.h },
+    c = document.createElement('canvas'),
+    W = Math.max(1, Math.round(box.w * k)),
+    H = Math.max(1, Math.round(box.h * k)),
+    dx = -box.x * k,
+    dy = -box.y * k;
   c.width = W;
   c.height = H;
   const g = c.getContext('2d');
@@ -4024,16 +4561,19 @@ async function pagePicture(pg, k, { white = true, upright = false } = {}) {
     g.fillStyle = '#FFFFFF';
     g.fillRect(0, 0, W, H);
   }
-  if (pg.src.img) g.drawImage(pg.src.img, 0, 0, W, H);
+  if (pg.src.img) g.drawImage(pg.src.img, dx, dy, pg.w * k, pg.h * k);
   else if (pg.src.doc) {
     const page = await pg.src.doc.getPage(pg.src.n);
     await page.render({
       canvasContext: g,
       viewport: page.getViewport({ scale: k }),
+      // the part asked for moved to the canvas's corner; PDF.js applies it before the page's own
+      transform: clip ? [1, 0, 0, 1, dx, dy] : null,
       annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS,
     }).promise;
   }
   g.save();
+  g.translate(dx, dy);
   g.scale(k, k);
   const ff = fontText();
   for (const f of pg.fieldsInfo || []) {
@@ -4080,8 +4620,7 @@ async function pagePicture(pg, k, { white = true, upright = false } = {}) {
       g.textBaseline = 'middle';
       g.fillText(m.words, m.x, m.y + m.size * 0.6);
     } else if (m.t === 'redact') {
-      g.fillStyle = '#000000';
-      g.fillRect(m.x, m.y, m.w, m.h);
+      paintRedact(g, m);
     } else if (m.t === 'sign') {
       if (m.sig.img) {
         const i = new Image();
@@ -4288,6 +4827,7 @@ const redactedIn = (list_) => list_.some((p) => p.marks.some((x) => x.t === 'red
 function noteFor(fmt) {
   const list_ = saveScope || pages;
   if (fmt === 'docx') return 'Word 文档（.docx）；保留页面文字与图像结构，支持在 Word 中继续编辑。';
+  if (captureOut) return '';
   if (fmt === 'png' || fmt === 'jpg') return '仅导出当前选中页。';
   if (redactedIn(list_)) return '涂黑区域底层的文字与图像将被永久移除，不可恢复。';
   if (sizeKey !== 'same') return '适度降低文档内插图分辨率，以缩减文件体积。';
@@ -4326,7 +4866,13 @@ function openExtract() {
   });
 }
 new MutationObserver(() => {
-  if (!document.querySelector('.dlg.on')) saveScope = null;
+  if (document.querySelector('.dlg.on')) return;
+  saveScope = null;
+  // a snapshot's card closed, saved or not: its rectangle goes with it
+  if (captureOut) {
+    captureOut = null;
+    if (capture) clearCapture();
+  }
 }).observe(document.querySelector('.dlg'), { attributes: true, attributeFilter: ['class'] });
 
 // what's needed before the Rust side can write: the family's fonts for new words, and pictures of redacted pages
@@ -4433,6 +4979,8 @@ async function planOf(list_) {
     return { src: +k.slice(0, at), name: k.slice(at + 1), value: v };
   });
   const plan = { pages: out, fields, size: sizeKey };
+  // the bookmarks, only when they were changed: otherwise the file's own stay as they are
+  if (outlineKey(outline) !== outlineWas) plan.outline = treeOf(outline, (e) => list_.indexOf(e.key));
   await fontsReady(plan);
   return plan;
 }
@@ -4548,6 +5096,7 @@ async function pictureOf(fmt) {
 async function estimateFor(fmt) {
   if (!opened) return null;
   try {
+    if (captureOut) return captureOut.bytes.length;
     if (fmt === 'png' || fmt === 'jpg') return (await pictureOf(fmt)).length;
     if (fmt === 'docx') {
       const text = pages.reduce((n, p) => n + (p.blocks || []).reduce((m, k) => m + k.text.length * 3, 0), 0);
@@ -4563,7 +5112,8 @@ async function saveTo(path, fmt) {
   const doc = shell.doc,
     scope = saveScope;
   let r;
-  if (fmt === 'png' || fmt === 'jpg') r = await own.saveBytes(path, await pictureOf(fmt));
+  if (captureOut) r = await own.saveBytes(path, captureOut.bytes);
+  else if (fmt === 'png' || fmt === 'jpg') r = await own.saveBytes(path, await pictureOf(fmt));
   else if (fmt === 'docx') {
     r = await own.saveDocx(path, await bookOf());
   } else r = await own.savePdf(path, await planOf(scope || pages));
@@ -4595,7 +5145,10 @@ function jobInfo() {
     if (v) facts[k] = v;
   }
   facts.encrypted = !!rights.encrypted;
-  if (outline.length) facts.outline = outlineTree(outline);
+  const marks = outline
+    .filter((e) => pages.includes(e.key))
+    .map((e) => ({ title: e.title, n: pages.indexOf(e.key) + 1, depth: e.depth }));
+  if (marks.length) facts.outline = outlineTree(marks);
   const rows = [];
   for (const pg of pages)
     for (const f of pg.fieldsInfo || []) {
@@ -4662,6 +5215,260 @@ async function jobMerge(job, kit) {
     list_ = [...list_, ...got.out];
   }
   return { pages: await jobWrite(kit.path('out.pdf'), list_) };
+}
+
+// ---------- the edit job: the file changed as a person changes it here, then saved as PDF the way Save As saves it.
+// Each change goes through the window's own code: the page view's for pages (removed, turned, pictures added), the
+// edit tool's for words (a paragraph opened, its text changed, closed: its fonts read from the page and embedded on
+// save), find's for where a text stands and the redaction tool's black boxes over it (a page with one is written as a
+// picture, so nothing under it survives), the form's own values, and the save card's file size choice.
+const jobRefuse = (detail) => {
+  throw new JobError('unsupported', detail);
+};
+const strings = (v, what) => {
+  if (v == null) return null;
+  const list = Array.isArray(v) ? v : [v];
+  if (!list.every((x) => typeof x === 'string')) jobRefuse(`${what} must be a list of texts.`);
+  return list;
+};
+// the fonts an edited paragraph is measured in, loaded before it is: a font still loading measures as the next one in
+// the list, and the lines would break where the saved file's don't
+function faceLoaded(x, text) {
+  const fam =
+    (x.fonts && x.fonts.length ? x.fonts.map(cssName).join(', ') + ', ' : '')
+    + (x.serif ? "'Noto Serif SC', serif" : fontText());
+  return document.fonts.load(`${x.bold ? 700 : 400} ${x.size}px ${fam}`, text || ' ').catch(() => {});
+}
+// a paragraph's words changed as the edit tool changes them: opened (its style read from the page first, as opening it
+// by hand does), its text put in the box, closed
+async function retype(pg, src, text) {
+  await faceLoaded(src, src.text);
+  const x = markFor(pg, src);
+  await styleMark(pg, x);
+  await Promise.all([faceLoaded(x, x.text), faceLoaded(x, text)]);
+  openBlock(pg, x);
+  blockBox.value = text;
+  fitBlock();
+  finishBlock();
+}
+async function jobReplace(list, scope) {
+  const found = list.map(() => 0),
+    changed = list.map(() => 0);
+  for (const pg of scope) {
+    if (!pg.src.doc) continue;
+    for (const k of await readBlocks(pg)) {
+      const m = editMark(pg, k.id),
+        was = m ? m.text : k.text,
+        r = replaceIn(was, list);
+      r.found.forEach((n, i) => (found[i] += n));
+      r.changed.forEach((n, i) => (changed[i] += n));
+      if (r.text !== was) await retype(pg, m || k, r.text);
+    }
+  }
+  return { found, changed };
+}
+// a redaction's box reaches a little past the words' own, so no edge of a letter is left showing
+async function jobRedact(list, scope) {
+  const found = list.map(() => 0);
+  for (const pg of scope) {
+    if (!pg.src.doc) continue;
+    let any = false;
+    for (const [i, q] of list.entries()) {
+      for (const rects of await hitsOn(pg, q.trim().toLowerCase())) {
+        found[i]++;
+        for (const [x, y, w, h] of rects) {
+          const pad = Math.max(1, h * 0.1);
+          pg.marks.push({ t: 'redact', x: x - pad, y: y - pad, w: w + 2 * pad, h: h + 2 * pad });
+          any = true;
+        }
+      }
+    }
+    if (!pg.seen && !pg.canvas) dropText(pg);
+    if (any) drawMarks(pg);
+  }
+  if (found.some((n) => n)) commit();
+  return found;
+}
+// the form's fields by name: each widget's own way of keeping its value (values[key]), then every widget of it shows it
+function jobFill(list, origin) {
+  const byName = new Map();
+  for (const pg of origin)
+    for (const f of pg.fieldsInfo || []) {
+      const a = f.a;
+      if (!byName.has(a.fieldName)) byName.set(a.fieldName, []);
+      byName.get(a.fieldName).push(f);
+    }
+  if (!byName.size) jobRefuse('This PDF has no form fields.');
+  let done = 0;
+  const missing = [];
+  for (const it of list) {
+    const name = String(it?.field ?? ''),
+      widgets = byName.get(name);
+    if (!widgets) {
+      missing.push(name);
+      continue;
+    }
+    const a = widgets[0].a,
+      type = a.fieldType === 'Tx' ? 'text' : a.fieldType === 'Ch' ? 'choice' : a.radioButton ? 'radio' : 'checkbox';
+    const got = fillValue(
+      {
+        name,
+        type,
+        readOnly: widgets.every((f) => f.a.readOnly),
+        maxLen: a.maxLen || 0,
+        on: a.exportValue || null,
+        values: widgets.map((f) => f.a.buttonValue),
+        options: (a.options || []).map((o) => ({ value: o.exportValue, label: o.displayValue || o.exportValue })),
+      },
+      it?.value
+    );
+    if (got.bad) jobRefuse(got.bad);
+    const key = widgets[0].key;
+    let now;
+    if (type === 'radio') now = widgets.find((f) => f.value())?.a.buttonValue ?? null;
+    else if (type === 'choice')
+      now = key in values ? values[key] : (Array.isArray(a.fieldValue) ? a.fieldValue[0] : a.fieldValue) || '';
+    else now = widgets[0].value();
+    if (now === got.value) continue;
+    values[key] = got.value;
+    origin.forEach((p) =>
+      p.fields.forEach((f) => {
+        if (f.key === key) f.set(got.value);
+      })
+    );
+    done++;
+  }
+  if (done) commit();
+  return { done, missing };
+}
+// pictures added as pages, read and sized as a drop on the page view adds them, put after page `after` of the file
+async function jobAddPages(add, origin) {
+  const images = strings(add.images, 'addPages.images') || [];
+  if (!images.length) jobRefuse('addPages needs at least one picture in images.');
+  const after = add.after;
+  if (after != null && !(Number.isInteger(after) && after >= 0 && after <= origin.length))
+    jobRefuse(`addPages.after must be a page number from 0 to ${origin.length}.`);
+  const added = await own.addSources(images);
+  if (added.length !== images.length) throw new JobError('failed', 'A picture to add could not be read.');
+  const out = [];
+  for (const f of added) {
+    if (f.kind !== 'image') jobRefuse(`${f.name} is not a JPG or PNG picture; only those can be added as pages.`);
+    const got = await sourcePages(f);
+    if (!got || got.bad) throw new JobError('damaged', f.name);
+    fileSize += f.size;
+    out.push(...got.out);
+  }
+  const at = insertAt(
+    pages.map((p) => origin.indexOf(p) + 1 || null),
+    after
+  );
+  pages.splice(at, 0, ...out);
+  setList();
+  out.forEach((p) => drawMarks(p));
+  commit();
+  return out.length;
+}
+async function jobEdit(job, kit) {
+  const a = job.args || {},
+    origin = pages.slice(),
+    asked = (v) => (typeof v === 'string' ? (v.trim() ? pagesOf(v, origin.length) : undefined) : v);
+  const name = String(a.name || '');
+  if (!name) throw new JobError('failed', 'no file name to write');
+  const done = {},
+    notFound = [];
+  let changed = false;
+
+  // the shapes of what's asked, before anything changes
+  const replace = a.replace == null ? null : Array.isArray(a.replace) ? a.replace : [a.replace];
+  if (
+    replace
+    && !replace.every((r) => r && typeof r.find === 'string' && (r.with == null || typeof r.with === 'string'))
+  )
+    jobRefuse('replace must be a list of { find, with } texts.');
+  if (replace && replace.some((r) => !r.find)) jobRefuse('A replace needs a text to find.');
+  const redact = strings(a.redact, 'redact');
+  if (redact && redact.some((q) => !q.trim())) jobRefuse('A redaction needs a text to find.');
+  const fill = a.fill == null ? null : Array.isArray(a.fill) ? a.fill : [a.fill];
+  if (fill && !fill.every((f) => f && typeof f.field === 'string'))
+    jobRefuse('fill must be a list of { field, value }.');
+  const size = a.compress == null ? null : compressKey(a.compress);
+  if (a.compress != null && !size)
+    jobRefuse('compress takes "small" (Balanced) or "least" (Compact), the two smaller file sizes Save As offers.');
+  const reshape = a.keep != null || a.delete != null || a.rotate != null;
+  // the file's permissions, as the window keeps to them: the page view's buttons, the edit and redaction tools, the form
+  const may = (right, what) => rights[right] || jobRefuse(`This PDF's permissions don't allow ${what}.`);
+  if (reshape || a.addPages != null) may('assemble', 'changing its pages');
+  if (replace?.length) may('modify', 'changing its text');
+  if (redact?.length) may('modify', 'redacting it');
+  if (fill?.length) may('fill', 'filling in its form');
+
+  // 1. pages kept, taken out and turned, as the page view does it (numbers are the file's as it was opened)
+  if (reshape) {
+    const want = {
+      keep: asked(a.keep),
+      delete: asked(a.delete),
+      rotate: a.rotate && { ...a.rotate, pages: asked(a.rotate.pages) },
+    };
+    const edit = pageEdit(origin.length, want);
+    if (edit.bad === 'no pages left') jobRefuse('No pages would be left; a PDF keeps at least one page.');
+    if (edit.bad) jobRefuse('rotate.degrees must be 90, 180 or 270.');
+    Object.assign(done, pageEditDone(origin.length, want, edit.pages));
+    if (edit.pages.length !== origin.length || edit.pages.some((p) => p.turn)) {
+      pages = edit.pages.map(({ n, turn }) => {
+        const pg = origin[n - 1];
+        pg.rot += turn;
+        return pg;
+      });
+      nowAt = clamp(nowAt, 0, pages.length - 1);
+      setList();
+      commit();
+      changed = true;
+    }
+  }
+  // the pages the words' changes reach: those the job named, among the pages left
+  const scope = kit
+    .pages(origin.length)
+    .map((n) => origin[n - 1])
+    .filter((pg) => pages.includes(pg));
+
+  // 2. words replaced in their paragraphs
+  if (replace?.length) {
+    const r = await jobReplace(replace, scope);
+    done.replace = r.changed.reduce((s, n) => s + n, 0);
+    replace.forEach((x, i) => r.found[i] || notFound.push(x.find));
+    if (done.replace) changed = true;
+  }
+  // 3. words blacked out for good
+  if (redact?.length) {
+    const found = await jobRedact(redact, scope);
+    done.redact = found.reduce((s, n) => s + n, 0);
+    redact.forEach((q, i) => found[i] || notFound.push(q));
+    if (done.redact) changed = true;
+  }
+  // 4. the form filled in
+  if (fill?.length) {
+    const r = jobFill(fill, origin);
+    done.fill = r.done;
+    notFound.push(...r.missing);
+    if (r.done) changed = true;
+  }
+  // 5. pictures added as pages
+  if (a.addPages != null) {
+    done.addPages = await jobAddPages(a.addPages, origin);
+    changed = true;
+  }
+  // 6. the pictures in the file made smaller as it's written
+  if (size) {
+    sizeKey = size;
+    done.compress = 1;
+    changed = true;
+  }
+  if (!changed) return { saved: false, done: {}, notFound };
+
+  const r = await saveTo(kit.path(name), 'pdf');
+  if (r.status === 'failed' && r.kind === 'unreadable') throw new JobError('damaged', '');
+  if (r.status !== 'saved') throw new JobError('failed', r.kind || r.status || '');
+  return { saved: true, done, notFound };
 }
 
 function afterSave(r) {
@@ -4768,6 +5575,7 @@ async function hold(p) {
   own.dropStash();
   values = {};
   picked = null;
+  capture = null;
   findHits = [];
   pickedPages = new Set();
   password = p.password;
@@ -4788,6 +5596,9 @@ async function hold(p) {
     version: info.PDFFormatVersion,
   };
   outline = await readOutline(p.doc).catch(() => []);
+  outlineWas = outlineKey(outline);
+  bmPicked = new Set();
+  bmAnchor = null;
   syncCount();
   zoom = fitZ();
   fitted = true;
@@ -4829,6 +5640,8 @@ function goEmpty() {
   opened = false;
   fileName = '';
   outline = [];
+  outlineWas = '';
+  bmPicked = new Set();
   rights = ALL;
   values = {};
   hideRights();
@@ -4927,6 +5740,8 @@ function syncRights() {
     if (b) b.hidden = !rights.copy;
   });
   syncPicked();
+  const add = document.getElementById('tocAdd');
+  if (add) add.disabled = !canBook();
   const limited = !rights.modify || !rights.copy || !rights.annotate || !rights.fill || !rights.assemble;
   if (limited) showRights();
   else hideRights();
@@ -4949,8 +5764,16 @@ function keyDown(e) {
     return;
   }
   if (k === 'Escape') {
+    if (picking) {
+      stopPicking();
+      return;
+    }
     if (editing) {
       finishEdit();
+      return;
+    }
+    if (capture) {
+      clearCapture();
       return;
     }
     if (selBar.classList.contains('on')) {

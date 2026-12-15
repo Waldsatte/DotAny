@@ -397,6 +397,8 @@ function presentWord(r) {
   cur.lang = null;
   cur.name = r.name;
   cur.readOnly = !!r.read_only;
+  // why it is read-only, in the reader's word (tracking, protected, format…)
+  cur.readReason = r.read_only || null;
   cur.source = r.source || null;
   app.setKind('doc');
   setRootKind();

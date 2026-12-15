@@ -24,10 +24,16 @@ offered (it opens in the system's browser when you say so, and only for `http` a
 Read it with zoom, a page box, a table of contents and find; Space reads on (a screen at a time through a page taller
 than the window) and Shift+Space goes back. Select, copy and look at its details. Fill in its form. Highlight, draw with
 a brush, add notes (in the family's font or any font installed on the computer), sign (by drawing, or with a picture of
-a signature), black out parts so that nothing under them is left, and change a paragraph's words in place. In the pages
+a signature), black out parts so that nothing under them is left (in black, white or another colour; the last one
+chosen is kept), and change a paragraph's words in place. Copy a part of a page as a picture, or save it as a PNG: the
+snapshot tool draws the rectangle dragged on a page with the marks on it, at 300 dots to the inch or as sharp as the
+screen shows it when zoomed in further. The brush, note and redaction colours have a custom colour after their
+swatches, with an eyedropper that takes the colour of a spot on the page. In the pages
 view, turn, delete, reorder (by dragging) and extract pages, add blank pages, and add pages from other PDFs and from JPG
-and PNG pictures. Undo and redo cover all of it. Print, through the system's print window. A file reopens at the page
-where you left it.
+and PNG pictures. Edit the bookmarks in the contents panel: add one at the words selected on a page (named after them)
+or at the page in view, drag them into another order, rename them, delete them, and with the list focused move the
+selected ones a level in or out with Tab and Shift+Tab. Undo and redo cover all of it. Print, through the system's
+print window. A file reopens at the page where you left it.
 
 The brush writes like a pen on paper: the line is steadied as it is drawn, so a mouse's or trackpad's shake doesn't show;
 its width follows a pen's pressure, or without one the hand's speed (thinner when fast); and its end narrows to a point
@@ -44,7 +50,7 @@ A paragraph opened for editing keeps its width and breaks its lines where they f
 label, a table's cell) grows to the right as it is typed into, up to the page's margin, and only then breaks.
 
 Printing draws each page whole as a picture, as PNG and JPG are (marks, the form's values and changed words in it,
-redactions black), at 200 dots to the inch, or 150 when the file only allows a rough print; a file that doesn't allow
+redactions in their colours), at 200 dots to the inch, or 150 when the file only allows a rough print; a file that doesn't allow
 printing says so. The paper turns to landscape when most pages are wide.
 
 When saving, the file's size is a choice of its own: the original quality, or the pictures inside written again as
@@ -81,6 +87,7 @@ by `shared/scripts/notices.mjs`. The Mac's application and its `Info.plist` and 
 - `app.rs`: what makes PDF itself (`TOOL`), what each window holds (its open file, the PDFs and pictures added to it,
   the pictures its page drew for a save), and the commands the page calls.
 - `save.rs`: writing the PDF with [lopdf](https://crates.io/crates/lopdf) from the plan the page sends.
+  `outline.rs`: the bookmarks written as the document's outline.
   `textcut.rs`: taking a changed paragraph's old words out of a page's content. `restyle.rs`: how a paragraph was
   written (its fonts, size, colour, spacing), the fonts a document uses, and where a page's rules are. The fonts
   installed on the computer, and which of them stands for a paragraph's font when the one it was written in isn't
@@ -92,20 +99,27 @@ platform layer.
 
 **The page** (`src/`):
 
-- `main.js`: the window, the pages, the tools, find, the contents, the pages view and the plan each save sends.
-  `backend.js`: the calls to the Rust side. `paragraphs.js`: how a page's lines are put together into paragraphs.
-  `links.js`: which web addresses may be opened. `pictures.js`: where a page's pictures land, for Word. `ink.js`: a
+- `main.js`: the window, the pages, the tools, find, the contents, the pages view and the plan each save sends, and
+  the jobs the `dotany` command starts the program on (reading, page edits, merging, and editing a file through the
+  same tools). `bookmarks.js`: the bookmarks as the contents panel edits them (levels, order, renaming, deleting) and
+  the tree a save writes from them. `jobs.js`: what those jobs work out without a window. `backend.js`: the calls to the Rust side.
+  `paragraphs.js`: how a page's lines are put together into paragraphs. `links.js`: which web addresses may be opened. `pictures.js`: where a page's pictures land, for Word. `region.js`: the snapshot's
+  rectangle and sharpness, the eyedropper's spot on a page's canvas, and the colour a redaction is saved with. `ink.js`: a
   brush stroke as handwriting (steadying, width, the narrowing end, the outline) and the eraser's test of which strokes
   it passes over. `jpx-guard.js`: the HTJ2K check. `lang/`: this tool's words in each language, added to the family's.
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings, the Save As card, the notice
-  row, fonts, the text caret, keys, trackpad gestures, sound, and the family's words and licences.
+  row, the custom colour (`colour-picker.js`), fonts, the text caret, keys, trackpad gestures, sound, and the family's
+  words and licences.
 
 ## How it works
 
 **PDF.js reads and draws; Rust writes.** The page keeps every mark (highlights, brush strokes, notes, signatures,
 redactions, changed paragraphs) in the page's own coordinates, with one undo list for everything that changes the file.
 A save sends Rust a plan: which pages in which order (from the open file, from other PDFs, from pictures, or blank), how
-each is turned, what was drawn or written on it, the form's values and the size asked for.
+each is turned, what was drawn or written on it, the form's values, the size asked for, and the bookmarks when they
+were edited. Edited bookmarks replace the file's outline, each leading to its page in the saved file with the
+destination it had (a new one: the page's left edge at the top of the selected words); one whose page was deleted is
+left out. Bookmarks that weren't edited stay as the file had them.
 
 **What a save writes.** If nothing changed and the original quality is asked for, the original's bytes are the file.
 If the pages are the file's own, in its own order, with a sound cross-reference table, the save is an incremental
@@ -124,7 +138,8 @@ paragraph's font names (or one of the same kind), else in the family's; either w
 ToUnicode map so they can be found and copied again. While a paragraph is edited, its page is shown as the save will
 write it.
 
-**Redactions.** A page with a redaction is drawn whole as a picture (200 dots to the inch) with the covered part black,
+**Redactions.** A page with a redaction is drawn whole as a picture (200 dots to the inch) with the covered part filled
+in the redaction's colour (true black for the default ink),
 and that picture replaces the page: its content, annotations and fields go, and so does the document's tagged
 structure, which can carry the covered words as text.
 

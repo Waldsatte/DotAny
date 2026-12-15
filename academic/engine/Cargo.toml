@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "DotAny Academic's typesetting: a project's folder, Tectonic and Typst runs, what their logs say, and the writer's Zotero library"
+description = "DotAny Academic's typesetting: a project's folder, Tectonic and Typst runs or those of an installed TeX and Typst, what their logs say, and the writer's Zotero library"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -15,6 +15,6 @@ flate2 = "1"
 # a source saved in GBK or GB18030 (older Chinese templates and files) is read as such and written back the same way
 encoding_rs = "0.8"
 
-# deleting a file of a project puts it in the Recycle Bin
+# deleting a file of a project puts it in the Recycle Bin; an installed TeX's SyncTeX map is in the ANSI code page
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation", "Win32_Globalization"] }

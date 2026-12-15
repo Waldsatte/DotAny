@@ -49,6 +49,7 @@ const FORMATS = {
   cbz: { ext: '.cbz', label: 'CBZ' },
   djvu: { ext: '.djvu', label: 'DJVU' },
   mobi: { ext: '.mobi', label: 'MOBI' },
+  azw3: { ext: '.azw3', label: 'AZW3' },
   txt: { ext: '.txt', label: 'TXT' },
   cbt: { ext: '.cbt', label: 'CBT' },
   cb7: { ext: '.cb7', label: 'CB7' },
@@ -627,7 +628,8 @@ async function readAny(buf, kind, name) {
   if (kind === 'epub') return readEpub(buf);
   if (kind === 'txt') return readTxt(decodeText(buf), name);
   if (kind === 'fb2' || kind === 'fbz' || kind === 'fb2zip') return readFb2(buf);
-  if (kind === 'mobi') return readMobi(buf);
+  // an AZW3 is KF8; a MOBI may carry a KF8 part too, which is read when it does
+  if (kind === 'mobi' || kind === 'azw3') return readMobi(buf);
   // a CBT's or CB7's pages come from the Rust side as a plain ZIP (src-tauri/src/comics.rs)
   if (kind === 'cbz' || kind === 'cbt' || kind === 'cb7') return readCbz(buf, name);
   if (kind === 'djvu') return readDjvu(buf, name);

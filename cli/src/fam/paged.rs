@@ -144,7 +144,10 @@ fn pictures_of(a: &job::Answer) -> Vec<(u32, String, PathBuf)> {
             f.iter()
                 .filter_map(|e| {
                     let path = job::made(a, e["path"].as_str()?)?;
-                    let name = e["name"].as_str().map(str::to_string).or_else(|| Some(path.file_name()?.to_string_lossy().into_owned()))?;
+                    let name = e["name"]
+                        .as_str()
+                        .map(str::to_string)
+                        .or_else(|| Some(path.file_name()?.to_string_lossy().into_owned()))?;
                     Some((e["n"].as_u64().unwrap_or(0) as u32, name, path))
                 })
                 .collect()
@@ -202,7 +205,14 @@ pub fn save(tool: Tool, file: &Path, call: &Call, format: &str, options: Value) 
 
 /// A job of the tool's own that writes `out.<ext>` (PDF's page changes and merging, Audio's edits), kept beside the
 /// original.
-pub fn make(tool: Tool, what: &str, file: &Path, more: &[PathBuf], args: Value, ext: &str) -> Result<Vec<PathBuf>, Fail> {
+pub fn make(
+    tool: Tool,
+    what: &str,
+    file: &Path,
+    more: &[PathBuf],
+    args: Value,
+    ext: &str,
+) -> Result<Vec<PathBuf>, Fail> {
     let a = job::run(Ask { tool, what, file, more, args, limit: LIMIT_SAVE })?;
     let made = a.out().join(format!("out.{ext}"));
     if !made.is_file() {

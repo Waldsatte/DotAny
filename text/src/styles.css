@@ -555,3 +555,51 @@ svg.i .dt { stroke-width: 3; }
 .doc-locked del.rv { text-decoration: line-through; color: var(--muted); }
 /* Word's highlighter behind the words, see-through so the words read in either theme */
 .ProseMirror mark[data-hl] { background: color-mix(in srgb, var(--hl) 45%, transparent); color: inherit; border-radius: 2px; }
+
+/* a Word table's borders as the file sets them (schema.js bordersDom). The outside edges are the table's own border,
+   where `hidden` also turns the cells' off. Each cell draws only the inside edges above and to the left of it, so with
+   collapsed borders an edge is drawn once and the table's own wins at the outside; the first row's top is the table's.
+   The rule under the first row is that row's bottom, and the second row's top gives way to it. A cell's fill is --shd,
+   under the selection's shade */
+.ProseMirror table[data-bd] { border-top: var(--bd-t); border-right: var(--bd-r); border-bottom: var(--bd-b); border-left: var(--bd-l); }
+.ProseMirror table[data-bd] > tbody > tr > :is(td, th) { border: 0; border-top: var(--bd-ih); border-left: var(--bd-iv); }
+.ProseMirror table[data-bd] > tbody > tr:first-child > * { border-top: 0; }
+.ProseMirror table[data-hh] > tbody > tr:first-child > * { border-bottom: var(--bd-hh); }
+.ProseMirror table[data-hh] > tbody > tr:nth-child(2) > * { border-top: 0; }
+.ProseMirror :is(td, th)[data-shd]:not(.selectedCell) { background: var(--shd); }
+
+/* borders and shading: the family's side panel, opened from the table's bar; the page makes room for it as for the
+   comments. Its swatches are DotAny Image's */
+#tblfmtBtn { display: none !important; }
+.side.tblfmt { top: calc(var(--chrome-h) + 10px); max-height: calc(100% - var(--chrome-h) - 26px); }
+.tblfmt-open .scroll { padding-right: 296px; }
+.tblfmt-open .dfind { right: 296px; }
+.side.tblfmt .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.side.tblfmt .chip { white-space: nowrap; }
+.sw-row { display: flex; gap: 8px; }
+.swatch { position: relative; width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px var(--glass-edge); transition: transform var(--t-1) var(--e-out); }
+.swatch::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--text); opacity: 0; transform: scale(.86); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.swatch[aria-pressed="true"]::after { opacity: 1; transform: none; }
+.swatch:active { transform: scale(.92); }
+/* the custom colour at the end of a row, and its box: DotAny Image's (shared/web/colour-picker.js), inside the panel
+   (a code block's copy button is .cp too) */
+.swatch.custom { background: conic-gradient(from 90deg, #f44, #fc3, #3c6, #3bf, #36f, #c4f, #f44); box-shadow: none; }
+.swatch.custom::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--c, var(--bg)); box-shadow: 0 0 0 1px var(--glass-edge); transform: scale(0); transition: transform var(--t-2) var(--e-out); }
+.swatch.custom.has::before { transform: none; }
+.side .cp { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-3) var(--e-out); }
+.side .cp.on { grid-template-rows: 1fr; }
+.cp-in { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
+.side .cp.on .cp-in { opacity: 1; padding-top: 12px; }
+.cp-sq { position: relative; height: 120px; border-radius: 8px; touch-action: none; cursor: crosshair; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h, 0) 100% 50%)); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.cp-hue { position: relative; height: 10px; margin: 2px 7px; border-radius: 999px; touch-action: none; cursor: ew-resize; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.cp-hue::before { content: ""; position: absolute; inset: -6px -7px; }
+.cp-knob { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; box-sizing: border-box; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); pointer-events: none; }
+.cp-sq .cp-knob { top: 0; }
+.cp-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cp-num { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.cp-num input { flex: 1; min-width: 0; width: 100%; height: 26px; box-sizing: border-box; padding: 0 2px; border: 0; border-bottom: 1px solid var(--glass-edge); outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+.cp-num input:focus { border-bottom-color: var(--text); }
+.cp-num input { caret-color: var(--accent); -moz-appearance: textfield; }
+.cp-num input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.side.tblfmt .chips + .sw-row, .side.tblfmt .chips + .sw-wrap { margin-top: 8px; }
+@media print { .side.tblfmt { display: none !important; } .tblfmt-open .scroll { padding-right: 0; } }

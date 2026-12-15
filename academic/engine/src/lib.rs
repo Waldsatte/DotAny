@@ -4,14 +4,19 @@
 //! page asks once more. Only the files that changed are written again, so a thesis's pictures are written once.
 //!
 //! LaTeX is set by Tectonic (XeTeX, with BibTeX and biber), Typst documents by Typst. Typst has no SyncTeX, so for it
-//! the page and the source don't point at each other.
+//! the page and the source don't point at each other. With a TeX distribution installed on the computer (`installed`),
+//! LaTeX is set by it instead (`own`): by pdfLaTeX, XeLaTeX or LuaLaTeX as the document asks, with its own packages and
+//! never the network; an installed Typst sets Typst documents in place of the kit's.
 //!
 //! Without a network the engine tries each missing package three times, which takes about 20 seconds. Once a run has
 //! found the network gone, the next minute's runs read the package cache only; a package that isn't in it is then
 //! reported as missing for want of a network.
 
+pub mod doi;
 pub mod engines;
+pub mod installed;
 pub mod logs;
+mod own;
 pub mod prepare;
 pub mod project;
 pub mod zotero;
@@ -47,9 +52,14 @@ const PLATFORM: &str = "";
 const OFFLINE_FOR: Duration = Duration::from_secs(60);
 
 /// Where the engines are and where projects are set.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Setup {
     pub tectonic: PathBuf,
     pub typst: PathBuf,
+    /// `typst` is an installed Typst, not the kit's
+    pub own_typst: bool,
+    /// an installed TeX distribution, which sets LaTeX in place of Tectonic
+    pub tex: Option<installed::Tex>,
     /// the package bundle Tectonic reads (`--bundle`), a `.ttb` by URL or path; without one, Tectonic's own default
     /// (TeX Live 2022)
     pub bundle: Option<String>,
@@ -103,6 +113,9 @@ pub enum Answer {
         /// what TeX wrote down changed: one more run settles it
         again: bool,
         ms: u64,
+        /// the installed tool that set it ("TeX Live 2025 (pdfLaTeX)", "Typst"); none for the kit's
+        #[serde(skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
     },
     /// the engine stopped at an error in the document
     Stopped {
@@ -112,6 +125,9 @@ pub enum Answer {
     },
     /// a package isn't in the cache and there is no network to fetch it
     Offline { package: String },
+    /// the installed TeX distribution doesn't have a file of a package (`ctex.sty`) or a program (`biber`); `manager`
+    /// is what the distribution's packages are installed with ("tlmgr", "MiKTeX Console")
+    Uninstalled { package: String, manager: String },
     /// the engine itself couldn't be run
     NoEngine { detail: String },
     /// the engine doesn't know this project (it was started again): send every file
@@ -124,6 +140,8 @@ struct Project {
     written: HashMap<String, Vec<u8>>,
     names: Vec<String>,
     pdf: Option<(u64, Vec<u8>)>,
+    /// what the bibliography program last read, with an installed TeX (`own::bib_input`)
+    bib_seen: Option<u64>,
 }
 
 pub struct Engine {
@@ -148,7 +166,7 @@ fn ext(name: &str) -> String {
     Path::new(name).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(crate) fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(list) = fs::read_dir(dir) else { return };
     for e in list.flatten() {
         let p = e.path();
@@ -170,11 +188,33 @@ fn stem(main: &str) -> &str {
     main.rsplit_once('.').map(|(s, _)| s).unwrap_or(main)
 }
 
+/// The name a main file is set under when its own has anything but ASCII letters, digits, `.`, `-` and `_`: a copy
+/// beside it, `dotany-main.tex`. biber is given `<job>.bcf` by that name. On Windows it can't open a file whose name has
+/// a character outside ASCII (`论文.tex`: "Cannot find '...bcf'"), and Tectonic quotes a name with a space
+/// (`main (1).tex`, as Windows names a copy) and then looks for `"main (1)".bcf`; either way every document with a
+/// biblatex bibliography would stop. `None` for a plain name, which is set as it is.
+fn ascii_main(main: &str) -> Option<String> {
+    let (folder, name) = main.rsplit_once('/').map(|(f, n)| (Some(f), n)).unwrap_or((None, main));
+    if name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+        return None;
+    }
+    Some(match folder {
+        Some(f) => format!("{f}/{MAIN_ALIAS}"),
+        None => MAIN_ALIAS.to_string(),
+    })
+}
+const MAIN_ALIAS: &str = "dotany-main.tex";
+
 impl Engine {
     pub fn new(setup: Setup) -> Engine {
         // the folders of an earlier start are of no use to this one
         let _ = fs::remove_dir_all(&setup.work);
         Engine { setup, projects: HashMap::new(), runs: 0, offline_at: None, cache_only: false }
+    }
+
+    /// What the engine sets with.
+    pub fn setup(&self) -> &Setup {
+        &self.setup
     }
 
     /// An engine that never goes online: Tectonic reads its package cache only, as it does for a minute after a run
@@ -194,11 +234,15 @@ impl Engine {
                 return Answer::Resend;
             }
             let dir = self.setup.work.join(format!("p-{id}"));
-            self.projects.insert(id.clone(), Project { dir, written: HashMap::new(), names: Vec::new(), pdf: None });
+            self.projects.insert(
+                id.clone(),
+                Project { dir, written: HashMap::new(), names: Vec::new(), pdf: None, bib_seen: None },
+            );
         }
         self.runs += 1;
         let run = self.runs;
         let typst = ext(&req.main) == "typ";
+        let own_tex = self.setup.tex.is_some();
         let project = self.projects.get_mut(&id).expect("inserted above");
         let dir = project.dir.clone();
         if fs::create_dir_all(&dir).is_err() {
@@ -207,7 +251,12 @@ impl Engine {
         let mut eps = Vec::new();
         for f in req.changed {
             let Some(rel) = inside(&f.name) else { continue };
-            let bytes = if !typst && prepare::is_eps(&f.name) {
+            // an installed TeX reads EPS pictures itself, and needs nothing in front of the document
+            let bytes = if !typst && own_tex && f.name == req.main {
+                own::main_text(&String::from_utf8_lossy(&f.bytes), req.final_copy).into_bytes()
+            } else if own_tex {
+                f.bytes
+            } else if !typst && prepare::is_eps(&f.name) {
                 let (png, kind) = prepare::eps_stand_in(&f.bytes);
                 eps.push((f.name.clone(), kind));
                 png
@@ -225,6 +274,11 @@ impl Engine {
             if let Some(parent) = p.parent() {
                 let _ = fs::create_dir_all(parent);
             }
+            if !typst && f.name == req.main {
+                if let Some(alias) = ascii_main(&f.name).as_deref().and_then(inside) {
+                    let _ = fs::write(dir.join(alias), &bytes);
+                }
+            }
             if fs::write(&p, &bytes).is_ok() {
                 project.written.insert(f.name, bytes);
             }
@@ -238,11 +292,18 @@ impl Engine {
             project.written.remove(&name);
         }
         project.names = req.names.clone();
-        if !typst {
+        if !typst && !own_tex {
+            // beside the main file, which may be in a folder of the project's (a dropped folder whose only main file is
+            // thesis/main.tex): Tectonic looks for the package in the main file's folder, not the project's
             let _ = fs::write(dir.join(prepare::XETEX_FIX_NAME), prepare::XETEX_FIX);
+            if let Some(folder) = req.main.rsplit_once('/').and_then(|(f, _)| inside(f)) {
+                let _ = fs::write(dir.join(folder).join(prepare::XETEX_FIX_NAME), prepare::XETEX_FIX);
+            }
         }
         let answer = if typst {
             self.typst(&id, &req.main, run)
+        } else if let Some(tex) = self.setup.tex.clone() {
+            self.own_tex(&id, &req.main, run, &tex, req.final_copy)
         } else {
             self.tectonic(&id, &req.main, run, eps, req.final_copy)
         };
@@ -252,6 +313,14 @@ impl Engine {
     fn tectonic(&mut self, id: &str, main: &str, run: u64, eps: Vec<(String, EpsKind)>, final_copy: bool) -> Answer {
         let project = &self.projects[id];
         let (dir, names) = (project.dir.clone(), project.names.clone());
+        // a main file with an awkward name is set as a plainly named copy, and the copy's name is put back in what is
+        // reported
+        let alias = ascii_main(main);
+        let own_name = |text: String| match &alias {
+            Some(_) => text.replace(MAIN_ALIAS, main.rsplit('/').next().unwrap_or(main)),
+            None => text,
+        };
+        let main = alias.as_deref().unwrap_or(main);
         let base = stem(main);
         // the first run of a project makes as many passes as TeX needs; after that, one, and the page asks again
         let first = final_copy || !dir.join(format!("{base}.aux")).exists();
@@ -268,6 +337,7 @@ impl Engine {
         style_dirs.dedup();
         let fonts = system_font_dirs();
         let scratch = ascii_temp();
+        let unpack = biber_home(setup_data(&self.setup).as_deref());
         let setup = &self.setup;
         // one run of Tectonic: every pass TeX needs (whole), or one
         let pass = |whole: bool| -> Result<(i32, String), String> {
@@ -299,6 +369,9 @@ impl Engine {
             }
             if let Some(t) = &scratch {
                 c.env("TEMP", t).env("TMP", t);
+            }
+            if let Some(u) = &unpack {
+                c.env("PAR_GLOBAL_TMPDIR", u);
             }
             hide_window(&mut c);
             let o = c.output().map_err(|e| e.to_string())?;
@@ -337,8 +410,9 @@ impl Engine {
                 Err(detail) => return Answer::NoEngine { detail },
             };
         }
+        let out = own_name(out);
         let pdf = dir.join(format!("{base}.pdf"));
-        let log = fs::read_to_string(dir.join(format!("{base}.log"))).unwrap_or_default();
+        let log = own_name(fs::read_to_string(dir.join(format!("{base}.log"))).unwrap_or_default());
         let unfetched = logs::unfetched(&out);
         if unfetched.is_some() {
             self.offline_at = Some(Instant::now());
@@ -356,7 +430,7 @@ impl Engine {
         if let Ok(gz) = fs::read(dir.join(format!("{base}.synctex.gz"))) {
             let mut text = String::new();
             if GzDecoder::new(&gz[..]).read_to_string(&mut text).is_ok() {
-                synctex = logs::synctex_own_names(&text, &dir.to_string_lossy());
+                synctex = logs::synctex_own_names(&own_name(text), &dir.to_string_lossy());
             }
         }
         let near = Near { fonts: logs::swapped_fonts(&log), eps, missing: logs::missing_chars(&log) };
@@ -364,7 +438,175 @@ impl Engine {
         let warnings = logs::warnings(&out, &log, &names);
         let Ok(bytes) = fs::read(&pdf) else { return Answer::NoEngine { detail: "no PDF".into() } };
         self.projects.get_mut(id).expect("known").pdf = Some((run, bytes));
-        Answer::Ok { run, synctex, near, warnings, again, ms: started.elapsed().as_millis() as u64 }
+        Answer::Ok { run, synctex, near, warnings, again, ms: started.elapsed().as_millis() as u64, by: None }
+    }
+
+    /// Sets a LaTeX project with the installed TeX distribution (see `own`).
+    fn own_tex(&mut self, id: &str, main: &str, run: u64, tex: &installed::Tex, final_copy: bool) -> Answer {
+        let project = &self.projects[id];
+        let (dir, names) = (project.dir.clone(), project.names.clone());
+        let alias = ascii_main(main);
+        let own_name = |text: String| match &alias {
+            Some(_) => text.replace(MAIN_ALIAS, main.rsplit('/').next().unwrap_or(main)),
+            None => text,
+        };
+        let set = alias.as_deref().unwrap_or(main);
+        let (folder, file) = set.rsplit_once('/').unwrap_or(("", set));
+        let base = dir.join(stem(set));
+        let root = dir.to_string_lossy().to_string();
+        // the engine the document is written for, from its sources as written
+        let sources: Vec<(String, String)> = names
+            .iter()
+            .filter(|n| matches!(ext(n).as_str(), "tex" | "cls" | "sty" | "ltx"))
+            .filter_map(|n| inside(n).and_then(|p| fs::read_to_string(dir.join(p)).ok()).map(|t| (n.clone(), t)))
+            .map(|(n, t)| if n == main { (n, own::as_written(&t).to_string()) } else { (n, t) })
+            .collect();
+        let borrowed: Vec<(&str, &str)> = sources.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        let program = installed::program_for(main, &borrowed);
+        let mut style_dirs: Vec<PathBuf> = names
+            .iter()
+            .filter(|n| n.contains('/') && STYLE.contains(&ext(n).as_str()))
+            .filter_map(|n| inside(n)?.parent().map(|p| dir.join(p)))
+            .collect();
+        style_dirs.dedup();
+        let runner = own::Runner {
+            tex,
+            program,
+            cwd: if folder.is_empty() { dir.clone() } else { dir.join(folder) },
+            file: file.to_string(),
+            style_dirs,
+            temp: ascii_temp(),
+            unpack: biber_home(setup_data(&self.setup).as_deref()),
+        };
+        // named by the package it is installed with when the distribution says which (`own::package_of`)
+        let uninstalled = |file: String| Answer::Uninstalled {
+            package: own::package_of(tex, &file).unwrap_or(file),
+            manager: tex.manager().to_string(),
+        };
+        let tex_program = match runner.tex_program() {
+            Ok(p) => p,
+            Err(name) => return uninstalled(name),
+        };
+        let first = final_copy || !own::job_file(&base, "aux").exists();
+        let mut before = if first { None } else { Some(notes(&dir)) };
+        let started = Instant::now();
+        let log_of = |ran: &own::Ran| {
+            let log = own::read_text(&own::job_file(&base, "log"));
+            own_name(own::read_log(if log.is_empty() { &ran.out } else { &log }, folder, &root))
+        };
+        // one TeX pass; an earlier pass's PDF and log go first, so a pass that makes none isn't read as one that did
+        let pass = || {
+            let _ = fs::remove_file(own::job_file(&base, "pdf"));
+            let _ = fs::remove_file(own::job_file(&base, "log"));
+            runner.tex_pass(&tex_program)
+        };
+        // the answer when a pass stopped
+        let stopped = |ran: &own::Ran, out: &str| -> Option<Answer> {
+            if ran.code == 0 && own::job_file(&base, "pdf").exists() {
+                return None;
+            }
+            if let Some(package) = own::uninstalled(out, &names) {
+                return Some(uninstalled(package));
+            }
+            let at = logs::stopped(out, &names);
+            // a font of the distribution's own that isn't installed (Fandol, which xeCJK falls back to) is a package
+            // to install, not a font for the system
+            if let Some(package) = at.font.as_deref().and_then(|f| own::package_of(tex, f)) {
+                return Some(Answer::Uninstalled { package, manager: tex.manager().to_string() });
+            }
+            Some(Answer::Stopped { at, typst: false })
+        };
+        let mut prev = notes(&dir);
+        let mut ran = match pass() {
+            Ok(r) => r,
+            Err(detail) => return Answer::NoEngine { detail },
+        };
+        let mut out = log_of(&ran);
+        // a pass stopped inside what an earlier pass wrote down: those notes go, and the document is set from the start
+        if !first && stopped(&ran, &out).is_some() && logs::stopped_in_notes(&out) {
+            for p in notes(&dir).into_keys() {
+                let _ = fs::remove_file(p);
+            }
+            before = None;
+            self.projects.get_mut(id).expect("known").bib_seen = None;
+            prev = HashMap::new();
+            ran = match pass() {
+                Ok(r) => r,
+                Err(detail) => return Answer::NoEngine { detail },
+            };
+            out = log_of(&ran);
+        }
+        if let Some(answer) = stopped(&ran, &out) {
+            return answer;
+        }
+        // a whole run passes until what TeX writes down settles (five passes at most); a single pass runs the
+        // bibliography program after it when what that reads changed, and the page asks again
+        let whole = before.is_none();
+        let mut passes = 1;
+        loop {
+            let mut bib_ran = false;
+            if let Some(which) = own::bib_program(&base) {
+                let input = own::bib_input(&dir, &base, which == "biber");
+                if self.projects[id].bib_seen != Some(input) || !own::job_file(&base, "bbl").exists() {
+                    let b = match runner.bib(which) {
+                        Ok(b) => b,
+                        Err(name) => return uninstalled(name),
+                    };
+                    let said = own_name(b.out);
+                    if let Some(package) = own::uninstalled(&said, &names) {
+                        return uninstalled(package);
+                    }
+                    if let Some(message) = own::bib_failed(which, &own::Ran { code: b.code, out: said }) {
+                        return Answer::Stopped { at: Stopped { message, ..Default::default() }, typst: false };
+                    }
+                    self.projects.get_mut(id).expect("known").bib_seen = Some(input);
+                    bib_ran = true;
+                }
+            }
+            if !whole || passes >= 5 {
+                break;
+            }
+            let now = notes(&dir);
+            let log = own::read_text(&own::job_file(&base, "log"));
+            if !bib_ran && now == prev && !own::asks_again(&log) {
+                break;
+            }
+            prev = now;
+            ran = match pass() {
+                Ok(r) => r,
+                Err(detail) => return Answer::NoEngine { detail },
+            };
+            passes += 1;
+            out = log_of(&ran);
+            if let Some(answer) = stopped(&ran, &out) {
+                return answer;
+            }
+        }
+        let log = own_name(own::read_text(&own::job_file(&base, "log")));
+        let mut synctex = String::new();
+        if let Ok(gz) = fs::read(own::job_file(&base, "synctex.gz")) {
+            let mut bytes = Vec::new();
+            if GzDecoder::new(&gz[..]).read_to_end(&mut bytes).is_ok() {
+                let text = own::synctex_text(&bytes, own::system_ansi);
+                synctex = own::synctex_names(&own_name(text), folder, &root);
+            }
+        }
+        let near = Near { fonts: Vec::new(), eps: Vec::new(), missing: logs::missing_chars(&log) };
+        let again = before.is_some_and(|b| b != notes(&dir));
+        let warnings = logs::warnings(&out, &log, &names);
+        let Ok(bytes) = fs::read(own::job_file(&base, "pdf")) else {
+            return Answer::NoEngine { detail: "no PDF".into() };
+        };
+        self.projects.get_mut(id).expect("known").pdf = Some((run, bytes));
+        Answer::Ok {
+            run,
+            synctex,
+            near,
+            warnings,
+            again,
+            ms: started.elapsed().as_millis() as u64,
+            by: Some(format!("{} ({})", tex.name, program.label())),
+        }
     }
 
     /// Typst sets the whole project in about half a second, every time from the start.
@@ -409,6 +651,7 @@ impl Engine {
             warnings: Vec::new(),
             again: false,
             ms: started.elapsed().as_millis() as u64,
+            by: self.setup.own_typst.then(|| "Typst".to_string()),
         }
     }
 
@@ -507,7 +750,9 @@ fn typst_package_dirs() -> Vec<PathBuf> {
         (lib.as_ref().map(|l| l.join("Application Support")), lib.map(|l| l.join("Caches")))
     } else {
         (
-            std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|h| h.join(".local/share"))),
+            std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .or_else(|| home.as_ref().map(|h| h.join(".local/share"))),
             std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| home.map(|h| h.join(".cache"))),
         )
     };
@@ -522,13 +767,13 @@ fn typst_package_dirs() -> Vec<PathBuf> {
 }
 
 #[cfg(windows)]
-fn hide_window(c: &mut Command) {
+pub(crate) fn hide_window(c: &mut Command) {
     use std::os::windows::process::CommandExt;
     // CREATE_NO_WINDOW: the engines are console programs; without it each run flashes a console window
     c.creation_flags(0x0800_0000);
 }
 #[cfg(not(windows))]
-fn hide_window(_: &mut Command) {}
+pub(crate) fn hide_window(_: &mut Command) {}
 
 /// A temporary folder for Tectonic's runs when the system's own has a character outside ASCII in its path, as it has
 /// when the Windows user name is Chinese (`%TEMP%` is then under a user folder named, say, `张三`). Tectonic runs biber in a folder made
@@ -556,6 +801,40 @@ fn ascii_temp() -> Option<PathBuf> {
 }
 #[cfg(not(windows))]
 fn ascii_temp() -> Option<PathBuf> {
+    None
+}
+
+/// Academic's own folder, the one Tectonic's package cache is in.
+fn setup_data(setup: &Setup) -> Option<PathBuf> {
+    setup.cache.as_deref()?.parent().map(Path::to_path_buf)
+}
+
+/// Where biber unpacks itself (`PAR_GLOBAL_TMPDIR`), the kit's and an installed TeX Live's alike. biber is a packed
+/// Perl program: on its first run it writes its own Perl interpreter (an .exe) and libraries into the temporary folder,
+/// and when that write is refused (security software that keeps programs from leaving .exe files in the temporary
+/// folder) it stops with exit code 255 ("extraction of ... failed (errno=13)") and every biblatex document stops.
+/// Academic's own folder, next to its engines, is used instead; under a Windows user name outside ASCII (where biber
+/// can't run from such a path) a folder in ProgramData or the Public profile. `None` elsewhere than Windows, or when no
+/// such folder can be made.
+#[cfg(windows)]
+fn biber_home(data: Option<&Path>) -> Option<PathBuf> {
+    let own = data.map(|d| d.join("biber"));
+    let fallback = || {
+        let user = std::env::var("USERNAME").unwrap_or_default();
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in user.as_bytes() {
+            h = (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        ["ProgramData", "PUBLIC"]
+            .iter()
+            .filter_map(|var| Some(PathBuf::from(std::env::var_os(var)?)))
+            .map(|base| base.join("DotAny").join("Academic").join(format!("biber-{h:016x}")))
+            .collect::<Vec<_>>()
+    };
+    own.into_iter().chain(fallback()).find(|dir| dir.to_string_lossy().is_ascii() && fs::create_dir_all(dir).is_ok())
+}
+#[cfg(not(windows))]
+fn biber_home(_: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
@@ -593,6 +872,8 @@ mod tests {
         Engine::new(Setup {
             tectonic: "no-such-tectonic".into(),
             typst: "no-such-typst".into(),
+            own_typst: false,
+            tex: None,
             bundle: None,
             texmf: None,
             work,
@@ -650,6 +931,39 @@ mod tests {
     }
 
     #[test]
+    fn an_installed_tex_gets_the_files_as_written() {
+        let bin = std::env::temp_dir().join("dotany-academic-engine-test-own-bin");
+        fs::create_dir_all(&bin).unwrap();
+        for n in ["pdflatex", "xelatex"] {
+            // not a program: the run fails once the files are written
+            fs::write(bin.join(engines::exe_name(n)), "").unwrap();
+        }
+        let places = installed::Places { os: Some(installed::Os::here()), path: vec![bin], ..Default::default() };
+        let mut e = engine("own");
+        e.setup.tex = installed::find_tex(&places);
+        assert!(e.setup.tex.is_some());
+        let files = vec![
+            File { name: "毕业论文.tex".into(), bytes: "\u{FEFF}\\documentclass{article}".as_bytes().to_vec() },
+            File { name: "fig/a.eps".into(), bytes: b"%!PS\n%%BoundingBox: 0 0 10 10\n".to_vec() },
+        ];
+        let names = files.iter().map(|f| f.name.clone()).collect();
+        let a = e.typeset(Request {
+            project: "o".into(),
+            main: "毕业论文.tex".into(),
+            names,
+            changed: files,
+            final_copy: false,
+        });
+        assert!(matches!(a, Answer::NoEngine { .. }), "{a:?}");
+        let dir = e.setup.work.join("p-o");
+        let main = fs::read_to_string(dir.join("毕业论文.tex")).unwrap();
+        assert_eq!(main, format!("{}\\documentclass{{article}}", own::PREVIEW));
+        assert_eq!(fs::read_to_string(dir.join(MAIN_ALIAS)).unwrap(), main);
+        assert!(fs::read(dir.join("fig/a.eps")).unwrap().starts_with(b"%!PS"));
+        assert!(!dir.join(prepare::XETEX_FIX_NAME).exists());
+    }
+
+    #[test]
     fn a_bundle_is_checked_again_once_its_check_times_are_gone() {
         let cache = std::env::temp_dir().join("dotany-academic-engine-test-recheck");
         let hashes = cache.join("bundles").join("hashes");
@@ -662,6 +976,25 @@ mod tests {
         assert!(!hashes.join("https,58,,47,,47,example.org,47,b.lock").exists());
         recheck_bundle(&std::env::temp_dir().join("dotany-academic-engine-test-no-cache"));
         let _ = fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn a_main_file_with_an_awkward_name_is_set_as_a_plainly_named_copy() {
+        assert_eq!(ascii_main("main.tex"), None);
+        assert_eq!(ascii_main("论文/main.tex"), None);
+        assert_eq!(ascii_main("毕业论文.tex").as_deref(), Some("dotany-main.tex"));
+        assert_eq!(ascii_main("thesis/毕业论文.tex").as_deref(), Some("thesis/dotany-main.tex"));
+        assert_eq!(ascii_main("main (1).tex").as_deref(), Some("dotany-main.tex"));
+        assert_eq!(ascii_main("thesis-v2.0_final.tex"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn biber_unpacks_in_academics_own_folder() {
+        let data = std::env::temp_dir().join("dotany-academic-biber-home");
+        assert_eq!(biber_home(Some(&data)), Some(data.join("biber")));
+        assert!(data.join("biber").is_dir());
+        let _ = fs::remove_dir_all(&data);
     }
 
     #[test]

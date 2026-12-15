@@ -2,7 +2,8 @@
 
 A LaTeX and Typst editor for papers and theses, with the typeset pages beside the source. LaTeX is set by
 [Tectonic](https://tectonic-typesetting.github.io) (XeTeX, with BibTeX and [biber](https://github.com/plk/biber)),
-Typst documents by [Typst](https://typst.app). It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain
+Typst documents by [Typst](https://typst.app); a TeX distribution or a Typst already installed on the computer is used
+in their place (below). It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain
 JavaScript, built with esbuild), a Rust program in `src-tauri/`, and the typesetting in `engine/`, a crate of its own.
 
 The page has the source on one side and the typeset pages on the other, with an outline of the paper's files and
@@ -46,6 +47,14 @@ is set from the start, once. The PDF is fetched on its own (`typeset_pdf`).
 On Windows, when the system's temporary folder has a character outside ASCII in its path (a Chinese user name, for
 one), Tectonic's runs get a temporary folder under `%ProgramData%\DotAny\Academic` instead: biber, which Tectonic runs
 in a folder of its own there, can't open its input files under such a path.
+The bundled biber is a packed Perl program that writes its interpreter and libraries out on its first run. It is
+pointed (`PAR_GLOBAL_TMPDIR`) at a `biber` folder in Academic's data folder rather than the temporary folder, where
+security software may refuse an .exe and biber then stops with exit code 255; under a user name outside ASCII the folder
+is under `%ProgramData%\DotAny\Academic` instead.
+
+A main file whose name has such a character (`论文.tex`) or a space (`main (1).tex`, which Tectonic quotes when it
+names the `.bcf` biber is given) is set as a copy beside it, `dotany-main.tex`. The copy's name is put back in the log
+and in SyncTeX.
 
 Before a LaTeX run (`engine/src/prepare.rs`):
 
@@ -136,6 +145,60 @@ Tectonic 0.17.0 opens its connection to a `.ttb` bundle only on its weekly check
 between two checks makes it panic ([tectonic#1410](https://github.com/tectonic-typesetting/tectonic/pull/1410)).
 When a run ends that way, the engine removes the record of the last check and runs once more.
 
+## A TeX distribution or Typst already installed
+
+When the program starts it looks for a TeX distribution and a Typst on the computer (`engine/src/installed.rs`),
+without running them: in each folder on the PATH, then where their installers put them. A TeX distribution is a
+folder with both `pdflatex` and `xelatex` in it:
+
+| | Windows | macOS |
+|---|---|---|
+| TeX Live | `C:\texlive\<year>\bin\windows` (`win32`, `win64` before 2023), newest year first | `/Library/TeX/texbin` (MacTeX), `/usr/local/texlive/<year>/bin/universal-darwin` |
+| TinyTeX | `%APPDATA%\TinyTeX\bin\windows`; `%ProgramData%\TinyTeX\bin\windows`, where its installer puts it when `%APPDATA%` has a space or a character outside ASCII | `~/Library/TinyTeX/bin/…`, `~/.TinyTeX/bin/…` |
+| MiKTeX | `%LOCALAPPDATA%\Programs\MiKTeX\miktex\bin\x64`, `%ProgramFiles%\MiKTeX\miktex\bin\x64` | on the PATH, `/usr/local/bin`, `/opt/homebrew/bin` |
+| Typst | the PATH, `~\.cargo\bin`, winget's `%LOCALAPPDATA%\Microsoft\WinGet\Links` and `…\WinGet\Packages\Typst.Typst_*`, `~\scoop\shims` | the PATH, `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin`, `~/.cargo/bin` |
+
+A program started from the Finder gets a short PATH, so on macOS the default places are what finds them.
+
+What is found is used unless the switch on the Typesetting page of the settings is turned off (the setting
+`dotany-academic-own` is then `off` in the program's `settings.json`); the switch is only there when something was
+found. Only what they leave of the kit is downloaded (`engines::needed`): nothing with both, the engines' file without
+the packages' file with TeX alone (the engines' file carries Typst), the whole kit with Typst alone. An installed TeX
+sets LaTeX at once, while what is left of the kit comes down. Turned off later, the rest of the kit comes down then; a
+file got later joins those already unpacked.
+
+With an installed TeX (`engine/src/own.rs`), a LaTeX document is set by the engine it is written for: the one a
+`% !TEX program = …` line at its top names; else LuaLaTeX for `luatexja` and `luacode`, pdfLaTeX for the CJK package,
+XeLaTeX for `fontspec`, `xeCJK`, `ctex`, `unicode-math`, `polyglossia` or text beyond the Latin script (file names
+don't count); else pdfLaTeX, which most journal and conference templates are written for. It uses the
+distribution's own packages and fonts and never the network: MiKTeX runs with `--disable-installer`, so a missing
+package stops the run instead of opening its installer. Nothing is put in front of the document but the preview's
+uncompressed-PDF line, and EPS pictures are read as they are. The passes are made as Tectonic makes them: on the
+first run and for a saved PDF until what TeX writes down settles, with BibTeX when the `.aux` names a database and
+biber when TeX wrote a `.bcf`; after that one pass, with the bibliography program again only when what it reads
+changed. TeX runs with `-file-line-error`, and its log is read into Tectonic's `error:`/`warning:` lines, so stops,
+warnings and SyncTeX come back the same way. The `dotany-main.tex` copy for awkward main-file names, the ASCII
+temporary folder for biber and biber's own unpacking folder on Windows apply here too.
+
+On Windows, TeX Live's TeX writes the file names in the SyncTeX map in the system's ANSI code page (GBK on a Chinese
+Windows) rather than UTF-8, and the map is read that way. TeX Live's BibTeX opens files by their names' bytes in that
+code page while TeX writes the `.aux` in UTF-8, so it can't find a database named `参考文献.bib` or the `.aux` of a
+chapter `\include`d from `章节/第一章`. When the `.aux` names such a file, BibTeX is run on a copy of it with ASCII names
+only (`dotany-bibtex.aux`, with each chapter's `.aux` read in and each such database or style given as a copy
+`dotany-bib-N.bib`), whose `.bbl` becomes the document's; the copies are removed afterwards.
+
+A package file, font or program the distribution doesn't have is answered as `uninstalled`, with the program its
+packages are installed with (`tlmgr`, or the MiKTeX Console). tlmgr installs a package by its name, not by a file's
+(`tlmgr install ctex`, not `ctexart.cls`), so the package is named when the distribution says which: from the copy of
+the repository's package list tlmgr keeps in `tlpkg/texlive.tlpdb.main.*` once it has been used, read without the
+network. Without that copy the file is named. A Fandol font (what xeCJK and ctex fall back to when no Chinese font is
+set) is answered as the `fandol` package rather than as a font missing from the system.
+
+An installed Typst sets Typst documents in place of the kit's, the same way.
+
+`DOTANY_ACADEMIC_INSTALLED=off` in the environment turns the looking off; under an automated test it is off unless the
+variable is `on`.
+
 ## Building
 
 From this folder, with Node.js and Rust stable (on Windows, the MSVC toolchain):
@@ -182,6 +245,8 @@ cargo test
   Zotero program on the same computer (below), and `watch_bibs` watches the project's `.bib` files for another program
   writing them.
 - `engine/src/lib.rs`: a project's folder and the runs; `prepare.rs` and `logs.rs` as above.
+- `engine/src/installed.rs`, `engine/src/own.rs`: the TeX and Typst found on the computer, and LaTeX set with them.
+- `engine/src/engines.rs`: where the kit is, what of it is needed, and the setup a run uses.
 - `engine/src/project.rs`: the paper's folder on disk, read on opening and written on saving.
 - `engine/src/zotero.rs`: the addresses and answers of Zotero's local API, for citing from a Zotero library.
 - `shared/rust` (`dotany-base`) and `shared/web` (`@dotany/web`) are everything else.

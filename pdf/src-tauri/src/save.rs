@@ -1,6 +1,7 @@
 //! Writing a PDF from what the window holds. The page sends a plan: which pages in which order (from the open file,
 //! from other PDFs, from pictures, or blank), how each is turned, what was drawn or written on it, which paragraphs were
-//! changed, which pages carry a redaction (sent as the page drawn as a picture), the form's values and the size asked for.
+//! changed, which pages carry a redaction (sent as the page drawn as a picture), the form's values, the size asked for,
+//! and the bookmarks when they were edited (`outline.rs`).
 //!
 //! When the pages are the file's own, in its own order, at the size it already has, the save is an incremental update:
 //! the original bytes come first, untouched, and only the changed objects are appended (ISO 32000-1, 7.5.6), encrypted
@@ -10,7 +11,7 @@
 
 use crate::embed::{self, Fonts, Style};
 use crate::geom::{Mat, fmt, rgb};
-use crate::{shrink, textcut};
+use crate::{outline, shrink, textcut};
 use dotany_base::limits;
 use lopdf::{Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat, dictionary};
 use serde::Deserialize;
@@ -24,6 +25,9 @@ pub struct Plan {
     pub fields: Vec<FieldValue>,
     #[serde(default = "same")]
     pub size: String,
+    /// the bookmarks as they are to be written; none when they weren't edited, and the file's own are kept
+    #[serde(default)]
+    pub outline: Option<Vec<outline::Bookmark>>,
 }
 fn same() -> String {
     "same".into()
@@ -1242,6 +1246,7 @@ pub fn build(
             .all(|(i, p)| p.src == 0 && p.n as usize == i + 1 && !p.blank && p.raster.is_none());
     let untouched = same_pages
         && plan.fields.is_empty()
+        && plan.outline.is_none()
         && plan.pages.iter().all(|p| p.marks.is_empty() && p.rot.rem_euclid(360) == 0);
     if untouched {
         return Ok(main.bytes.to_vec());
@@ -1280,6 +1285,12 @@ pub fn build(
             }
         }
         apply_fields(&mut w, plan, &HashMap::new())?;
+        if let Some(list) = &plan.outline {
+            let order: Vec<ObjectId> = (1..=plan.pages.len() as u32).map(|n| main_pages[&n]).collect();
+            for id in outline::write(&mut w.doc, list, &order)? {
+                w.touch(id);
+            }
+        }
         w.fonts.finish(&mut w.doc).map_err(Fail::Other)?.into_iter().for_each(|id| {
             w.dirty.insert(id);
         });
@@ -1414,6 +1425,10 @@ pub fn build(
     }
     let field_src: HashMap<u32, Vec<Object>> = extra_fields;
     apply_fields(&mut w, plan, &field_src)?;
+    // edited bookmarks replace the file's own; what they were is left for prune_objects to clear away
+    if let Some(list) = &plan.outline {
+        outline::write(&mut w.doc, list, &order)?;
+    }
 
     // a redaction: nothing that could still say what was under it (tagged structure can carry the words as text)
     if plan.pages.iter().any(|p| p.raster.is_some()) {
@@ -1630,6 +1645,72 @@ mod guard_tests {
         let out = turned(pdf.clone()).unwrap();
         assert!(out.starts_with(&pdf), "the original bytes come first");
         assert!(out.len() > pdf.len());
+    }
+
+    fn with_outline(bytes: Vec<u8>, pages: serde_json::Value, outline: serde_json::Value) -> Vec<u8> {
+        let plan: Plan = serde_json::from_value(serde_json::json!({ "pages": pages, "outline": outline })).unwrap();
+        let mut sources = HashMap::new();
+        sources.insert(0, Source { bytes: Arc::new(bytes), kind: Kind::Pdf, password: None });
+        build(&plan, &sources, &HashMap::new(), &embed::Files::new()).unwrap()
+    }
+    fn outline_titles(bytes: &[u8]) -> Vec<(String, ObjectId)> {
+        let doc = Document::load_mem(bytes).unwrap();
+        let Ok(top) = doc.catalog().unwrap().get(b"Outlines").and_then(|o| o.as_reference()) else { return Vec::new() };
+        let mut at = doc.get_dictionary(top).unwrap().get(b"First").and_then(|o| o.as_reference()).ok();
+        let mut out = Vec::new();
+        while let Some(id) = at {
+            let d = doc.get_dictionary(id).unwrap();
+            let page = d.get(b"Dest").unwrap().as_array().unwrap()[0].as_reference().unwrap();
+            out.push((lopdf::decode_text_string(d.get(b"Title").unwrap()).unwrap(), page));
+            at = d.get(b"Next").and_then(|o| o.as_reference()).ok();
+        }
+        out
+    }
+
+    #[test]
+    fn edited_bookmarks_alone_are_an_update_in_place() {
+        let pdf = small_pdf();
+        let page = serde_json::json!([{ "src": 0, "n": 1, "w": 200, "h": 200 }]);
+        let out = with_outline(
+            pdf.clone(),
+            page.clone(),
+            serde_json::json!([{ "title": "Chapter 一", "page": 0, "dest": ["XYZ", 0, 150, null] }]),
+        );
+        assert!(out.starts_with(&pdf), "the original bytes come first");
+        let read = Document::load_mem(&out).unwrap();
+        assert_eq!(outline_titles(&out), vec![("Chapter 一".to_string(), read.get_pages()[&1])]);
+        // and an outline that was emptied is gone again
+        let none = with_outline(out.clone(), page, serde_json::json!([]));
+        assert!(outline_titles(&none).is_empty());
+        // without bookmarks in the plan nothing is written at all
+        assert_eq!(turned_none(pdf.clone()), pdf);
+    }
+
+    fn turned_none(bytes: Vec<u8>) -> Vec<u8> {
+        let plan: Plan =
+            serde_json::from_value(serde_json::json!({ "pages": [{ "src": 0, "n": 1, "w": 200, "h": 200 }] })).unwrap();
+        let mut sources = HashMap::new();
+        sources.insert(0, Source { bytes: Arc::new(bytes), kind: Kind::Pdf, password: None });
+        build(&plan, &sources, &HashMap::new(), &embed::Files::new()).unwrap()
+    }
+
+    #[test]
+    fn bookmarks_follow_the_pages_into_a_new_file() {
+        // the page twice, with a blank page between: written whole, the bookmarks lead to the pages by their new places
+        let pages = serde_json::json!([
+            { "src": 0, "n": 1, "w": 200, "h": 200 },
+            { "src": 0, "n": 0, "w": 200, "h": 200, "blank": true },
+            { "src": 0, "n": 1, "w": 200, "h": 200 }
+        ]);
+        let out = with_outline(
+            small_pdf(),
+            pages,
+            serde_json::json!([{ "title": "Third", "page": 2, "dest": ["Fit"] }, { "title": "Blank", "page": 1 }]),
+        );
+        let read = Document::load_mem(&out).unwrap();
+        let p = read.get_pages();
+        assert_eq!(p.len(), 3);
+        assert_eq!(outline_titles(&out), vec![("Third".to_string(), p[&3]), ("Blank".to_string(), p[&2])]);
     }
 
     #[test]

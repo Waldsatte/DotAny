@@ -3,10 +3,17 @@
 //! it is there.
 //!
 //! The kit's files are named in `src-tauri/kit.json`, built in here. A kit is ready when `engines/kit.txt` in the data
-//! folder names exactly those files and Tectonic is there. Engines found elsewhere come first:
+//! folder names every file that is needed and Tectonic is there. Engines found elsewhere come first:
 //! `DOTANY_ACADEMIC_ENGINES`, or `engines/` beside the running program (a build for development).
+//!
+//! A TeX distribution or a Typst already installed on the computer (`installed`) is used in place of the kit's, unless
+//! Academic's setting `dotany-academic-own` is `off` (in `settings.json` in the data folder) or the environment has
+//! `DOTANY_ACADEMIC_INSTALLED=off`. Only what they leave is downloaded then: with TeX installed and no Typst, the
+//! engines' file of the kit (it carries Typst) without the packages' file; with both, nothing. With Typst alone the
+//! whole kit is still needed, since LaTeX is set with Tectonic and its packages.
 
 use crate::Setup;
+use crate::installed::{self, Places, Tex};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,16 +63,84 @@ pub fn stamp(parts: &[Part]) -> String {
     parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join("\n")
 }
 
-/// Whether the kit in `data` is the one this program takes.
-pub fn ready_in(data: &Path, parts: &[Part]) -> bool {
-    let engines = data.join("engines");
-    fs::read_to_string(engines.join("kit.txt")).is_ok_and(|s| s.trim() == stamp(parts))
-        && engines.join(exe_name("tectonic")).is_file()
+/// The kit's files `engines/kit.txt` in `data` names: those unpacked there.
+pub fn got(data: &Path) -> Vec<String> {
+    fs::read_to_string(data.join("engines").join("kit.txt"))
+        .map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
+        .unwrap_or_default()
 }
 
-/// Whether there are engines to typeset with now: found elsewhere, or the kit in `data`. Nothing is downloaded.
+/// Whether the kit in `data` has every file of `parts` (nothing is needed when `parts` is empty).
+pub fn ready_in(data: &Path, parts: &[Part]) -> bool {
+    if parts.is_empty() {
+        return true;
+    }
+    let got = got(data);
+    parts.iter().all(|p| got.contains(&p.name)) && data.join("engines").join(exe_name("tectonic")).is_file()
+}
+
+/// The tools installed on the computer that typeset in place of the kit's.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Installed {
+    pub tex: Option<Tex>,
+    pub typst: Option<PathBuf>,
+}
+
+impl Installed {
+    /// What `Places::here` finds, unless `DOTANY_ACADEMIC_INSTALLED` is `off`.
+    pub fn here() -> Installed {
+        if std::env::var("DOTANY_ACADEMIC_INSTALLED").is_ok_and(|v| v.eq_ignore_ascii_case("off")) {
+            return Installed::default();
+        }
+        let places = Places::here();
+        Installed { tex: installed::find_tex(&places), typst: installed::find_typst(&places) }
+    }
+
+    pub fn any(&self) -> bool {
+        self.tex.is_some() || self.typst.is_some()
+    }
+}
+
+/// Academic's setting that turns the installed tools off: `off`, or absent for on.
+pub const OWN_SETTING: &str = "dotany-academic-own";
+
+/// Whether the installed tools are to be used, as Academic's settings in `data` say (on unless turned off).
+pub fn own_wanted(data: &Path) -> bool {
+    let Ok(raw) = fs::read(data.join("settings.json")) else { return true };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&raw) else { return true };
+    v.get("values").and_then(|values| values.get(OWN_SETTING)).and_then(|x| x.as_str()) != Some("off")
+}
+
+/// The installed tools to typeset with: those `found`, unless Academic's setting in `data` turns them off.
+pub fn chosen_from(data: &Path, found: &Installed) -> Installed {
+    if own_wanted(data) { found.clone() } else { Installed::default() }
+}
+
+/// `chosen_from` what is installed now.
+pub fn chosen(data: &Path) -> Installed {
+    if own_wanted(data) { Installed::here() } else { Installed::default() }
+}
+
+/// The kit's files still needed beside the installed tools in use: none with both TeX and Typst, the engines' file
+/// alone (it carries Typst) with TeX only, else all of them.
+pub fn needed(kit: &Kit, using: &Installed) -> Vec<Part> {
+    match (using.tex.is_some(), using.typst.is_some()) {
+        (true, true) => Vec::new(),
+        (true, false) => kit.parts().iter().filter(|p| !p.name.contains("-packages-")).cloned().collect(),
+        _ => kit.parts().to_vec(),
+    }
+}
+
+/// Whether there is something to typeset with now: engines found elsewhere, an installed TeX (LaTeX is set with it
+/// while the kit's Typst may still be missing), or the kit in `data` with what `using` leaves to it. Nothing is
+/// downloaded.
+pub fn ready_with(data: &Path, using: &Installed) -> bool {
+    found_elsewhere().is_some() || using.tex.is_some() || ready_in(data, &needed(&kit(), using))
+}
+
+/// `ready_with` the installed tools Academic's setting in `data` chooses.
 pub fn ready(data: &Path) -> bool {
-    found_elsewhere().is_some() || ready_in(data, kit().parts())
+    ready_with(data, &chosen(data))
 }
 
 /// Academic's data folder, where the kit and the package cache are: `DOTANY_ACADEMIC_DATA`, or `DotAny/Academic` in
@@ -125,14 +200,22 @@ pub fn file_url(path: &Path) -> String {
     }
 }
 
-/// The engines' setup with the kit in `data`: the engines, the bundle and `texmf` from the engines' folder, biber
-/// found there by name, and Tectonic's package cache in `data/packages`. `work` is where projects are set; it is
-/// emptied when the engine starts, so each user of the engines has a folder of its own.
+/// The engines' setup with the kit in `data` and the installed tools Academic's setting there chooses (`setup_with`).
 pub fn setup(data: &Path, work: PathBuf) -> Setup {
+    setup_with(data, work, &chosen(data))
+}
+
+/// The engines' setup with the kit in `data`: the engines, the bundle and `texmf` from the engines' folder, biber
+/// found there by name, and Tectonic's package cache in `data/packages`; LaTeX is set with the TeX of `using` when it
+/// has one, and Typst with its Typst. `work` is where projects are set; it is emptied when the engine starts, so each
+/// user of the engines has a folder of its own.
+pub fn setup_with(data: &Path, work: PathBuf, using: &Installed) -> Setup {
     let dir = dir(data);
     Setup {
         tectonic: dir.join(exe_name("tectonic")),
-        typst: dir.join(exe_name("typst")),
+        typst: using.typst.clone().unwrap_or_else(|| dir.join(exe_name("typst"))),
+        own_typst: using.typst.is_some(),
+        tex: using.tex.clone(),
         bundle: bundle(&dir),
         texmf: Some(dir.join("texmf")).filter(|d| d.is_dir()),
         // Tectonic runs biber by name: it is found in the engines' folder
@@ -171,10 +254,78 @@ mod tests {
             return;
         }
         let data = std::env::temp_dir().join("dotany-academic-engines-setup");
-        let s = setup(&data, data.join("work"));
+        let s = setup_with(&data, data.join("work"), &Installed::default());
         assert_eq!(s.tectonic, data.join("engines").join(exe_name("tectonic")));
+        assert_eq!(s.typst, data.join("engines").join(exe_name("typst")));
         assert_eq!(s.cache, Some(data.join("packages")));
         assert_eq!(s.helpers, Some(data.join("engines")));
+        assert_eq!(s.tex, None);
+        assert!(!s.own_typst);
         assert!(!ready_in(&data, kit().parts()));
+    }
+
+    fn a_tex() -> Tex {
+        let bin = std::env::temp_dir().join(format!("dotany-academic-engines-tex-{}", std::process::id()));
+        fs::create_dir_all(&bin).unwrap();
+        for n in ["pdflatex", "xelatex"] {
+            fs::write(bin.join(exe_name(n)), "").unwrap();
+        }
+        let places = Places { os: Some(installed::Os::here()), path: vec![bin], ..Places::default() };
+        installed::find_tex(&places).unwrap()
+    }
+
+    #[test]
+    fn only_what_the_installed_tools_leave_is_downloaded() {
+        let kit = kit();
+        let all = kit.parts().len();
+        assert_eq!(needed(&kit, &Installed::default()).len(), all);
+        let typst = Some(PathBuf::from("typst"));
+        assert_eq!(needed(&kit, &Installed { tex: None, typst: typst.clone() }).len(), all);
+        let tex_only: Vec<String> =
+            needed(&kit, &Installed { tex: Some(a_tex()), typst: None }).into_iter().map(|p| p.name).collect();
+        assert_eq!(tex_only.len(), 1);
+        assert!(tex_only[0].contains("-engines-"), "{tex_only:?}");
+        assert!(needed(&kit, &Installed { tex: Some(a_tex()), typst }).is_empty());
+    }
+
+    #[test]
+    fn a_kit_holding_what_is_needed_is_ready() {
+        let data = std::env::temp_dir().join(format!("dotany-academic-engines-more-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        fs::create_dir_all(data.join("engines")).unwrap();
+        fs::write(data.join("engines").join(exe_name("tectonic")), "").unwrap();
+        let parts = kit().parts().to_vec();
+        fs::write(data.join("engines/kit.txt"), stamp(&parts[..1])).unwrap();
+        assert!(ready_in(&data, &parts[..1]));
+        assert!(!ready_in(&data, &parts), "the packages are fetched once they are needed");
+        fs::write(data.join("engines/kit.txt"), stamp(&parts)).unwrap();
+        assert!(ready_in(&data, &parts[..1]));
+        assert!(ready_in(&data, &parts));
+        assert!(ready_in(&data, &[]));
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn the_installed_tools_are_used_unless_the_setting_turns_them_off() {
+        let data = std::env::temp_dir().join(format!("dotany-academic-engines-own-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        fs::create_dir_all(&data).unwrap();
+        let found = Installed { tex: Some(a_tex()), typst: Some(PathBuf::from("C:/typst/typst.exe")) };
+        assert!(own_wanted(&data));
+        assert_eq!(chosen_from(&data, &found), found);
+        fs::write(data.join("settings.json"), r#"{"values":{"dotany-sound":"on"},"recents":[]}"#).unwrap();
+        assert!(own_wanted(&data));
+        fs::write(data.join("settings.json"), r#"{"values":{"dotany-academic-own":"off"},"recents":[]}"#).unwrap();
+        assert!(!own_wanted(&data));
+        assert_eq!(chosen_from(&data, &found), Installed::default());
+        assert_eq!(chosen(&data), Installed::default());
+        let s = setup_with(&data, data.join("work"), &found);
+        assert_eq!(s.tex, found.tex);
+        assert_eq!(s.typst, PathBuf::from("C:/typst/typst.exe"));
+        assert!(s.own_typst);
+        // with both installed, nothing of the kit is needed; with TeX, LaTeX is set while the rest comes down
+        assert!(ready_with(&data, &found));
+        assert!(ready_with(&data, &Installed { tex: found.tex.clone(), typst: None }));
+        let _ = fs::remove_dir_all(&data);
     }
 }

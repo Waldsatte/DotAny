@@ -67,15 +67,17 @@ export const shell = createShell({
   textMenus: '.ProseMirror, .cm-content, .ls-rows',
   beforeShow: () => app.beforeShow(),
   startup: () => app.startup(),
-  // the `dotany` command's jobs (@dotany/web/job.js): only a save, as Save As makes it. The window never shows, so the
-  // fonts it would have waited for before showing are waited for here, before the page is printed to a PDF; and the
-  // page's way in (page-in, a fade) is ended at once, or the PDF would catch the words half faded in. Animations that
-  // run for ever (a blinking caret) have no end to go to and are left as they are
+  // the `dotany` command's jobs (@dotany/web/job.js): a save, as Save As makes it, and an edit of a Word document
+  // (edit-job.js). The window never shows, so the fonts it would have waited for before showing are waited for here,
+  // before the page is printed to a PDF; and the page's way in (page-in, a fade) is ended at once, or the PDF would
+  // catch the words half faded in. Animations that run for ever (a blinking caret) have no end to go to and are left
+  // as they are
   job: {
     opened: async () => {
       await app.beforeShow();
       for (const a of document.getAnimations()) if (Number.isFinite(a.effect?.getComputedTiming().endTime)) a.finish();
     },
+    edit: (job, kit) => app.editJob(job, kit),
   },
 });
 const { chrome, head, dot, count: countEl } = shell;

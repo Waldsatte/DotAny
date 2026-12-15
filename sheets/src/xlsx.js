@@ -168,6 +168,34 @@ export function readXlsx(bytes) {
   return { sheets, extras, names, pkg: { files, wbPart, wbXml } };
 }
 
+/**
+ * What in a sheet belongs to particular cells and not to its rows as a whole: merged cells, hyperlinks and comments,
+ * each { what, ref }. Their addresses are kept outside the cells, so moving rows past one another (a sort) would leave
+ * them on the wrong rows. `s` is a sheet as readXlsx gives it, `pkg` the package it came from.
+ */
+export function cellAnchors(s, pkg) {
+  const out = [];
+  if (!s.x || !pkg) return out;
+  const outside = s.x.xml.slice(0, s.x.dataAt[0]) + s.x.xml.slice(s.x.dataAt[1]);
+  let m;
+  const own = /<(?:\w+:)?(mergeCell|hyperlink)\b[^>]*>/g;
+  while ((m = own.exec(outside))) {
+    const ref = attr(m[0], 'ref');
+    if (ref) out.push({ what: m[1], ref });
+  }
+  for (const r of relList(relsOf(pkg.files, s.x.part))) {
+    if (!/\/(comments|threadedComment)$/.test(r.type)) continue;
+    const p = join(s.x.part, r.target),
+      xml = pkg.files[p] ? strFromU8(pkg.files[p]) : '';
+    const re = /<(?:\w+:)?(?:comment|threadedComment)\b[^>]*>/g;
+    while ((m = re.exec(xml))) {
+      const ref = attr(m[0], 'ref');
+      if (ref) out.push({ what: 'comment', ref });
+    }
+  }
+  return out;
+}
+
 function readSheet(name, part, xml, shared, fmts) {
   const rows = [],
     src = [],

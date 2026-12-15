@@ -1,9 +1,12 @@
-//! Films: their facts, their subtitles as text, and pictures of their frames.
+//! Films: their facts, their subtitles as text, pictures of their frames, and edits (a lossless cut, a title, a cover).
 //!
 //! The container is read by DotAny Video's own readers (MP4 and Matroska), which only read bytes and never decode:
 //! the facts the file states and the words of its subtitle tracks. What only decoding tells (the frame rate, the
 //! sound tracks' languages, a film in AVI or WMV, the pictures themselves) is the system's: Media Foundation on
-//! Windows, AVFoundation on macOS. Nothing is written to the film, and a film protected by DRM is never decoded.
+//! Windows, AVFoundation on macOS. A film protected by DRM is never decoded.
+//!
+//! An edit is DotAny Video's own save: a new container written around the original's samples, which are copied
+//! unread, so nothing is decoded or encoded. It is written to a new file; the original is only read.
 
 use crate::fail::{Fail, What};
 use crate::range::clock;
@@ -12,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 // DotAny Video's readers, built in from its own sources. They reach each other, and the family's guard on declared
 // lengths, as siblings (`super::media`, `super::limits`), so they are declared side by side here. Parts of them only
-// Video uses (saving, covers) are not called from this program.
+// Video's window uses (the player's) are not called from this program.
 #[allow(dead_code)]
 #[path = "../../../video/src-tauri/src/formats.rs"]
 mod formats;
@@ -30,7 +33,7 @@ mod mkv;
 mod mp4;
 
 use formats::Container;
-use media::{Cue, Facts, Media, SubTrack};
+use media::{Cover, Cue, Edit, Facts, Media, SubTrack};
 
 /// What the system's decoding tells about a film.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -382,11 +385,8 @@ pub fn frames(p: &Path, at: &[f64], dir: &Path) -> Result<Vec<PathBuf>, Fail> {
     if let Some(t) = at.iter().find(|t| !t.is_finite() || **t < 0.0) {
         return Err(Fail::usage(format!("{t} isn't a time in the video. Give times like 90, 1:30 or 0:01:30.5.")));
     }
-    let length = if facts.duration > 0.0 {
-        facts.duration
-    } else {
-        sys::probe(p).map_err(|e| sys_fail(p, kind, e))?.seconds
-    };
+    let length =
+        if facts.duration > 0.0 { facts.duration } else { sys::probe(p).map_err(|e| sys_fail(p, kind, e))?.seconds };
     if length > 0.0 {
         if let Some(&t) = at.iter().find(|t| **t > length) {
             return Err(Fail::at(p, What::Edit(past_end(t, length))));
@@ -408,6 +408,276 @@ pub fn frames(p: &Path, at: &[f64], dir: &Path) -> Result<Vec<PathBuf>, Fail> {
         out.push(to);
     }
     Ok(out)
+}
+
+// ---------- edits: DotAny Video's save, without its window ----------
+
+/// The largest picture taken as a cover, as DotAny Video takes one.
+const LARGEST_COVER: u64 = 64 << 20;
+
+/// What an edit asks for. `trim` is the times asked for, in seconds; either end left out is the film's own.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Ask {
+    trim: Option<(Option<f64>, Option<f64>)>,
+    title: Option<String>,
+    cover: Option<PathBuf>,
+}
+
+const TRIM_SHAPE: &str =
+    "trim takes {\"from\": …, \"to\": …} with times like 90, \"1:30\" or \"0:01:30.5\"; either may be left out.";
+
+/// A time given as seconds or as text people write (`1:30`).
+fn ask_time(v: &Value) -> Result<Option<f64>, Fail> {
+    let t = match v {
+        Value::Null => return Ok(None),
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => crate::range::time(s),
+        _ => None,
+    };
+    match t {
+        Some(t) if t.is_finite() && t >= 0.0 => Ok(Some(t)),
+        _ => Err(Fail::usage(format!("{v} isn't a time in the video. {TRIM_SHAPE}"))),
+    }
+}
+
+/// The keys an edit of a film takes: `trim`, `title`, `cover`. A key given as null is left out.
+fn parse_ask(ask: &Value) -> Result<Ask, Fail> {
+    let map = match ask {
+        Value::Object(m) => m,
+        Value::Null => return Ok(Ask::default()),
+        _ => return Err(Fail::usage("A video's edit is an object with trim, title or cover.")),
+    };
+    let mut out = Ask::default();
+    for (k, v) in map {
+        if v.is_null() {
+            continue;
+        }
+        match k.as_str() {
+            "trim" => {
+                let Value::Object(t) = v else { return Err(Fail::usage(TRIM_SHAPE)) };
+                if let Some(other) = t.keys().find(|k| *k != "from" && *k != "to") {
+                    return Err(Fail::usage(format!("trim has no \"{other}\". {TRIM_SHAPE}")));
+                }
+                let from = t.get("from").map(ask_time).transpose()?.flatten();
+                let to = t.get("to").map(ask_time).transpose()?.flatten();
+                if from.is_none() && to.is_none() {
+                    return Err(Fail::usage(TRIM_SHAPE));
+                }
+                if let (Some(a), Some(b)) = (from, to) {
+                    if b <= a {
+                        return Err(Fail::usage("The end of a cut has to come after its start."));
+                    }
+                }
+                out.trim = Some((from, to));
+            }
+            "title" => {
+                let Value::String(s) = v else {
+                    return Err(Fail::usage("title takes text. Give \"\" to remove the video's title."));
+                };
+                out.title = Some(s.clone());
+            }
+            "cover" => {
+                let Value::String(s) = v else {
+                    return Err(Fail::usage("cover takes the path of a JPG or PNG image."));
+                };
+                if s.trim().is_empty() {
+                    return Err(Fail::usage("cover takes the path of a JPG or PNG image."));
+                }
+                let p = PathBuf::from(s);
+                out.cover = Some(std::path::absolute(&p).unwrap_or(p));
+            }
+            other => {
+                return Err(Fail::usage(format!(
+                    "A video's {other} can't be changed. Its edits are trim, title and cover."
+                )));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The keyframe nearest `t` among `keys[lo..=hi]`; the earlier one when two are as near. As DotAny Video's trim grips
+/// find theirs.
+fn nearest_key(keys: &[f64], t: f64, lo: usize, hi: usize) -> usize {
+    let mut best = lo;
+    for i in lo..=hi.min(keys.len().saturating_sub(1)) {
+        if (keys[i] - t).abs() < (keys[best] - t).abs() {
+            best = i;
+        }
+    }
+    best
+}
+
+/// Where a cut lands, as DotAny Video's trim grips land: only on a keyframe or the very ends of the film, since the
+/// samples are copied, not re-encoded. The start goes to the nearest keyframe (the first one is the film's start); the
+/// end goes to the nearest keyframe after the start, or to the film's end when that is nearer. Answers the start's
+/// keyframe (0: not cut) and the end's (None: not cut).
+fn snap(keys: &[f64], length: f64, from: Option<f64>, to: Option<f64>) -> (usize, Option<usize>) {
+    let n = keys.len();
+    let a = match from {
+        Some(t) if n > 0 => nearest_key(keys, t, 0, n - 1),
+        _ => 0,
+    };
+    let b = match to {
+        Some(t) if a + 1 < n => {
+            let i = nearest_key(keys, t, a + 1, n - 1);
+            if (length - t).abs() < (keys[i] - t).abs() { None } else { Some(i) }
+        }
+        _ => None,
+    };
+    (a, b)
+}
+
+/// The time a cut's end landed on, said against the time asked for.
+fn moved(asked: Option<f64>, actual: f64) -> &'static str {
+    match asked {
+        None => "end",
+        Some(t) if (actual - t).abs() < 0.0005 => "exact",
+        Some(t) if actual < t => "earlier",
+        Some(_) => "later",
+    }
+}
+
+/// The parts of a file's state that change when it is written: its length and when it was last written.
+fn stamp(p: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let m = std::fs::metadata(p).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+const NOT_REWRITTEN: &str = "This video's structure can't be rewritten, so it wasn't changed.";
+
+/// The cover asked for, read as DotAny Video reads one: a JPG or PNG, by its first bytes.
+fn read_cover(p: &Path) -> Result<Cover, Fail> {
+    let meta = std::fs::metadata(p).map_err(|e| {
+        Fail::at(p, if e.kind() == std::io::ErrorKind::NotFound { What::Missing } else { What::Unreadable })
+    })?;
+    if !meta.is_file() {
+        return Err(Fail::at(p, What::Missing));
+    }
+    if meta.len() > LARGEST_COVER {
+        return Err(Fail::at(p, What::Edit("The cover image is larger than 64 MB. Use a smaller one.".into())));
+    }
+    let bytes = std::fs::read(p).map_err(|_| Fail::at(p, What::Unreadable))?;
+    Cover::from_bytes(bytes).ok_or_else(|| Fail::at(p, What::Edit("A cover has to be a JPG or PNG image.".into())))
+}
+
+/// Edits `file` the way DotAny Video saves one: a cut at keyframes (no re-encoding), a new title, a new cover from a
+/// JPG or PNG. The edited film, in the same container, is written to `out`; `file` is only read. With nothing asked,
+/// `out` isn't written.
+pub fn edit(file: &Path, ask: &Value, out: &Path) -> Result<Value, Fail> {
+    let asked = parse_ask(ask).map_err(|f| Fail { file: Some(file.display().to_string()), ..f })?;
+    let before = stamp(file);
+    let (kind, media) = open(file)?;
+    if !matches!(kind, Container::Mp4 | Container::Matroska | Container::Webm) {
+        return Err(Fail::at(
+            file,
+            What::NotFor(format!(
+                "{} videos can't be edited, only MP4, MOV, M4V, MKV and WebM.",
+                kind.label().to_ascii_uppercase()
+            )),
+        ));
+    }
+    let facts = media.facts();
+    if protected(&facts) {
+        return Err(Fail::at(file, What::Drm));
+    }
+    if asked == Ask::default() {
+        return Ok(json!({ "saved": false, "done": {}, "notFound": [] }));
+    }
+    if matches!(media, Media::Sealed(_)) || !facts.can_tag {
+        return Err(Fail::at(file, What::Edit(NOT_REWRITTEN.into())));
+    }
+
+    let mut done = serde_json::Map::new();
+    let mut answer = serde_json::Map::new();
+    let (mut from_key, mut to_key) = (None, None);
+    if let Some((from, to)) = asked.trim {
+        let (keys, length) = (&facts.keys, facts.duration);
+        if !facts.can_trim || keys.is_empty() || length <= 0.0 {
+            return Err(Fail::at(
+                file,
+                What::Edit(
+                    "This video can't be cut without re-encoding, so it wasn't changed. Its title and cover can \
+                     still be changed."
+                        .into(),
+                ),
+            ));
+        }
+        if let Some(t) = [from, to].into_iter().flatten().find(|t| *t > length + 0.0005) {
+            return Err(Fail::at(
+                file,
+                What::Edit(format!(
+                    "The video is {} long, so it can't be cut at {}. Give times within its length.",
+                    clock(length.floor()),
+                    clock(t)
+                )),
+            ));
+        }
+        let (a, b) = snap(keys, length, from, to);
+        if a == 0 && b.is_none() {
+            let listed = if keys.len() <= 12 {
+                format!(" Its keyframes are at {}.", keys.iter().map(|k| clock(*k)).collect::<Vec<_>>().join(", "))
+            } else {
+                String::new()
+            };
+            return Err(Fail::at(
+                file,
+                What::Edit(format!(
+                    "A cut lands on a keyframe, and the ones nearest these times are the video's start and end, so \
+                     nothing would be cut.{listed}"
+                )),
+            ));
+        }
+        let (at_from, at_to) = (if a == 0 { 0.0 } else { keys[a] }, b.map_or(length, |k| keys[k]));
+        answer.insert(
+            "trim".into(),
+            json!({
+                "from": round3(at_from),
+                "to": round3(at_to),
+                "snapped": {
+                    "from": if from.is_none() { "start" } else { moved(from, at_from) },
+                    "to": moved(to, at_to),
+                },
+            }),
+        );
+        (from_key, to_key) = ((a > 0).then_some(a), b);
+        done.insert("trim".into(), json!(1));
+    }
+    let cover = asked.cover.as_deref().map(read_cover).transpose()?;
+    if asked.title.is_some() {
+        done.insert("title".into(), json!(1));
+    }
+    if cover.is_some() {
+        done.insert("cover".into(), json!(1));
+    }
+    let change = Edit { from_key, to_key, title: asked.title, cover };
+
+    let plan = media.plan(file, &change).map_err(|s| {
+        Fail::at(file, if s.contains("structure") { What::Edit(NOT_REWRITTEN.into()) } else { What::Failed(s) })
+    })?;
+    let written = (|| -> std::io::Result<()> {
+        let mut source = std::fs::File::open(file)?;
+        let mut made = std::fs::File::create(out)?;
+        plan.write_until(&mut source, &mut made, None)?;
+        made.sync_all()
+    })();
+    // the plan says where the samples were when the film was read: a film written to meanwhile gave a mix of two
+    let changed = stamp(file) != before;
+    if written.is_err() || changed {
+        let _ = std::fs::remove_file(out);
+        let what = if changed {
+            What::Failed("the video changed while it was being edited".into())
+        } else if !file.exists() {
+            What::Missing
+        } else {
+            What::Unwritable
+        };
+        return Err(Fail::at(file, what));
+    }
+    answer.insert("saved".into(), json!(true));
+    answer.insert("done".into(), Value::Object(done));
+    answer.insert("notFound".into(), json!([]));
+    Ok(Value::Object(answer))
 }
 
 /// Media Foundation: a source reader for the facts only decoding gives, and, with its video processing on (which
@@ -753,8 +1023,7 @@ mod sys {
     }
 
     unsafe impl Encode for CMTime {
-        const ENCODING: Encoding =
-            Encoding::Struct("?", &[i64::ENCODING, i32::ENCODING, u32::ENCODING, i64::ENCODING]);
+        const ENCODING: Encoding = Encoding::Struct("?", &[i64::ENCODING, i32::ENCODING, u32::ENCODING, i64::ENCODING]);
     }
 
     unsafe impl RefEncode for CMTime {
@@ -915,8 +1184,8 @@ mod sys {
                 (out.width, out.height) = (size.width.abs().round() as u32, size.height.abs().round() as u32);
                 let rate: f32 = unsafe { msg_send![&**v, nominalFrameRate] };
                 out.frame_rate = (rate > 0.0).then_some(rate as f64);
-                out.video = first_description(v)
-                    .map(|d| codec_name(&fourcc(unsafe { CMFormatDescriptionGetMediaSubType(d) })));
+                out.video =
+                    first_description(v).map(|d| codec_name(&fourcc(unsafe { CMFormatDescriptionGetMediaSubType(d) })));
             }
             for a in tracks(&asset, "soun") {
                 let d = first_description(&a);
@@ -1105,12 +1374,101 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_cut_lands_where_the_trim_grips_land() {
+        let keys = [0.0, 2.0, 4.0, 6.0, 8.0];
+        let length = 9.0;
+        // the start goes to the nearest keyframe; the first is the film's start
+        assert_eq!(snap(&keys, length, Some(2.9), None), (1, None));
+        assert_eq!(snap(&keys, length, Some(0.9), None), (0, None));
+        // as near to two: the earlier
+        assert_eq!(snap(&keys, length, Some(3.0), None), (1, None));
+        // the end goes to a keyframe after the start, or to the film's end when that is nearer
+        assert_eq!(snap(&keys, length, None, Some(5.2)), (0, Some(3)));
+        assert_eq!(snap(&keys, length, None, Some(8.6)), (0, None));
+        // as near to the last keyframe as to the end: the keyframe
+        assert_eq!(snap(&keys, length, None, Some(8.5)), (0, Some(4)));
+        // the end never lands on or before the start
+        assert_eq!(snap(&keys, length, Some(3.9), Some(4.1)), (2, Some(3)));
+        // a start on the last keyframe leaves the end at the film's end
+        assert_eq!(snap(&keys, length, Some(8.4), Some(8.6)), (4, None));
+        // a film without keyframes isn't cut
+        assert_eq!(snap(&[], length, Some(3.0), Some(5.0)), (0, None));
+    }
+
+    #[test]
+    fn where_a_cut_moved_is_said() {
+        assert_eq!(moved(Some(3.0), 2.0), "earlier");
+        assert_eq!(moved(Some(3.0), 4.0), "later");
+        assert_eq!(moved(Some(4.0), 4.0002), "exact");
+        assert_eq!(moved(None, 9.0), "end");
+    }
+
+    #[test]
+    fn an_edit_takes_trim_title_and_cover() {
+        let a = parse_ask(&json!({ "trim": { "from": 10, "to": "1:30" }, "title": "Harbour", "cover": null })).unwrap();
+        assert_eq!(a.trim, Some((Some(10.0), Some(90.0))));
+        assert_eq!(a.title.as_deref(), Some("Harbour"));
+        assert_eq!(a.cover, None);
+        assert_eq!(parse_ask(&json!({ "trim": { "to": 5.5 } })).unwrap().trim, Some((None, Some(5.5))));
+        // an empty title takes the title away
+        assert_eq!(parse_ask(&json!({ "title": "" })).unwrap().title.as_deref(), Some(""));
+        assert!(parse_ask(&json!({ "cover": "C:/pictures/a.png" })).unwrap().cover.is_some());
+        assert_eq!(parse_ask(&json!({})).unwrap(), Ask::default());
+        assert_eq!(parse_ask(&Value::Null).unwrap(), Ask::default());
+        for bad in [
+            json!({ "trim": { "from": 5, "to": 5 } }),
+            json!({ "trim": { "from": -1 } }),
+            json!({ "trim": {} }),
+            json!({ "trim": [1, 2] }),
+            json!({ "trim": { "from": 1, "end": 2 } }),
+            json!({ "trim": { "from": "soon" } }),
+            json!({ "title": 7 }),
+            json!({ "cover": "" }),
+            json!({ "subtitles": "a.srt" }),
+            json!("trim"),
+        ] {
+            assert!(parse_ask(&bad).unwrap_err().is_usage(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn films_that_are_only_played_are_not_edited() {
+        let dir = std::env::temp_dir().join(format!("dotany-cli-video-edit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let avi = dir.join("old.avi");
+        let mut riff = b"RIFF\0\0\0\0AVI LIST".to_vec();
+        riff.resize(64, 0);
+        std::fs::write(&avi, &riff).unwrap();
+        let out = dir.join("made.avi");
+        let e = edit(&avi, &json!({ "title": "x" }), &out).unwrap_err();
+        assert_eq!(e.what, What::NotFor("AVI videos can't be edited, only MP4, MOV, M4V, MKV and WebM.".into()));
+        // an MP4 whose boxes can't be read is played if it can be, never rewritten
+        let mp4 = dir.join("odd.mp4");
+        let mut head = b"\0\0\0\x18ftypisom".to_vec();
+        head.resize(64, 0);
+        std::fs::write(&mp4, &head).unwrap();
+        let e = edit(&mp4, &json!({ "title": "x" }), &dir.join("made.mp4")).unwrap_err();
+        assert_eq!(e.what, What::Edit(NOT_REWRITTEN.into()));
+        // nothing asked: nothing written
+        let answer = edit(&mp4, &json!({}), &dir.join("made.mp4")).unwrap();
+        assert_eq!(answer, json!({ "saved": false, "done": {}, "notFound": [] }));
+        assert!(!out.exists() && !dir.join("made.mp4").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[cfg(windows)]
     #[test]
     fn media_foundation_subtypes_are_named() {
         use windows::core::GUID;
-        assert_eq!(sys::codec_of_subtype(GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71)).as_deref(), Some("H.264"));
-        assert_eq!(sys::codec_of_subtype(GUID::from_u128(0x00001610_0000_0010_8000_00aa00389b71)).as_deref(), Some("AAC"));
+        assert_eq!(
+            sys::codec_of_subtype(GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71)).as_deref(),
+            Some("H.264")
+        );
+        assert_eq!(
+            sys::codec_of_subtype(GUID::from_u128(0x00001610_0000_0010_8000_00aa00389b71)).as_deref(),
+            Some("AAC")
+        );
         assert_eq!(sys::codec_of_subtype(GUID::from_u128(0x12345678_1234_1234_1234_123456789abc)), None);
     }
 }

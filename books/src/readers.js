@@ -3,6 +3,7 @@
 // gets one from the page, in the window's language: `auto` says which kind ('part' for a long text cut in pieces,
 // 'start' for what comes before the first chapter).
 import { unzipSync, strFromU8 } from 'fflate';
+import { Palm, header, kf8At, readKf8, readMobi6 } from './kindle.js';
 
 // Every hexadecimal number here with a capital letter in it is marked prettier-ignore, so Prettier leaves it as it is
 // written. Prettier would write it in small letters: the same number, but esbuild picks the minifier's short names by
@@ -167,13 +168,8 @@ export async function readEpub(buf) {
     resolve(opfPath, items.get(r.getAttribute('idref')).getAttribute('href'))
   );
   // the table of contents: EPUB 3's nav, or the older NCX
-  const titles = new Map(),
-    toc = [];
-  const addToc = (href, label, base, depth) => {
-    const p = resolve(base, href);
-    if (!titles.has(p)) titles.set(p, label);
-    toc.push({ path: p, title: label, depth });
-  };
+  const toc = [];
+  const addToc = (href, label, base, depth) => toc.push({ path: resolve(base, href), title: label, depth });
   const navItem = [...items.values()].find((i) => /\bnav\b/.test(i.getAttribute('properties') || ''));
   const ncxItem = [...items.values()].find((i) => i.getAttribute('media-type') === 'application/x-dtbncx+xml');
   if (navItem) {
@@ -199,6 +195,27 @@ export async function readEpub(buf) {
     }
   }
   const docs = spine.filter((p) => zip[p]).map((p) => [p, parseHtml(strFromU8(zip[p]))]);
+  const picture = (path, n) => {
+    const raw = n.getAttribute('src') || n.getAttribute('xlink:href') || n.getAttribute('href');
+    if (!raw || /^[a-z]+:/i.test(raw)) return null;
+    const p = resolve(path, raw),
+      b = zip[p];
+    return b ? imageUrl(b, MIME[p.split('.').pop().toLowerCase()]) : null;
+  };
+  return textBook(docs, toc, picture, {
+    title: text('dc:title') || '',
+    author: text('dc:creator') || '',
+    // the book's own language tag (en, zh-CN, …), when its package says it
+    language: (text('dc:language') || '').trim(),
+  });
+}
+
+// A book of XHTML files in reading order (EPUB's spine, KF8's parts): `docs` is [path, document] pairs, `toc` its
+// contents as { path, title, depth }, and `picture(path, node)` a picture's address. The notes are taken out to be shown
+// where they are called, and a file with nothing to read in it is left out.
+function textBook(docs, toc, picture, meta) {
+  const titles = new Map();
+  for (const t of toc) if (!titles.has(t.path)) titles.set(t.path, t.title);
   // footnotes: read every target first so a click can show it where you are
   const notes = {},
     noteTargets = new Map();
@@ -227,13 +244,7 @@ export async function readEpub(buf) {
   removeLater.forEach((b) => b.remove());
   const chapters = docs
     .map(([path, doc]) => {
-      const image = (n) => {
-        const raw = n.getAttribute('src') || n.getAttribute('xlink:href') || n.getAttribute('href');
-        if (!raw || /^[a-z]+:/i.test(raw)) return null;
-        const p = resolve(path, raw),
-          b = zip[p];
-        return b ? imageUrl(b, MIME[p.split('.').pop().toLowerCase()]) : null;
-      };
+      const image = (n) => picture(path, n);
       const html = clean(doc.body, { image, note: (a) => a.getAttribute('data-note-key') });
       const head = doc.querySelector('h1, h2, h3');
       return { path, title: titles.get(path) || (head && head.textContent.trim()) || '', html, len: plainLen(html) };
@@ -245,10 +256,7 @@ export async function readEpub(buf) {
     .map((t) => ({ title: t.title, ch: index.get(t.path), depth: t.depth || 0 }));
   return {
     type: 'text',
-    title: text('dc:title') || '',
-    author: text('dc:creator') || '',
-    // the book's own language tag (en, zh-CN, …), when its package says it
-    language: (text('dc:language') || '').trim(),
+    ...meta,
     chapters,
     toc: list.length ? list : chapters.map((c, i) => ({ title: c.title, ch: i, depth: 0 })),
     notes,
@@ -444,182 +452,28 @@ export function readFb2(buf) {
   };
 }
 
-// ---------- MOBI: PalmDB records; the lock is read from a flag and never opened ----------
-class Huff {
-  constructor(records) {
-    const d = new DataView(records[0].buffer, records[0].byteOffset, records[0].byteLength);
-    const off1 = d.getUint32(8),
-      off2 = d.getUint32(12);
-    this.table = [];
-    this.min = new Array(33).fill(0n);
-    this.max = new Array(33).fill(0n);
-    for (let i = 0; i < 256; i++) {
-      const v = d.getUint32(off1 + i * 4),
-        len = v & /* prettier-ignore */ 0x1F;
-      this.table.push([len, !!(v & 0x80), ((BigInt(v >>> 8) + 1n) << BigInt(32 - len)) - 1n]);
-    }
-    for (let len = 1; len <= 32; len++) {
-      const a = d.getUint32(off2 + (len - 1) * 8),
-        b = d.getUint32(off2 + (len - 1) * 8 + 4);
-      this.min[len] = BigInt(a) << BigInt(32 - len);
-      this.max[len] = ((BigInt(b) + 1n) << BigInt(32 - len)) - 1n;
-    }
-    this.dict = [];
-    for (const r of records.slice(1)) {
-      const v = new DataView(r.buffer, r.byteOffset, r.byteLength),
-        phrases = v.getUint32(8),
-        bits = v.getUint32(12),
-        n = Math.min(1 << bits, phrases - this.dict.length);
-      for (let i = 0; i < n; i++) {
-        const o = v.getUint16(16 + i * 2),
-          blen = v.getUint16(16 + o);
-        this.dict.push([r.subarray(16 + o + 2, 16 + o + 2 + (blen & /* prettier-ignore */ 0x7FFF)), !!(blen & 0x8000)]);
-      }
-    }
-  }
-  unpack(data) {
-    const padded = new Uint8Array(data.length + 8);
-    padded.set(data);
-    const v = new DataView(padded.buffer),
-      out = [];
-    let bitsLeft = data.length * 8,
-      pos = 0,
-      x = v.getBigUint64(0),
-      n = 32;
-    for (;;) {
-      if (n <= 0) {
-        pos += 4;
-        x = v.getBigUint64(pos);
-        n += 32;
-      }
-      const code = (x >> BigInt(n)) & /* prettier-ignore */ 0xFFFFFFFFn;
-      let [len, term, max] = this.table[Number(code >> 24n)];
-      if (!term) {
-        while (code < this.min[len]) len++;
-        max = this.max[len];
-      }
-      n -= len;
-      bitsLeft -= len;
-      if (bitsLeft < 0) break;
-      const r = Number((max - code) >> BigInt(32 - len));
-      let [piece, done] = this.dict[r];
-      if (!done) {
-        this.dict[r] = null;
-        piece = this.unpack(piece);
-        this.dict[r] = [piece, true];
-      }
-      out.push(piece);
-    }
-    return concat(out);
-  }
-}
-const concat = (parts) => {
-  const n = parts.reduce((a, p) => a + p.length, 0),
-    o = new Uint8Array(n);
-  let at = 0;
-  for (const p of parts) {
-    o.set(p, at);
-    at += p.length;
-  }
-  return o;
-};
-function palmdoc(src) {
-  const out = new Uint8Array(src.length * 8 + 16);
-  let o = 0;
-  for (let i = 0; i < src.length;) {
-    const c = src[i++];
-    if (c >= 1 && c <= 8) {
-      for (let k = 0; k < c && i < src.length; k++) out[o++] = src[i++];
-    } else if (c < 0x80) out[o++] = c;
-    else if (c >= /* prettier-ignore */ 0xC0) {
-      out[o++] = 0x20;
-      out[o++] = c ^ 0x80;
-    } else {
-      const v = ((c << 8) | src[i++]) & /* prettier-ignore */ 0x3FFF,
-        d = v >> 3,
-        n = (v & 7) + 3;
-      for (let k = 0; k < n; k++, o++) out[o] = out[o - d];
-    }
-  }
-  return out.subarray(0, o);
-}
-function trailing(rec, flags) {
-  let size = rec.length,
-    cut = 0;
-  const entry = (end) => {
-    let bit = 0,
-      res = 0,
-      s = end;
-    while (s > 0) {
-      const v = rec[s - 1];
-      res |= (v & /* prettier-ignore */ 0x7F) << bit;
-      bit += 7;
-      s--;
-      if (v & 0x80 || bit >= 28) break;
-    }
-    return res;
-  };
-  for (let f = flags >> 1; f; f >>= 1) if (f & 1) cut += entry(size - cut);
-  if (flags & 1) cut += (rec[size - cut - 1] & 3) + 1;
-  return rec.subarray(0, Math.max(0, size - cut));
-}
+// ---------- MOBI and KF8 (AZW3): PalmDB records; the lock is read from a flag and never opened ----------
+// The file's own reading is in kindle.js. A file with a KF8 part (an AZW3, or a MOBI that carries both) is read from
+// that part: its own files, contents and links. A joint file whose KF8 part can't be read falls back to its MOBI part.
 export function readMobi(buf) {
-  const b = new Uint8Array(buf),
-    v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  if (
-    new TextDecoder().decode(b.subarray(60, 68)) !== 'BOOKMOBI'
-    && new TextDecoder().decode(b.subarray(60, 68)) !== 'TEXtREAd'
-  )
-    throw new Error('not mobi');
-  const count = v.getUint16(76),
-    starts = [];
-  for (let i = 0; i < count; i++) starts.push(v.getUint32(78 + i * 8));
-  const rec = (i) => b.subarray(starts[i], i + 1 < count ? starts[i + 1] : b.length);
-  const r0 = rec(0),
-    h = new DataView(r0.buffer, r0.byteOffset, r0.byteLength);
-  const comp = h.getUint16(0),
-    textRecs = h.getUint16(8);
-  if (h.getUint16(12) !== 0) throw new Refused('drm');
-  const hasMobi = new TextDecoder().decode(r0.subarray(16, 20)) === 'MOBI';
-  const hdrLen = hasMobi ? h.getUint32(20) : 0;
-  const utf8 = hasMobi && h.getUint32(28) === 65001;
-  const extra = hasMobi && hdrLen >= /* prettier-ignore */ 0xE4 ? h.getUint16(/* prettier-ignore */ 0xF2) : 0;
-  let huff = null;
-  if (comp === 17480) {
-    const first = h.getUint32(0x70),
-      n = h.getUint32(0x74);
-    huff = new Huff(Array.from({ length: n }, (_, i) => rec(first + i)));
-  } else if (comp !== 1 && comp !== 2) throw new Error('compression');
-  const parts = [];
-  for (let i = 1; i <= textRecs; i++) {
-    const raw = trailing(rec(i), extra);
-    parts.push(huff ? huff.unpack(raw) : comp === 2 ? palmdoc(raw) : raw);
-  }
-  const dec = new TextDecoder(utf8 ? 'utf-8' : 'windows-1252');
-  const html = dec.decode(concat(parts));
-  let title = '',
-    author = '';
-  if (hasMobi) {
-    const o = h.getUint32(0x54),
-      l = h.getUint32(0x58);
-    title = dec.decode(r0.subarray(o, o + l));
-    if (h.getUint32(0x80) & 0x40) {
-      const e = 16 + hdrLen,
-        n = h.getUint32(e + 8);
-      let p = e + 12;
-      for (let i = 0; i < n; i++) {
-        const t = h.getUint32(p),
-          s = h.getUint32(p + 4);
-        if (t === 100 && !author) author = dec.decode(r0.subarray(p + 8, p + s));
-        p += s;
+  const palm = new Palm(buf),
+    h0 = header(palm, 0);
+  if (h0.lock !== 0) throw new Refused('drm');
+  const at = kf8At(palm, h0);
+  if (at >= 0) {
+    const h = at ? header(palm, at) : h0;
+    if (h.lock !== 0) throw new Refused('drm');
+    if (h.mobi && h.version >= 8)
+      try {
+        return kf8Book(readKf8(palm, h, h0));
+      } catch (e) {
+        if (!at) throw e;
       }
-    }
-  } else title = new TextDecoder('latin1').decode(b.subarray(0, 32)).replace(/\0.*$/, '');
-  const firstImg = hasMobi ? h.getUint32(/* prettier-ignore */ 0x6C) : /* prettier-ignore */ 0xFFFFFFFF;
+  }
+  const { html, title, author, picture } = readMobi6(palm, h0);
   const image = (n) => {
-    const idx = parseInt(n.getAttribute('recindex') || '', 10);
-    if (!idx || firstImg === /* prettier-ignore */ 0xFFFFFFFF || firstImg + idx - 1 >= count) return null;
-    return imageUrl(rec(firstImg + idx - 1));
+    const bytes = picture(parseInt(n.getAttribute('recindex') || '', 10));
+    return bytes ? imageUrl(bytes) : null;
   };
   const pieces = html.split(/<mbp:pagebreak\s*\/?>(?:<\/mbp:pagebreak>)?/i);
   const chapters = [];
@@ -638,6 +492,23 @@ export function readMobi(buf) {
     toc: chapters.map((c, i) => ({ title: c.title, ch: i, depth: 0 })),
     notes: {},
   };
+}
+// KF8's files laid out as EPUB's are: its pictures from `kindle:embed:` (or an SVG flow), each made once
+function kf8Book(k) {
+  const made = new Map();
+  const picture = (path, n) => {
+    const ref = n.getAttribute('src') || n.getAttribute('xlink:href') || n.getAttribute('href') || '';
+    if (!made.has(ref)) {
+      const p = k.embed(ref);
+      made.set(ref, p ? imageUrl(p.bytes, p.type) : null);
+    }
+    return made.get(ref);
+  };
+  const docs = k.parts.map((p) => [p.name, parseHtml(p.html)]);
+  const toc = k.toc
+    .filter((t) => t.part >= 0)
+    .map((t) => ({ path: k.parts[t.part].name, title: t.title, depth: t.depth }));
+  return textBook(docs, toc, picture, { title: k.title, author: k.author, language: k.language });
 }
 
 // ---------- comics: a zip of pictures, in the order a person would count them ----------

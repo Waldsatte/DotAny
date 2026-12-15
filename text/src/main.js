@@ -11,10 +11,12 @@ import { motion, onBars, relabelBlocks, resetBar, schedulePages, syncCount, view
 import { createDocFind } from './doc-find.js';
 import { createComments, AUTHOR_KEY, accountName } from './doc-comments.js';
 import { createOutline } from './outline.js';
+import { createTableFormat } from './table-format.js';
 import { inkfall as fieldInk } from '@dotany/web/inkfall-input.js';
 import { el, sound } from '@dotany/web/shared.js';
 import { cur, renameUntitled, printFile } from './files.js';
 import './save-as.js';
+import './edit-job.js';
 import { pageZoom } from '@dotany/web/page-zoom.js';
 
 // Ctrl and the wheel, Ctrl+= and Ctrl+-: the whole window larger or smaller, kept for the next one
@@ -44,6 +46,8 @@ shell.translates(app.docFind.box);
 // a Word file's comments: the panel opened from the top bar, and the words they are on
 app.outline = createOutline({ shell, getView: () => view, scroller });
 app.comments = createComments({ shell, getView: () => view });
+// a Word table's borders and shading, opened from the table's bar
+app.tableFormat = createTableFormat({ shell, getView: () => view });
 
 // ---------- the words: the family's turn them (shell.js); what Text draws itself, it draws again ----------
 let codeTranslated = false;
@@ -67,6 +71,7 @@ shell.onLang(() => {
   view.dom.setAttribute('aria-label', T('正文编辑区'));
   relabelBlocks();
   app.outline.relabel();
+  app.tableFormat.relabel();
   syncCount();
   resetBar();
   renameUntitled();

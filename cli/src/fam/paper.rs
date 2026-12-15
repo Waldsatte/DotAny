@@ -2,15 +2,18 @@
 //! this computer.
 //!
 //! Typesetting goes through Academic's engine crate, the same calls Academic makes when it saves a PDF, with its kit
-//! and package cache found where Academic keeps them. It never goes online: a package that isn't cached yet is
-//! answered with a sentence saying so. Citing asks the Zotero program on this computer only (127.0.0.1); a DOI is
-//! looked for in the library, never online.
+//! and package cache found where Academic keeps them; a package that isn't cached yet is fetched as Academic fetches it.
+//! A TeX distribution or a Typst installed on this computer sets the paper instead, as in Academic, unless Academic's
+//! settings turn them off; an installed TeX uses its own packages and never the network.
+//! Citing asks the Zotero program on this computer (127.0.0.1); a DOI the library doesn't have, or any DOI when Zotero
+//! can't be asked, is looked up at doi.org as Academic does when a DOI is pasted. Only the DOI is sent.
 
 use crate::fail::{Fail, What};
+use dotany_academic_engine::doi::Lookup;
 use dotany_academic_engine::logs::{Stopped, Warning};
+use dotany_academic_engine::prepare::EpsKind;
 use dotany_academic_engine::project::{self, Found};
 use dotany_academic_engine::zotero::{self, Status, Work};
-use dotany_academic_engine::prepare::EpsKind;
 use dotany_academic_engine::{Answer, Engine, File, Near, Request, engines};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,7 +49,7 @@ pub fn typeset(p: &Path, pdf: &Path) -> Result<Vec<String>, Fail> {
     let names = files.iter().map(|f| f.name.clone()).collect();
     // a folder of this run's own: the engine empties the one it is given
     let work = std::env::temp_dir().join(format!("dotany-typeset-{}", std::process::id()));
-    let mut engine = Engine::new(engines::setup(&data, work.clone())).without_network();
+    let mut engine = Engine::new(engines::setup(&data, work.clone()));
     let answer = engine.typeset(Request {
         project: PROJECT.into(),
         main: main.clone(),
@@ -69,6 +72,9 @@ pub fn typeset(p: &Path, pdf: &Path) -> Result<Vec<String>, Fail> {
         }
         Answer::Stopped { at: stop, .. } => Err(Fail::at(&at, What::Typeset(stop_sentence(&stop, &main)))),
         Answer::Offline { package } => Err(Fail::at(&at, What::Typeset(offline_sentence(&package)))),
+        Answer::Uninstalled { package, manager } => {
+            Err(Fail::at(&at, What::Typeset(uninstalled_sentence(&package, &manager))))
+        }
         Answer::NoEngine { .. } => Err(Fail::at(&at, What::NoTool("Academic"))),
         Answer::Resend => Err(Fail::at(&at, What::Failed("the engine lost the paper's files".into()))),
     }
@@ -179,8 +185,15 @@ fn stop_sentence(s: &Stopped, main: &str) -> String {
 
 fn offline_sentence(package: &str) -> String {
     format!(
-        "The package {package} isn't on this computer, and dotany never goes online to fetch it. Typeset this paper \
-         once in DotAny Academic, which fetches it, then try again."
+        "The package {package} isn't on this computer and couldn't be fetched: there's no connection to the internet. \
+         Connect, then try again."
+    )
+}
+
+fn uninstalled_sentence(package: &str, manager: &str) -> String {
+    format!(
+        "The TeX installed on this computer doesn't have {package}. Install it with {manager}, or turn off \
+         \"Use installed TeX and Typst\" in DotAny Academic's settings to typeset with Academic's own engine."
     )
 }
 
@@ -216,7 +229,11 @@ fn near_sentences(near: &Near) -> Vec<String> {
         out.push(format!("{} showing preview only.", images(preview)));
     }
     if frame > 0 {
-        out.push(format!("{} shown as {} only.", images(frame), if frame == 1 { "placeholder" } else { "placeholders" }));
+        out.push(format!(
+            "{} shown as {} only.",
+            images(frame),
+            if frame == 1 { "placeholder" } else { "placeholders" }
+        ));
     }
     if !near.missing.is_empty() {
         out.push(format!("Missing glyphs in font: {}.", near.missing.join(" ")));
@@ -230,7 +247,13 @@ fn warning_sentence(w: &Warning) -> String {
         Warning::Cite { key } => format!("Reference {key} not found."),
         Warning::Twice { key } => format!("Duplicate label {key}."),
         Warning::Wide { file, line, pt } => {
-            let place = if *line > 0 { format!("{file}:{line}: ") } else if file.is_empty() { String::new() } else { format!("{file}: ") };
+            let place = if *line > 0 {
+                format!("{file}:{line}: ")
+            } else if file.is_empty() {
+                String::new()
+            } else {
+                format!("{file}: ")
+            };
             format!("{place}Overflows margin by {:.1} mm.", pt * 25.4 / 72.27)
         }
     }
@@ -248,7 +271,9 @@ fn doi_of(typed: &str) -> Option<String> {
     let t = typed.trim();
     let lower = t.to_ascii_lowercase();
     let mut bare = t;
-    for front in ["https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi.org/", "doi:"] {
+    for front in
+        ["https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi.org/", "doi:"]
+    {
         if lower.starts_with(front) {
             bare = t[front.len()..].trim_start();
             break;
@@ -294,6 +319,27 @@ pub fn cite(query: &str) -> Result<String, Fail> {
     if query.is_empty() {
         return Err(Fail::usage("Say what to cite: an author, a title, a year, or a DOI."));
     }
+    let doi = doi_of(query);
+    let from_zotero = in_zotero(query, doi.as_deref());
+    let Some(doi) = doi else { return from_zotero };
+    match from_zotero {
+        Ok(found) => Ok(found),
+        Err(why) => match dotany_academic_engine::doi::look_up(&doi) {
+            Lookup::Found(entry) => Ok(entry + "\n"),
+            Lookup::Missing => Err(library(format!(
+                "No work has the DOI {doi}, in the Zotero library or at doi.org. Check it and try again."
+            ))),
+            // doi.org couldn't be reached: what Zotero said, and that the lookup online failed too
+            Lookup::Offline => Err(library(format!(
+                "{} Looking the DOI up online didn't work either: there's no connection to doi.org.",
+                why.sentence()
+            ))),
+        },
+    }
+}
+
+/// The works in the Zotero library on this computer that match, as BibTeX.
+fn in_zotero(query: &str, doi: Option<&str>) -> Result<String, Fail> {
     let code = zotero::ask(zotero::BASE, "2").map(|(code, _)| code);
     match zotero::status_of(code, zotero::installed(&zotero_home())) {
         Status::Ready => {}
@@ -306,18 +352,18 @@ pub fn cite(query: &str) -> Result<String, Fail> {
         Status::Old => return Err(library("This Zotero is too old to be read. Update to Zotero 7, then try again.")),
         Status::Closed | Status::None => return Err(library("Zotero isn't open. Open Zotero, then try again.")),
     }
-    let doi = doi_of(query);
-    let url = match &doi {
+    let url = match doi {
         Some(d) => zotero::doi_search_url(d),
         None => zotero::search_url(query),
     };
     let url = url.ok_or_else(|| Fail::usage("Say what to cite: an author, a title, a year, or a DOI."))?;
-    let (code, body) = zotero::ask(&url, "4").ok_or_else(|| library("Zotero isn't open. Open Zotero, then try again."))?;
+    let (code, body) =
+        zotero::ask(&url, "4").ok_or_else(|| library("Zotero isn't open. Open Zotero, then try again."))?;
     if !(200..300).contains(&code) {
         return Err(library("Zotero didn't answer the search. Try again in a moment."));
     }
     let mut works = zotero::works(&body);
-    if let Some(d) = &doi {
+    if let Some(d) = doi {
         works.retain(|w| w.doi.eq_ignore_ascii_case(d));
     }
     let mut entries = Vec::new();
@@ -330,7 +376,9 @@ pub fn cite(query: &str) -> Result<String, Fail> {
     }
     if entries.is_empty() {
         let what = if doi.is_some() { "this DOI" } else { "it" };
-        return Err(library(format!("Nothing in the Zotero library matches \"{query}\". Add {what} to Zotero, then try again.")));
+        return Err(library(format!(
+            "Nothing in the Zotero library matches \"{query}\". Add {what} to Zotero, then try again."
+        )));
     }
     Ok(entries.join("\n\n") + "\n")
 }
@@ -344,7 +392,10 @@ mod tests {
         Found {
             root: ".".into(),
             opened: opened.into(),
-            files: files.iter().map(|(n, t)| TextFile { name: n.to_string(), text: t.to_string(), encoding: None }).collect(),
+            files: files
+                .iter()
+                .map(|(n, t)| TextFile { name: n.to_string(), text: t.to_string(), encoding: None })
+                .collect(),
             assets: vec![],
             cut: false,
         }
@@ -354,7 +405,8 @@ mod tests {
 
     #[test]
     fn a_chapter_is_set_from_the_paper_it_belongs_to() {
-        let f = found("chapters/intro.tex", &[("chapters/intro.tex", "Hello."), ("thesis.tex", DOC), ("notes.tex", "x")]);
+        let f =
+            found("chapters/intro.tex", &[("chapters/intro.tex", "Hello."), ("thesis.tex", DOC), ("notes.tex", "x")]);
         assert_eq!(main_of(&f), "thesis.tex");
         // a document named is set from itself, whatever else is in its folder
         let f = found("draft.tex", &[("draft.tex", DOC), ("main.tex", DOC)]);
@@ -389,7 +441,13 @@ mod tests {
             stop_sentence(&s, "main.tex"),
             "Typesetting stopped at chapters/intro.tex:12: Undefined control sequence. The line reads: Some \\foo"
         );
-        let s = Stopped { file: String::new(), line: 0, message: "font".into(), context: String::new(), font: Some("SimSun".into()) };
+        let s = Stopped {
+            file: String::new(),
+            line: 0,
+            message: "font".into(),
+            context: String::new(),
+            font: Some("SimSun".into()),
+        };
         assert_eq!(
             stop_sentence(&s, "main.tex"),
             "Typesetting stopped at main.tex: The font SimSun isn't installed on this computer."
@@ -407,7 +465,11 @@ mod tests {
         );
         let near = Near {
             fonts: vec!["termes".into(), "heros".into()],
-            eps: vec![("a.eps".into(), EpsKind::Preview), ("b.eps".into(), EpsKind::Frame), ("c.eps".into(), EpsKind::Frame)],
+            eps: vec![
+                ("a.eps".into(), EpsKind::Preview),
+                ("b.eps".into(), EpsKind::Frame),
+                ("c.eps".into(), EpsKind::Frame),
+            ],
             missing: vec!["龘".into()],
         };
         assert_eq!(
@@ -420,6 +482,10 @@ mod tests {
             ]
         );
         assert!(offline_sentence("ctex").starts_with("The package ctex isn't on this computer"));
+        assert!(
+            uninstalled_sentence("ctex.sty", "tlmgr")
+                .starts_with("The TeX installed on this computer doesn't have ctex.sty. Install it with tlmgr")
+        );
     }
 
     #[test]

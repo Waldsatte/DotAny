@@ -35,6 +35,18 @@ pub fn run(call: &Call) -> Outcome {
             let answer = (!done.is_empty()).then(|| answer::join(done));
             Outcome { answer, failed }
         }
+        "edit" => {
+            let mut done = Vec::new();
+            let mut failed = Vec::new();
+            for f in &call.files {
+                match crate::edit::one(f, call) {
+                    Ok(a) => done.push(a),
+                    Err(e) => failed.push(e),
+                }
+            }
+            let answer = (!done.is_empty()).then(|| answer::join(done));
+            Outcome { answer, failed }
+        }
         "merge" => one(merge(call)),
         "extract" => one(archive::extract(&call.files[0], call)),
         "compress" => one(archive::compress(&call.files, call)),
@@ -81,10 +93,20 @@ fn read(file: &Path, _shown: &Path, call: &Call) -> Result<Answer, Fail> {
         Kind::Books => paged::read(BOOKS, file, call),
         Kind::Video => video::read(file).map(Answer::Text),
         Kind::Archive => archive::list(file, call),
-        Kind::Picture => Err(not_for(file, "A picture has no words to read. Use `dotany info` for its facts, or `dotany look` to see it.")),
-        Kind::Sound => Err(not_for(file, "An audio file has no text to read. Use `dotany info` for its length and tags.")),
-        Kind::Model => Err(not_for(file, "A 3D model has no words to read. Use `dotany info` for its size and parts, or `dotany look` to see it.")),
-        Kind::Molecule => Err(not_for(file, "Use `dotany info` for what the molecule is made of, or `dotany look` to see it.")),
+        Kind::Picture => Err(not_for(
+            file,
+            "A picture has no words to read. Use `dotany info` for its facts, or `dotany look` to see it.",
+        )),
+        Kind::Sound => {
+            Err(not_for(file, "An audio file has no text to read. Use `dotany info` for its length and tags."))
+        }
+        Kind::Model => Err(not_for(
+            file,
+            "A 3D model has no words to read. Use `dotany info` for its size and parts, or `dotany look` to see it.",
+        )),
+        Kind::Molecule => {
+            Err(not_for(file, "Use `dotany info` for what the molecule is made of, or `dotany look` to see it."))
+        }
     }
 }
 
@@ -138,7 +160,9 @@ fn look(file: &Path, shown: &Path, call: &Call) -> Result<Answer, Fail> {
             video::frames(file, &at, &dir).map(|p| Answer::Pictures(p, None))
         }
         Kind::Sheets => Err(not_for(file, "A table has no pages to look at. Use `dotany read` for its cells.")),
-        Kind::Sound => Err(not_for(file, "An audio file has nothing to render. Use `dotany info` for its length and tags.")),
+        Kind::Sound => {
+            Err(not_for(file, "An audio file has nothing to render. Use `dotany info` for its length and tags."))
+        }
         Kind::Plain => Err(not_for(file, "Use `dotany read` for the text.")),
         Kind::Archive => Err(not_for(file, "Name a file inside it with --entry, or use `dotany read` to list them.")),
     }
@@ -161,7 +185,10 @@ fn only_for(file: &Path, call: &Call, k: Kind) -> Result<(), Fail> {
         }
     }
     if call.has("pages") && !matches!(k, Kind::Pdf | Kind::Slides) {
-        return Err(Fail::at(file, What::Usage(format!("--pages is for PDFs and slide decks, not {}.", kind::called(k)))));
+        return Err(Fail::at(
+            file,
+            What::Usage(format!("--pages is for PDFs and slide decks, not {}.", kind::called(k))),
+        ));
     }
     Ok(())
 }
@@ -196,13 +223,19 @@ fn convert(file: &Path, call: &Call) -> Result<Vec<PathBuf>, Fail> {
     let to = call.get("to").map(|t| t.trim_start_matches('.').to_lowercase());
     let to = to.as_deref();
     let need_to = |can: &[&str]| -> Result<String, Fail> {
-        to.map(str::to_string).ok_or_else(|| {
-            Fail::at(file, What::Usage(format!("Say which format with --to: {}.", can.join(", "))))
-        })
+        to.map(str::to_string)
+            .ok_or_else(|| Fail::at(file, What::Usage(format!("Say which format with --to: {}.", can.join(", ")))))
     };
-    let cant = |to: &str, can: &[&str]| Fail::at(file, What::CantMake { to: to.into(), can: can.iter().map(|s| s.to_string()).collect() });
+    let cant = |to: &str, can: &[&str]| {
+        Fail::at(file, What::CantMake { to: to.into(), can: can.iter().map(|s| s.to_string()).collect() })
+    };
     match k {
         Kind::Words | Kind::Plain => words::convert(file, call, &need_to(&["pdf", "docx", "md", "txt"])?),
+        // a workbook with macros becomes an .xlsx through Sheets' own Save As, which keeps its styles, charts and pivot
+        // tables and leaves out only the macros; the converter would keep the cells alone
+        Kind::Sheets if kind::ext(file) == "xlsm" && to == Some("xlsx") => {
+            paged::save(crate::kind::SHEETS, file, call, "xlsx", json!({}))
+        }
         Kind::Sheets => sheets::convert(file, &need_to(&["xlsx", "csv", "tsv"])?),
         Kind::Picture => picture::convert(file, call, to),
         Kind::Sound => sound::convert(file, call, to),
@@ -257,7 +290,7 @@ fn convert(file: &Path, call: &Call) -> Result<Vec<PathBuf>, Fail> {
             ("typ", "docx") => Err(cant("docx", &["pdf"])),
             (_, t) => Err(cant(t, &["pdf", "docx"])),
         },
-        Kind::Video => Err(not_for(file, "DotAny doesn't edit videos. Use `dotany look --at` for frames, or `dotany read` for subtitles.")),
+        Kind::Video => Err(not_for(file, "DotAny doesn't convert videos. Use `dotany edit` to cut one or change its title or cover.")),
         Kind::Books => Err(not_for(file, "DotAny doesn't change books. Use `dotany read` for the text.")),
     }
 }
@@ -302,10 +335,7 @@ mod tests {
     #[test]
     fn pdf_changes_go_to_the_tool_as_written() {
         let c = call("convert a.pdf --delete-pages 2,5 --rotate 90 --pages 1");
-        assert_eq!(
-            pdf_edits(&c).unwrap(),
-            json!({ "delete": "2,5", "rotate": { "degrees": 90, "pages": "1" } })
-        );
+        assert_eq!(pdf_edits(&c).unwrap(), json!({ "delete": "2,5", "rotate": { "degrees": 90, "pages": "1" } }));
         assert!(pdf_edits(&call("convert a.pdf --to png")).is_none());
     }
 

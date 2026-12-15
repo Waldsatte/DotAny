@@ -610,7 +610,8 @@ fn apply(img: Image8, e: &Edits) -> Result<Image8, Reason> {
         Some((x, y, cw, ch)) => Rect { x, y, w: cw, h: ch },
         None => Rect { x: 0, y: 0, w: tw, h: th },
     };
-    let placed = if geo == Geo::NONE && e.crop.is_none() { img } else { ops::place(&img.rgba, img.w, img.h, geo, crop) };
+    let placed =
+        if geo == Geo::NONE && e.crop.is_none() { img } else { ops::place(&img.rgba, img.w, img.h, geo, crop) };
     if !enough_memory(w, h) {
         return Err(Reason::TooLarge);
     }
