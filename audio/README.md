@@ -31,7 +31,8 @@ feature or a vendored library that reads them comes in.
 
 - See the whole wave or zoom into it, select a stretch, keep only the selection or delete it, and undo and redo up to 60
   steps.
-- Play and pause, jump 5 seconds with the arrow keys, and step to the previous and next song in the folder.
+- Play and pause, jump 5 seconds with the arrow keys, and step to the previous and next song in the folder. A song
+  played to its end is followed by the next one in its folder, up to the last by name.
 - Adjust the song: volume (±12 dB), evening out to a common loudness, fade in and fade out (up to 10 seconds each),
   and reverb (room or hall, with a strength). Playing and saving use the same arithmetic.
 - Edit the title, artist, album and cover (JPEG or PNG).

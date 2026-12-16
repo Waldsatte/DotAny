@@ -20,6 +20,8 @@ export const saveAs = (path, overwrite, request) => invoke('save_as', { path, ov
 /** The picture as on screen, at the size in the request, as a PNG (an ArrayBuffer). */
 export const copyPng = (request) => invoke('copy_png', { request });
 export const openInText = () => invoke('open_in_text');
+// the open picture to the Recycle Bin (the Trash): true once it's there
+export const trashCurrent = () => invoke('trash_current');
 
 // a piece of the drawing layer: three numbers, then a PNG. Large raw bodies crawl through WebView2 and hold up the whole
 // window, and a drawing layer is mostly empty, so it packs to almost nothing

@@ -3,7 +3,7 @@
 // give back exactly what it was given for anything not edited. Pure, so it can be tested under Node.
 import { Fragment } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
-import { schema, COLOR_HEX, ALERT_TITLE, DEFAULT_SIZE } from './schema.js';
+import { schema, COLOR_HEX, ALERT_TITLE, pxOfPt, ptOfPx } from './schema.js';
 import { toOMML, lookOf, paraPrOf, placed } from './equation.js';
 
 const N = schema.nodes,
@@ -18,14 +18,9 @@ const count = (s) => {
 };
 const slice = (s, from, to) => [...s].slice(from, to).join('');
 
-// Sizes are shown in proportion to the file's body text, which the editor draws at its usual size: in a file whose body
-// is 10.5 pt, text set to 10.5 pt and text that sets no size look the same, as they do in Word. `base` is that body
-// size in half-points, as Word counts sizes. A document made here starts from a blank one whose body is 12 pt.
-export const BLANK_BASE_SZ = 24;
-// the file being read or written; each conversion sets it before it starts and runs to the end without a pause
-let base = BLANK_BASE_SZ;
-const pxOf = (sz) => (sz * DEFAULT_SIZE) / base;
-const szOf = (px) => Math.round((px * base) / DEFAULT_SIZE);
+// A run's size, in half-points as Word counts sizes, to the size mark's px and back (schema.js)
+const pxOf = (sz) => pxOfPt(sz / 2);
+const szOf = (px) => Math.round(ptOfPx(px) * 2);
 
 function inline(runs, spans = []) {
   const out = [];
@@ -179,8 +174,7 @@ function tableNode(b, tid) {
 }
 
 /** The document from the file's blocks, with the comments the file shows (`Opened.comments`). */
-export function blocksToDoc(blocks, T = (s) => s, comments = [], baseSz = BLANK_BASE_SZ, margins = {}) {
-  base = baseSz;
+export function blocksToDoc(blocks, T = (s) => s, comments = [], margins = {}) {
   const out = [];
   for (let i = 0; i < blocks.length;) {
     const b = blocks[i];
@@ -212,6 +206,8 @@ export function blocksToDoc(blocks, T = (s) => s, comments = [], baseSz = BLANK_
           revisions: b.revisions && b.revisions.length ? b.revisions : null,
           accepted: b.accepted || null,
           rejected: b.rejected || null,
+          prog: b.prog || null,
+          size: b.size || null,
         })
       );
     else if (b.type === 'table') out.push(tableNode(b, b.id ?? null));
@@ -619,8 +615,7 @@ const QUOTE_PPR = '<w:ind w:left="720"/>',
   CODE_PPR = '<w:shd w:val="clear" w:color="auto" w:fill="E2E0DA"/>';
 
 /** The document as blocks. `T` gives the words Text draws itself (an alert's title) in the language on screen. */
-export function docToBlocks(doc, T = (s) => s, baseSz = BLANK_BASE_SZ) {
-  base = baseSz;
+export function docToBlocks(doc, T = (s) => s) {
   const out = [];
   let nextKey = 1;
   const walkList = (node, level) => {
@@ -660,6 +655,12 @@ export function docToBlocks(doc, T = (s) => s, baseSz = BLANK_BASE_SZ) {
         b.height = n.attrs.h;
       }
       out.push(b);
+    } else if (n.type === N.doc_locked && n.attrs.obj) {
+      // an object drawn anew: in the file's object's place (its id), or a new one
+      const { data, src, width, height } = n.attrs.obj;
+      const b = { type: 'object', data, src, width, height };
+      if (n.attrs.lid != null) b.id = n.attrs.lid;
+      out.push(b);
     } else if (n.type === N.doc_locked) out.push({ type: 'locked', id: n.attrs.lid, kind: n.attrs.kind });
     else if (n.type === N.toc) {
       const b = { type: 'toc', entries: n.attrs.entries };
@@ -698,8 +699,8 @@ export function docToBlocks(doc, T = (s) => s, baseSz = BLANK_BASE_SZ) {
 }
 
 /** The comments to save with the document: every one still here, the ones new to the file in full. */
-/** The editor's nodes for blocks from the file (a settled paragraph), in the open file's sizes. */
-export const nodesOf = (blocks, T = (s) => s) => blocksToDoc(blocks, T, [], base).content;
+/** The editor's nodes for blocks from the file (a settled paragraph). */
+export const nodesOf = (blocks, T = (s) => s) => blocksToDoc(blocks, T).content;
 /** A paragraph with its tracked changes settled, as the file's reader gives it (a paragraph, not a block), as nodes. */
 export const settledNodes = (para, T) => nodesOf([{ ...para, type: 'para' }], T);
 

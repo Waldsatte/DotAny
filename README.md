@@ -29,7 +29,7 @@ DotAny is a free, open-source, ultra-lightweight desktop suite with a clean, bea
 - **Clean, beautiful interface**: Unified modern light/dark design across all 13 tools—zero ads, zero clutter
 - **Ultra-lightweight**: 61 MB installer (~171 MB full install), instant launch, and optional per-tool install on Windows
 - **Built-in format conversion**: Switch formats directly on Save As in each tool, or batch-convert offline via the launcher and context menu
-- **100% local & private**: No accounts, no tracking, zero cloud uploads; connects only over HTTPS to check for updates, and in Academic to download the typesetting kit the first time it opens, the LaTeX packages a paper uses, and a DOI you paste
+- **100% local & private**: No accounts, no tracking, zero cloud uploads; connects only over HTTPS to check for updates, and in Academic to download the typesetting kit the first time it opens, the LaTeX packages a paper uses, and a DOI you paste; Text fetches the pictures in web content you paste
 - **Cross-platform & localized**: Signed and notarized on macOS (Apple silicon) and available for Windows, in 9 languages
 
 ## Tools & Supported Formats
@@ -39,7 +39,7 @@ Click any tool name for its full feature list and technical notes.
 | Tool | Highlights & Built-in Conversion | Supported Formats (including extended) |
 | :--- | :--- | :--- |
 | [PDF](pdf/README.md) | In-place paragraph editing (subset font embedding), permanent 200 DPI redaction, forms, signatures, drag reorder/merge/split, 2-level compression; exports Word (`.docx`), PNG, JPG | pdf (insert jpg, png as pages) |
-| [Text](text/README.md) | Rich Word (`.docx`) & comments, Markdown, code/JSON outline, 500 MB+ virtualized log viewer with live tail; saves documents as PDF; converts `doc`/`rtf`/`odt` to `docx`/`md`/`txt` | txt, md, docx, doc, rtf, odt, json, yaml, toml, ini, xml, log, srt, vtt, ass, ssa, html, css, js, ts, py, java, c, cpp, go, rs, sh; plus nfo, diz, ans |
+| [Text](text/README.md) | Rich Word (`.docx`) & comments, ChemDraw structures edited in Molecule, Markdown, code/JSON outline, 500 MB+ virtualized log viewer with live tail; saves documents as PDF; converts `doc`/`rtf`/`odt` to `docx`/`md`/`txt` | txt, md, docx, doc, rtf, odt, json, yaml, toml, ini, xml, log, srt, vtt, ass, ssa, html, css, js, ts, py, java, c, cpp, go, rs, sh; plus nfo, diz, ans |
 | [Image](image/README.md) | Wide-gamut ICC color management, lossless JPG rotation, animated GIF/WebP crop & rotate, adjustments, brush & text; converts across image formats | jpg, jpeg, png, webp, gif, svg, bmp, tiff, ico; plus tga, qoi, pbm, pgm, ppm, pnm, pam, farbfeld, pcx, iff/ilbm |
 | [Sheets](sheets/README.md) | 80+ Excel formulas, chart/pivot-preserving XLSX patching, filtering, sorting, CSV encoding switcher; opens & converts SQLite / DBF / XLS / ODS to XLSX / CSV / TSV | xlsx, csv, tsv, xls, ods, xlsm; plus xlsb, fods, dbf, sqlite, sqlite3, db |
 | [Slides](slides/README.md) | Slide editing, animations & transitions, multi-screen presenter view with laser pointer; exports native-size PDF and up to 4K PNG; strips macros from `pptm` to `pptx` | pptx, ppsx, potx, pptm; plus ppsm, potm |
@@ -48,7 +48,7 @@ Click any tool name for its full feature list and technical notes.
 | [Archive](archive/README.md) | Streaming extract/repack, AES-256 ZIP/7z encryption, Spacebar preview, drag-out extraction, encoding fix for garbled names; converts read-only archives to ZIP/TAR.GZ | zip, 7z, tar, gz, rar; plus tar.bz2, tar.xz, tar.zst, bz2, xz, zst, lzh/lha, cpio, ar, deb, rpm |
 | [Books](books/README.md) | Page-turn & scroll reading, frequency-split Noto Serif SC, stable word-count page numbers, footnote popups, full-book search & bookmarks | epub, fb2, fbz, cbz, cbt, cb7, djvu, mobi, prc, azw3, txt |
 | [3D](model/README.md) | Material/clay/wireframe modes, corner-snapping measurement, 3-axis section cut, animations, manifold & volume calculation, 8K transparent PNG snapshots; converts to GLB/OBJ/STL | glb, gltf, obj, stl, fbx, 3mf; plus ply, off, vox, gcode, gco, nc |
-| [Molecule](molecule/README.md) | Cartoon, ball-and-stick, space-filling and surface views; biological assemblies, NMR models, ligand binding sites with hydrogen bonds, distance/angle/dihedral measurement, residue selection, depth cueing; ChemDraw files and small molecules as flat 2D drawings, with exact mass; converts to PDB/mmCIF/SDF/XYZ, PNG snapshots and SVG/PDF drawings | pdb, cif, sdf, mol, mol2, xyz, cdxml, cdx; plus ent, pdbqt, mmcif, sd, and any of them gzipped |
+| [Molecule](molecule/README.md) | Cartoon, ball-and-stick, space-filling and surface views; biological assemblies, NMR models, ligand binding sites with hydrogen bonds, distance/angle/dihedral measurement, residue selection, depth cueing; ChemDraw files and small molecules as flat 2D drawings, with exact mass; a structure editor (bonds, wedges, rings, charges, reaction arrows; formula and masses as you draw) that saves CDX/CDXML/MOL; converts to PDB/mmCIF/SDF/XYZ, PNG snapshots and SVG/PDF drawings | pdb, cif, sdf, mol, mol2, xyz, cdxml, cdx; plus ent, pdbqt, mmcif, sd, and any of them gzipped |
 | [Academic](academic/README.md) | LaTeX and Typst side by side with typeset pages and two-way sync; outline of multi-file projects, chapters, figures, and tables; BibTeX and biblatex bibliographies with DOI lookup and local Zotero citations; on-demand LaTeX package downloads; exports PDF and editable Word (`.docx` for LaTeX); typesetting kit (~95 MB on Windows, ~135 MB on macOS) downloads on first launch | tex, typ, bib; plus ltx |
 | [Recorder](recorder/README.md) | Crash-safe real-time disk streaming (10 ms flush, auto header repair), live markers, handoff to Audio; exports WAV/FLAC/MP3 | Records 16-bit WAV; exports wav, flac, mp3 |
 | [Batch Converter](shared/convert/README.md) | Offline batch conversion via the hub or system right-click menu across 7 format families with live size estimation | Images, audio, tables/databases, documents, PDF→PNG, 3D models, archives |
@@ -96,6 +96,8 @@ Previous builds are archived in [Releases](https://github.com/Waldsatte/DotAny/r
   and rejects downgrades. This is not code signing and does not suppress the first-run SmartScreen prompt.
 - **Contact Us.** Nothing is sent until you click Send. The message, hub version, interface language, and OS (Windows
   or macOS) are then sent to dotany.app over HTTPS.
+- **DotAny Text.** Pictures in content pasted from a web page are fetched once from their addresses, over HTTPS, when
+  you paste, so the document holds them. Nothing else is fetched or sent.
 - **DotAny Academic.** The typesetting engines and common packages download once from dotany.app the first time
   Academic is opened, and any further LaTeX package the first time a paper uses it (the request names only the file).
   Typst documents importing external packages fetch them from the Typst package registry. A DOI is sent to doi.org

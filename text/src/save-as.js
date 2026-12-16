@@ -5,7 +5,7 @@
 import { app } from '@dotany/web/shared.js';
 import * as be from './backend.js';
 import { baseName } from '@dotany/web/paths.js';
-import { currentText, cur, settleSaveAs, editStamp, preparePrint, printDone } from './files.js';
+import { cur, settleSaveAs, editStamp, preparePrint, printDone, textToSave } from './files.js';
 import { view } from './doc-editor.js';
 import { docToBlocks, docToPlain, commentsOf, marginsOf } from './docx-view.js';
 import { serializeMarkdown, serializeText } from './markdown.js';
@@ -70,12 +70,17 @@ function writeOwn(path) {
   if (app.kind === 'doc')
     return be.saveWordAs(
       path,
-      docToBlocks(view.state.doc, undefined, cur.baseSz),
+      docToBlocks(view.state.doc),
       true,
       commentsOf(view.state.doc),
       marginsOf(view.state.doc)
     );
-  return be.saveDocumentAs(path, currentText(), true, cur.pickedEncoding, cur.pickedEol);
+  // a Markdown file's pictures go beside it first
+  return textToSave(path).then((out) =>
+    out.failed
+      ? { status: 'failed', kind: out.failed }
+      : be.saveDocumentAs(path, out.text, true, cur.pickedEncoding, cur.pickedEol)
+  );
 }
 /** The card's save: the system's save dialog has already asked before replacing anything */
 export async function saveTo(path, key, shell) {

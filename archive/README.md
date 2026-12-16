@@ -32,7 +32,8 @@ or, in the archive's own order (a column heading's third click), into another pl
 empty archive; save with a compression level (fast, balanced, smallest) and an optional password; open an entry in
 the DotAny tool for its kind when that tool is installed beside this one, or in the system's own program. Names that
 come out garbled (an old ZIP's, an LHA's) can be read as UTF-8, GBK, Big5 or Shift-JIS from the info panel. The
-system's right-click menu can offer the archive's actions, when you turn that on in settings.
+system's right-click menu can offer the archive's actions, when you turn that on in settings. A right-click on an entry
+offers what the bar does to it (open, extract, rename, delete), and on the list's empty part adding files and folders.
 
 ## Building
 

@@ -19,8 +19,10 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = "1"
 # the XML parts of a Word file and of an ODT, kept with their exact bytes
 quick-xml = "0.41.0"
-# Word 97–2003 files are compound files
+# Word 97–2003 files are compound files, and so is an embedded object's storage
 cfb = "0.14"
+# a new embedded object's storage names its program's class, which cfb takes as a Uuid
+uuid = { version = "1", default-features = false }
 # the code pages of RTF and of old Word files
 encoding_rs = "0.8"
 

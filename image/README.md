@@ -25,9 +25,10 @@ comes in.
 ## What you can do with a picture
 
 Zoom and move around it (drag, or hold Space and drag), step to the previous and next picture in its folder (the arrow
-keys, or a tap of Space and Shift+Space; on a moving picture Space plays and pauses), turn and flip it, crop it (free or
-to a ratio), adjust exposure, contrast, saturation, temperature, highlights and shadows (or pick a preset), draw with a
-brush, add text, undo and redo, resize it when saving, remove its photo details, and print it. A moving picture can be
+keys, or a tap of Space and Shift+Space; on a moving picture Space plays and pauses), oldest first by when each was
+taken or, as Settings › Interface can choose, by name, turn and flip it, crop it (free or to a ratio), adjust exposure, contrast, saturation, temperature, highlights and shadows (or pick a preset), draw with a
+brush, add text, undo and redo, resize it when saving, remove its photo details, and print it. Delete moves the picture
+to the Recycle Bin (the Trash) and shows the next one; F11 fills the screen on Windows. A moving picture can be
 turned, flipped and cropped; an SVG is shown, printed and saved, and its source opens in DotAny Text when Text is
 installed. A picture can also be pasted from the clipboard.
 
@@ -58,8 +59,10 @@ This builds the page (`node scripts/build.mjs`, which writes `dist/`) and then t
 - `decode.rs`: from a file's bytes to upright 8-bit RGBA, one slot per TIFF page or ICO size, moving pictures frame by
   frame. `store.rs`: the frames of a moving picture, in memory and in a temporary file.
 - `export.rs`: what a save will do, its estimated size, and doing it. `encode.rs`: the bytes of each format written.
-- `colour.rs`: colour profiles. `svg.rs`: the SVG sanitiser. `folder.rs`: the pictures beside this one. `memory.rs`: how
-  much memory a large picture may still take.
+- `colour.rs`: colour profiles. `svg.rs`: the SVG sanitiser. `folder.rs`: the pictures beside this one, and the order
+  Previous and Next go in: by the time a JPEG's or TIFF's EXIF says it was taken (its own zone when it gives one, else
+  the computer's), else the file's modified time; or by name. `memory.rs`: how much memory a large picture may still
+  take.
 
 **Shared with the rest of DotAny:**
 

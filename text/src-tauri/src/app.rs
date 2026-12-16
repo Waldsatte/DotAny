@@ -314,6 +314,23 @@ fn pick_open(window: WebviewWindow, state: State<AppState>, base: State<Base>) -
     }
 }
 
+/// The open dialog with several files chosen at once (on the Mac the panel takes one, as `pick_open`).
+#[tauri::command(async)]
+fn pick_open_many(window: WebviewWindow, state: State<AppState>, base: State<Base>) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        pick_open(window, state, base).into_iter().collect()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut dialog = rfd::FileDialog::new().set_parent(&window);
+        if let Some(dir) = start_folder(&state, &base, window.label()) {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.pick_files().unwrap_or_default().into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+    }
+}
+
 fn start_folder(state: &AppState, base: &Base, label: &str) -> Option<PathBuf> {
     if let Some(p) = lock(&state.doc(label)).path.clone() {
         return p.parent().map(Path::to_path_buf);
@@ -682,6 +699,37 @@ fn save_word(
     }
 }
 
+/// Whether a structure in a Word file can be drawn in DotAny Molecule here: Molecule is installed beside Text.
+#[tauri::command]
+fn structure_tool() -> bool {
+    crate::structures::molecule().is_some()
+}
+
+/// Hands a structure to DotAny Molecule (`structures`). `lid` names a locked object of the file; `data` is one drawn
+/// anew since (base64 CDX), which wins; neither is a new structure. `title` names the document when it has no file yet.
+/// Returns the hand-off's key, or "missing" when Molecule is not installed.
+#[tauri::command(async)]
+fn start_structure(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<AppState>,
+    lid: Option<u32>,
+    data: Option<String>,
+    title: String,
+) -> Result<String, String> {
+    let (cdx, from) = {
+        let slot = state.doc(window.label());
+        let doc = lock(&slot);
+        let cdx = match (data, lid) {
+            (Some(d), _) => Some(crate::structures::base64_decode(&d).ok_or("not a drawing")?),
+            (None, Some(id)) => Some(doc.docx.as_ref().and_then(|w| w.object_data(id)).ok_or("not a structure")?),
+            (None, None) => None,
+        };
+        (cdx, doc.path.as_deref().map(file_name).unwrap_or(title))
+    };
+    crate::structures::start(&app, window.label(), cdx, &from)
+}
+
 /// The same document under another name; this window follows it.
 #[tauri::command(async)]
 fn save_word_as(
@@ -870,6 +918,65 @@ fn export_markdown(
     Saved::Exported
 }
 
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+enum Beside {
+    /// For each picture, its file's name and the link the Markdown gives it now; None for one that can't be read (it
+    /// stays as it was).
+    Kept {
+        names: Vec<Option<String>>,
+        links: Vec<Option<String>>,
+    },
+    Failed {
+        kind: WriteFailure,
+        detail: String,
+    },
+    Nopath,
+}
+
+/// The pictures put into a Markdown file in the editor (data URLs), written beside the file before the Markdown is saved,
+/// as `<its name> 图1.png`… under names nothing has (`dotany_base::beside::keep_beside`, as Word as Markdown names
+/// them), so the file links to them instead of holding their bytes: a file holding them grows past what the article
+/// view takes and other Markdown programs rarely show them. `path` is where the Markdown goes (Save As), or None for
+/// the window's own file. `kept[i]` is the name `pictures[i]` was written under by an earlier save into the same folder.
+#[tauri::command(async)]
+fn keep_pictures(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<AppState>,
+    path: Option<String>,
+    pictures: Vec<String>,
+    kept: Vec<Option<String>>,
+    word: String,
+) -> Beside {
+    use dotany_base::beside;
+    let target = match path {
+        Some(p) => PathBuf::from(p),
+        None => match lock(&state.doc(window.label())).path.clone() {
+            Some(p) => p,
+            None => return Beside::Nopath,
+        },
+    };
+    let Some(dir) = target.parent().map(Path::to_path_buf) else { return Beside::Nopath };
+    let found: Vec<Option<(Vec<u8>, &'static str)>> = pictures
+        .iter()
+        .map(|src| {
+            let (bytes, kind) = docx::data_url(src)?;
+            Some((bytes, beside::picture_ext(&kind)?))
+        })
+        .collect();
+    let names = match beside::keep_beside(&target, &found, &kept, &word) {
+        Ok(names) => names,
+        Err(e) => return Beside::Failed { kind: platform::write_failure(&e), detail: e.to_string() },
+    };
+    // the page shows them from where they are now
+    for name in names.iter().flatten() {
+        let _ = app.asset_protocol_scope().allow_file(dir.join(name));
+    }
+    let links = names.iter().map(|n| n.as_deref().map(beside::link)).collect();
+    Beside::Kept { names, links }
+}
+
 /// Save As from the long scroll: a straight copy of the bytes, however large the file is.
 #[tauri::command(async)]
 fn copy_long_as(window: WebviewWindow, state: State<AppState>, path: String, overwrite: bool) -> Saved {
@@ -987,6 +1094,71 @@ fn allow_images(app: AppHandle, window: WebviewWindow, state: State<AppState>, p
             let _ = app.asset_protocol_scope().allow_file(p);
         }
     }
+}
+
+/// The largest picture a paste reads in.
+const PASTED_PICTURE_MAX: u64 = 40 << 20;
+
+/// What a picture's first bytes say it is, for the types the page can draw.
+fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
+    Some(match bytes {
+        [0x89, b'P', b'N', b'G', ..] => "image/png",
+        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+        [b'G', b'I', b'F', b'8', ..] => "image/gif",
+        [b'B', b'M', ..] => "image/bmp",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
+        _ => return None,
+    })
+}
+
+fn picture_data_url(bytes: &[u8]) -> Option<String> {
+    Some(format!("data:{};base64,{}", picture_mime(bytes)?, base64(bytes)))
+}
+
+/// A picture that pasted words point to by its path on this computer (Word and WPS put their pictures in the system's
+/// temporary folder and paste `file:///C:/…/clip_image001.png`), read in as a data URL so the document holds it, as it
+/// holds one inserted from the toolbar. None for anything else: not a picture the page can draw, too large, missing, or
+/// a path to another computer or a device (`names_another_machine`: merely reading one signs in to that server).
+#[tauri::command(async)]
+fn paste_picture(path: String) -> Option<String> {
+    if names_another_machine(&path) {
+        return None;
+    }
+    let meta = fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > PASTED_PICTURE_MAX {
+        return None;
+    }
+    picture_data_url(&fs::read(&path).ok()?)
+}
+
+/// A picture that pasted words point to on the web (a page copied from a browser), fetched with the system's own HTTP
+/// stack and read in as a data URL, as `paste_picture` reads a file. It is asked for once, when the paste happens, and
+/// only by the address the pasted words carry, and only over https, redirects included (no user name in the address). None when it can't be fetched or isn't a picture the page can draw.
+#[tauri::command(async)]
+fn fetch_picture(url: String) -> Option<String> {
+    use dotany_base::net;
+    let mut bytes = Vec::new();
+    let wait = net::Patience { connect_ms: 10_000, idle_ms: 15_000 };
+    net::get("DotAny Text", &url, &|u| u.secure, PASTED_PICTURE_MAX, wait, &mut |piece, _| {
+        bytes.extend_from_slice(piece);
+        true
+    })
+    .ok()?;
+    picture_data_url(&bytes)
+}
+
+/// Standard base64 with padding, as a data URL holds it.
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n =
+            (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            out.push(if i <= chunk.len() { ABC[(n >> shift & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
 }
 
 /// A picture on this computer always; one on another computer (`names_another_machine`) only when the document itself
@@ -1156,6 +1328,13 @@ pub fn run() {
         std::thread::spawn(move || {
             let state = app.state::<AppState>();
             let found = lock(&state.doc(&label)).docx.as_ref().and_then(|d| d.media(&rel));
+            // an embedded object's preview is a metafile: drawn into a bitmap here, as no page draws one
+            let found = found.and_then(|(bytes, mime)| match mime.as_str() {
+                "image/emf" | "image/wmf" => {
+                    crate::metafile::bitmap(&bytes, mime == "image/wmf").map(|b| (b, "image/bmp".to_string()))
+                }
+                _ => Some((bytes, mime)),
+            });
             let builder = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
             let response = match found {
                 Some((bytes, mime)) => builder.status(200).header("Content-Type", mime).body(bytes).unwrap(),
@@ -1186,13 +1365,20 @@ pub fn run() {
         crate::author::comment_author,
         save_word,
         save_word_as,
+        structure_tool,
+        start_structure,
         export_word,
         save_converted_as,
         export_text,
         export_markdown,
+        keep_pictures,
+        paste_picture,
+        fetch_picture,
         export_pdf,
         open_path,
         pick_open,
+        pick_open_many,
+        dotany_base::commands::show_in_folder,
         default_folder,
         new_document,
         close_document,
@@ -1244,7 +1430,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{names_another_machine, picture_allowed};
+    use super::{base64, names_another_machine, paste_picture, picture_allowed};
     use std::path::Path;
 
     #[test]
@@ -1338,5 +1524,38 @@ mod tests {
         for p in paths {
             assert!(!names_another_machine(p), "{p} is a file on this computer");
         }
+    }
+
+    #[test]
+    fn base64_as_data_urls_hold_it() {
+        for (bytes, want) in [
+            (&b""[..], ""),
+            (b"f", "Zg=="),
+            (b"fo", "Zm8="),
+            (b"foo", "Zm9v"),
+            (b"foobar", "Zm9vYmFy"),
+            (&[0xFF, 0xFE, 0x00][..], "//4A"),
+        ] {
+            assert_eq!(base64(bytes), want);
+        }
+    }
+
+    #[test]
+    fn a_pasted_picture_is_read_from_this_computer_only() {
+        let d = std::env::temp_dir().join(format!("dotany-text-paste-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let png = d.join("clip_image001.png");
+        std::fs::write(&png, b"png").unwrap();
+        std::fs::write(d.join("clip_image002.emz"), b"\x1f\x8b\x08").unwrap();
+        let read = |p: &Path| paste_picture(p.to_string_lossy().into_owned());
+        assert_eq!(read(&png), None, "not a picture inside");
+        std::fs::write(&png, b"\x89PNG\r\n").unwrap();
+        assert_eq!(read(&png).as_deref(), Some("data:image/png;base64,iVBORw0K"));
+        assert_eq!(read(&d.join("clip_image002.emz")), None, "not a picture this can show");
+        assert_eq!(read(&d.join("missing.png")), None);
+        assert_eq!(read(&d), None, "a folder");
+        assert_eq!(paste_picture(r"\\server\share\a.png".into()), None);
+        assert_eq!(paste_picture("//server/share/a.png".into()), None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

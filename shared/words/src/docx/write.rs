@@ -930,6 +930,7 @@ impl Docx {
         let mut body = String::new();
         let mut order = Vec::new();
         let mut stored = HashMap::new();
+        let mut originals = self.originals.clone();
         let mut pending_anchors: Vec<String> = Vec::new();
         for (bi, block) in blocks.iter().enumerate() {
             let id = ids[bi];
@@ -944,9 +945,13 @@ impl Docx {
             }
             let lead = format!("{extra_lead}{lead}");
             body.push_str(&lead);
-            let same = old.is_some_and(|s| {
-                (s.is_locked && !matches!(block, Block::Para(_)))
-                    || (s.model.as_ref() == Some(&clean(block)) && s.marks == marks)
+            let same = old.is_some_and(|s| match block {
+                // an object drawn anew is written again only when it is drawn again
+                Block::Object { .. } => s.model.as_ref() == Some(&clean(block)),
+                // a locked object put back as the file had it, after one drawn anew was saved, is written as it was
+                Block::Locked { .. } => s.is_locked && s.model.is_none(),
+                Block::Para(_) => s.model.as_ref() == Some(&clean(block)) && s.marks == marks,
+                _ => s.is_locked || (s.model.as_ref() == Some(&clean(block)) && s.marks == marks),
             });
             let (raw, entry) = if same && pending_anchors.is_empty() || (same && !matches!(block, Block::Para(_))) {
                 let s = old.unwrap();
@@ -1019,7 +1024,41 @@ impl Docx {
                             },
                         )
                     }
-                    Block::Locked { .. } => return Err("unknown locked block".into()),
+                    Block::Locked { .. } => {
+                        let raw = id.and_then(|i| self.originals.get(&i)).ok_or("unknown locked block")?;
+                        let s = old.ok_or("unknown locked block")?;
+                        (raw.clone(), Stored { raw: raw.clone(), lead: lead.clone(), model: None, ..s.clone() })
+                    }
+                    Block::Object { data, src, width, height, .. } => {
+                        // the object it replaces as the file had it, however many times it was drawn since
+                        let base = match id {
+                            Some(i) => Some(
+                                self.originals
+                                    .get(&i)
+                                    .cloned()
+                                    .or_else(|| old.filter(|s| s.is_locked && s.model.is_none()).map(|s| s.raw.clone()))
+                                    .ok_or("not an object")?,
+                            ),
+                            None => None,
+                        };
+                        let raw = parts.object(base.as_deref(), data, src, *width, *height)?;
+                        if let (Some(i), Some(base)) = (id, base) {
+                            originals.entry(i).or_insert(base);
+                        }
+                        (
+                            raw.clone(),
+                            Stored {
+                                raw,
+                                lead: lead.clone(),
+                                model: Some(clean(block)),
+                                p_attrs: String::new(),
+                                anchors: Vec::new(),
+                                marks: Vec::new(),
+                                // one replacing the file's object stays where it is; a new one can go
+                                is_locked: id.is_some(),
+                            },
+                        )
+                    }
                 }
             };
             body.push_str(&raw);
@@ -1041,7 +1080,13 @@ impl Docx {
         {
             body.push_str("<w:p/>");
         }
-        let mut document = format!("{}{}{}", self.head, body, self.tail);
+        // a new object's paragraph names VML's and Office's namespaces, which the root must declare
+        let head = if blocks.iter().any(|b| matches!(b, Block::Object { id: None, .. })) {
+            super::object::declared(&self.head, &super::object::NAMESPACES)
+        } else {
+            self.head.clone()
+        };
+        let mut document = format!("{}{}{}", head, body, self.tail);
         let named = |n: &str| styles.named.get(n).cloned();
         self.margins.write(header, footer, &mut document, &named, &mut parts)?;
         self.comments.write(&plan, &mut parts, &document)?;
@@ -1057,6 +1102,8 @@ impl Docx {
         next.bytes = bytes;
         next.order = order;
         next.stored = stored;
+        next.head = head;
+        next.originals = originals;
         next.comments = plan.next;
         next.comments.reread(&next.bytes);
         next.notes = super::notes::Notes::read(&next.bytes);
@@ -1090,7 +1137,7 @@ impl Docx {
 fn block_id(b: &Block) -> Option<u32> {
     match b {
         Block::Para(p) => p.id,
-        Block::Table { id, .. } | Block::Image { id, .. } => *id,
+        Block::Table { id, .. } | Block::Image { id, .. } | Block::Object { id, .. } => *id,
         Block::Locked { id, .. } => Some(*id),
         Block::Toc { id, .. } => *id,
     }
@@ -1168,6 +1215,8 @@ pub(crate) struct Parts<'a> {
     new_headings: Vec<u32>,
     /// Styles added by name (`Styles::named`), with their ids.
     new_named: Vec<(&'static str, String)>,
+    /// How many objects drawn anew with the same drawing and picture this save has written so far.
+    objects: HashMap<u64, u64>,
 }
 
 fn text_part(bytes: &[u8], name: &str) -> Option<String> {
@@ -1181,7 +1230,13 @@ fn insert_before(text: &str, closing: &str, what: &str) -> Option<String> {
 
 impl<'a> Parts<'a> {
     fn new(docx: &'a Docx) -> Self {
-        Parts { docx, changed: BTreeMap::new(), new_headings: Vec::new(), new_named: Vec::new() }
+        Parts {
+            docx,
+            changed: BTreeMap::new(),
+            new_headings: Vec::new(),
+            new_named: Vec::new(),
+            objects: HashMap::new(),
+        }
     }
 
     pub(crate) fn current(&self, name: &str) -> Option<String> {
@@ -1521,6 +1576,63 @@ impl<'a> Parts<'a> {
         Ok(format!(
             "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{w}\" cy=\"{h}\"/><wp:docPr id=\"{pic_id}\" name=\"Picture {pic_id}\" descr=\"{alt}\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{pic_id}\" name=\"Picture {pic_id}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:embed=\"{rel}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{w}\" cy=\"{h}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
         ))
+    }
+
+    /// An embedded object drawn anew (`Block::Object`): its picture and its storage get parts of their own, once,
+    /// however many saves follow. `base` is the paragraph of the object it replaces as the file had it: that storage
+    /// keeps its other streams and its class, and the paragraph everything but its picture, storage and size. With no
+    /// `base` it is a new ChemDraw object in a paragraph of its own.
+    fn object(&mut self, base: Option<&str>, data: &str, src: &str, width: f64, height: f64) -> Result<String, String> {
+        let contents = base64_decode(data).filter(|c| !c.is_empty()).ok_or("an object's drawing can't be read")?;
+        let (png, mime) = data_url(src).ok_or("an object's picture can't be read")?;
+        if mime != "image/png" {
+            return Err("an object's picture is not a PNG".into());
+        }
+        let (w, h) = super::object::size(width, height).ok_or("an object's size is not one a page can hold")?;
+        let fnv = |bytes: &[u8], from: u64| bytes.iter().fold(from, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
+        let pic_sum = fnv(&png, 0xcbf29ce484222325);
+        let sum = fnv(&contents, pic_sum);
+        // the same drawing twice is two objects, each with a storage of its own
+        let k = {
+            let n = self.objects.entry(sum).or_insert(0);
+            *n += 1;
+            *n
+        };
+        let suffix = if k == 1 { String::new() } else { format!("-{k}") };
+        let storage = match base {
+            Some(raw) => {
+                let rel = super::object::storage_rel(raw).ok_or("an object's storage is missing")?;
+                let old = self.docx.part_of(&rel).ok_or("an object's storage is missing")?;
+                super::object::with_contents(&old, &contents).ok_or("an object's storage can't be read")?
+            }
+            None => super::object::chemdraw(&contents).ok_or("an object's storage can't be made")?,
+        };
+        let picture = format!("media/dotany-{pic_sum:016x}.png");
+        let embedding = format!("embeddings/dotany-{sum:016x}{suffix}.bin");
+        for (part, bytes) in [(&picture, png), (&embedding, storage)] {
+            let full = format!("word/{part}");
+            if package::read_part(&self.docx.bytes, &full).is_none() {
+                self.set(&full, bytes);
+            }
+        }
+        self.content_type_default("png", "image/png")?;
+        // an override, as a package may give .bin to its printer settings
+        self.content_type_override(
+            &format!("word/{embedding}"),
+            "application/vnd.openxmlformats-officedocument.oleObject",
+        )?;
+        let preview = self
+            .add_relationship("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", &picture)?;
+        let ole = self.add_relationship(
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject",
+            &embedding,
+        )?;
+        match base {
+            Some(raw) => {
+                super::object::remade(raw, &preview, &ole, w, h).ok_or_else(|| "an object can't be replaced".into())
+            }
+            None => Ok(super::object::fresh(&preview, &ole, w, h, sum.wrapping_add(k))),
+        }
     }
 
     fn finish(self) -> Result<(Vec<u8>, bool), String> {

@@ -22,11 +22,14 @@ import {
 import { FOLLOW, REST, FRESH, glideStep, farJump } from '@dotany/web/core.js';
 import { app, el, root, reduce, sound } from '@dotany/web/shared.js';
 import { os } from '@dotany/web/keys.js';
-import { T } from './i18n.js';
+import { T, lang } from './i18n.js';
+import * as be from './backend.js';
 import { ICON } from './icons.js';
 import {
   schema,
-  DEFAULT_SIZE,
+  pxOfPt,
+  ptOfPx,
+  getBodySize,
   DEFAULT_LH,
   ALERT_TITLE,
   columnShares,
@@ -35,6 +38,7 @@ import {
   bordersDom,
 } from './schema.js';
 import { docFindPlugin } from './doc-find.js';
+import { picturesToRead, filePath } from './doc-edit.js';
 import { commentsPlugin, canComment, startComment } from './doc-comments.js';
 import { linkRanges } from './markdown.js';
 import { setupEquations, MathView, mathForWord, COPY_EQ, COPIED_EQ } from './equations.js';
@@ -46,6 +50,7 @@ import { outlinePlugin } from './outline.js';
 import { tableFormatPlugin } from './table-format.js';
 import { setTocPages } from './docx-view.js';
 import { setupChanges, SETTLING } from './changes.js';
+import { setupStructures } from './structures.js';
 import {
   chrome,
   bar,
@@ -173,6 +178,19 @@ const toggleList = (type) => (view) => {
   }
   return wrapInList(type)(state, dispatch);
 };
+// Where a table or picture asked for at the caret goes when it can't sit there. After the table it is in: a
+// picture always (a cell holds words), a table in a Markdown file. After the list it is in, in a Markdown file: the
+// article view reads a list item's words and the lists inside it, but no other block. Null: at the caret.
+function blockPlace(state, outOfTables) {
+  const { $from } = state.selection;
+  if (outOfTables) for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === N.table) return $from.after(d);
+  if (app.kind === 'md')
+    for (let d = 1; d <= $from.depth; d++) {
+      const t = $from.node(d).type;
+      if (t === N.bullet_list || t === N.ordered_list) return $from.after(d);
+    }
+  return null;
+}
 export function insertTable(view) {
   const cell = (head, t) =>
     (head ? N.table_header : N.table_cell).create(null, N.paragraph.create(null, t ? schema.text(t) : null));
@@ -191,47 +209,144 @@ export function insertTable(view) {
       heads.map(() => cell(false))
     ),
   ];
-  const tr = view.state.tr.replaceSelectionWith(N.table.create(null, rows));
-  const after = tr.mapping.map(view.state.selection.to);
+  const table = N.table.create(null, rows),
+    place = blockPlace(view.state, app.kind === 'md');
+  const tr = place == null ? view.state.tr.replaceSelectionWith(table) : view.state.tr.insert(place, table);
+  const after = place == null ? tr.mapping.map(view.state.selection.to) : place + table.nodeSize;
   if (after >= tr.doc.content.size - 1 && tr.doc.lastChild.type !== N.paragraph)
     tr.insert(tr.doc.content.size, N.paragraph.create());
   view.dispatch(tr.scrollIntoView());
 }
+// A picture as the document keeps it: a data URL Word takes as it is (PNG, JPEG, GIF), anything else drawn into a PNG,
+// with its size in pixels. Null for one the page can't draw.
+function keepablePicture(dataUrl) {
+  return new Promise((done) => {
+    const pic = new Image();
+    pic.onload = () => {
+      let src = dataUrl;
+      if (!/^data:image\/(png|jpeg|gif)/.test(src)) {
+        const c = el('canvas');
+        c.width = pic.naturalWidth;
+        c.height = pic.naturalHeight;
+        c.getContext('2d').drawImage(pic, 0, 0);
+        src = c.toDataURL('image/png');
+      }
+      done({ src, w: pic.naturalWidth, h: pic.naturalHeight });
+    };
+    pic.onerror = () => done(null);
+    pic.src = dataUrl;
+  });
+}
+const readAsDataUrl = (file) =>
+  new Promise((done) => {
+    const r = new FileReader();
+    r.onload = () => done(String(r.result));
+    r.onerror = () => done(null);
+    r.readAsDataURL(file);
+  });
 function insertImage(view) {
   const input = el('input');
   input.type = 'file';
   input.accept = 'image/*';
-  input.addEventListener('change', () => {
+  input.addEventListener('change', async () => {
     const f = input.files && input.files[0];
     if (!f) return;
-    const r = new FileReader();
-    r.onload = () => {
-      const pic = new Image();
-      pic.onload = () => {
-        let src = String(r.result);
-        // Word takes these as they are; anything else becomes a PNG
-        if (!/^data:image\/(png|jpeg|gif)/.test(src)) {
-          const c = el('canvas');
-          c.width = pic.naturalWidth;
-          c.height = pic.naturalHeight;
-          c.getContext('2d').drawImage(pic, 0, 0);
-          src = c.toDataURL('image/png');
-        }
-        const image = N.image.create({ src, alt: f.name, w: pic.naturalWidth, h: pic.naturalHeight });
-        // a cell holds words, so a picture asked for inside a table goes right after it
-        const { $from } = view.state.selection;
-        let depth = $from.depth;
-        while (depth > 0 && $from.node(depth).type !== N.table) depth--;
-        const tr =
-          depth > 0 ? view.state.tr.insert($from.after(depth), image) : view.state.tr.replaceSelectionWith(image);
-        view.dispatch(tr.scrollIntoView());
-        view.focus();
-      };
-      pic.src = String(r.result);
-    };
-    r.readAsDataURL(f);
+    const url = await readAsDataUrl(f);
+    const pic = url && (await keepablePicture(url));
+    if (!pic) return;
+    const image = N.image.create({ src: pic.src, alt: f.name, w: pic.w, h: pic.h });
+    const place = blockPlace(view.state, true);
+    const tr = place == null ? view.state.tr.replaceSelectionWith(image) : view.state.tr.insert(place, image);
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
   });
   input.click();
+}
+
+// ---------- pictures that come with a paste ----------
+// Pasted words bring their pictures as addresses: a web page's (https://…), or a file Word or WPS put in the temporary
+// folder (file:///C:/…/clip_image001.png). The page shows neither, and a Word file can't be saved with them, so after
+// the paste each is read in as a data URL, as a picture inserted from the toolbar is: the file from this computer, the
+// web one fetched once from its address. One that can't be read is taken out. When the clipboard also holds picture
+// bytes (a browser's Copy Image), they stand in for the one web picture the words point to if it can't be fetched.
+const pasted = { srcs: new Set(), files: [] };
+// how many pictures are read at once
+const PICTURE_READS = 4;
+function pictureFiles(data) {
+  return [...((data && data.files) || [])].filter((f) => /^image\//.test(f.type));
+}
+// a paste or a drop goes through here; the pictures are read once it is in the document
+function notePastedPictures(fragment) {
+  const before = pasted.srcs.size;
+  for (const src of picturesToRead(fragment)) pasted.srcs.add(src);
+  if (pasted.srcs.size > before) setTimeout(() => settlePastedPictures(view), 0);
+}
+async function pictureFor(src, spare) {
+  const path = filePath(src);
+  let url = null;
+  if (path) url = await be.pastePicture(path).catch(() => null);
+  else if (/^data:/.test(src)) url = src;
+  else if (/^https?:/i.test(src)) {
+    url = await be.fetchPicture(src).catch(() => null);
+    if (!url && spare.length) url = await readAsDataUrl(spare.shift());
+  }
+  return url ? keepablePicture(url) : null;
+}
+async function settlePastedPictures(v) {
+  const srcs = [...pasted.srcs],
+    files = pasted.files;
+  pasted.srcs = new Set();
+  pasted.files = [];
+  if (!srcs.length) return;
+  const spare = srcs.length === 1 ? files : [];
+  const found = new Map();
+  let next = 0;
+  const reader = async () => {
+    while (next < srcs.length) {
+      const src = srcs[next++];
+      found.set(src, await pictureFor(src, spare));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PICTURE_READS, srcs.length) }, reader));
+  const tr = v.state.tr;
+  const hits = [];
+  tr.doc.descendants((n, pos) => {
+    if (n.type === N.image && found.has(n.attrs.src)) hits.push([pos, n]);
+    return true;
+  });
+  // from the end, so the places before stay where they are
+  for (const [pos, n] of hits.reverse()) {
+    const pic = found.get(n.attrs.src);
+    if (pic) tr.setNodeMarkup(pos, null, { ...n.attrs, src: pic.src, w: pic.w, h: pic.h });
+    else tr.delete(pos, pos + n.nodeSize);
+  }
+  // it finishes the paste: undoing the paste takes the pictures with it
+  if (tr.docChanged) v.dispatch(tr.setMeta('addToHistory', false));
+}
+// pictures alone on the clipboard (a screenshot, a browser's Copy Image): put in as the toolbar puts one
+async function pastePictureFiles(v, files) {
+  for (const f of files) {
+    const url = await readAsDataUrl(f);
+    const pic = url && (await keepablePicture(url));
+    if (!pic) continue;
+    const image = N.image.create({ src: pic.src, alt: f.name === 'image.png' ? '' : f.name, w: pic.w, h: pic.h });
+    const place = blockPlace(v.state, true);
+    const tr = place == null ? v.state.tr.replaceSelectionWith(image) : v.state.tr.insert(place, image);
+    v.dispatch(tr.scrollIntoView());
+  }
+}
+
+function pastePictures(v, e) {
+  if (!RICH.includes(app.kind) || !e.clipboardData) return false;
+  const files = pictureFiles(e.clipboardData),
+    html = e.clipboardData.getData('text/html');
+  if (files.length && !/<img[\s>]/i.test(html) && !e.clipboardData.getData('text/plain').trim()) {
+    pastePictureFiles(v, files);
+    return true;
+  }
+  // the paste itself happens after this, and transformPasted notes its pictures
+  pasted.files = files;
+  return false;
 }
 
 // ---------- letters settling in ----------
@@ -369,10 +484,11 @@ const breakWidget = (b) =>
     },
     { side: -1, key: `pb-${b.page}-${b.pos}-${b.height}-${b.indent}`, ignoreSelection: true }
   );
+// the file's locked blocks; a structure drawn here (no lid) is not the file's and can go
 const lockedIds = (doc) => {
   const ids = [];
   doc.forEach((n) => {
-    if (n.type === N.doc_locked) ids.push(n.attrs.lid);
+    if (n.type === N.doc_locked && n.attrs.lid != null) ids.push(n.attrs.lid);
   });
   return ids;
 };
@@ -402,7 +518,13 @@ const pagePlugin = new Plugin({
   props: { decorations: (s) => pageKey.getState(s) },
 });
 
-const SIZES = [13, 15, 17, 20, 24, 32];
+// Sizes in points, as Word counts them and as a set piece of writing asks for them; on a Chinese screen each with the
+// name Chinese typesetting gives it
+const SIZES = [9, 10.5, 12, 14, 15, 16, 18, 22, 24, 26];
+const SIZE_NAMES = {
+  zh: ['小五', '五号', '小四', '四号', '小三', '三号', '小二', '二号', '小一', '一号'],
+  'zh-Hant': ['小五', '五號', '小四', '四號', '小三', '三號', '小二', '二號', '小一', '一號'],
+};
 const COLORS = [
   { value: '', label: '墨黑（默认）', swatch: 'var(--text)' },
   { value: 'gray', label: '石墨灰', swatch: 'var(--c-gray)' },
@@ -425,10 +547,11 @@ const mark = (type) => () => toggleMark(type)(view.state, view.dispatch);
 const curLh = () => view.state.selection.$from.parent.attrs.lh || DEFAULT_LH;
 const curAlign = () => view.state.selection.$from.parent.attrs.align || 'left';
 const curColor = () => markValue(view.state, M.color, 'c') || '';
-const curSize = () =>
-  markValue(view.state, M.size, 'px')
-  || { h1: 40, h2: 26, h3: 20, h5: 15, h6: 15 }[blockKind(view.state)]
-  || DEFAULT_SIZE;
+// the size of words that name none: a heading's own, else the body's (a Word file's own body size)
+const HEADING_PX = { h1: 40, h2: 26, h3: 20, h5: 15, h6: 15 };
+const plainSize = () => HEADING_PX[blockKind(view.state)] || pxOfPt(getBodySize() / 2);
+// the size at the caret, in points to the half point, as the bar and the menu show it
+const curPt = () => Math.round(ptOfPx(markValue(view.state, M.size, 'px') || plainSize()) * 2) / 2;
 // the colour menu, the highlighter's colours under the words' own
 const HIGHLIGHTS = [
   { title: '突出显示' },
@@ -461,14 +584,19 @@ const segs = [
 const bBold = makeBtn('tb', BOLD, '加粗', '加粗 · {Mod+B}', mark(M.strong));
 const bItalic = makeBtn('tb', ITALIC, '斜体', '斜体 · {Mod+I}', mark(M.em));
 const bUnder = makeBtn('tb', UNDER, '下划线', '下划线 · {Mod+U}', mark(M.underline));
-const bSize = makeBtn('tb', '<span>17</span>', '字号大小', '字号', (b) =>
+// a size not in the list (a file's 11 pt body) is listed too, in its place, so the menu shows where the caret is
+const bSize = makeBtn('tb', '<span>12</span>', '字号大小', '字号', (b) => {
+  const now = curPt(),
+    names = SIZE_NAMES[lang] || [];
+  const list = SIZES.includes(now) ? SIZES : [...SIZES, now].sort((x, y) => x - y);
+  const plain = Math.round(ptOfPx(plainSize()) * 2) / 2;
   openPop(
     b,
-    SIZES.map((s) => ({ value: s, label: String(s) })),
-    curSize(),
-    (v) => setValueMark(M.size, v === DEFAULT_SIZE ? null : { px: v })(view)
-  )
-);
+    list.map((s) => ({ value: s, label: String(s), hint: names[SIZES.indexOf(s)] })),
+    now,
+    (v) => setValueMark(M.size, v === plain ? null : { px: pxOfPt(v) })(view)
+  );
+});
 const bColor = makeBtn('tb', ICON.color, '文字色彩', '文字色彩', openColor);
 // a Word document's fonts: the computer's own, as PDF lists them
 const fonts = setupFonts({ getView: () => view, font: M.font, bodyFont: getBodyFont });
@@ -519,7 +647,7 @@ const notes = setupNotes({
           { value: 'sub', label: '下标', run: () => toggleVert('subscript')(view) },
         ]
       : [];
-    return [...looks, { value: 'toc', label: '插入目录', run: () => toc.insert() }];
+    return [...looks, { value: 'toc', label: '插入目录', run: () => toc.insert() }, ...structures.items()];
   },
 });
 // a Word document's table of contents, with the pages page view finds
@@ -529,6 +657,13 @@ setTocPages(pageOf);
 const toc = setupToc({ getView: () => view, pageOf });
 // a Word document's tracked changes, settled from the right-click menu
 const changes = setupChanges({ getView: () => view, say: (s) => shell.say(s) });
+// a Word document's chemical structures, drawn in DotAny Molecule: placed as a picture is
+const structures = setupStructures({
+  getView: () => view,
+  isWord: () => WORD.includes(app.kind),
+  say: (s) => shell.say(s),
+  place: (state) => blockPlace(state, true),
+});
 const group = (items) => {
   const g = el('div', 'grp');
   g.append(...items);
@@ -579,7 +714,7 @@ function syncBar() {
   bBold.setAttribute('aria-pressed', String(markActive(s, M.strong)));
   bItalic.setAttribute('aria-pressed', String(markActive(s, M.em)));
   bUnder.setAttribute('aria-pressed', String(markActive(s, M.underline)));
-  bSize.lastChild.textContent = Math.round(curSize() * 10) / 10;
+  bSize.lastChild.textContent = curPt();
   if (WORD.includes(app.kind)) fonts.sync();
   const c = curColor();
   bColor.querySelector('.bar').style.stroke = c ? `var(--c-${c})` : '';
@@ -1254,6 +1389,17 @@ const tasksPlugin = new Plugin({
     },
   },
 });
+// Enter in a Word document carries the words' looks on into the new line, as Word does (its paragraph mark keeps
+// them): a size, font or colour set at the end of a line is still set on the next. A link, a comment or a tracked
+// change doesn't carry on
+const LOOKS = new Set([M.strong, M.em, M.underline, M.strike, M.vert, M.hl, M.font, M.size, M.color]);
+const keepLooks = (cmd) => (state, dispatch, view) => {
+  if (!WORD.includes(app.kind)) return cmd(state, dispatch, view);
+  const { $from, $to } = state.selection;
+  const looks = (state.storedMarks || ($to.parentOffset ? $from.marks() : [])).filter((m) => LOOKS.has(m.type));
+  if (!looks.length || !dispatch) return cmd(state, dispatch, view);
+  return cmd(state, (tr) => dispatch(tr.ensureMarks(looks)), view);
+};
 // Enter in a task makes the next one, its box empty; elsewhere in a list it makes a plain item
 const listEnter = (state, dispatch) => {
   const { $from } = state.selection;
@@ -1298,6 +1444,7 @@ editorHost.addEventListener('contextmenu', (e) => {
   // Shift and right-click: the system's own menu, with its spelling suggestions
   if (e.shiftKey) return;
   if (changes.menu(e)) return;
+  if (structures.menu(e)) return;
   let math = e.target.closest && e.target.closest('.doc-locked math, .eq math');
   // an equation's number copies the equation it numbers
   const num = math && math.closest('.eq-num');
@@ -1319,6 +1466,8 @@ editorHost.addEventListener('contextmenu', (e) => {
     } catch {}
   });
 });
+// a double-click on a chemical structure edits it in DotAny Molecule, as the right-click menu does
+editorHost.addEventListener('dblclick', (e) => structures.open(e));
 
 view = new EditorView(editorHost, {
   nodeViews: {
@@ -1359,7 +1508,7 @@ view = new EditorView(editorHost, {
         'Mod-Alt-1': only(RICH, (s, d, v) => setBlock('h1')(v)),
         'Mod-Alt-2': only(RICH, (s, d, v) => setBlock('h2')(v)),
         'Mod-Alt-3': only(RICH, (s, d, v) => setBlock('h3')(v)),
-        Enter: chainCommands(codeEnter, listEnter),
+        Enter: chainCommands(codeEnter, keepLooks(listEnter), keepLooks(baseKeymap.Enter)),
         Backspace: codeBackspace,
         // a new line in the same paragraph: Word anywhere; Markdown only in a paragraph's lines, not a heading or a cell.
         // In a code block it is a new line of code, as Enter is.
@@ -1495,6 +1644,7 @@ function edgeDepth(fragment, side) {
   return d;
 }
 function keepWhatTheFormatCan(slice) {
+  notePastedPictures(slice.content);
   // nothing pasted brings a place in the file with it
   if (app.kind === 'doc') {
     // a quote or code block taken apart leaves the pasted edge one level shallower
@@ -1509,7 +1659,7 @@ function keepWhatTheFormatCan(slice) {
 }
 // plain text takes only words, one paragraph per line
 function pasteAsText(v, e) {
-  if (app.kind !== 'txt' || !e.clipboardData) return false;
+  if (app.kind !== 'txt' || !e.clipboardData) return pastePictures(v, e);
   const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
   const lines = text.split('\n').map((l) => N.paragraph.create(null, l ? schema.text(l) : null));
   v.dispatch(v.state.tr.replaceSelection(new Slice(Fragment.fromArray(lines), 1, 1)).scrollIntoView());
@@ -1520,6 +1670,7 @@ export const setNextNote = (n) => notes.reset(n);
 // a new file or a reloaded one starts with a clean undo history; the editor's plugins stay
 export function showDoc(doc) {
   equations.reset();
+  structures.reset();
   notes.reset(1);
   margins.reset();
   app.switching = true;

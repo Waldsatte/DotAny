@@ -20,7 +20,7 @@ is `molecule/`, the crate `dotany-molecule` and the program `dotany-molecule.exe
 | MDL SDF, MOL | `.sdf`, `.sd`, `.mol` | yes, V2000 and V3000, with its bonds; further records of the same molecule become models | PDB, mmCIF, SDF, XYZ |
 | Tripos MOL2 | `.mol2` | yes, with its bonds | PDB, mmCIF, SDF, XYZ |
 | XYZ | `.xyz` | yes; every frame of the same atoms becomes a model | PDB, mmCIF, SDF, XYZ |
-| ChemDraw | `.cdxml`, `.cdx` | yes, as a drawing: its molecules, arrows, text and colours | SVG, PDF, PNG, SDF; its molecule's 3D structure as PDB, mmCIF, XYZ |
+| ChemDraw | `.cdxml`, `.cdx` | yes, as a drawing: its molecules, arrows, text and colours | CDX, CDXML, MOL, SVG, PDF, PNG, SDF; its molecule's 3D structure as PDB, mmCIF, XYZ |
 
 Each of them may also be gzipped (`1abc.cif.gz`, as the Protein Data Bank serves them); it is unpacked on reading and
 saved unpacked. SDF holds a structure of at most 999 atoms and 999 bonds, the limit of the V2000 table it is written in; above that it is
@@ -39,8 +39,23 @@ refused with a notice. Nothing is fetched from the network, and trajectories (DC
 
 ## What you can do
 
-Turn the structure with the left button, move it with the middle or right button, and zoom with the wheel towards the
-pointer; double-click an atom to bring its group into view, or empty space to see the whole structure. Draw it as a
+Draw a structure, or change one that is open (the pen in the dock of the flat view; New starts an empty one). The dock
+holds the drawing tools: single, double and triple bonds, wedges and hashed wedges, the common elements and the rest from
+a menu, positive and negative charges, benzene and rings of three to eight atoms, reaction arrows, plus signs and
+words, and an eraser. A click with a bond tool grows a bond from an atom the way chemists draw them (a zigzag chain, the
+widest gap), a drag draws it where the pointer goes in 15° steps, and a click on a bond steps it from single to double
+to triple; a ring stands alone, hangs from the end of a chain or fuses onto a bond. Over an atom, a letter key makes it
+that element (C, N, O, S, P, F, I, H, L for Cl, B for Br) and + or − charges it; over a bond, 1, 2 or 3 sets its order.
+Select, move and delete, undo and redo, and tidy the drawing up. Hydrogens are written where a chemist writes them (HO–,
+NH₂); the info panel gives each structure's formula, molecular weight, exact mass and composition as it is drawn. Done
+draws it as the file will hold it and gives it a 3D shape. The drawing is saved as ChemDraw's CDX or CDXML (which
+ChemDraw opens and edits), as a molfile, or as a picture.
+
+A drawing can also come from another program to be edited and go back to it: DotAny Text sends a ChemDraw structure of
+a Word document here (see "Handing a drawing back" below).
+
+Print the view, or copy it as a picture from the file menu (a 2D drawing as its line art on white). Turn the structure
+with the left button, move it with the middle or right button, and zoom with the wheel towards the pointer; double-click an atom to bring its group into view, or empty space to see the whole structure. Draw it as a
 cartoon (proteins and nucleic acids), balls and sticks, filled space or a surface, and colour it by element, chain,
 secondary structure, a rainbow along each chain or B-factor. A file with several models (NMR) gets a slider to step
 through them.
@@ -101,6 +116,7 @@ run in Node alone;
 - `adopt_molecule` makes a file the page has read the window's open file: watched, and first in the recent list.
 - `save_molecule` writes the bytes the page made to the path it names, through an atomic write, and puts the file on
   the recent list unless it is a picture.
+- `hand_off` and `hand_back`: a drawing another program handed over, and the files it is handed back in (below).
 
 It reads no format: that is the page's work.
 
@@ -120,12 +136,22 @@ the watcher that notices when another program changes the file, fonts and the pl
   exporting (Indigo), the 3D shape from a flat drawing and the formula and masses (OpenChemLib). It runs in a worker,
   `chem-worker.js`, started only for a small molecule, so a 3D shape that takes seconds never stops the window;
   `main.js` asks it through `C`, whose calls answer with promises.
+- `sketch/`: the structure editor. `model.js` holds a drawing as atoms, bonds, arrows, plus signs and words, with the
+  edits (growing bonds, rings, charges, valences) and the round trip through Ketcher's JSON that Indigo reads and
+  writes; `render.js` draws it as SVG; `editor.js` is the pointer, the keys, the tools and undo.
 - `backend.js`: the calls to the Rust side. `lang/`: Molecule's words in each language, added to the family's.
 - From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings and the Save As card, keys,
   gestures, sound, and the family's words and licences. `shared/web/family.css` comes first in the built stylesheet;
   `src/styles.css` only adds to it.
 
 ## How it works
+
+**Handing a drawing back.** A program that wants a structure drawn makes a folder of its own, writes `hand-off.json`
+there (`{"from": "<the document's name>"}`) and the drawing beside it (`结构式.cdx`, or an empty `结构式.cdxml` for a new
+one), and opens that drawing here. Molecule opens it in the editor, names the window after the document and shows Put
+Back. Put Back writes, in this order, `结构式-new.cdx`, `结构式-new.png` (the picture, transparent) and `结构式-new.json`
+(`{"width", "height"}`: its size on paper in points, at the 14.4 pt bond of the ACS style), then an empty `done`, and
+closes the window. `hand_back` writes only those names, and only into a folder that holds a hand-off.
 
 **The page reads the structure.** `read_molecule` hands the page the file's bytes. A gzipped file is unpacked with
 fflate, and the reader is picked by the extension in front of `.gz`. Every reader answers the same shape: the atoms

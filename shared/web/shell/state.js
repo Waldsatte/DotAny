@@ -4,7 +4,8 @@
 // - dirty(): unsaved?; name: what the top bar says while nothing is open
 // - saveInPlace: { save(), auto() } — the file is saved where it is: a Save button beside the state that the tool shows
 //   with shell.saveReady(on), and shell.savedInPlace() when the tool saved it itself. save() answers true once it's on
-//   disk; auto() is asked when the dot would turn dark and answers true if it saved by itself (auto-save). The rest of
+//   disk; auto() is asked when the dot would turn dark and answers true if it saved by itself (auto-save); whileDirty:
+//   the Save button shows whenever there is something unsaved, with no saveReady from the tool. The rest of
 //   it: Save {Mod+S} and Save As on {Mod+Shift+S} (opening.js), the menu (file-menu.js), the close prompt
 //   (leaving.js).
 import { reduce, EASE } from '../shared.js';
@@ -54,8 +55,9 @@ export function fileState(ctx) {
       edited = now;
       setEdited(now);
     }
-    // a tool that saves in place has its Save for that
+    // a tool that saves in place has its Save for that, shown while there is something to save when the tool says so
     saveAsBtn.classList.toggle('hot', now && !inPlace);
+    if (inPlace && inPlace.whileDirty) saveReady(now);
     clearTimeout(nowTimer);
     if (saving) return;
     if (now) {

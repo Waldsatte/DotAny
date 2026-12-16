@@ -30,7 +30,8 @@ shown read only, and the encoding can be chosen.
 
 ## What you can do
 
-- Write and edit in the article view: paragraph styles (headings 1 to 3), bold and italic, lists and tables, pictures,
+- Write and edit in the article view: paragraph styles (headings 1 to 3), bold and italic, lists and tables, pictures
+  (in a Markdown file, saved as picture files beside it),
   and for Word also underline, size, colour, alignment and line spacing, and comments (read, add, answer and remove
   them), and for Markdown ticking a task's box and copying a code block. Find and replace across a paragraph's
   formatting, a word count, a contents list of a Markdown or Word file's headings beside the text (a click goes to the
@@ -78,13 +79,14 @@ its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mj
   what it opened and saved.
 - `encoding.rs`: finding a file's encoding, decoding and encoding. `document.rs`: the file in memory, and line endings.
 - `long.rs`: the long scroll's index, reading, filter and find. `art.rs`: code page 437 and the end of a DOS file.
+- `structures.rs`: a chemical structure handed to DotAny Molecule and back (below).
 
 **Shared with the rest of DotAny:**
 
 - `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent files, the watcher that notices when
   another program changes the file, fonts and the platform layer. `../shared/README.md` says how Text sits on it.
 - `dotany-words` (`../shared/words`), which the hub's converter uses too: in `src/docx/`, `mod.rs` reads Word files,
-  `math.rs` reads their equations (into MathML to draw and the one-line form to edit) and checks one the page wrote, `write.rs` writes them, `package.rs` handles the zip and `xml.rs` keeps exact source positions; `src/import/` reads
+  `math.rs` reads their equations (into MathML to draw and the one-line form to edit) and checks one the page wrote, `object.rs` writes an embedded ChemDraw object drawn anew, `write.rs` writes them, `package.rs` handles the zip and `xml.rs` keeps exact source positions; `src/import/` reads
   doc (`doc.rs`), RTF (`rtf.rs`) and ODT (`odt.rs`) and builds blocks and the Word document from them (`mod.rs`).
 
 **The page** (`src/`):
@@ -96,7 +98,7 @@ its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mj
 - The three views: `doc-editor.js` (the article view), `code-mode.js` (the code view, with `latex.js` for LaTeX and
   BibTeX) and `long-scroll.js` (the long scroll), and `art-view.js` with `ansi.js` for text art. `markdown.js`: Markdown and the article view. `docx-view.js`:
   Word blocks and the editor's document. `equation.js`: an equation's one-line writing, read into MathML and Office
-  Math; `equations.js`: equations in the article view, their edit card and tools. `notes.js`: links and footnotes in Word documents, their card and the footnote list. `fonts.js`: the font button and its list, for Word documents. `margins.js`: a Word document's header and footer in page view, and their card. `toc.js`: a Word document's table of contents. `table-format.js`: a Word table's borders and shading, in the side panel opened from the table bar. `changes.js`: a Word paragraph's tracked changes, accepted or rejected from the right-click menu. `doc-find.js`: find and replace in documents. `doc-edit.js`: the steps find, Replace All, a new comment and added Markdown take on the editor's document; `edit-job.js` runs them for the `dotany` command's edit job on a Word document and saves the result. `schema.js`: the editor's
+  Math; `equations.js`: equations in the article view, their edit card and tools. `notes.js`: links and footnotes in Word documents, their card and the footnote list. `fonts.js`: the font button and its list, for Word documents. `margins.js`: a Word document's header and footer in page view, and their card. `toc.js`: a Word document's table of contents. `table-format.js`: a Word table's borders and shading, in the side panel opened from the table bar. `changes.js`: a Word paragraph's tracked changes, accepted or rejected from the right-click menu. `structures.js`: a Word document's ChemDraw structures, edited and inserted through DotAny Molecule. `doc-find.js`: find and replace in documents. `doc-edit.js`: the steps find, Replace All, a new comment and added Markdown take on the editor's document; `edit-job.js` runs them for the `dotany` command's edit job on a Word document and saves the result. `schema.js`: the editor's
   document shape. `backend.js`: the calls to the Rust side.
 - From `shared/web` (`@dotany/web/…`): the window frame, fonts, the text caret, keys, paths, sound, and the family's words
   and licences. `shared/web/family.css` comes first in the built stylesheet; `src/styles.css` only adds to it.
@@ -131,6 +133,23 @@ byte-order mark, valid UTF-8, or a legacy guess (GBK or GB18030, Big5, Shift_JIS
 bytes, no decoding errors and text that reads as ordinary CJK. If a reading cannot hold all the bytes, editing it is not
 offered. Saving in an encoding that cannot write a character stops and names the characters; nothing is substituted.
 
+**Embedded objects.** An object embedded in a Word file (a ChemDraw structure, an equation from the old editor, a chart
+from another program) is kept byte for byte and shown by the preview Word stores with it. That preview is a Windows
+metafile (EMF or WMF), which no page draws: on Windows `src-tauri/src/metafile.rs` plays it with GDI into a bitmap, on
+white and on black so the paper it leaves untouched comes out transparent. Elsewhere it shows as a line of text.
+
+**Chemical structures.** On Windows, with DotAny Molecule installed beside Text, a ChemDraw object (ProgID
+`ChemDraw.Document.*`) can be edited from the right-click menu or by a double-click, and a new one inserted from the
+right-click menu of the words. Each hand-off gets a new folder in `%TEMP%\DotAny Structures\`: Text writes
+`hand-off.json` (`{"from": <the document's name>}`) and the drawing, `结构式.cdx` (the object's `CONTENTS` stream) or
+an empty `结构式.cdxml` for a new one, and starts Molecule on the drawing. Molecule puts it back by writing
+`结构式-new.cdx`, `结构式-new.png` and `结构式-new.json` (`{"width": points, "height": points}`), then an empty `done`.
+Text looks for `done` every 400 ms while the window is open, reads the three files, deletes the folder and shows the
+new picture; the block now holds the new drawing (`Block::Object`), and undo brings the file's own object back. Saving
+writes ChemDraw's own embedded object: an edited one keeps its storage's other streams and class with the new CDX in
+`CONTENTS`, and its shape takes the new PNG preview and size; a new one gets a storage of its own (`object.rs`). A
+folder nobody put back is removed a week later.
+
 **Line endings.** The editors work in `\n`. A file with one kind of ending keeps it for every line. With mixed endings,
 the new text is compared with the old line by line on saving: an unchanged line keeps its own ending, a replaced line
 keeps the ending of the line it replaces, and a new line takes the ending of the line above (at the very top, the
@@ -162,6 +181,21 @@ on) sends the whole file to the code view. A picture whose path names another co
 (`\\host\share\…`, `//host/…`, `\\?\…`, `\\.\…`) is not read, because merely looking at such a path makes Windows
 connect and sign in to that server; it shows as a missing picture. The one exception is a document opened from a
 network share: pictures on that same `\\server\share` show as they would on a local disk.
+
+New Markdown is written so that it always opens in the article view again. A heading or list item left with no words
+is not written, as an empty paragraph is not; a divider as the file's first block is written `***`, as `---` there
+would read as front matter. A picture or table inserted inside a list goes after the list, as the article view reads
+no block in a list item but its words and the lists nested in it. A picture inserted in the editor is held in memory
+as a data URL; saving writes it beside the file as `<name> 图1.png`… (`keep_pictures`, the same names and links as a
+Word file saved as Markdown) and the file links to it, and saving again into the same folder reuses that file while it
+is still there. Data URLs that were already in the file stay where they are.
+
+**Pasted pictures.** Words copied from Word or WPS point to their pictures in the temporary folder
+(`file:///…/clip_image001.png`), and words copied from a browser to the pictures' web addresses; the page can show
+neither, and a Word file can't be saved with them. Once a paste or a drop is in, each such picture is read in as a data
+URL, as one inserted from the toolbar is (`paste_picture` for a file on this computer, never one on another computer;
+`fetch_picture` for a web address, fetched once over https with the system's own HTTP stack, `dotany_base::net`). A picture that
+can't be read is taken out. Picture bytes alone on the clipboard, such as a screenshot, go in as an inserted picture.
 
 **Word.** A paragraph, table or picture the editor can represent is read into a block that remembers its exact XML.
 Saving rewrites only the blocks that changed and copies every other part of the package without recompressing it. A
@@ -236,9 +270,9 @@ or all, and it then becomes an ordinary paragraph. A paragraph whose changes can
 paragraph mark put in or taken out the other way, a change of look to undo, comments or bookmarks inside) is kept as
 it is. Editing here does not itself record changes.
 
-Pictures in a locked block, a table cell's included, are shown where they stand. Sizes are shown in proportion to the file's body text: text at the body size is drawn at the editor's usual size,
-whether the file names that size or leaves it to the default style, and a size picked in the editor is saved in the
-same proportion. If the file as a whole cannot be kept exactly
+Pictures in a locked block, a table cell's included, are shown where they stand. Sizes are drawn as the file sets them, 12 pt at the editor's usual 17px and every other size in that
+proportion; text that names no size is drawn at the file's body size (its default paragraph style, else its document
+default). The size menu lists sizes in points, with their Chinese names (五号, 小四) on a Chinese screen. If the file as a whole cannot be kept exactly
 (tracked changes switched on, editing protection, the strict format, an unusual layout) it opens read only and offers
 Save As, which copies the bytes. If nothing changed, nothing is written. A picture never goes inside a table cell: it
 goes after the table.

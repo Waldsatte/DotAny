@@ -20,7 +20,10 @@ so the window stays on the presentation.
 
 ## What you can do with a presentation
 
-Look at the slides one at a time or as a grid of pages; add, duplicate, hide, delete and drag pages into a new order.
+Look at the slides one at a time or as a grid of pages; add, duplicate, hide, delete and drag pages into a new order
+(also from a right-click on a page, and cut, copy, paste, duplicate and delete from a right-click on what is on a slide).
+Save (Ctrl+S) writes the presentation over itself; Save As is Ctrl+Shift+S. Print the slides shown in a show on the
+printer's paper, one to a sheet.
 Select, move, resize and turn what is on a slide, and change its words in place (size, bold, italic, underline,
 alignment, bullets, colour), its fill, its line and its stacking order. Add a text box, a picture (PNG, JPG, GIF, BMP),
 a shape, or a film or sound (MP4, M4V, MOV, WMV, AVI, MP3, WAV, M4A, WMA, OGG, FLAC). Set a slide's transition and the

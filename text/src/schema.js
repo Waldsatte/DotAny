@@ -4,6 +4,10 @@ import { tableNodes } from 'prosemirror-tables';
 
 export const DEFAULT_SIZE = 17,
   DEFAULT_LH = 1.7;
+// A size mark holds the size as drawn, in px. The editor draws 12 pt text at its usual 17px, and every size in that
+// proportion, so a Word file's sizes keep their sizes to one another and to the page.
+export const pxOfPt = (pt) => (pt * DEFAULT_SIZE) / 12;
+export const ptOfPx = (px) => (px * 12) / DEFAULT_SIZE;
 // GitHub's alerts, in the order its documentation gives them
 export const ALERTS = ['note', 'tip', 'important', 'warning', 'caution'];
 // an alert's title, which Text draws (and writes into Word) rather than keeping in the words; the keys are i18n keys
@@ -96,14 +100,22 @@ const withPictures = (text, pics, maths = []) => {
 };
 
 // the toolbar's colours, and any other a Word file brings; black follows the theme so it stays readable at night
-// A Word document's fonts are drawn as named, except its body font: body text is drawn in the family's own face, as its
-// size is drawn at the editor's own (docx-view.js), so words that name the body font look like the words that don't.
+// A Word document's fonts are drawn as named, except its body font: body text is drawn in the family's own face, so
+// words that name the body font look like the words that don't.
 let bodyFont = null;
 /** The body font of the Word document shown, `{ latin, east }`, or null. */
 export const setBodyFont = (f) => {
   bodyFont = f || null;
 };
 export const getBodyFont = () => bodyFont;
+// The body text size of the Word document shown, in half-points as Word counts sizes: text that names no size is
+// drawn at it. A document made here starts from a blank one whose body is 12 pt.
+export const BLANK_BASE_SZ = 24;
+let bodySz = BLANK_BASE_SZ;
+export const setBodySize = (sz) => {
+  bodySz = sz > 0 ? sz : BLANK_BASE_SZ;
+};
+export const getBodySize = () => bodySz;
 /** A family name as CSS writes one. */
 export const cssFamily = (name) => '"' + name.replace(/["\\]/g, '\\$&') + '"';
 // letters in the Latin font, Chinese, Japanese and Korean in the East Asian one, as Word sets them: the family's Latin
@@ -375,11 +387,27 @@ export const schema = new Schema({
         revisions: { default: null },
         accepted: { default: null },
         rejected: { default: null },
+        // an embedded object's program, by the name it registers (`ChemDraw.Document.6.0`), where it can be drawn anew
+        prog: { default: null },
+        // the object drawn anew (structures.js): { data: its drawing, base64; src: its picture; width, height: points }.
+        // The save writes it in the file's object's place; a new one (no lid) is a new object
+        obj: { default: null },
+        // an embedded object's size on the page, in points ([width, height]), as the file gives it
+        size: { default: null },
       },
       leafText: (n) => n.attrs.plain ?? (n.attrs.text || ''),
       toDOM: (n) => {
-        const cls = 'doc-locked' + (n.attrs.style ? ' ' + n.attrs.style : '') + (n.attrs.revisions ? ' has-rev' : '');
+        const cls =
+          'doc-locked'
+          + (n.attrs.style ? ' ' + n.attrs.style : '')
+          + (n.attrs.revisions ? ' has-rev' : '')
+          + (n.attrs.kind === 'object' ? ' object' : '');
         if (n.attrs.revisions) return ['div', { class: cls }, ...withChanges(n.attrs.text, n.attrs.revisions)];
+        // an object shows at its size on the page, as Word shows it (a narrower page narrows it)
+        const wide = n.attrs.obj ? n.attrs.obj.width : n.attrs.size && n.attrs.size[0];
+        const sized = n.attrs.kind === 'object' && wide > 0 ? { style: `--obj-w: ${+wide.toFixed(2)}pt` } : {};
+        if (n.attrs.obj)
+          return ['div', { class: cls, ...sized }, ['img', { src: showImage(n.attrs.obj.src), alt: '' }]];
         const pics = n.attrs.pictures || [],
           maths = n.attrs.maths || [];
         const inCell = (ri, ci) => (x) => x.cell && x.cell[0] === ri && x.cell[1] === ci;
@@ -403,7 +431,7 @@ export const schema = new Schema({
           ];
         return [
           'div',
-          { class: cls },
+          { class: cls, ...sized },
           ...withPictures(
             n.attrs.text,
             pics.filter((p) => !p.cell),

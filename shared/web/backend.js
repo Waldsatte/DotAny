@@ -13,9 +13,16 @@ export const fileSrc = convertFileSrc;
 export const setting = (key, value) => invoke('set_setting', { key, value });
 export const canOpen = (path) => invoke('can_open', { path });
 export const pickOpen = (label) => invoke('pick_open', { label });
+// several files chosen at once: their paths, [] for none
+export const pickOpenMany = (label) => invoke('pick_open_many', { label });
+// files each opened in a window of its own, this window staying as it is
+export const openApart = (paths) => invoke('open_apart', { paths });
+// the file chosen in a window of Explorer or the Finder showing its folder
+export const showInFolder = (path) => invoke('show_in_folder', { path });
 export const pickSave = (start, name, ext, label) => invoke('pick_save', { start, name, ext, label });
 export const defaultFolder = () => invoke('default_folder');
-export const neighbour = (step) => invoke('neighbour', { step });
+// zone: the computer's offset from UTC in minutes, for a tool that orders files by when a photo was taken (Image)
+export const neighbour = (step) => invoke('neighbour', { step, zone: -new Date().getTimezoneOffset() });
 export const closeDocument = () => invoke('close_document');
 /** The open file renamed where it is (its whole name): answers the new path; rejects with 'exists' or 'refused'. */
 export const renameOpen = (name) => invoke('rename_open', { name });

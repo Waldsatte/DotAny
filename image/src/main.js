@@ -11,6 +11,7 @@ import { createShell } from '@dotany/web/shell.js';
 import { colourState, swatchRow } from '@dotany/web/colour-picker.js';
 import { JobError } from '@dotany/web/job.js';
 import * as be from './backend.js';
+import { neighbour } from '@dotany/web/backend.js';
 import { initRender, setPixels, setLut, draw, adjustSmall, usesGpu } from './render.js';
 
 // the family's parts draw with Image's icons and say Image's name
@@ -62,6 +63,7 @@ const NOTES = {
 // ---------- the window: the family's (shared/web/shell.js), with Image's own words, formats and buttons ----------
 const PASTED = '\u0000pasted';
 const shell = createShell({
+  fullScreen: true,
   name: 'DotAny Image',
   icons: LUCIDE,
   notices: () => import('./notices.generated.js'),
@@ -2394,6 +2396,40 @@ function closeFile() {
   placed = '';
 }
 const step = (d) => shell.step(d);
+// Delete, looking through a folder: the picture to the Recycle Bin (the Trash), as Explorer's Delete does, and the next
+// one in its place (the one before at the end, the empty window when it was the last). A picture with unsaved changes
+// stays: they are asked about first, as for any other way of leaving it
+let trashing = false;
+async function trashPicture() {
+  if (!file || trashing || !shell.doc || !shell.doc.path || dirty()) return;
+  trashing = true;
+  try {
+    if (!(await be.trashCurrent())) {
+      sound();
+      shell.say(T(os({ windows: '未能移至回收站。', mac: '未能移到废纸篓。' })));
+      return;
+    }
+    shell.say(T(os({ windows: '已移至回收站', mac: '已移到废纸篓' })));
+    const next = (await neighbour(1)) || (await neighbour(-1));
+    if (next) await shell.openPath(next);
+    else shell.goEmpty();
+  } finally {
+    trashing = false;
+  }
+}
+// Previous and Next go by when each picture was taken (folder.rs), unless the settings say by name: Interface's last row.
+// The backend reads the same stored value
+shell.settingRow('interface', {
+  id: 'orderRow',
+  title: '翻页顺序',
+  note: '上一张、下一张在同一文件夹中的切换顺序；按时间时以拍摄时间为准，无拍摄时间的以修改时间为准。',
+  choices: [
+    ['time', '按时间'],
+    ['name', '按名称'],
+  ],
+  get: () => (store.get('image-order') === 'name' ? 'name' : 'time'),
+  set: (v) => store.set('image-order', v === 'name' ? 'name' : null),
+});
 addEventListener('paste', async (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
   const f = [...(e.clipboardData?.files || [])][0];
@@ -2501,6 +2537,11 @@ function keys(e) {
   if ((e.key === 'Delete' || e.key === 'Backspace') && picked) {
     e.preventDefault();
     removePicked();
+    return;
+  }
+  if (e.key === 'Delete' && !tool && !mod) {
+    e.preventDefault();
+    trashPicture();
     return;
   }
   if (!tool && e.key === 'ArrowLeft') {

@@ -49,5 +49,8 @@
   "网格解压组件": "Mesh-Dekomprimierung",
   "{n} 条破边": "{n, plural, one {# fehlerhafte Kante} other {# fehlerhafte Kanten}}",
   "缺少关联文件「{name}」；请将其置于模型同级目录。": "Verknüpfte Datei „{name}“ fehlt; bitte im selben Ordner wie das Modell ablegen.",
-  "缺少 {name}，暂以灰色显示。": "{name} fehlt und wird vorerst grau dargestellt."
+  "缺少 {name}，暂以灰色显示。": "{name} fehlt und wird vorerst grau dargestellt.",
+  "复制为图片": "Als Bild kopieren",
+  "已复制": "Kopiert",
+  "未能复制。": "Kopieren fehlgeschlagen."
 }

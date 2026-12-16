@@ -326,9 +326,11 @@ export function settings(ctx) {
   }
   /** A switch row of the tool's own at the end of a settings page ('appearance', 'interface', 'sound', 'language'), as
    *  the family's rows are made: { id, title, note, get, set }. get() answers on or off (or a promise of it); set(on)
-   *  makes it so, and the row then shows what get() says. */
+   *  makes it so, and the row then shows what get() says. With choices ([[value, words], …]) it is one of several
+   *  instead, as Language is: a button naming the choice, and the family's menu from it; get() answers a value. */
   const ownRows = [];
-  function settingRow(page, { id, title, note, get, set }) {
+  function settingRow(page, { id, title, note, get, set, choices }) {
+    if (choices) return choiceRow(page, { id, title, note, get, set, choices });
     const row = el('button', 'row');
     row.type = 'button';
     row.setAttribute('role', 'switch');
@@ -343,6 +345,44 @@ export function settings(ctx) {
       await set(row.getAttribute('aria-checked') !== 'true');
       await sync();
     });
+    PAGES.find((x) => x[0] === page)[2].appendChild(row);
+    ownRows.push(sync);
+    sync();
+    translate(row);
+    if (setOpen) fitPages();
+    return row;
+  }
+  function choiceRow(page, { id, title, note, get, set, choices }) {
+    const row = el('div', 'row lang-row'),
+      btn = el('button', 'btn soft lang-pick'),
+      // what it says is the choice's words in the language on screen, set by sync (which a language change runs)
+      now = el('span', 'dyn');
+    if (id) row.id = id;
+    row.innerHTML = '<span class="row-t"><b></b><small></small></span>';
+    row.querySelector('b').textContent = title;
+    row.querySelector('small').textContent = note || '';
+    btn.type = 'button';
+    btn.append(now);
+    btn.insertAdjacentHTML('beforeend', icon('chevron'));
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    const sync = async () => {
+      const v = await get(),
+        c = choices.find((x) => x[0] === v) || choices[0];
+      now.textContent = T(c[1]);
+      btn.dataset.v = c[0];
+    };
+    btn.addEventListener('click', () => {
+      sound();
+      openPop(
+        btn,
+        choices.map(([value, label]) => ({ value, label, on: btn.dataset.v === value, id: id && id + '-' + value })),
+        async (v) => {
+          await set(v);
+          await sync();
+        }
+      );
+    });
+    row.append(btn);
     PAGES.find((x) => x[0] === page)[2].appendChild(row);
     ownRows.push(sync);
     sync();

@@ -31,6 +31,8 @@ pub mod links;
 pub mod locks;
 #[cfg(target_os = "macos")]
 mod mac_print;
+#[cfg(feature = "net")]
+pub mod net;
 pub mod platform;
 pub mod print_pdf;
 #[cfg(target_os = "macos")]
@@ -1302,7 +1304,8 @@ macro_rules! handler {
     ($($cmd:path),* $(,)?) => {
         ::tauri::generate_handler![
             ::dotany_base::commands::set_setting, ::dotany_base::commands::forget_recent, ::dotany_base::commands::can_open,
-            ::dotany_base::commands::pick_open, ::dotany_base::commands::pick_save, ::dotany_base::commands::default_folder,
+            ::dotany_base::commands::pick_open, ::dotany_base::commands::pick_open_many,
+            ::dotany_base::commands::open_apart, ::dotany_base::commands::show_in_folder, ::dotany_base::commands::trash_current, ::dotany_base::commands::pick_save, ::dotany_base::commands::default_folder,
             ::dotany_base::commands::neighbour, ::dotany_base::commands::close_document, ::dotany_base::commands::keep_mine,
             ::dotany_base::commands::set_frame, ::dotany_base::commands::window_control, ::dotany_base::commands::window_menu,
             ::dotany_base::commands::set_snap_button, ::dotany_base::commands::set_title, ::dotany_base::commands::window_ready,

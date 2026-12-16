@@ -68,6 +68,8 @@ mod tests {
             revisions: Vec::new(),
             accepted: None,
             rejected: None,
+            prog: None,
+            size: None,
         };
         let blocks = [locked(1, "picture", ""), locked(2, "other", ""), locked(3, "paragraph", "its own words")];
         for (code, picture, other) in WORDS {

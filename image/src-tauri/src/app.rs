@@ -274,6 +274,19 @@ fn open_pasted(window: WebviewWindow, state: State<AppState>, request: tauri::ip
     }
 }
 
+/// The setting that orders Previous and Next (the page stores it): `name`, or nothing for by time.
+pub const ORDER_KEY: &str = "image-order";
+
+/// The next or previous picture in this one's folder, in the order the settings choose. `zone`: the computer's offset
+/// from UTC in minutes, which the page knows (the time a photo was taken is the wall clock's, often without its zone).
+#[tauri::command(async)]
+fn neighbour(window: WebviewWindow, base: State<Base>, step: i32, zone: Option<i32>) -> Option<String> {
+    let path = base.current_in(window.label())?;
+    let by_name = base.settings.lock().ok()?.values.get(ORDER_KEY).is_some_and(|v| v == "name");
+    let order = if by_name { folder::Order::Name } else { folder::Order::Time };
+    folder::neighbour(&path, step, order, zone.unwrap_or(0)).map(|p| p.to_string_lossy().into_owned())
+}
+
 #[tauri::command(async)]
 fn beside_count(window: WebviewWindow, base: State<Base>) -> usize {
     base.current_in(window.label()).as_deref().map(folder::count_beside).unwrap_or(0)
@@ -566,9 +579,13 @@ pub fn run() {
             dotany_base::commands::forget_recent,
             dotany_base::commands::rename_open,
             dotany_base::commands::pick_open,
+            dotany_base::commands::pick_open_many,
+            dotany_base::commands::open_apart,
+            dotany_base::commands::show_in_folder,
+            dotany_base::commands::trash_current,
             dotany_base::commands::pick_save,
             dotany_base::commands::default_folder,
-            dotany_base::commands::neighbour,
+            neighbour,
             dotany_base::commands::close_document,
             dotany_base::commands::keep_mine,
             dotany_base::commands::set_frame,

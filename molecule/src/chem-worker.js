@@ -12,6 +12,11 @@ const ASKED = new Set([
   'exportDrawing',
   'shape3d',
   'facts',
+  'drawingOfKet',
+  'editable',
+  'writeDrawing',
+  'tidy',
+  'analysis',
 ]);
 
 self.onmessage = async ({ data: { id, fn, args } }) => {

@@ -37,8 +37,10 @@ Play, pause, step five seconds with the arrow keys (ten with Shift held, or J an
 arrows) and the speed, go full screen, and step to the previous and next film in the folder. Cut a part of it: the grips
 land only on keyframes or the ends of the film, so the cut loses nothing, and playing stops where the cut ends. Give the
 film a title and a cover, from a picture file or from the picture on screen. Show one of the film's own subtitle tracks,
-or load subtitles by choosing a file or dropping it on the window. Save the result as a new file; the original is never
-changed.
+or load subtitles by choosing a file or dropping it on the window; subtitles named as the film (`Film.srt`,
+`Film.zh.ass`) come in by themselves. A film opened again starts where it was left (the place is kept with the
+settings, for the last 200 films), and when one ends the next film in its folder plays on, up to the last by name. Save
+the result as a new file; the original is never changed.
 
 ## Building
 

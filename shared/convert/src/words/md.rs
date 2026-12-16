@@ -293,6 +293,8 @@ pub fn blocks_to_doc(blocks: &[Block], lang: &str) -> Vec<Node> {
         match &blocks[i] {
             // a table of contents is made from the headings; Markdown has none to keep
             Block::Toc { .. } => {}
+            // drawn anew in an editor; a file read here never has one
+            Block::Object { .. } => {}
             Block::Para(p) => out.push(textblock(p)),
             Block::Image { id, rel, src, alt, .. } => out.push(Node::Image {
                 src: src.clone().unwrap_or_else(|| format!("docx:{}", rel.clone().unwrap_or_default())),
@@ -531,6 +533,8 @@ pub fn doc_to_blocks(doc: &[Node], lang: &str) -> Vec<Block> {
                 revisions: Vec::new(),
                 accepted: None,
                 rejected: None,
+                prog: None,
+                size: None,
             }),
             Node::Table { tid, tblpr, grid, rows } => {
                 out.push(Block::Table { id: *tid, tblpr: tblpr.clone(), grid: grid.clone(), rows: table_rows(rows) })
@@ -986,12 +990,33 @@ fn runs_of_md(s: &[char], spans: &[Span], first_stars: bool) -> Res<Vec<Piece>> 
                     n += 1;
                 }
                 let next = if i + n < to { Some(s[i + n]) } else { None };
-                let close = match next {
-                    Some(c) if !ws(c) => {
-                        find_close(s, i + n, to, n.min(3), &self.at, &self.code_ends, self.first_stars)?
-                    }
-                    _ => None,
+                let opens = next.is_some_and(|c| !ws(c));
+                let mut close = if opens {
+                    find_close(s, i + n, to, n.min(3), &self.at, &self.code_ends, self.first_stars)?
+                } else {
+                    None
                 };
+                let mut k = n.min(3);
+                // three stars with no three to end them: bold and italic that start together and end apart (***a*b**,
+                // ***a**b*), read as the outer one opening with two or one star and the inner one with the rest; the one
+                // that ends first is the inner one
+                if close.is_none() && n == 3 && opens {
+                    let one = find_close(s, i + 3, to, 1, &self.at, &self.code_ends, self.first_stars)?;
+                    let two = find_close(s, i + 3, to, 2, &self.at, &self.code_ends, self.first_stars)?;
+                    let outer = match (one, two) {
+                        (Some(a), Some(b)) if a < b => 2,
+                        (Some(_), None) => 2,
+                        (_, Some(_)) => 1,
+                        _ => 0,
+                    };
+                    if outer > 0 {
+                        close = find_close(s, i + outer, to, outer, &self.at, &self.code_ends, self.first_stars)?;
+                        if close.is_some() {
+                            n = outer;
+                            k = outer;
+                        }
+                    }
+                }
                 let Some(close) = close else {
                     text.extend(&s[i..i + n]);
                     i += n;
@@ -1003,7 +1028,6 @@ fn runs_of_md(s: &[char], spans: &[Span], first_stars: bool) -> Res<Vec<Piece>> 
                 }
                 self.push(&text, strong, em, false);
                 text.clear();
-                let k = n.min(3);
                 let lead: String = s[i..i + n - k].iter().collect();
                 self.push(&lead, strong, em, false);
                 match k {
@@ -1444,12 +1468,13 @@ fn quote_text(alert: &Option<String>, tag: &Option<String>, kids: &[Node]) -> St
     if let Some(a) = alert {
         lines.push(tag.clone().unwrap_or_else(|| format!("[!{}]", a.to_uppercase())));
     }
+    let mut words = false;
     for p in kids {
-        // a paragraph emptied has nothing to write
-        if matches!(p, Node::Text(t) if t.kids.is_empty()) {
+        // a paragraph emptied in the editor (or left with only spaces and line breaks) has nothing to write
+        let mut text = block_text(p, "");
+        if text.is_empty() {
             continue;
         }
-        let mut text = block_text(p, "");
         if lines.is_empty() && alert_of(text.split('\n').next().unwrap_or("")).is_some() {
             text.insert(0, '\\');
         }
@@ -1457,18 +1482,54 @@ fn quote_text(alert: &Option<String>, tag: &Option<String>, kids: &[Node]) -> St
             lines.push(String::new());
         }
         lines.extend(text.split('\n').map(str::to_string));
+        words = true;
+    }
+    // a quote with no words left has nothing to write, an alert's tag alone included
+    if !words {
+        return String::new();
     }
     lines.iter().map(|l| if l.is_empty() { ">".to_string() } else { format!("> {l}") }).collect::<Vec<_>>().join("\n")
+}
+
+/// A picture's words as the article view reads them back: as written, with no escapes and no brackets. Words that would
+/// need either lose the characters Markdown gives a meaning to.
+fn picture_alt(alt: &str) -> String {
+    let needs = |c: char| matches!(c, '[' | ']' | '\\' | '\n');
+    if !alt.chars().any(needs) && escape_text(alt, false) == alt {
+        return alt.to_string();
+    }
+    let out: String = alt
+        .replace('\n', " ")
+        .chars()
+        .filter(|c| !matches!(c, '[' | ']' | '\\' | '*' | '_' | '`' | '~' | '<' | '>' | '&' | '!'))
+        .collect();
+    if escape_text(&out, false) == out { out } else { String::new() }
+}
+
+/// A list item with no words at all: only paragraphs with nothing (or only spaces and line breaks) in them.
+fn empty_item(kids: &[Node]) -> bool {
+    kids.iter().all(|b| matches!(b, Node::Text(t) if t.level == 0) && line_of_node(b).is_empty())
+}
+
+fn line_of_node(b: &Node) -> String {
+    match b {
+        Node::Text(t) => line_of(&t.kids),
+        _ => String::new(),
+    }
 }
 
 fn block_text(node: &Node, indent: &str) -> String {
     match node {
         Node::Text(t) if t.level == 0 => line_of(&t.kids),
-        Node::Text(t) => format!("{} {}", "#".repeat(t.level as usize), trim(&inline_text(&t.kids, false, false))),
+        Node::Text(t) => {
+            let words = trim(&inline_text(&t.kids, false, false)).to_string();
+            // a heading with no words has nothing to write, as an empty paragraph hasn't
+            if words.is_empty() { String::new() } else { format!("{} {words}", "#".repeat(t.level as usize)) }
+        }
         Node::Rule => "---".into(),
         Node::Code { info, fence, text } => fence_text(info, fence, text),
         Node::Quote { alert, tag, kids } => quote_text(alert, tag, kids),
-        Node::Image { src, alt, .. } => format!("![{}]({src})", escape_text(alt, false)),
+        Node::Image { src, alt, .. } => format!("![{}]({src})", picture_alt(alt)),
         Node::Bullet { .. } | Node::Ordered { .. } => {
             let (ordered, start, marker, loose, items) = match node {
                 Node::Bullet { marker, loose, items, .. } => (false, 0, marker.clone(), *loose, items),
@@ -1476,6 +1537,9 @@ fn block_text(node: &Node, indent: &str) -> String {
                 _ => unreachable!(),
             };
             let mut lines = Vec::new();
+            // an item with no words at all (Enter pressed after the last one) has nothing to write, as an empty
+            // paragraph hasn't: "- " alone isn't an item the article view could take back
+            let items: Vec<_> = items.iter().filter(|item| !empty_item(&item.kids)).collect();
             for (i, item) in items.iter().enumerate() {
                 let mark = if ordered { format!("{}. ", start + i as u64) } else { format!("{marker} ") };
                 // a task's box goes before its words; the article view has boxes in bullet lists only
@@ -1558,15 +1622,22 @@ pub fn each_image(doc: &mut Vec<Node>, f: &mut dyn FnMut(&str) -> Option<String>
 
 /// serializeMarkdown(doc, null): new Markdown for every block, a blank line between blocks.
 pub fn serialize_markdown(doc: &[Node]) -> String {
-    let parts: Vec<String> = doc
+    let mut parts: Vec<String> = doc
         .iter()
         .filter(|n| !matches!(n, Node::Text(t) if t.level == 0 && t.kids.is_empty()))
         // a quote whose words were all deleted goes with them
         .filter(|n| !matches!(n, Node::Quote { .. }) || !text_content(n).is_empty())
         .map(|n| block_text(n, ""))
+        // a block left with nothing to write (a heading or a list with no words) goes, as an empty paragraph does
+        .filter(|t| !t.is_empty())
         .collect();
     if parts.is_empty() {
         return String::new();
+    }
+    // "---" on a file's first line opens front matter in many tools: a divider there is written with stars, which every
+    // reader takes as the same divider
+    if parts[0] == "---" {
+        parts[0] = "***".into();
     }
     parts.join("\n\n") + "\n"
 }

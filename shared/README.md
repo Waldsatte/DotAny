@@ -60,6 +60,10 @@ file reading and writing, its save formats and their options, and its own words 
   whether the file is still as it was read (`Base::unchanged_since_read_in`).
 - **Files beside the open one** (`folder`): the next and previous file in the folder, in the order people read names
   (2 before 10, case ignored). The `neighbour` command uses it.
+- **Fetching over https** (`net`, with the feature `net`): a GET or a small POST through the system's own HTTP stack
+  (WinHTTP on Windows, `NSURLSession` on the Mac), so the system's proxy and certificates apply; every address on the
+  way, redirects included, is checked by the caller first. The hub's updates and Contact page use it, and Text fetches
+  the pictures in pasted web content with it.
 - **Fonts** (`fonts`): the family's fonts are found, not built in, and answered to the page one file at a time from the
   `dotfont` address; nothing is kept in memory.
 - **The computer's fonts** (`sysfonts`, `fontnames`): the families installed on the computer, read from their files'
@@ -184,9 +188,11 @@ Everything but `name`, `icons`, `notices` and `words` is optional. Each switch i
 | `open(path)`, `show(r)`, `clear()`, `cantOpen` | The tool's open command and what to draw or undraw. `canOpen(path)` is the tool's own look before anything unsaved is asked about. |
 | `formats`, `formatOf(doc)`, `save(path, fmt)`, `saved(r, fmt)`, `estimate(fmt)` | The save card: its formats, the file's own format, the write, and the new file's size. `estimate` may answer `{ size, note }` to say a little more after the size. |
 | `dirty()`, `discard()`, `beforeGuard()`, `beforeSaveAs()` | Unsaved work: whether there is any, forgetting it, and the tool's last word (settling a crop, text being typed) before it is asked about or the card opens. |
-| `saveInPlace: { save(), auto() }`, `shell.saveReady(on)` | The file is saved where it is: Save `{Mod+S}` in the file menu and beside the state, Save As on `{Mod+Shift+S}`, and the close prompt's Save saves in place. `auto()` is asked when the state dot would turn dark, for auto-save. |
+| `saveInPlace: { save(), auto(), whileDirty }`, `shell.saveReady(on)`, `shell.saveHere(fmt)` | The file is saved where it is: Save `{Mod+S}` in the file menu and beside the state, Save As on `{Mod+Shift+S}`, and the close prompt's Save saves in place. `auto()` is asked when the state dot would turn dark, for auto-save. With `whileDirty` the Save button shows whenever something is unsaved. `shell.saveHere(fmt)` writes the file over itself through the tool's own `save(path, fmt)`, as Save As would; a file with no name yet, or whose name isn't of that format, goes to Save As instead. |
 | `newFile: { label, run }`, `newFile.groups`, `newFile.create(item)`, `multiWindow: true` | New: a second button in the empty window, a menu item and `{Mod+N}`. With `groups` it first asks which kind of file (`new-panel.js`). With `multiWindow` a new file opens in another window while a file is open, so nothing is asked. |
 | `drop(paths)`, `dropLabel()`, `dropTitle`, `fileKind`, `openLabel` | What dropped files do, what the drop sheet and the empty window say, and the open dialog's filter name. |
+| `shell.openFiles(paths)`, `openApart(paths)` | Files asked for at once (dropped, chosen together in Open…, or one opened while a file is open): the first comes into an empty window, every other opens in a window of its own (`open_apart`: on Windows the program started again on it, on the Mac a new window), so what's open is never put away. Text gives `openApart`, as its windows share one program. The file menu shows Show in Explorer / Show in Finder for an open file (`show_in_folder`). |
+| `fullScreen: true` | Windows: `F11` puts the window in full screen and takes it out, Escape takes it out. |
 | `alwaysWork: true` | The work area shows with nothing open; no empty page. |
 | `print()` | Print… under Save As… and `{Mod+P}` while a file is open; the base's `print_window` opens the system's print window. |
 | `canRename(doc)`, `rename(name)`, `renamed({ path, name })`, `set_rename_hooks` | Rename… is under Save As… for a file that is on disk (`canRename` can keep it off for a file the tool won't rename): the name in the top bar becomes a field, and the base's `rename_open` renames the file in its folder and follows it (the window's file, the watcher, the recent lists). A tool that keeps its open file itself renames it with its own command (`rename`). A tool that holds the path elsewhere hears of the new one: the page through `renamed`, the Rust side through `dotany_base::set_rename_hooks`, whose `check` can refuse a rename (files beside it that would be left behind) and whose `done` follows it. |

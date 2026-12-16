@@ -184,6 +184,8 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .pop button { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 9px; border-radius: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .pop button:hover { background: var(--glass-hover); }
 .pop button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+/* a chosen row's hint (a size in points, a key) on the dark row: the row's own colour, quieter, as --muted is on the menu */
+.pop button[aria-pressed="true"] .hint { color: color-mix(in srgb, var(--bg) 58%, transparent); }
 
 /* the top line's names: they fold away into the icon when put away in settings. The 3px above and below, given back by
    the margins, are room for accents over capitals (À, Ä, É) that the box would cut; nothing moves */

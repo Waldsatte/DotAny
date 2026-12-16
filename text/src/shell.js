@@ -6,6 +6,7 @@ import { app, el, sound } from '@dotany/web/shared.js';
 import { ICON, LUCIDE as CODE_ICONS } from './icons.js';
 import { T } from './i18n.js';
 import { NEW_GROUPS, FORMAT } from './formats.js';
+import { newWindow } from './backend.js';
 
 // the family's parts draw with Text's own icons, so they look like the rest of Text
 const inner = (svg) => svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
@@ -33,6 +34,8 @@ export const shell = createShell({
   count: true,
   print: () => app.printFile(),
   multiWindow: true,
+  // a file opened apart from this window: in a new window of this program
+  openApart: (paths) => paths.forEach((p) => newWindow(null, p)),
   formats: FORMAT,
   formatsFor: () => app.formatsFor(),
   formatOf: () => app.formatsFor()[0],

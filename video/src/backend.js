@@ -15,6 +15,8 @@ export const systemFilm = {
 };
 export const pickSubtitle = (label) => invoke('pick_subtitle', { label });
 export const readSubtitle = (path) => invoke('read_subtitle', { path }).then((b) => new Uint8Array(b));
+// the subtitles named as the open film, beside it: a path, or null
+export const subtitleBeside = () => invoke('subtitle_beside');
 // the words of one of the film's subtitle tracks: [{ a, b, text }]
 export const readTrack = (track) => invoke('read_track', { track });
 export const pickCover = (label) => invoke('pick_cover', { label });

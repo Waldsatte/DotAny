@@ -1753,6 +1753,24 @@ pub fn sibling_tool(name: &str) -> Option<PathBuf> {
 /// Another window for a file, while this program's window holds one, for a tool built with `builder`, which keeps one
 /// file for the program: another copy of the program (`open -n`). A tool with a file per window opens a window of its
 /// own instead (`builder_per_window`).
+/// Show in Finder: the Finder opens the folder that holds the file, with it chosen, as every Mac program's Show in Finder
+/// does.
+pub fn show_in_folder(path: &Path) -> bool {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSArray, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
+    true
+}
+
+/// The file moved to the Trash, as the Finder's Move to Trash does (`NSFileManager.trashItemAtURL`); it can be put back
+/// from there.
+pub fn to_trash(path: &Path) -> bool {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None).is_ok()
+}
+
 pub fn open_another(path: &Path) {
     let Ok(me) = std::env::current_exe() else { return };
     match bundle_of(&me) {

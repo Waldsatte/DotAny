@@ -65,6 +65,7 @@ let book = null,
   stepPx = 0;
 
 const shell = createShell({
+  fullScreen: true,
   name: 'DotAny Books',
   icons: LUCIDE,
   words: WORDS,

@@ -1,6 +1,7 @@
 // DotAny 3D: a model on the family's page. The window around it, from the top bar to settings and the save card, is
 // shared/web; the stage, the dock, the ruler, the section cut, the parts and the facts are here.
 import { createShell } from '@dotany/web/shell.js';
+import { printWindow } from '@dotany/web/backend.js';
 import { el, icon, root, reduce, sound } from '@dotany/web/shared.js';
 import { T, num, size as sizeText } from '@dotany/web/i18n.js';
 import { chips, toggleRow } from '@dotany/web/parts.js';
@@ -78,6 +79,8 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽三维模型至此',
   fileKind: '三维模型',
+  print: () => printView(),
+  fileItems: () => [{ value: 'copyView', label: '复制为图片', run: () => copyView() }],
   licences: [
     ['three.js', '三维渲染引擎', 'MIT'],
     ['Draco', '网格解压组件', 'Apache-2.0'],
@@ -1423,3 +1426,30 @@ new MutationObserver((_, mo) => {
   mo.disconnect();
   idle(() => warm(), { timeout: 2000 });
 }).observe(root, { attributes: true, attributeFilter: ['data-ready'] });
+
+// ---------- the view on paper, and on the clipboard: a picture of it as Save As draws a PNG, on white ----------
+const paper = el('div', 'print-sheet');
+document.body.appendChild(paper);
+async function printView() {
+  const blob = await viewPicture();
+  if (!blob) return;
+  const im = el('img');
+  im.src = URL.createObjectURL(blob);
+  await new Promise((ok) => {
+    im.onload = im.onerror = ok;
+  });
+  paper.replaceChildren(im);
+  printWindow();
+}
+// the clipboard is asked at once, while the click still counts as the person's (WebKit insists); the picture follows
+function copyView() {
+  const png = viewPicture().then((b) => b || Promise.reject(new Error('nothing open')));
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(
+    () => shell.say(T('已复制')),
+    () => shell.say(T('未能复制。'))
+  );
+}
+async function viewPicture() {
+  if (!model) return null;
+  return (await viewer.snapshot(2160, false)).blob;
+}

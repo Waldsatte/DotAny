@@ -85,6 +85,57 @@ pub fn pick_open(window: WebviewWindow, state: State<Base>, label: String) -> Op
     }
 }
 
+/// The window's Open… with several files chosen at once: the paths, none when nothing was chosen. On the Mac the panel
+/// takes one, and goes where `pick_open` does (none here when the file went to another window).
+#[tauri::command(async)]
+pub fn pick_open_many(window: WebviewWindow, state: State<Base>, label: String) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        pick_open(window, state, label).into_iter().collect()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut dialog = rfd::FileDialog::new().set_parent(&window).add_filter(label, state.tool.extensions);
+        if let Some(dir) = state.start_folder_in(window.label()) {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.pick_files().unwrap_or_default().into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+    }
+}
+
+/// Files to open each in a window of its own, the window that asked staying as it is (several dropped at once, or one
+/// opened while this window holds a file). On the Mac they go where files from Finder go (`hand_files`); on Windows,
+/// where each file is a program of its own, the program is started again on each.
+#[tauri::command(async)]
+pub fn open_apart(app: AppHandle, paths: Vec<String>) {
+    #[cfg(target_os = "macos")]
+    crate::hand_files(&app, paths.into_iter().map(PathBuf::from).collect());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = &app;
+        for path in paths {
+            platform::open_another(Path::new(&path));
+        }
+    }
+}
+
+/// Show in Explorer / Show in Finder: the folder that holds the file, opened with the file chosen.
+#[tauri::command(async)]
+pub fn show_in_folder(path: String) -> bool {
+    let path = PathBuf::from(path);
+    if !path.exists() {
+        return false;
+    }
+    platform::show_in_folder(&path)
+}
+
+/// The window's own file moved to the Recycle Bin (the Trash): a picture deleted while looking through a folder. Only the
+/// file this window holds, never a path the page names. The page then opens the next file in the folder, or closes it.
+#[tauri::command(async)]
+pub fn trash_current(window: WebviewWindow, state: State<Base>) -> bool {
+    state.current_in(window.label()).is_some_and(|path| platform::to_trash(&path))
+}
+
 /// The system's save dialog: on the Mac its save panel, as the window's sheet.
 #[tauri::command(async)]
 pub fn pick_save(

@@ -33,6 +33,7 @@ import { readXlsx, patchXlsx, freshXlsx, cellAnchors } from './xlsx.js';
 import { editPlan, blockOf, rowsOf, moveRows, boundFormula, sharedFormula, sameValue } from './edit.js';
 import { JobError } from '@dotany/web/job.js';
 import { modKey, yRedoes } from '@dotany/web/keys.js';
+import { printWindow } from '@dotany/web/backend.js';
 import { pageZoom } from '@dotany/web/page-zoom.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
@@ -97,6 +98,19 @@ const shell = createShell({
   saveRows,
   saveNote,
   keys,
+  print: () => printSheet(),
+  // Save {Mod+S} writes the workbook over itself in its own format (Save As is {Mod+Shift+S}); a file only read goes to
+  // Save As
+  saveInPlace: {
+    // the whole workbook, never only the rows a filter shows (that is Save As's copy)
+    save: () => {
+      if (readOnly) return shell.openSaveAs();
+      keepView = false;
+      return shell.saveHere(kind);
+    },
+    auto: () => false,
+    whileDirty: true,
+  },
   newFile: { label: '新建表格', run: (fmt) => makeBook(fmt) },
   beforeGuard: () => commitTyping(),
   beforeSaveAs: () => commitTyping(),
@@ -339,6 +353,54 @@ const displayCount = () => {
   const s = sheet();
   return hdr() + dataRows(s).length + blanks(s);
 };
+// ---------- printing: the sheet in view as a table on paper, in the order it is shown, as wide as its columns ----------
+const paper = el('div', 'print-sheet');
+document.body.appendChild(paper);
+function printSheet() {
+  if (!opened) return;
+  commitTyping();
+  const s = sheet(),
+    cols = colCount(s),
+    rows = [...(s.headerOn ? [0] : []), ...dataRows(s)];
+  // the last row and column with anything in them
+  let lastRow = -1,
+    lastCol = -1;
+  rows.forEach((r, i) => {
+    for (let c = cols - 1; c > lastCol; c--)
+      if (textOf(s, r, c) !== '') {
+        lastCol = c;
+        lastRow = i;
+        break;
+      }
+    if (i > lastRow && (s.rows[r] || []).some((x) => x != null && x !== '')) lastRow = i;
+  });
+  const table = el('table');
+  const group = el('colgroup');
+  for (let c = 0; c <= lastCol; c++) {
+    const col = el('col');
+    col.style.width = widthOf(c) + 'px';
+    group.appendChild(col);
+  }
+  table.appendChild(group);
+  const body = el('tbody');
+  rows.slice(0, lastRow + 1).forEach((r, i) => {
+    const tr = el('tr', s.headerOn && i === 0 ? 'head' : '');
+    for (let c = 0; c <= lastCol; c++) {
+      const t = textOf(s, r, c);
+      let number = false;
+      try {
+        number = t !== '' && typeof valueOf(s, r, c) === 'number';
+      } catch {
+        number = false;
+      }
+      tr.appendChild(el('td', number ? 'num' : '', shownText(t)));
+    }
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+  paper.replaceChildren(table);
+  printWindow();
+}
 // display row → row in the file
 function fileRow(d) {
   const s = sheet();

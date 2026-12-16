@@ -89,7 +89,15 @@ export async function readDrawing(bytes, name) {
   // a CDX file is binary; Indigo takes binary input as base64. Some programs write the CDX name on CDXML text
   const text = !/\.cdx$/i.test(name.replace(/\.gz$/i, '')) || bytes[0] === 0x3c || bytes[0] === 0xef;
   const input = text ? new TextDecoder().decode(bytes) : base64(bytes);
-  const ket = withOptions({}, (o) => indigo.convert(input, 'ket', o));
+  const d = drawingOf(
+    input,
+    withOptions({}, (o) => indigo.convert(input, 'ket', o))
+  );
+  if (!d.mols) throw new Error('nomol');
+  return d;
+}
+// a drawing's parts: its molecules, by their keys in the KET, and all of them as one molfile
+function drawingOf(input, ket) {
   const k = JSON.parse(ket);
   // the molecules are the "mol" objects; arrows, pluses, text and pictures are the drawing around them. A word set as
   // a node of its own in ChemDraw ("toluene" beside a structure) comes in as a molecule of one atom with that word as
@@ -102,8 +110,76 @@ export async function readDrawing(bytes, name) {
       && (k[x].atoms || []).length
       && !(k[x].atoms.length === 1 && !(k[x].bonds || []).length && !ELEMENTS.has(k[x].atoms[0].label))
   );
-  if (!molKeys.length) throw new Error('nomol');
-  return { input, ket, keys: molKeys, mols: molKeys.length, molfile: molfileOf(k, molKeys) };
+  return { input, ket, keys: molKeys, mols: molKeys.length, molfile: molKeys.length ? molfileOf(k, molKeys) : '' };
+}
+
+/** A drawing made in the editor (its KET), as readDrawing gives one; `mols` is 0 when it holds no molecule. */
+export async function drawingOfKet(ket) {
+  await indigoReady();
+  return drawingOf(ket, ket);
+}
+
+/** A drawing to edit, as KET: rings Indigo reads as aromatic are written with alternating double bonds, as drawn. */
+export async function editable(input) {
+  await indigoReady();
+  const ket = withOptions({}, (o) => indigo.convert(input, 'ket', o));
+  try {
+    return withOptions({}, (o) => indigo.dearomatize(ket, 'ket', o));
+  } catch {
+    return ket;
+  }
+}
+
+/** A drawing from the editor written as a file: 'cdx' (bytes), 'cdxml' or 'mol' (text, as bytes). */
+export async function writeDrawing(ket, fmt) {
+  await indigoReady();
+  if (fmt === 'cdx') return fromBase64(withOptions({}, (o) => indigo.convert(ket, 'cdx', o)));
+  if (fmt === 'cdxml') return new TextEncoder().encode(withOptions({}, (o) => indigo.convert(ket, 'cdxml', o)));
+  const d = drawingOf(ket, ket);
+  return new TextEncoder().encode(d.molfile);
+}
+
+/** The drawing tidied: bond lengths and angles evened out where they were drawn roughly (Indigo's clean). */
+export async function tidy(ket) {
+  await indigoReady();
+  const all = new indigo.VectorInt();
+  try {
+    return withOptions({}, (o) => indigo.clean2d(ket, 'ket', o, all));
+  } finally {
+    all.delete();
+  }
+}
+
+/**
+ * For each molecule of a drawing from the editor, in the order of its keys: { formula, weight, exact, composition },
+ * the composition as [[element, percent by mass]]. Hydrogens the drawing leaves implicit are counted.
+ */
+export async function analysis(ket) {
+  await indigoReady();
+  const k = JSON.parse(ket),
+    { keys } = drawingOf(ket, ket);
+  return keys.map((key) => {
+    const one = JSON.stringify({ root: { nodes: [{ $ref: key }] }, [key]: k[key] }),
+      none = new indigo.VectorInt();
+    try {
+      const r = JSON.parse(withOptions({}, (o) => indigo.calculate(one, o, none))),
+        parts = String(r['mass-composition'] || '')
+          .trim()
+          .split(/\s+/),
+        composition = [];
+      for (let i = 0; i + 1 < parts.length; i += 2) composition.push([parts[i], +parts[i + 1]]);
+      return {
+        formula: hill(String(r['gross-formula'] || '').replace(/\s+/g, '')),
+        weight: +r['molecular-weight'],
+        exact: +r['monoisotopic-mass'],
+        composition,
+      };
+    } catch {
+      return null;
+    } finally {
+      none.delete();
+    }
+  });
 }
 // the molecules named, alone, as one MDL molfile: V2000, which counts to 999 atoms and bonds, or V3000 past that
 function molfileOf(k, keys) {

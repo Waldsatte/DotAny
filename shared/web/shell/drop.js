@@ -1,6 +1,7 @@
 // Files from outside: the drop sheet, and what a drop does.
 // cfg read here:
-// - drop(paths): every dropped path goes here, and the tool decides (shell.openRequest(path) is the family's open).
+// - drop(paths): every dropped path goes here, and the tool decides (shell.openFiles(paths) is the family's open: the
+//   first here if the window holds nothing, each other in a window of its own).
 // - dropLabel(): what the drop sheet says now (Release to add).
 // - refuseDrop(): true while files are not to be taken, such as the tool's own files on their way out of the window
 //   (Archive's drag out to Explorer, which passes over the window first): no sheet, and a drop does nothing.
@@ -8,9 +9,9 @@ import * as be from '../backend.js';
 import { el } from '../shared.js';
 import { T } from '../i18n.js';
 
-/** Takes from ctx: cfg, openRequest. Gives dropView. */
+/** Takes from ctx: cfg, openFiles. Gives dropView. */
 export function fromOutside(ctx) {
-  const { cfg, openRequest } = ctx;
+  const { cfg } = ctx;
   // ---------- files from outside ----------
   const dropView = el('div', 'drop-view'),
     dropText = el('p', 'drop-text', '松开以打开文件');
@@ -31,7 +32,7 @@ export function fromOutside(ctx) {
     const paths = (p && p.paths) || [];
     if (!paths.length) return;
     if (cfg.drop) cfg.drop(paths);
-    else openRequest(paths[0]);
+    else ctx.openFiles(paths);
   });
   Object.assign(ctx, { dropView });
 }

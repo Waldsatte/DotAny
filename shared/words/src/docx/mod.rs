@@ -20,6 +20,7 @@ mod comments;
 mod margins;
 mod math;
 mod notes;
+mod object;
 mod package;
 mod revisions;
 mod write;
@@ -312,7 +313,7 @@ pub enum Block {
     },
     Locked {
         id: u32,
-        /// paragraph, table, picture or other
+        /// paragraph, table, picture, object or other
         kind: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         text: String,
@@ -335,6 +336,28 @@ pub enum Block {
         accepted: Option<Box<Para>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rejected: Option<Box<Para>>,
+        /// An embedded object's program, by the name it registers (its ProgID: `ChemDraw.Document.6.0`), where the
+        /// object can be made again here (`Block::Object`): one object, embedded, with a preview.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prog: Option<String>,
+        /// An embedded object's size on the page, in points (width, height), as its shape gives it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<[f64; 2]>,
+    },
+    /// An embedded object drawn anew: a chemical structure, written as ChemDraw's own embedded object (OLE), so Word
+    /// with ChemDraw still opens it there, and shown everywhere else by its picture. With the id of a locked object
+    /// (one with a `prog`) it takes that object's place and keeps everything else of it (its storage's other streams,
+    /// its class, the run around it); without one it is a paragraph of its own.
+    Object {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        /// The drawing program's own file, base64: ChemDraw's CDX, which goes in the object's `CONTENTS` stream.
+        data: String,
+        /// Its picture, a PNG data URL: what Word shows, and every program without ChemDraw.
+        src: String,
+        /// Its size on the page, in points.
+        width: f64,
+        height: f64,
     },
     /// A table of contents (Word's "Table of Contents" control): its title and entries as the file shows them. It is
     /// written back as it was while its title and entries are; other entries are written as a new `TOC` field, its
@@ -414,8 +437,8 @@ pub struct Opened {
     pub next_comment: u32,
     /// The lowest id a new footnote can take.
     pub next_note: i64,
-    /// The size of body text that sets none of its own, in half-points: the editor shows it at its usual size and
-    /// every other size in proportion to it.
+    /// The size of body text that sets none of its own, in half-points: the editor draws text that names no size at
+    /// it.
     pub base_sz: u32,
     /// The fonts of body text that names none of its own (the document default, then the default paragraph style).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -470,6 +493,8 @@ pub struct Docx {
     /// Each simple field exactly as the file has it, from the run that begins it to the run that ends it: a run's
     /// `Field::tag` points here.
     pub(crate) fields: Vec<String>,
+    /// The locked objects drawn anew here, as the file had them: one put back (an undo) is written as it was.
+    pub(crate) originals: HashMap<u32, String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -622,6 +647,7 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
         margins: margins.clone(),
         settleable: Default::default(),
         fields: Vec::new(),
+        originals: HashMap::new(),
     };
     let mut blocks: Vec<Block> = Vec::new();
     // the last sectPr and whatever follows it stay with the end of the file
@@ -923,6 +949,14 @@ pub(crate) struct Reading<'a> {
 }
 
 const DISPLAYABLE: [&str; 6] = ["png", "jpg", "jpeg", "gif", "bmp", "webp"];
+/// The previews an embedded object (a ChemDraw structure, an equation from the old editor, a chart from another program)
+/// keeps in the file: Windows metafiles, which a page can't draw. The program shows them where the system can turn them
+/// into a bitmap (Windows' GDI), so they count as pictures there only.
+const METAFILES: [&str; 2] = ["emf", "wmf"];
+fn shows_picture(target: &str) -> bool {
+    let ext = target.rsplit('.').next().unwrap_or("").to_lowercase();
+    DISPLAYABLE.contains(&ext.as_str()) || (cfg!(windows) && METAFILES.contains(&ext.as_str()))
+}
 
 impl Reading<'_> {
     fn block(&mut self, el: &El, id: u32, lead: String) -> (Block, Stored) {
@@ -964,14 +998,27 @@ impl Reading<'_> {
                             revisions,
                             accepted,
                             rejected,
+                            prog: None,
+                            size: None,
                         };
                         return (block, Stored { is_locked: true, ..plain(None, String::new(), Vec::new()) });
                     }
                 }
                 let seen = Gather::new(self.src, Some(self.rels)).paragraph(el);
-                let kind = if seen.text.is_empty() && el.has_deep("w:drawing") { "picture" } else { "paragraph" };
+                // an embedded object (w:object) is shown by its preview, and kept as it is
+                let kind = if !seen.text.is_empty() {
+                    "paragraph"
+                } else if el.has_deep("w:object") {
+                    "object"
+                } else if el.has_deep("w:drawing") || el.has_deep("w:pict") {
+                    "picture"
+                } else {
+                    "paragraph"
+                };
                 let pictures = in_text(seen.pictures);
                 let maths = maths_in(seen.maths, None);
+                let prog = if kind == "object" { object::program(el, self.rels) } else { None };
+                let size = if kind == "object" { object::shown_size(el) } else { None };
                 let block = Block::Locked {
                     id,
                     kind: kind.into(),
@@ -983,6 +1030,8 @@ impl Reading<'_> {
                     revisions: Vec::new(),
                     accepted: None,
                     rejected: None,
+                    prog,
+                    size,
                 };
                 (block, Stored { is_locked: true, ..plain(None, String::new(), Vec::new()) })
             }
@@ -1021,6 +1070,8 @@ impl Reading<'_> {
                     revisions: Vec::new(),
                     accepted: None,
                     rejected: None,
+                    prog: None,
+                    size: None,
                 };
                 (block, Stored { is_locked: true, ..plain(None, String::new(), Vec::new()) })
             }
@@ -1048,6 +1099,8 @@ impl Reading<'_> {
                     revisions: Vec::new(),
                     accepted: None,
                     rejected: None,
+                    prog: None,
+                    size: None,
                 };
                 (block, Stored { is_locked: true, ..plain(None, String::new(), Vec::new()) })
             }
@@ -2050,10 +2103,11 @@ impl<'a> Gather<'a> {
                 "w:t" => self.push(&e.text(self.src)),
                 "w:tab" => self.push("\t"),
                 "w:br" | "w:cr" => self.push("\n"),
-                "w:drawing" => self.picture(e),
+                "w:drawing" => self.picture(e, "a:blip", "r:embed"),
+                // a picture in the older (VML) way, and an embedded object's preview
+                "w:pict" | "w:object" => self.picture(e, "v:imagedata", "r:id"),
                 // deleted words, field codes and alternatives aren't what a reader sees
-                "w:del" | "w:moveFrom" | "w:instrText" | "w:delInstrText" | "w:pPr" | "w:rPr" | "mc:Fallback"
-                | "w:pict" | "w:object" => {}
+                "w:del" | "w:moveFrom" | "w:instrText" | "w:delInstrText" | "w:pPr" | "w:rPr" | "mc:Fallback" => {}
                 "m:oMath" | "m:oMathPara" if with_math || self.rels.is_some() => {
                     let spelled = math_text(e, self.src);
                     if self.rels.is_some() {
@@ -2068,15 +2122,12 @@ impl<'a> Gather<'a> {
         }
     }
 
-    fn picture(&mut self, drawing: &El) {
+    fn picture(&mut self, drawing: &El, name: &str, attr: &str) {
         let Some(rels) = self.rels else { return };
         let mut found = Vec::new();
-        all_attrs(drawing, "a:blip", "r:embed", &mut found);
+        all_attrs(drawing, name, attr, &mut found);
         for rel in found {
-            let shown = rels.get(&rel).is_some_and(|target| {
-                let ext = target.rsplit('.').next().unwrap_or("").to_lowercase();
-                DISPLAYABLE.contains(&ext.as_str())
-            });
+            let shown = rels.get(&rel).is_some_and(|target| shows_picture(target));
             if shown {
                 self.pictures.push((self.chars, rel));
             }
@@ -2248,6 +2299,9 @@ impl Docx {
             "gif" => "image/gif",
             "bmp" => "image/bmp",
             "webp" => "image/webp",
+            // the program turns these into a bitmap before a page sees them
+            "emf" => "image/emf",
+            "wmf" => "image/wmf",
             _ => "application/octet-stream",
         };
         Some((bytes, mime.to_string()))
@@ -2255,7 +2309,25 @@ impl Docx {
     pub fn part_names(&self) -> Vec<String> {
         package::part_names(&self.bytes).unwrap_or_default()
     }
+
+    /// The program's own file inside a locked object (one with a `prog`) as the file has it now: for ChemDraw, its CDX.
+    /// None where the block isn't such an object or its storage can't be read.
+    pub fn object_data(&self, id: u32) -> Option<Vec<u8>> {
+        let stored = self.stored.get(&id).filter(|s| s.is_locked)?;
+        let rel = object::storage_rel(&stored.raw)?;
+        object::contents(&self.part_of(&rel)?)
+    }
+
+    /// The part a relationship of the document names.
+    pub(crate) fn part_of(&self, rel: &str) -> Option<Vec<u8>> {
+        let target = self.rels.get(rel)?;
+        let part = if let Some(abs) = target.strip_prefix('/') { abs.to_string() } else { format!("word/{target}") };
+        package::read_part(&self.bytes, &part)
+    }
 }
+
+/// The ProgID new objects (`Block::Object` without an id) are written under: ChemDraw's.
+pub const OBJECT_PROGRAM: &str = object::CHEMDRAW;
 
 pub fn part_names_of(bytes: &[u8]) -> Option<Vec<String>> {
     package::part_names(bytes)

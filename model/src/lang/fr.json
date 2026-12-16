@@ -49,5 +49,8 @@
   "网格解压组件": "Décompression de maillage",
   "{n} 条破边": "{n, plural, one {# arête ouverte} other {# arêtes ouvertes}}",
   "缺少关联文件「{name}」；请将其置于模型同级目录。": "Fichier associé « {name} » manquant ; le placer dans le même dossier que le modèle.",
-  "缺少 {name}，暂以灰色显示。": "{name} manquant, affiché en gris pour le moment."
+  "缺少 {name}，暂以灰色显示。": "{name} manquant, affiché en gris pour le moment.",
+  "复制为图片": "Copier en tant qu’image",
+  "已复制": "Copié",
+  "未能复制。": "Impossible de copier."
 }

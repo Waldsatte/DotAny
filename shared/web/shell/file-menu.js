@@ -10,6 +10,8 @@ import { el, sound, restingRect } from '../shared.js';
 import { T } from '../i18n.js';
 import { baseName } from '../paths.js';
 import { later } from './later.js';
+import { os } from '../keys.js';
+import * as be from '../backend.js';
 
 /** Takes from ctx: cfg, the window's nodes, what the menu's items do (opening, saving, the card); calls closeSettings;
  *  reads ctx.doc, ctx.recents and ctx.dlgOpen. Gives closePop and openPop, and ctx.popFor and ctx.popEl. */
@@ -30,7 +32,7 @@ export function fileMenu(ctx) {
     NF,
     newFile,
     openPicker,
-    openRequest,
+    openFiles,
     guard,
     goEmpty,
   } = ctx;
@@ -117,6 +119,11 @@ export function fileMenu(ctx) {
     const others = ctx.recents.filter((p) => !ctx.doc || p !== ctx.doc.path).slice(0, 5);
     // a file that is on disk can be renamed where it is (rename.js); a new one has no name there yet
     const renameItem = ctx.canRename() ? [{ value: 'rename', label: '重命名…', id: 'menuRename' }] : [];
+    // the file where it is, chosen in Explorer or the Finder
+    const revealItem =
+      ctx.doc && ctx.doc.path
+        ? [{ value: 'reveal', label: os({ windows: '在资源管理器中显示', mac: '在访达中显示' }), id: 'menuReveal' }]
+        : [];
     const printItem = cfg.print ? [{ value: 'print', label: '打印…', hint: T('{Mod+P}'), id: 'menuPrint' }] : [];
     const newItem = NF ? [{ value: 'new', label: NF.menuLabel || NF.label, hint: T('{Mod+N}'), id: 'menuNew' }] : [];
     const recentItems = others.length
@@ -140,6 +147,7 @@ export function fileMenu(ctx) {
                 { value: 'save', label: '保存', hint: T('{Mod+S}'), id: 'menuSave' },
                 { value: 'as', label: '另存为…', hint: T('{Mod+Shift+S}') },
                 ...renameItem,
+                ...revealItem,
                 ...printItem,
                 { sep: true },
                 { value: 'close', label: '关闭文件' },
@@ -155,6 +163,7 @@ export function fileMenu(ctx) {
             ? [
                 { value: 'as', label: '另存为…', hint: T('{Mod+S}') },
                 ...renameItem,
+                ...revealItem,
                 ...printItem,
                 { sep: true },
                 { value: 'close', label: '关闭文件' },
@@ -172,9 +181,10 @@ export function fileMenu(ctx) {
       else if (v === 'rename') {
         ctx.renameOpen();
         return;
-      } else if (v === 'print') cfg.print();
+      } else if (v === 'reveal') be.showInFolder(ctx.doc.path);
+      else if (v === 'print') cfg.print();
       else if (v === 'close') guard(goEmpty);
-      else openRequest(v.slice(7));
+      else openFiles([v.slice(7)]);
       if (!cardOpen()) focusWork();
     });
     if (popFor === fileBtn) fileBtn.setAttribute('aria-expanded', 'true');

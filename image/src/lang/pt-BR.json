@@ -75,5 +75,13 @@
   "已复制": "Copiado",
   "已拷贝": "Copiado",
   "未能复制。": "Não foi possível copiar.",
-  "未能拷贝。": "Não foi possível copiar."
+  "未能拷贝。": "Não foi possível copiar.",
+  "翻页顺序": "Ordem de navegação",
+  "按时间": "Por data",
+  "按名称": "Por nome",
+  "上一张、下一张在同一文件夹中的切换顺序；按时间时以拍摄时间为准，无拍摄时间的以修改时间为准。": "Ordem da imagem anterior e da próxima dentro da pasta. Por data usa a data em que foi tirada ou, se não houver, a data de modificação.",
+  "已移至回收站": "Movido para a Lixeira",
+  "已移到废纸篓": "Movido para o Lixo",
+  "未能移至回收站。": "Não foi possível mover para a Lixeira.",
+  "未能移到废纸篓。": "Não foi possível mover para o Lixo."
 }

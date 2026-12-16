@@ -250,6 +250,58 @@ pub fn info(blob: &[u8]) -> Info {
     read().unwrap_or_default()
 }
 
+/// When the picture was taken, as written in it (DateTimeOriginal, else DateTimeDigitized, else DateTime): the wall
+/// clock's seconds counted as if it were UTC, and the offset from UTC in minutes when the picture says it
+/// (OffsetTimeOriginal and its kin, which phones write). None when it says no time, or a time of zeros.
+pub fn taken(blob: &[u8]) -> Option<(i64, Option<i32>)> {
+    let o = order_of(blob)?;
+    let (ifd0, _) = read_ifd(blob, o, o.u32(blob, 4)? as usize)?;
+    let ex = find(&ifd0, 0x8769)
+        .and_then(|e| number(blob, o, e))
+        .and_then(|at| read_ifd(blob, o, at as usize))
+        .map(|r| r.0)
+        .unwrap_or_default();
+    let (when, zone) = [(find(&ex, 0x9003), 0x9011), (find(&ex, 0x9004), 0x9012), (find(&ifd0, 0x0132), 0x9010)]
+        .into_iter()
+        .find_map(|(e, z)| Some((text(blob, e?)?, z)))?;
+    let secs = wall_seconds(&when)?;
+    let zone = find(&ex, zone).and_then(|e| text(blob, e)).and_then(|z| zone_minutes(&z));
+    Some((secs, zone))
+}
+
+/// `YYYY:MM:DD hh:mm[:ss]` as seconds since 1970-01-01 00:00 of the same clock.
+fn wall_seconds(t: &str) -> Option<i64> {
+    let t = t.trim();
+    let num = |r: std::ops::Range<usize>| t.get(r)?.parse::<i64>().ok();
+    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (h, mi) = (num(11..13).unwrap_or(0), num(14..16).unwrap_or(0));
+    let sec = num(17..19).unwrap_or(0);
+    if y == 0 || !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 {
+        return None;
+    }
+    // days from 1970-01-01 in the proleptic Gregorian calendar (Howard Hinnant's days_from_civil)
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + h * 3600 + mi * 60 + sec)
+}
+
+/// `+08:00` or `-05:30` as minutes east of UTC.
+fn zone_minutes(z: &str) -> Option<i32> {
+    let z = z.trim();
+    let sign = match z.get(0..1)? {
+        "+" => 1,
+        "-" => -1,
+        _ => return None,
+    };
+    let h: i32 = z.get(1..3)?.parse().ok()?;
+    let m: i32 = z.get(4..6)?.parse().ok()?;
+    (h <= 14 && m < 60).then_some(sign * (h * 60 + m))
+}
+
 fn trim_num(v: f64) -> String {
     let s = format!("{v:.1}");
     s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
@@ -512,4 +564,54 @@ pub fn block(tree: &Tree) -> Vec<u8> {
     write_ifd(&mut out, &ifd0, 0);
     out[4..8].copy_from_slice(&at.to_le_bytes());
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A little-endian TIFF block: IFD0 pointing to an Exif IFD that holds the given ASCII entries.
+    fn exif_with(entries: &[(u16, &str)]) -> Vec<u8> {
+        let mut b = b"II*\0".to_vec();
+        b.extend(8u32.to_le_bytes());
+        // IFD0: one entry, the Exif IFD's place, right after it (8 + 2 + 12 + 4 = 26)
+        b.extend(1u16.to_le_bytes());
+        b.extend(0x8769u16.to_le_bytes());
+        b.extend(4u16.to_le_bytes());
+        b.extend(1u32.to_le_bytes());
+        b.extend(26u32.to_le_bytes());
+        b.extend(0u32.to_le_bytes());
+        let values_at = 26 + 2 + 12 * entries.len() + 4;
+        let mut values = Vec::new();
+        b.extend((entries.len() as u16).to_le_bytes());
+        for (tag, v) in entries {
+            let mut bytes = v.as_bytes().to_vec();
+            bytes.push(0);
+            b.extend(tag.to_le_bytes());
+            b.extend(2u16.to_le_bytes());
+            b.extend((bytes.len() as u32).to_le_bytes());
+            b.extend(((values_at + values.len()) as u32).to_le_bytes());
+            values.extend(bytes);
+        }
+        b.extend(0u32.to_le_bytes());
+        b.extend(values);
+        b
+    }
+
+    #[test]
+    fn when_a_picture_was_taken() {
+        let t = |s: &str| taken(&exif_with(&[(0x9003, s)]));
+        assert_eq!(t("1970:01:01 00:00:00"), Some((0, None)));
+        assert_eq!(t("2024:03:01 12:30:15"), Some((1_709_296_215, None)));
+        assert_eq!(t("2000:02:29 00:00"), Some((951_782_400, None)));
+        assert_eq!(t("0000:00:00 00:00:00"), None);
+        assert_eq!(t("not a time"), None);
+        assert_eq!(
+            taken(&exif_with(&[(0x9003, "2024:03:01 20:30:15"), (0x9011, "+08:00")])),
+            Some((1_709_325_015, Some(480)))
+        );
+        assert_eq!(taken(&exif_with(&[(0x9004, "2024:03:01 12:30:15"), (0x9012, "-05:30")])).unwrap().1, Some(-330));
+        assert_eq!(taken(&exif_with(&[])), None);
+        assert_eq!(taken(b"not exif"), None);
+    }
 }

@@ -85,3 +85,15 @@
   .seg.m-pick .sg { padding: 0 8px; }
   .m-track, .m-range { min-width: 80px; }
 }
+
+/* on paper, only the picture of the view */
+.print-sheet { display: none; }
+@media print {
+  @page { margin: 12mm; }
+  html, body { height: auto; overflow: visible; background: none; }
+  body > *:not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; }
+  .print-sheet img { display: block; max-width: 100%; max-height: 96vh; margin: 0 auto; }
+  /* the Mac: WebKit's vh is the window's height when printing; the base gives the sheet's (mac_print.rs) */
+  [data-platform="mac"] .print-sheet img { max-height: calc(var(--print-h, 100vh) * .96); }
+}

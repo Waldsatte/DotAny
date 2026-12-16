@@ -384,12 +384,45 @@ pub fn cascade(window: &WebviewWindow, _from: &WebviewWindow) {
     let _ = window.show();
 }
 
-/// Another window for a file: on Windows a program of its own, as every file is. (Only the Mac hands a running program
-/// files, so nothing calls this on Windows.)
+/// Another window for a file: on Windows a program of its own, as every file is (several files dropped at once, or one
+/// opened while the window holds a file: `commands::open_apart`).
 pub fn open_another(path: &Path) {
     if let Ok(me) = std::env::current_exe() {
         let _ = std::process::Command::new(me).arg(path).spawn();
     }
+}
+
+/// Show in Explorer: a window of the folder that holds the file, the file chosen. (A path on Windows never holds a
+/// quotation mark, so quoting it whole is safe.)
+pub fn show_in_folder(path: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn().is_ok()
+}
+
+/// The file put in the Recycle Bin, where Explorer's Delete puts it: no question asked, nothing shown, and it can be put
+/// back from there. A file the Recycle Bin won't take (a network share's) is left where it is: false.
+pub fn to_trash(path: &Path) -> bool {
+    use windows_sys::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW,
+        SHFileOperationW,
+    };
+    // the list of paths ends with an empty one: two NULs
+    let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
+    from.extend([0, 0]);
+    let mut op = SHFILEOPSTRUCTW {
+        hwnd: std::ptr::null_mut(),
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        pTo: std::ptr::null(),
+        // FOF_WANTNUKEWARNING: where it would be deleted for good instead, the system asks first
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING) as u16,
+        fAnyOperationsAborted: 0,
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: std::ptr::null(),
+    };
+    // SAFETY: `from` is a double-NUL-terminated wide list that outlives the call; the struct is filled in whole
+    let done = unsafe { SHFileOperationW(&mut op) };
+    done == 0 && op.fAnyOperationsAborted == 0 && !path.exists()
 }
 
 // ---------- measuring ----------

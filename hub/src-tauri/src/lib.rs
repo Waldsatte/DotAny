@@ -1,7 +1,7 @@
 pub mod app;
 mod convert;
 pub mod feedback;
-pub mod net;
+pub use dotany_base::net;
 mod system;
 // the notification area's DotAny
 #[cfg(windows)]

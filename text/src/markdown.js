@@ -214,8 +214,19 @@ function runsOf(s, spans, firstStars = false) {
       let n = 1;
       while (i + n < to && s[i + n] === '*') n++;
       const nextCh = i + n < to ? s[i + n] : undefined;
-      const close =
+      let close =
         nextCh && !/\s/.test(nextCh) ? findClose(s, i + n, to, Math.min(n, 3), at, codeEnds, firstStars) : null;
+      let k = Math.min(n, 3);
+      // three stars with no three to end them: bold and italic that start together and end apart (***a*b**, ***a**b*),
+      // read as the outer one opening with two or one star and the inner one with the rest; the one that ends first is
+      // the inner one
+      if (!close && n === 3 && nextCh && !/\s/.test(nextCh)) {
+        const one = findClose(s, i + 3, to, 1, at, codeEnds, firstStars),
+          two = findClose(s, i + 3, to, 2, at, codeEnds, firstStars);
+        const outer = one && (!two || one.at < two.at) ? 2 : two ? 1 : 0;
+        close = outer ? findClose(s, i + outer, to, outer, at, codeEnds, firstStars) : null;
+        if (close) n = k = outer;
+      }
       if (!close) {
         text += s.slice(i, i + n);
         i += n;
@@ -226,7 +237,6 @@ function runsOf(s, spans, firstStars = false) {
       if (inside && inside.code != null && !loose(s[i - 1])) foreign('star against code');
       push(text, strong, em);
       text = '';
-      const k = Math.min(n, 3);
       text = s.slice(i, i + n - k);
       push(text, strong, em);
       text = '';
@@ -461,17 +471,43 @@ function cellText(cell) {
   return parts.join('<br>');
 }
 const plain = (n) => n.textContent.replace(/\|/g, '\\|');
+// A picture's words as the article view reads them back: as written, with no escapes and no brackets. Words that would
+// need either (a picture's file name such as "a_[1].png" is its words when it is put in) lose the characters Markdown
+// gives a meaning to.
+function pictureAlt(alt) {
+  if (!/[[\]\\\n]/.test(alt) && escapeText(alt) === alt) return alt;
+  const out = alt.replace(/\n/g, ' ').replace(/[[\]\\*_`~<>&!]/g, '');
+  return escapeText(out) === out ? out : '';
+}
+// a list item with no words at all: only paragraphs with nothing (or only spaces and line breaks) in them
+const emptyItem = (item) => {
+  let empty = true;
+  item.forEach((b) => {
+    if (b.type !== N.paragraph || lineOf(b)) empty = false;
+  });
+  return empty;
+};
 function blockText(node, indent = '') {
   if (node.type === N.paragraph) return lineOf(node);
-  if (node.type === N.heading) return '#'.repeat(node.attrs.level) + ' ' + inlineText(node).trim();
+  if (node.type === N.heading) {
+    const words = inlineText(node).trim();
+    // a heading with no words has nothing to write, as an empty paragraph hasn't
+    return words ? '#'.repeat(node.attrs.level) + ' ' + words : '';
+  }
   if (node.type === N.horizontal_rule) return '---';
   if (node.type === N.code_block) return fenceText(node);
   if (node.type === N.blockquote) return quoteText(node);
-  if (node.type === N.image) return `![${escapeText(node.attrs.alt)}](${node.attrs.src})`;
+  if (node.type === N.image) return `![${pictureAlt(node.attrs.alt)}](${node.attrs.src})`;
   if (node.type === N.bullet_list || node.type === N.ordered_list) {
     const ordered = node.type === N.ordered_list,
       lines = [];
-    node.forEach((item, _o, i) => {
+    // an item with no words at all (Enter pressed after the last one) has nothing to write, as an empty paragraph
+    // hasn't: "- " alone isn't an item the article view could take back
+    const items = [];
+    node.forEach((item) => {
+      if (!emptyItem(item)) items.push(item);
+    });
+    items.forEach((item, i) => {
       const mark = ordered ? `${node.attrs.start + i}. ` : `${node.attrs.marker} `;
       // a task's box goes before its words; GFM has boxes in numbered lists too, the article view only in bullet ones
       const box = !ordered && item.attrs.task != null ? `[${item.attrs.task}] ` : '';
@@ -534,16 +570,20 @@ const isAlertTag = (l) => {
 };
 function quoteText(node) {
   const lines = [];
+  let words = false;
   if (node.attrs.alert) lines.push(node.attrs.tag || `[!${node.attrs.alert.toUpperCase()}]`);
   node.forEach((p) => {
-    // a paragraph emptied in the editor has nothing to write
-    if (!p.content.size) return;
+    // a paragraph emptied in the editor (or left with only spaces and line breaks) has nothing to write
     let text = blockText(p);
+    if (!text) return;
     if (!lines.length && isAlertTag(text.split('\n')[0])) text = '\\' + text;
     if (lines.length && !node.attrs.alert) lines.push('');
     else if (lines.length > 1) lines.push('');
     lines.push(...text.split('\n'));
+    words = true;
   });
+  // a quote with no words left has nothing to write, an alert's tag alone included
+  if (!words) return '';
   return lines.map((l) => (l ? '> ' + l : '>')).join('\n');
 }
 
@@ -870,10 +910,18 @@ export function serializeMarkdown(doc, sources) {
       n = used.get(key) || 0;
     used.set(key, n + 1);
     const known = list && list[Math.min(n, list.length - 1)];
-    parts.push(known && n < list.length ? known : { text: blockText(node), gap: '\n\n' });
+    if (known && n < list.length) parts.push(known);
+    else {
+      // a block left with nothing to write (a heading or a list with no words) goes, as an empty paragraph does
+      const text = blockText(node);
+      if (text) parts.push({ text, gap: '\n\n' });
+    }
   });
   if (!parts.length) return sources ? sources.head + sources.tail : '';
   const head = sources ? sources.head : '';
+  // "---" on a file's first line opens front matter in many tools, which sends the file to the code view: a divider
+  // there is written with stars, which every reader takes as the same divider
+  if (!head && parts[0].text === '---') parts[0] = { ...parts[0], text: '***' };
   // a file that was empty ends its first line properly once it has one
   const tail = sources && (sources.tail || sources.blocks.size) ? sources.tail : '\n';
   return head + parts.map((p, i) => p.text + (i < parts.length - 1 ? p.gap || '\n\n' : '')).join('') + tail;

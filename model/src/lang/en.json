@@ -49,5 +49,8 @@
   "网格解压组件": "Mesh Decompression",
   "{n} 条破边": "{n} bad edges",
   "缺少关联文件「{name}」；请将其置于模型同级目录。": "Missing linked file “{name}”; place it in the same folder as the model.",
-  "缺少 {name}，暂以灰色显示。": "Missing {name}; displayed in grey."
+  "缺少 {name}，暂以灰色显示。": "Missing {name}; displayed in grey.",
+  "复制为图片": "Copy as Picture",
+  "已复制": "Copied",
+  "未能复制。": "Couldn't copy."
 }

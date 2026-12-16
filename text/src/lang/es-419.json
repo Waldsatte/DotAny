@@ -193,6 +193,10 @@
   "该页脚暂不支持编辑。": "Este pie de página no se puede editar.",
   "目录": "Contenido",
   "插入目录": "Insertar tabla de contenido",
+  "在 Molecule 中编辑": "Editar en Molecule",
+  "插入结构式…": "Insertar fórmula estructural…",
+  "未安装 DotAny Molecule。": "DotAny Molecule no está instalado.",
+  "无法唤起 DotAny Molecule。": "No se pudo abrir DotAny Molecule.",
   "添加标题后，目录将显示于此。": "Agrega títulos y el contenido aparecerá aquí.",
   "点击": "clic",
   "接受修订": "Aceptar cambios",
@@ -234,5 +238,7 @@
   "所选单元格": "Selección",
   "整个表格": "Toda la tabla",
   "无底纹": "Sin sombreado",
-  "浅灰": "Gris claro"
+  "浅灰": "Gris claro",
+  "文档含嵌入对象（如 ChemDraw 结构式）；此类对象不可编辑，保存时原样保留。": "Contiene objetos incrustados (como estructuras de ChemDraw); son de solo lectura y se conservan al guardar.",
+  "文档含 ChemDraw 结构式；双击结构式可在 DotAny Molecule 中编辑。": "El documento tiene estructuras de ChemDraw; haz doble clic en una para editarla en DotAny Molecule."
 }

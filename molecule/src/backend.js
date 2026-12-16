@@ -9,3 +9,8 @@ export const adoptMolecule = (path) => invoke('adopt_molecule', { path });
 /** Bytes the page made, written whole. A picture doesn't go on the recent list. */
 export const saveMolecule = (path, bytes, picture) =>
   invoke('save_molecule', bytes, { headers: { path: encodeURIComponent(path), picture: picture ? '1' : '0' } });
+/** The document a drawing was handed over from (`{ from }`) by another program, or null when it wasn't. */
+export const handOff = (path) => invoke('hand_off', { path });
+/** One file of a drawing handed back, written into the hand-off folder of the drawing at `path`. */
+export const handBack = (path, name, bytes) =>
+  invoke('hand_back', bytes, { headers: { path: encodeURIComponent(path), name: encodeURIComponent(name) } });

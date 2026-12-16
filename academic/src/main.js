@@ -4038,7 +4038,7 @@ async function filesDropped(paths) {
     }
     return;
   }
-  shell.openRequest(paths[0]);
+  shell.openFiles(paths);
 }
 // the window's keys when the editor doesn't have them: Escape puts the tool's own things away
 function keys(e) {

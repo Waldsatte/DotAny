@@ -409,6 +409,30 @@ export function saveAs(ctx) {
     if (after) after();
     return true;
   }
+  // Save, for a tool that saves in place through what Save As writes (shell.saveHere(fmt) as its saveInPlace.save):
+  // the file written over itself in fmt (the tool's formatOf when not given), as the card writes it. A file with no
+  // name yet, one whose name isn't of that format, or a format the tool can't write now, goes to Save As instead
+  async function saveHere(fmt) {
+    const doc = ctx.doc;
+    if (!doc || ctx.saving) return false;
+    if (fmt == null) fmt = cfg.formatOf ? cfg.formatOf(doc) : null;
+    const f = fmt && FORMAT[fmt],
+      can = cfg.formatsFor ? cfg.formatsFor(doc) : Object.keys(FORMAT);
+    if (
+      !doc.path
+      || !f
+      || f.export
+      || !can.includes(fmt)
+      || offWhy(fmt)
+      || !doc.path.toLowerCase().endsWith(f.ext.toLowerCase())
+    ) {
+      openSaveAs(saveAsBtn);
+      return false;
+    }
+    const done = await writeFile(doc.path, fmt, null, null);
+    if (done) setState('已保存');
+    return done;
+  }
   // where it goes is the system's save dialog's question, asked once the panel is answered
   async function confirmSaveAs() {
     if (picking || ctx.saving || offWhy(fmtKey)) return;
@@ -500,7 +524,18 @@ export function saveAs(ctx) {
     )
       closeSaveAs();
   });
-  Object.assign(ctx, { dlg, drawFormats, drawRows, syncDlg, openSaveAs, closeSaveAs, cardOpen, say, retrySaveAs });
+  Object.assign(ctx, {
+    dlg,
+    drawFormats,
+    drawRows,
+    syncDlg,
+    openSaveAs,
+    closeSaveAs,
+    cardOpen,
+    say,
+    retrySaveAs,
+    saveHere,
+  });
   Object.defineProperties(ctx, {
     dlgOpen: { get: () => dlgOpen },
     fmtBtns: { get: () => fmtBtns },

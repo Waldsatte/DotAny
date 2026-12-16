@@ -605,6 +605,43 @@ stage.addEventListener('click', (e) => {
     }
   }
 });
+// right-click: on a row, what the bar does to what's picked (the row joins the pick, or is picked alone); on the list's
+// empty part, what adds to the archive
+stage.addEventListener('contextmenu', (e) => {
+  if (!opened || renaming || root.classList.contains('extracting')) return;
+  if (!e.target.closest('.ar-row') && e.target !== stage && e.target !== listEl && e.target !== rowsEl) return;
+  e.preventDefault();
+  const r = e.target.closest('.ar-row');
+  if (r && !picked.has(r.dataset.path)) {
+    picked = new Set([r.dataset.path]);
+    anchor = r.dataset.path;
+    syncAll();
+    renderPanel();
+  }
+  const one = picked.size === 1 ? nodes.find((n) => picked.has(n.path)) : null;
+  const items = r
+    ? [
+        ...(one ? [{ value: 'open', label: '打开' }] : []),
+        { value: 'extract', label: '解压所选' },
+        { sep: true },
+        ...(one ? [{ value: 'rename', label: '重命名' }] : []),
+        { value: 'delete', label: '删除' },
+      ]
+    : [
+        { value: 'add', label: '添加文件' },
+        { value: 'folder', label: '新建文件夹' },
+        ...(fileCount ? [{ sep: true }, { value: 'extract', label: '解压全部' }] : []),
+      ];
+  const run = {
+    open: () => openNode(one),
+    extract: () => openExtract(),
+    rename: () => startRename(),
+    delete: () => removePicked(),
+    add: () => pickAndAdd(),
+    folder: () => newFolder(),
+  };
+  shell.openPop({ contains: () => false }, items, (v) => run[v] && run[v](), { at: [e.clientX, e.clientY] });
+});
 rowsEl.addEventListener('dblclick', (e) => {
   const r = e.target.closest('.ar-row');
   if (r) openNode(nodes.find((n) => n.path === r.dataset.path));

@@ -177,7 +177,7 @@ svg.i .dt { stroke-width: 3; }
 .paged .scroll { background: var(--tool); }
 .paged .stage { min-width: 794px; max-width: none; margin-block: calc(var(--chrome-h) + 28px) 28px; padding: 96px 77px var(--foot, 96px); background: var(--bg); }
 
-.ProseMirror { position: relative; z-index: 1; outline: none; white-space: pre-wrap; white-space: break-spaces; word-wrap: break-word; font-size: 17px; line-height: 1.7; color: var(--body); caret-color: transparent; animation: page-in var(--t-3) var(--e-out); font-feature-settings: "liga" 0; }
+.ProseMirror { position: relative; z-index: 1; outline: none; white-space: pre-wrap; white-space: break-spaces; word-wrap: break-word; font-size: var(--body-size, 17px); line-height: 1.7; color: var(--body); caret-color: transparent; animation: page-in var(--t-3) var(--e-out); font-feature-settings: "liga" 0; }
 @keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
 .ProseMirror ::selection { background: transparent; }
 .ProseMirror p { margin: 0 0 .85em; }
@@ -187,7 +187,7 @@ svg.i .dt { stroke-width: 3; }
 .ProseMirror h3 { font-size: 20px; line-height: 1.38; padding: 16px 0 6px; }
 /* Markdown's deeper headings: the heading face and colour, smaller than h3; 5 and 6 look the same */
 .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { font-family: var(--font-display); font-weight: 700; color: var(--text); margin: 0; text-wrap: pretty; padding: 16px 0 6px; }
-.ProseMirror h4 { font-size: 17px; line-height: 1.7; }
+.ProseMirror h4 { font-size: 1em; line-height: 1.7; }
 .ProseMirror h5, .ProseMirror h6 { font-size: 15px; line-height: 1.55; }
 .ProseMirror strong { font-weight: 600; color: var(--text); }
 /* inline code: the code view's face at the table's size, on a light block */
@@ -437,6 +437,12 @@ svg.i .dt { stroke-width: 3; }
 
 /* what a Word file holds that can't be edited here: the same words, quieter, and it can't be typed into */
 .doc-locked { margin: 0 0 .85em; color: var(--muted); white-space: pre-wrap; cursor: default; min-height: 1em; }
+/* an embedded object (a ChemDraw structure) shows its preview: dark lines on nothing, drawn for a white page. At night
+   they turn light and keep their hue, as the words do */
+/* at its size on the page where the file gives it, as Word shows it; no rounded corners on a drawing */
+.ProseMirror .doc-locked.object img { width: var(--obj-w, 100%); max-width: 100%; border-radius: 0; }
+:root[data-theme="dark"] .doc-locked.object img { filter: invert(1) hue-rotate(180deg); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .doc-locked.object img { filter: invert(1) hue-rotate(180deg); } }
 .doc-locked.h1, .doc-locked.h2, .doc-locked.h3 { font-family: var(--font-display); font-weight: 700; }
 .doc-locked.h1 { font-size: 40px; line-height: 1.12; padding: 4px 0 18px; margin: 0; }
 .doc-locked.h2 { font-size: 26px; line-height: 1.28; padding: 26px 0 10px; margin: 0; }
@@ -507,6 +513,8 @@ svg.i .dt { stroke-width: 3; }
 .fn-k { flex: none; min-width: 1.1em; color: var(--text); font-variant-numeric: tabular-nums; }
 .fn-t { min-width: 0; }
 .doc-locked.ProseMirror-selectednode { outline: 2px solid var(--muted); outline-offset: 2px; border-radius: 2px; }
+/* a chosen object is framed as a chosen picture is: round its picture, not across the column */
+.doc-locked.object.ProseMirror-selectednode { outline: none; }
 
 /* a Markdown link is the text it is; a thin line says it is a link, and it never opens anything by itself */
 .md-link { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--muted); }

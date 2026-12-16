@@ -1,6 +1,6 @@
 // Changing a document's words step by step on an editor transaction: finding words across a paragraph's formatting
 // (the find bar), replacing every match (its Replace All), putting a comment's mark on words (the comment panel), and
-// Markdown added at the end as the converter reads it. The window and the `dotany` command's edit job (edit-job.js)
+// Markdown added at the end as the converter reads it, and which pasted pictures still have to be read in. The window and the `dotany` command's edit job (edit-job.js)
 // both use these. Pure, so it can be tested under Node.
 import { schema } from './schema.js';
 import { parseMarkdown, parseText } from './markdown.js';
@@ -147,4 +147,33 @@ export function appendNodes(tr, nodes) {
   if (only && only.type === N.paragraph && only.content.size === 0) tr.replaceWith(0, doc.content.size, nodes);
   else tr.insert(doc.content.size, nodes);
   return nodes.length;
+}
+
+// The pictures in pasted words that the document can't keep as they are: any but a data URL, a picture of the Word
+// file itself (docx:) or one beside the file (a relative path), each address once.
+export function picturesToRead(fragment) {
+  const out = new Set();
+  fragment.descendants((n) => {
+    const src = n.type === N.image ? n.attrs.src : '';
+    if (src && !/^(data|docx):/i.test(src) && /^([a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(src)) out.add(src);
+    return true;
+  });
+  return [...out];
+}
+
+// The path on this computer that a pasted picture's file: address (or bare drive path) names; null for any other
+// address. file://server/share/… comes back as //server/share/…, another computer's, which the backend refuses.
+export function filePath(src) {
+  let s = src;
+  try {
+    s = decodeURIComponent(src);
+  } catch {
+    /* as written */
+  }
+  const m = /^file:(\/\/)?(.*)$/i.exec(s);
+  if (!m) return /^[a-z]:[\\/]/i.test(s) ? s : null;
+  const rest = m[2];
+  if (/^\/[a-z]:[\\/]/i.test(rest)) return rest.slice(1);
+  if (/^[a-z]:[\\/]/i.test(rest)) return rest;
+  return m[1] ? '//' + rest : rest;
 }

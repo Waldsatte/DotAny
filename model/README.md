@@ -40,7 +40,8 @@ side. Play its animations (`Space`), scrub the time, pick a clip. Open the parts
 and to show them all again. Open the facts panel: format, bounding size, triangles, vertices, materials, textures,
 animations, file size and, for formats such as STL, OBJ and 3MF, whether it is closed and its volume. A file that does not say what
 its numbers mean can be set to millimetres, centimetres, metres or inches, and a model that stands on Z instead of Y can
-be stood up. Saving writes GLB, OBJ or STL, leaving out the hidden parts unless you switch that off.
+be stood up. Saving writes GLB, OBJ or STL, leaving out the hidden parts unless you switch that off. Print the view, or
+copy it as a picture from the file menu.
 
 ## Building
 

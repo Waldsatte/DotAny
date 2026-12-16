@@ -75,5 +75,13 @@
   "已复制": "Kopiert",
   "已拷贝": "Kopiert",
   "未能复制。": "Kopieren fehlgeschlagen.",
-  "未能拷贝。": "Kopieren fehlgeschlagen."
+  "未能拷贝。": "Kopieren fehlgeschlagen.",
+  "翻页顺序": "Blätterreihenfolge",
+  "按时间": "Nach Datum",
+  "按名称": "Nach Name",
+  "上一张、下一张在同一文件夹中的切换顺序；按时间时以拍摄时间为准，无拍摄时间的以修改时间为准。": "Reihenfolge für „Vorheriges Bild“ und „Nächstes Bild“ im Ordner. Nach Datum gilt das Aufnahmedatum, ohne dieses das Änderungsdatum.",
+  "已移至回收站": "In den Papierkorb verschoben",
+  "已移到废纸篓": "In den Papierkorb gelegt",
+  "未能移至回收站。": "Konnte nicht in den Papierkorb verschoben werden.",
+  "未能移到废纸篓。": "Konnte nicht in den Papierkorb gelegt werden."
 }

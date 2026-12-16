@@ -121,5 +121,7 @@
   "该位置已存在同名文件。": "Hier gibt es bereits eine Datei mit diesem Namen.",
   "无法重命名该文件。": "Datei kann nicht umbenannt werden.",
   "自定义颜色": "Eigene Farbe",
-  "取色": "Pipette"
+  "取色": "Pipette",
+  "在资源管理器中显示": "Im Explorer anzeigen",
+  "在访达中显示": "Im Finder zeigen"
 }

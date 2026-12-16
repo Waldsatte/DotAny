@@ -16,6 +16,7 @@ import { langInfo } from '@dotany/web/i18n.js';
 import * as be from './backend.js';
 import { mac, wheelSource } from '@dotany/web/gestures.js';
 import { used } from '@dotany/web/keys.js';
+import { neighbour } from '@dotany/web/backend.js';
 
 const boot = window.__DOTANY__ || {};
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${LUCIDE[n]}</svg>`;
@@ -286,6 +287,8 @@ function autoPlay() {
     });
 }
 function syncPlay() {
+  // paused: where it is is kept
+  if (film && !film.playing) keepNow();
   const on = !!film && film.playing,
     label = T(on ? '暂停' : '播放');
   playBtn.innerHTML = icon(on ? 'pause' : 'play');
@@ -1217,6 +1220,7 @@ async function prepare(path) {
   return { ...r, next, coverBytes, after: again ? {} : { play: true } };
 }
 function dropFilm() {
+  if (film && file) keepPlace(file.path, film.time);
   if (film) {
     film.pause();
     film.dispose();
@@ -1265,6 +1269,8 @@ function hold(r) {
   next.onended = () => {
     syncPlay();
     wake();
+    keepPlace(r.path, null);
+    playOn();
   };
   paintVol();
   setRate(rate);
@@ -1296,6 +1302,15 @@ function hold(r) {
   if (after.at) {
     film.time = Math.min(after.at, film.duration);
     syncTime();
+  } else if (!after.keep) {
+    // a film opened again starts where it was left, unless that was at the very start or near the end
+    const was = placeOf(r.path);
+    if (was > 5 && was < next.duration - 15) {
+      film.time = was;
+      syncTime();
+      say('从上次停下的位置继续播放。');
+    }
+    subtitlesBeside(next);
   }
   if (after.play) autoPlay();
 }
@@ -1315,6 +1330,72 @@ function closeFilm() {
   closeRate();
   root.classList.remove('resting');
 }
+// ---------- where each film was left, and the film after it ----------
+// the place each film was left at, the newest 200, kept with Video's settings
+const PLACES = 'dotany-video-places',
+  KEEP_PLACES = 200;
+function places() {
+  try {
+    return JSON.parse(store.get(PLACES) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+const placeOf = (path) => (path && places()[path]) || 0;
+function keepPlace(path, at) {
+  if (!path) return;
+  const all = places();
+  const had = all[path];
+  delete all[path];
+  // a film watched to its end, or barely started, is started from the beginning next time
+  if (at != null && film && at > 5 && at < film.duration - 15) all[path] = Math.round(at);
+  if (had === all[path]) return;
+  const names = Object.keys(all);
+  names.slice(0, Math.max(0, names.length - KEEP_PLACES)).forEach((k) => delete all[k]);
+  store.set(PLACES, JSON.stringify(all));
+}
+// paused, or every half minute while it plays: the place is kept, so a window closed any way starts there again
+let lastKept = 0;
+function keepNow() {
+  if (!film || !file) return;
+  keepPlace(file.path, film.time);
+  lastKept = performance.now();
+}
+setInterval(() => {
+  if (film && film.playing && performance.now() - lastKept > 30000) keepNow();
+}, 5000);
+addEventListener('pagehide', keepNow);
+// the film over, the next one in its folder plays on, as one episode after another; never round again from the first
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+async function playOn() {
+  if (!file || !file.path || file.beside < 2 || dirty()) return;
+  const from = file.path,
+    to = await neighbour(1);
+  if (!to || !file || file.path !== from || film.playing) return;
+  if (byName.compare(baseName(to), baseName(from)) <= 0) return;
+  shell.openPath(to);
+}
+// subtitles beside the film under its name (Film.srt, Film.zh.ass) come in by themselves, over a track of its own
+async function subtitlesBeside(f) {
+  let path = null;
+  try {
+    path = await be.subtitleBeside();
+  } catch {
+    return;
+  }
+  if (!path || film !== f || fileSubs.length) return;
+  let list = [];
+  try {
+    list = readSubtitles(subtitleText(await be.readSubtitle(path)));
+  } catch {
+    return;
+  }
+  if (!list.length || film !== f || fileSubs.length) return;
+  fileSubs = list;
+  subsName = baseName(path);
+  drawSubs();
+  showFile();
+}
 // a subtitle file dropped on a film is its subtitles; anything else is the family's open
 async function dropped(paths) {
   const p = paths[0];
@@ -1323,7 +1404,7 @@ async function dropped(paths) {
     else say('暂不支持该文件格式。');
     return;
   }
-  shell.openRequest(p);
+  shell.openFiles(paths);
 }
 // a film whose file has changed can't be trusted to keep playing the same film
 be.on('file-changed', () => {

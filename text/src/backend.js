@@ -30,6 +30,11 @@ export const exportText = (path, text, overwrite) => invoke('export_text', { pat
 /** Word as Markdown: its pictures written beside it under `<name> 图1.png`… and linked from the text. */
 export const exportMarkdown = (path, text, pictures, word, overwrite) =>
   invoke('export_markdown', { path, text, pictures, word, overwrite });
+/** A Markdown file's pictures put in by the editor (data URLs), written beside it at `path` (null: the window's own
+ * file) before it is saved: { status: 'kept', names, links } or a failure. `kept`: names an earlier save gave them. */
+export const keepPictures = (path, pictures, kept, word) => invoke('keep_pictures', { path, pictures, kept, word });
+export const pastePicture = (path) => invoke('paste_picture', { path });
+export const fetchPicture = (url) => invoke('fetch_picture', { url });
 /** The page's print layout as a PDF at `path`, printed with no panel; this window stays on its file. */
 export const exportPdf = (path, overwrite) => invoke('export_pdf', { path, overwrite });
 export const reopenAs = (name) => invoke('reopen_as', { label: name });

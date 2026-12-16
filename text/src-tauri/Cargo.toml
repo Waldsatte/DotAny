@@ -1,6 +1,6 @@
 [package]
 name = "dotany-text"
-version = "1.3.1"
+version = "1.3.2"
 edition = "2021"
 rust-version = "1.82"
 publish = false
@@ -21,7 +21,7 @@ tauri = { version = "2", features = ["protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # the family's part: the window, atomic saves, settings and recent files, the watcher, fonts and the platform layer
-dotany-base = { path = "../../shared/rust" }
+dotany-base = { path = "../../shared/rust", features = ["net"] }
 chardetng = "0.1"
 encoding_rs = "0.8"
 memchr = "2"
@@ -30,6 +30,10 @@ rfd = { version = "0.15", default-features = false, features = ["common-controls
 similar = { version = "2", default-features = false }
 # Word files, and the doc, rtf and odt it reads: the hub's converter uses the same crate
 dotany-words = { path = "../../shared/words" }
+
+# an embedded object's preview in a Word file, a metafile, drawn by Windows' GDI (src/metafile.rs)
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange"] }
 
 # only the tests use it: to mark a file hidden and system, as Windows itself can
 [target.'cfg(windows)'.dev-dependencies]

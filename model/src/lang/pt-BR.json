@@ -49,5 +49,8 @@
   "网格解压组件": "Descompressão de malhas",
   "{n} 条破边": "{n, plural, one {# aresta com defeito} other {# arestas com defeito}}",
   "缺少关联文件「{name}」；请将其置于模型同级目录。": "Arquivo vinculado “{name}” ausente; coloque-o na mesma pasta do modelo.",
-  "缺少 {name}，暂以灰色显示。": "Falta {name}; por enquanto, exibido em cinza."
+  "缺少 {name}，暂以灰色显示。": "Falta {name}; por enquanto, exibido em cinza.",
+  "复制为图片": "Copiar como imagem",
+  "已复制": "Copiado",
+  "未能复制。": "Não foi possível copiar."
 }

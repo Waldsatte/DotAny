@@ -247,6 +247,35 @@ fn mac_pick(window: &WebviewWindow, base: &Base, exts: &'static [&'static str]) 
     picked.into_iter().next().map(|p| p.to_string_lossy().into_owned())
 }
 
+/// The subtitles beside the open film, under its name (`Film.srt`), or its name and a language (`Film.zh.ass`): the
+/// file a player loads by itself. The one named exactly as the film comes first, then the rest by name.
+#[tauri::command(async)]
+fn subtitle_beside(window: WebviewWindow, base: State<Base>) -> Option<String> {
+    let film = base.current_in(window.label())?;
+    subtitles_for(&film).into_iter().next().map(|p| p.to_string_lossy().into_owned())
+}
+
+fn subtitles_for(film: &Path) -> Vec<PathBuf> {
+    let stem = film.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let Ok(dir) = fs::read_dir(film.parent().unwrap_or(Path::new("."))) else { return Vec::new() };
+    let mut found: Vec<(bool, String, PathBuf)> = dir
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !formats::subtitle_name(&name) {
+                return None;
+            }
+            let own = Path::new(&name).file_stem()?.to_string_lossy().to_lowercase();
+            let exact = own == stem;
+            (exact || own.strip_prefix(&stem).is_some_and(|rest| rest.starts_with('.')))
+                .then(|| (!exact, name.to_lowercase(), e.path()))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, _, p)| p).collect()
+}
+
 /// The file as it is; which characters it holds is the page's question.
 #[tauri::command(async)]
 fn read_subtitle(path: String) -> Result<Response, String> {
@@ -578,6 +607,9 @@ pub fn run() {
             dotany_base::commands::forget_recent,
             dotany_base::commands::rename_open,
             dotany_base::commands::pick_open,
+            dotany_base::commands::pick_open_many,
+            dotany_base::commands::open_apart,
+            dotany_base::commands::show_in_folder,
             dotany_base::commands::pick_save,
             dotany_base::commands::default_folder,
             dotany_base::commands::neighbour,
@@ -599,6 +631,7 @@ pub fn run() {
             can_open,
             pick_subtitle,
             read_subtitle,
+            subtitle_beside,
             read_track,
             pick_cover,
             load_cover,
@@ -613,4 +646,22 @@ pub fn run() {
         ])
         .run_family(tauri::generate_context!())
         .expect("error while running DotAny Video");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_subtitles_named_as_the_film_are_found_beside_it() {
+        let dir = std::env::temp_dir().join(format!("dotany-video-subs-{}", std::process::id())).join("第一季 字幕");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["第一集.mkv", "第一集.zh.ass", "第一集.srt", "第一集 花絮.srt", "第二集.srt", "第一集.txt"] {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        let found: Vec<String> = subtitles_for(&dir.join("第一集.mkv")).iter().map(|p| file_name(p)).collect();
+        assert_eq!(found, ["第一集.srt", "第一集.zh.ass"]);
+        let _ = fs::remove_dir_all(dir.parent().unwrap());
+    }
 }

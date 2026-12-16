@@ -10,6 +10,9 @@
 //   {Mod+N}. run is asked about unsaved work first.
 // - newFile.groups: [{ key, label, items: [{ id, label, ext, also }] }] — New first asks which kind (new-panel.js,
 //   made in settings.js); newFile.create(item) makes it, newFile.menuLabel is the menu's word (New…).
+// - openApart(paths): where files opened apart from this window go (the family's: each in a window of its own). Text,
+//   with its windows in one program, gives its own.
+// - fullScreen: F11 puts the window in full screen and takes it out, Escape takes it out (Windows; the Mac has its own).
 // - multiWindow: New while a file is open makes the new file in another window of the program, so nothing is asked.
 //   The Rust side opens it with dotany_base::open_window_as.
 // - keys(e): the tool's own shortcuts, after the family's ({Mod+O}, {Mod+N}, {Mod+S}, {Mod+P}, Escape)
@@ -96,9 +99,31 @@ export function fileOpening(ctx) {
     }
     guard(() => openPath(path));
   }
+  // files asked for at once (dropped, chosen together, or one chosen while a file is open): the first comes into this
+  // window if it holds nothing, and every other opens in a window of its own, so what's open is never put away for them.
+  // Files the tool won't open are refused here, with the first one's reason, rather than in windows of their own
+  async function openFiles(paths) {
+    // the file this window holds is already open
+    const mine = ctx.doc && ctx.doc.path,
+      same = (a, b) => (platform === 'mac' ? a === b : a.toLowerCase() === b.toLowerCase());
+    paths = paths.filter((p) => !(mine && same(p, mine)));
+    if (!paths.length) return;
+    const here = ctx.doc ? null : paths[0];
+    const apart = here ? paths.slice(1) : paths;
+    if (apart.length) {
+      const verdicts = await Promise.all(apart.map((p) => (cfg.canOpen ? cfg.canOpen(p) : be.canOpen(p))));
+      const ok = apart.filter((_, i) => verdicts[i] === 'ok');
+      if (ok.length) (cfg.openApart || be.openApart)(ok);
+      const refused = verdicts.find((v) => v !== 'ok');
+      if (refused && !here) {
+        sound();
+        say(T(CANT_OPEN[refused] || CANT_OPEN.refused));
+      }
+    }
+    if (here) openRequest(here);
+  }
   async function openPicker() {
-    const path = await be.pickOpen(T(cfg.fileKind || '文件'));
-    if (path) openRequest(path);
+    openFiles(await be.pickOpenMany(T(cfg.fileKind || '文件')));
   }
   function goEmpty() {
     opening++;
@@ -215,9 +240,19 @@ export function fileOpening(ctx) {
     });
   }
 
+  // full screen on Windows (fullScreen: a tool for looking at things): F11 goes in and out, Escape comes out. The Mac's
+  // is the window's own green button and its View menu
+  let full = false;
+  if (cfg.fullScreen && platform !== 'mac') be.on('frame-state', (f) => (full = !!f.full));
   addEventListener('keydown', (e) => {
     const mod = modKey(e),
       k = e.key;
+    if (cfg.fullScreen && platform !== 'mac' && (k === 'F11' || (k === 'Escape' && full && !e.defaultPrevented))) {
+      if (k === 'Escape' && closeAll()) return used(e);
+      e.preventDefault();
+      be.windowControl(k === 'F11' ? 'full' : 'unfull');
+      return;
+    }
     // the Mac's ⌘O and ⌘N are its File menu's (Open…, New): the page lets them go there, and the menu does the same
     if (platform === 'mac' && mod && !e.shiftKey && !e.altKey && ['o', 'n'].includes(k.toLowerCase())) return;
     if (mod && k.toLowerCase() === 'o') {
@@ -291,7 +326,7 @@ export function fileOpening(ctx) {
     ))
       e.preventDefault();
   });
-  Object.assign(ctx, { openDoc, openPath, openRequest, openPicker, goEmpty, NF, newFile, drawEmpty, step });
+  Object.assign(ctx, { openDoc, openPath, openRequest, openFiles, openPicker, goEmpty, NF, newFile, drawEmpty, step });
   Object.defineProperties(ctx, {
     recents: { get: () => recents },
     panelNew: {

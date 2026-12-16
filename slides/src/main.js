@@ -46,7 +46,7 @@ import { exportPng, pngPaths, slidePng } from './picture.js';
 import { slideMarkdown, cardChoices, editPlan, replacePieces } from './jobs.js';
 import { JobError } from '@dotany/web/job.js';
 import { modKey, platform, os, yRedoes } from '@dotany/web/keys.js';
-import { on as hear } from '@dotany/web/backend.js';
+import { on as hear, printWindow } from '@dotany/web/backend.js';
 import { presenterWindow } from './presenter.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
@@ -152,6 +152,13 @@ const shell = createShell({
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r, fmt) => afterSave(r, fmt),
   keys: (e) => keyDown(e),
+  print: () => printPaper(),
+  // Save {Mod+S} writes the deck over itself (Save As is {Mod+Shift+S}); a file only read goes to Save As
+  saveInPlace: {
+    save: () => (locked ? shell.openSaveAs() : shell.saveHere('pptx')),
+    auto: () => false,
+    whileDirty: true,
+  },
   beforeGuard: () => settleTyping(),
   beforeSaveAs: () => settleTyping(),
   // from one panel to the next the glass morphs
@@ -507,6 +514,53 @@ stage.addEventListener(
   },
   { passive: false }
 );
+// right-click: in the pages view, what the bar does to the picked pages (the page joins the pick, or is picked alone);
+// on a slide, what the keys do to the thing under the pointer, which is picked first
+list.addEventListener('contextmenu', (e) => {
+  if (!opened || locked || (editingText && editingText.t.contains(e.target))) return;
+  e.preventDefault();
+  const menu = (items, run) =>
+    shell.openPop({ contains: () => false }, items, (v) => run[v] && run[v](), { at: [e.clientX, e.clientY] });
+  if (pagesMode) {
+    const p = pages.find((q) => q.el.contains(e.target));
+    if (!p) return;
+    if (!picked.has(p)) {
+      picked = new Set([p]);
+      syncPicked();
+    }
+    const allHid = [...picked].every((q) => deck.slides[q.i].hidden);
+    menu(
+      [
+        { value: 'dup', label: '创建副本' },
+        { value: 'hide', label: allHid ? '取消隐藏' : '隐藏此页' },
+        { sep: true },
+        { value: 'del', label: '删除' },
+      ],
+      { dup: duplicatePicked, hide: hidePicked, del: deletePicked }
+    );
+    return;
+  }
+  const top = e.target.closest('.x-top');
+  const paste = clip ? [{ value: 'paste', label: '粘贴', hint: T('{Mod+V}') }] : [];
+  if (!top || !top._box) {
+    clearSelection();
+    if (paste.length) menu(paste, { paste: pasteClip });
+    return;
+  }
+  if (editingText) finishText();
+  if (selEl !== top) selectEl(top);
+  menu(
+    [
+      { value: 'cut', label: '剪切', hint: T('{Mod+X}') },
+      { value: 'copy', label: '复制', hint: T('{Mod+C}') },
+      ...paste,
+      { sep: true },
+      { value: 'dup', label: '创建副本' },
+      { value: 'del', label: '删除' },
+    ],
+    { cut: () => copySel(true), copy: () => copySel(false), paste: pasteClip, dup: duplicateSel, del: deleteSel }
+  );
+});
 list.addEventListener('dblclick', (e) => {
   if (!pagesMode) return;
   const g = e.target.closest('.pg');
@@ -4002,6 +4056,7 @@ async function printPdf(path, list_, pixels) {
   const k = 96 / 72,
     f = pixels ? 1 : SIZES[sizeKey][1];
   printBox.textContent = '';
+  printBox.classList.remove('paper');
   printBox.style.setProperty('--pw', deck.w * k + 'px');
   printBox.style.setProperty('--ph', deck.h * k + (pixels ? 1 : 0) + 'px');
   const shrunk = [];
@@ -4042,6 +4097,44 @@ async function printPdf(path, list_, pixels) {
     printBox.textContent = '';
     shrunk.forEach((u) => URL.revokeObjectURL(u));
   }
+}
+// Print…: the slides that show in a slide show, one to a sheet of the printer's paper turned sideways, each as large as
+// fits (960 × 700 CSS pixels fits both A4 and Letter inside the 12 mm margins)
+async function printPaper() {
+  if (!deck) return;
+  const k = Math.min(960 / deck.w, 700 / deck.h);
+  printBox.textContent = '';
+  printBox.classList.add('paper');
+  printBox.style.setProperty('--pw', deck.w * k + 'px');
+  printBox.style.setProperty('--ph', deck.h * k + 'px');
+  deck.slides.forEach((sl, i) => {
+    if (sl.hidden) return;
+    const sheet = el('div', 'print-sheet'),
+      s = paintSlide(deck, i);
+    s.style.transformOrigin = '0 0';
+    s.style.transform = `scale(${k})`;
+    sheet.appendChild(s);
+    printBox.appendChild(sheet);
+  });
+  await Promise.all(
+    [...printBox.querySelectorAll('img')].map((im) =>
+      im.complete
+        ? null
+        : new Promise((ok) => {
+            im.onload = im.onerror = ok;
+          })
+    )
+  );
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  addEventListener(
+    'afterprint',
+    () => {
+      printBox.textContent = '';
+      printBox.classList.remove('paper');
+    },
+    { once: true }
+  );
+  printWindow();
 }
 // the Balanced and Compact sizes: pictures redrawn smaller (but never smaller than they're shown) and stored as JPEG,
 // unless they're see-through

@@ -170,6 +170,64 @@ pub fn write_markdown<E>(
     Ok(written)
 }
 
+/// Text's own Markdown files: the pictures put into one in the editor, written beside it before it is saved at `target`,
+/// under the names `write_markdown` gives a Word file's (`<its name> 图1.png`…), numbered on after those an earlier save
+/// wrote. `pictures[i]` is a picture's bytes and extension, or None for one that can't be read; `kept[i]` the name an
+/// earlier save into this folder gave it, used again while that file is still there, so saving again doesn't write the
+/// same picture twice. Returns each picture's file name (None where it was None). If one can't be written, those this
+/// call wrote are removed again.
+pub fn keep_beside(
+    target: &Path,
+    pictures: &[Option<(Vec<u8>, &'static str)>],
+    kept: &[Option<String>],
+    template: &str,
+) -> io::Result<Vec<Option<String>>> {
+    let dir = target.parent().unwrap_or(Path::new(""));
+    let stem = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut taken: HashSet<String> =
+        target.file_name().map(|s| s.to_string_lossy().to_lowercase()).into_iter().collect();
+    let mut names: Vec<Option<String>> = vec![None; pictures.len()];
+    // a name an earlier save gave: a file's name in this folder, nothing else
+    let mut n = 0;
+    for (i, name) in names.iter_mut().enumerate() {
+        let again = kept.get(i).cloned().flatten().filter(|k| {
+            pictures[i].is_some()
+                && !k.contains(['/', '\\'])
+                && !k.starts_with('.')
+                && Path::new(k).extension().is_some()
+                && dir.join(k).is_file()
+        });
+        if let Some(k) = again {
+            taken.insert(k.to_lowercase());
+            *name = Some(k);
+            n += 1;
+        }
+    }
+    let mut written: Vec<String> = Vec::new();
+    for (i, picture) in pictures.iter().enumerate() {
+        let Some((bytes, ext)) = picture else { continue };
+        if names[i].is_some() {
+            continue;
+        }
+        n += 1;
+        let name = free_name(dir, &format!("{stem} {}", picture_word(template, n)), ext, &taken);
+        match write_new(dir, &name, bytes) {
+            Ok(used) => {
+                taken.insert(used.to_lowercase());
+                written.push(used.clone());
+                names[i] = Some(used);
+            }
+            Err(e) => {
+                for w in &written {
+                    let _ = std::fs::remove_file(dir.join(w));
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(names)
+}
+
 /// What stopped `write_markdown`: a picture (an io error) or the Markdown file (the writer's own error).
 #[derive(Debug)]
 pub enum WriteError<E> {
@@ -210,6 +268,33 @@ mod tests {
         let failed = write_markdown(&d.join("x.md"), "![](docx:rId5)", &pictures, "图{n}", |_, _| Err("no room"));
         assert!(matches!(failed, Err(WriteError::Markdown("no room"))));
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), before);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_markdown_files_own_pictures() {
+        let d = scratch("keep");
+        let target = d.join("笔记.md");
+        std::fs::write(d.join("笔记 图1.png"), b"someone else's").unwrap();
+        let png = Some((b"png".to_vec(), "png"));
+        let jpg = Some((b"jpg".to_vec(), "jpg"));
+        // the first save: the name that is taken is left alone, one that can't be read gets none
+        let first = keep_beside(&target, &[png.clone(), None, jpg.clone()], &[], "图{n}").unwrap();
+        assert_eq!(first, [Some("笔记 图1 (2).png".into()), None, Some("笔记 图2.jpg".into())]);
+        assert_eq!(std::fs::read(d.join("笔记 图1.png")).unwrap(), b"someone else's");
+        // saving again: the same files, and a new picture numbered after them
+        let gif = Some((b"gif".to_vec(), "gif"));
+        let again =
+            keep_beside(&target, &[png.clone(), jpg.clone(), gif], &[first[0].clone(), first[2].clone()], "图{n}")
+                .unwrap();
+        assert_eq!(again[..2], [first[0].clone(), first[2].clone()]);
+        assert_eq!(again[2].as_deref(), Some("笔记 图3.gif"));
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 4);
+        // a file that was taken away, or a name that isn't one of this folder's files, is written anew
+        std::fs::remove_file(d.join("笔记 图2.jpg")).unwrap();
+        let kept = [Some("笔记 图2.jpg".to_string()), Some("../笔记 图1.png".to_string())];
+        let anew = keep_beside(&target, &[jpg, png], &kept, "图{n}").unwrap();
+        assert_eq!(anew, [Some("笔记 图1.jpg".into()), Some("笔记 图2.png".into())]);
         let _ = std::fs::remove_dir_all(&d);
     }
 

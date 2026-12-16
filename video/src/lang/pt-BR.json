@@ -45,5 +45,6 @@
   "图片字幕": "Imagem",
   "暂不支持显示图片字幕": "Legendas em imagem ainda não são compatíveis",
   "暂不支持该字幕格式": "Este formato de legenda ainda não é compatível",
-  "未能读取该字幕轨。": "Não foi possível ler esta faixa de legendas."
+  "未能读取该字幕轨。": "Não foi possível ler esta faixa de legendas.",
+  "从上次停下的位置继续播放。": "Retomado de onde você parou."
 }

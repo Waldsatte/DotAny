@@ -45,5 +45,6 @@
   "图片字幕": "Picture",
   "暂不支持显示图片字幕": "Picture subtitles aren't supported yet",
   "暂不支持该字幕格式": "This subtitle format isn't supported yet",
-  "未能读取该字幕轨。": "Couldn't read this subtitle track."
+  "未能读取该字幕轨。": "Couldn't read this subtitle track.",
+  "从上次停下的位置继续播放。": "Resumed from where you left off."
 }

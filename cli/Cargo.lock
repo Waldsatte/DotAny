@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-cli"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "dotany-academic-engine",
  "dotany-convert",

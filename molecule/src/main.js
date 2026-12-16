@@ -6,11 +6,13 @@ import { el, icon, root, reduce, sound } from '@dotany/web/shared.js';
 import { T, num, size as sizeText } from '@dotany/web/i18n.js';
 import { chips, toggleRow } from '@dotany/web/parts.js';
 import { baseName } from '@dotany/web/paths.js';
-import { canOpen as familyCanOpen } from '@dotany/web/backend.js';
+import { canOpen as familyCanOpen, printWindow, closeWindow } from '@dotany/web/backend.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { infoOf, pictureOptions } from './job.js';
+import * as SK from './sketch/model.js';
+import { createEditor } from './sketch/editor.js';
 // three.js, the stage and the readers are loaded when a structure is opened, not with the empty window: they are most
 // of the page, and the empty window doesn't draw anything with them. Once the window is ready and quiet they are loaded
 // in the background, so opening the first structure doesn't wait for them
@@ -64,9 +66,21 @@ function chemAsk(fn, args) {
   });
 }
 const C = Object.fromEntries(
-  ['readDrawing', 'moleculeOf', 'drawingParts', 'flatten', 'svgForPage', 'exportDrawing', 'shape3d', 'facts'].map(
-    (fn) => [fn, (...args) => chemAsk(fn, args)]
-  )
+  [
+    'readDrawing',
+    'moleculeOf',
+    'drawingParts',
+    'flatten',
+    'svgForPage',
+    'exportDrawing',
+    'shape3d',
+    'facts',
+    'drawingOfKet',
+    'editable',
+    'writeDrawing',
+    'tidy',
+    'analysis',
+  ].map((fn) => [fn, (...args) => chemAsk(fn, args)])
 );
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
@@ -98,6 +112,10 @@ const FORMATS = {
   svg: { ext: '.svg', label: 'SVG', export: true },
   pdf: { ext: '.pdf', label: 'PDF', export: true },
   png: { ext: '.png', label: 'PNG', export: true },
+  // a drawing's own formats: ChemDraw's, binary and XML, and MDL's molfile
+  cdx: { ext: '.cdx', label: 'CDX' },
+  cdxml: { ext: '.cdxml', label: 'CDXML' },
+  mol: { ext: '.mol', label: 'MOL' },
   // never offered (formatsFor leaves them out): the card knows these two-part extensions, so a file opened as
   // 1abc.cif.gz is offered as 1abc, not 1abc.cif
   ...Object.fromEntries(STRUCTURES.map((x) => ['gz-' + x, { ext: `.${x}.gz`, label: x.toUpperCase() }])),
@@ -158,6 +176,8 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽分子结构至此',
   fileKind: '分子结构',
+  print: () => printView(),
+  fileItems: () => [{ value: 'copyView', label: '复制为图片', run: () => copyView() }],
   licences: [
     ['three.js', '三维渲染引擎', 'MIT'],
     ['fflate', 'GZIP', 'MIT'],
@@ -165,11 +185,17 @@ const shell = createShell({
     ['OpenChemLib', '三维构象与分子量', 'BSD-3-Clause'],
   ],
   formats: FORMATS,
-  formatOf: () => (src && src.kind) || (view === '2d' ? 'svg' : 'pdb'),
+  formatOf: () => (!editing && !sketched && src && src.kind) || (editing || view === '2d' ? 'cdx' : 'pdb'),
   // every format the file can become, whichever view is shown: a molecule with a flat drawing offers the drawing's
   // SVG and PDF in 3D, and its 3D structure in 2D (saved as a copy, the window staying on its file). PNG is a picture of
   // the view that is shown. What can't be written just now is listed dimmed, with its reason (formatOff)
-  formatsFor: () => (drawing ? ['pdb', 'cif', 'sdf', 'xyz', 'svg', 'pdf', 'png'] : ['pdb', 'cif', 'sdf', 'xyz', 'png']),
+  // a drawing being edited is saved as a drawing: its 3D formats come once it is done
+  formatsFor: () =>
+    editing
+      ? ['cdx', 'cdxml', 'mol', 'svg', 'pdf', 'png']
+      : drawing
+        ? ['cdx', 'cdxml', 'mol', 'pdb', 'cif', 'sdf', 'xyz', 'svg', 'pdf', 'png']
+        : ['pdb', 'cif', 'sdf', 'xyz', 'png'],
   formatOff,
   // the family looks only at what follows the last dot: a gzipped file that isn't a structure is refused here, before
   // anything unsaved is asked about
@@ -180,7 +206,9 @@ const shell = createShell({
     nomol: '未检测到可显示的分子结构。',
   },
   open: openMolecule,
-  show: (r) => hold(r._m, r.size),
+  show: (r) => hold(r._m, r.size, r._handOff),
+  newFile: { label: '新建结构式', run: () => newSketch() },
+  beforeSaveAs: () => editor && editor.finishWriting(),
   clear: goEmpty,
   dirty: () => edits !== savedAt,
   discard() {
@@ -192,6 +220,7 @@ const shell = createShell({
   saved(r, fmt) {
     savedAt = edits;
     if (FORMATS[fmt].export || (r && r.exported) || !written) return;
+    sketched = false;
     src = { kind: fmt, bytes: written.bytes, asm: asmAt, model: modelAt };
     fileSize = written.bytes.length;
     fillInfo();
@@ -219,17 +248,21 @@ const shell = createShell({
   saveNote: (fmt) =>
     formatOff(fmt)
       ? formatOff(fmt)
-      : fmt === 'svg' || fmt === 'pdf'
-        ? '矢量图形；键长与线宽遵循 ACS 1996 规范。'
-        : fmt === 'png'
-          ? ''
-          : sameFile(fmt)
-            ? '完整保留原始结构数据。'
-            : fmt === 'xyz'
-              ? '仅保存元素与坐标；不含残基与化学键。'
-              : fmt === 'sdf'
-                ? '保存原子、坐标与化学键。'
-                : '仅保存当前模型的原子与坐标；不含其他注释。',
+      : fmt === 'cdx' || fmt === 'cdxml'
+        ? 'ChemDraw 格式，可在 ChemDraw 中继续编辑。'
+        : fmt === 'mol'
+          ? '保存原子、坐标与化学键。'
+          : fmt === 'svg' || fmt === 'pdf'
+            ? '矢量图形；键长与线宽遵循 ACS 1996 规范。'
+            : fmt === 'png'
+              ? ''
+              : sameFile(fmt)
+                ? '完整保留原始结构数据。'
+                : fmt === 'xyz'
+                  ? '仅保存元素与坐标；不含残基与化学键。'
+                  : fmt === 'sdf'
+                    ? '保存原子、坐标与化学键。'
+                    : '仅保存当前模型的原子与坐标；不含其他注释。',
   keys,
 });
 const { stage } = shell;
@@ -431,14 +464,17 @@ const viewPick = pickGroup(
   (k) => setView(k)
 );
 const measureBtn = barBtn('measureBtn', 'ruler', '测量 · M', () => setMeasure(!measuring));
+// the flat view's drawing can be edited
+const editBtn = barBtn('editBtn', 'skEdit', '编辑', () => startEditing());
 measureBtn.setAttribute('aria-pressed', 'false');
 const pill = el('div', 'pill m-dock'),
   pillRow = el('div', 'pill-row');
-const viewSep = el('i', 'sep'),
+const editSep = el('i', 'sep'),
+  viewSep = el('i', 'sep'),
   schemeSep = el('i', 'sep'),
   measureSep = el('i', 'sep');
-viewPick.box.hidden = viewSep.hidden = true;
-pillRow.append(viewPick.box, viewSep, repPick.box, schemeSep, schemePick.box, measureSep, measureBtn);
+viewPick.box.hidden = viewSep.hidden = editSep.hidden = editBtn.hidden = true;
+pillRow.append(viewPick.box, editSep, editBtn, viewSep, repPick.box, schemeSep, schemePick.box, measureSep, measureBtn);
 // an NMR file holds many models of one molecule: a row rises to step through them, the way DotAny 3D's does for an
 // animation
 const modelRow = el('div', 'pill-row m-row');
@@ -513,6 +549,7 @@ const outer = (e) => {
 const oneRow = () =>
   [
     ...(viewPick.box.hidden ? [] : [viewPick.box, viewSep]),
+    ...(editBtn.hidden ? [] : [editSep, editBtn]),
     repPick.box,
     measureSep,
     schemePick.box,
@@ -624,6 +661,423 @@ function showFlat() {
     shell.say(T('点选图中分子，可查看其分子式、质量与三维结构。'));
   }
 }
+
+// ---------- drawing a structure: the editor (src/sketch), its dock, and handing a drawing back ----------
+// A drawing shown flat can be edited (the pen in the dock), and a new one started from nothing (New). While it is
+// edited the editor's SVG takes the stage's place and the dock holds the drawing tools; Done draws it again as the file
+// will hold it, and gives it a shape in 3D. A drawing another program handed over (DotAny Text, for a structure in a
+// Word document) opens straight into the editor, and Put Back writes it back for that program and closes the window.
+const sketchHost = el('div', 'm-sketch');
+sketchHost.hidden = true;
+stage.appendChild(sketchHost);
+let editing = false,
+  editor = null,
+  editsAtStart = 0,
+  handOff = null,
+  analysed = null,
+  analyseTurn = 0,
+  analyseTimer = 0;
+// the file's own bytes stop being the drawing once it is edited
+let sketched = false;
+const editorReady = () =>
+  (editor ||= createEditor(sketchHost, {
+    onChange: () => {
+      edits++;
+      sketched = true;
+      made = null;
+      shell.changed();
+      syncEditButtons();
+      analyseSoon();
+    },
+    onChoose: () => fillInfo(),
+  }));
+
+// the tools, as the dock offers them: [key, icon, name]
+const BOND_TOOLS = [
+  ['select', 'skSelect', '选择'],
+  ['single', 'skSingle', '单键'],
+  ['double', 'skDouble', '双键'],
+  ['triple', 'skTriple', '三键'],
+  ['wedge', 'skWedge', '楔形键'],
+  ['hash', 'skHash', '虚楔形键'],
+];
+const MARK_TOOLS = [
+  ['arrow', 'skArrow', '箭头'],
+  ['plus', 'skPlus', '加号'],
+  ['text', 'skText', '文字'],
+  ['erase', 'skErase', '擦除'],
+];
+const ATOMS = ['C', 'N', 'O', 'S', 'P', 'F', 'Cl', 'Br', 'I', 'H'];
+const MORE_ATOMS = [
+  'B',
+  'Si',
+  'Se',
+  'Li',
+  'Na',
+  'K',
+  'Mg',
+  'Ca',
+  'Al',
+  'Sn',
+  'Fe',
+  'Cu',
+  'Zn',
+  'Pd',
+  'Pt',
+  'Ag',
+  'Au',
+  'Hg',
+];
+const MORE_RINGS = [
+  ['6', '环己烷'],
+  ['3', '环丙烷'],
+  ['4', '环丁烷'],
+  ['7', '环庚烷'],
+  ['8', '环辛烷'],
+];
+// a choice of tools drawn as icons: the dock's choice, with an icon and a name to point at instead of words
+function iconGroup(opts, idp, pick) {
+  const g = pickGroup(
+    opts.map(([k]) => [k, '']),
+    idp,
+    pick
+  );
+  g.btns.forEach((b, i) => {
+    const [, n, tip] = opts[i];
+    b.innerHTML = icon(n);
+    b.classList.add('m-ic');
+    b.setAttribute('aria-label', tip);
+    b.dataset.tip = tip;
+  });
+  return g;
+}
+const useTool = (t, opt) => {
+  editorReady().setTool(t, opt);
+  syncTools();
+};
+const bondGroup = iconGroup(BOND_TOOLS, 'sk', (k) => useTool(k));
+const ringGroup = iconGroup(
+  [
+    ['benzene', 'skBenzene', '苯环'],
+    ['5', 'skPentagon', '环戊烷'],
+    ['more', 'skMore', '更多环'],
+  ],
+  'skRing',
+  (k) => {
+    if (k !== 'more') useTool('ring', k);
+    else
+      shell.openPop(
+        ringGroup.btns[2],
+        MORE_RINGS.map(([value, label]) => ({ value, label })),
+        (v) => useTool('ring', v),
+        { up: true }
+      );
+  }
+);
+const markGroup = iconGroup(MARK_TOOLS, 'sk', (k) => useTool(k));
+const atomGroup = pickGroup([...ATOMS.map((e) => [e, e]), ['more', '…']], 'skAtom', (k) => {
+  if (k !== 'more') useTool('atom', k);
+  else
+    shell.openPop(
+      atomGroup.btns[ATOMS.length],
+      MORE_ATOMS.map((e) => ({ value: e, label: e, raw: true })),
+      (v) => useTool('atom', v),
+      { up: true }
+    );
+});
+atomGroup.btns[ATOMS.length].dataset.tip = '更多元素';
+const chargeGroup = iconGroup(
+  [
+    ['charge+', 'skPlusCharge', '正电荷'],
+    ['charge-', 'skMinusCharge', '负电荷'],
+  ],
+  'sk',
+  (k) => useTool(k)
+);
+const undoBtn = barBtn('skUndo', 'skUndo', '撤销 · {Mod+Z}', () => editor && editor.undo()),
+  redoBtn = barBtn('skRedo', 'skRedo', '重做 · {Mod+Shift+Z}', () => editor && editor.redo()),
+  tidyBtn = barBtn('skTidy', 'skTidy', '整理结构', () => tidySketch()),
+  doneBtn = barBtn('skDone', 'skDone', '完成', () => finishEditing());
+const sep = () => el('i', 'sep');
+const editTop = el('div', 'pill-row m-row m-edit'),
+  editRow = el('div', 'pill-row m-edit');
+editTop.append(atomGroup.box, sep(), chargeGroup.box);
+editRow.append(
+  bondGroup.box,
+  sep(),
+  ringGroup.box,
+  sep(),
+  markGroup.box,
+  sep(),
+  undoBtn,
+  redoBtn,
+  tidyBtn,
+  sep(),
+  doneBtn
+);
+editTop.hidden = editRow.hidden = true;
+pill.append(editTop, editRow);
+const editGroups = [bondGroup, ringGroup, markGroup, atomGroup, chargeGroup];
+// the dark block sits on the tool in use, in whichever group has it
+function syncTools() {
+  if (!editor) return;
+  const t = editor.tool;
+  bondGroup.set(BOND_TOOLS.some(([k]) => k === t) ? t : null);
+  markGroup.set(MARK_TOOLS.some(([k]) => k === t) ? t : null);
+  chargeGroup.set(t === 'charge+' || t === 'charge-' ? t : null);
+  atomGroup.set(t === 'atom' ? (ATOMS.includes(editor.element) ? editor.element : 'more') : null);
+  ringGroup.set(t === 'ring' ? (editor.ring === 'benzene' || editor.ring === '5' ? editor.ring : 'more') : null);
+  const more = MORE_RINGS.find(([k]) => k === editor.ring);
+  ringGroup.btns[2].dataset.tip = t === 'ring' && more ? more[1] : '更多环';
+  atomGroup.btns[ATOMS.length].textContent = t === 'atom' && !ATOMS.includes(editor.element) ? editor.element : '…';
+  atomGroup.place();
+}
+function syncEditButtons() {
+  if (!editor) return;
+  undoBtn.disabled = !editor.canUndo;
+  redoBtn.disabled = !editor.canRedo;
+  tidyBtn.disabled = !editor.sketch.atoms.length;
+}
+
+// the editor shown in the stage's place, and the dock turned to its tools
+async function startEditing(sketch) {
+  if (editing) return;
+  const ed = editorReady();
+  if (!sketch) {
+    const d = drawing;
+    let ket = d.sketchKet;
+    if (!ket) {
+      try {
+        await flatReady(d);
+        ket = await C.editable(d.input);
+      } catch (e) {
+        console.error(e);
+        shell.say(T('无法编辑该结构式。'));
+        return;
+      }
+    }
+    if (drawing !== d || !opened) return;
+    const r = SK.fromKet(ket);
+    sketch = r.sketch;
+    if (r.dropped) shell.say(T('图中部分内容无法编辑，保存时不会保留。'));
+  }
+  editing = true;
+  editsAtStart = edits;
+  ed.load(sketch);
+  root.classList.add('sketching');
+  setMeasure(false);
+  shell.closePop();
+  if (viewer) viewer.renderer.domElement.style.visibility = 'hidden';
+  over.style.visibility = 'hidden';
+  flat.hidden = true;
+  sketchHost.hidden = false;
+  partsBtn.hidden = true;
+  if (partsSide.classList.contains('on')) partsBtn.click();
+  const swap = () => {
+    pillRow.hidden = modelRow.hidden = schemeRow.hidden = true;
+    editTop.hidden = editRow.hidden = false;
+  };
+  if (reduce) swap();
+  else dockGrow(swap);
+  editGroups.forEach((g) => g.place());
+  syncTools();
+  syncEditButtons();
+  ed.fit(flatRoom());
+  if (!reduce) sketchHost.animate([{ opacity: 0 }, { opacity: 1 }], GROW);
+  analyseSoon(0);
+  fillInfo();
+}
+// the dock as it was, for the drawing as the file holds it
+function stopEditing() {
+  if (!editing) return;
+  editing = false;
+  if (editor) editor.finishWriting();
+  root.classList.remove('sketching');
+  sketchHost.hidden = true;
+  editTop.hidden = editRow.hidden = true;
+  pillRow.hidden = false;
+  analysed = null;
+}
+// Done: the drawing made again from the sketch, flat as drawn, and its molecules as a structure; an untouched sketch
+// leaves the drawing as it was
+async function finishEditing() {
+  if (!editing) return;
+  editor.finishWriting();
+  if (edits === editsAtStart && drawing) {
+    dockGrow(() => stopEditing());
+    await setView('2d', true);
+    return;
+  }
+  const sketch = editor.sketch,
+    ket = SK.toKet(sketch);
+  let m;
+  try {
+    m = await sketchMolecule(ket, sketch);
+  } catch (e) {
+    console.error(e);
+    shell.say(T('无法绘制该分子的二维结构。'));
+    return;
+  }
+  if (!m) {
+    sound();
+    shell.say(T('还没有画出结构式。'));
+    return;
+  }
+  if (!editing) return;
+  await stageReady();
+  dockGrow(() => stopEditing());
+  stageFor(m);
+  drawing = m.drawing;
+  viewPick.box.hidden = false;
+  viewPick.btns.forEach((b) => (b.disabled = false));
+  await setView('2d', true);
+  fillInfo();
+}
+// a sketch as a structure the stage can hold: null when it has no molecule in it
+async function sketchMolecule(ket, sketch) {
+  await loadEngine();
+  const d = await C.drawingOfKet(ket);
+  if (!d.mols) return null;
+  const m = M.parseSdf(d.molfile, 'mol');
+  m.kind = 'chemdraw';
+  m.format = 'CDX';
+  m.title = '';
+  m.facts = d.mols === 1 ? await C.facts(d.molfile).catch(() => null) : null;
+  m.drawing = {
+    input: ket,
+    mols: d.mols,
+    ket,
+    keys: d.keys,
+    all: m,
+    chosen: null,
+    pieces: [],
+    sketchKet: ket,
+  };
+  Object.assign(m.drawing, await C.svgForPage(ket));
+  m.drawing.sketchKet = SK.toKet(sketch);
+  return m;
+}
+async function tidySketch() {
+  if (!editor || !editor.sketch.atoms.length) return;
+  try {
+    const { sketch } = SK.fromKet(await C.tidy(SK.toKet(editor.sketch)));
+    editor.replace(sketch);
+  } catch (e) {
+    console.error(e);
+  }
+}
+// the molecules' formulas and masses, worked out a moment after the drawing stops changing
+function analyseSoon(wait = 300) {
+  clearTimeout(analyseTimer);
+  analyseTimer = setTimeout(async () => {
+    if (!editing) return;
+    const turn = ++analyseTurn,
+      ket = SK.toKet(editor.sketch);
+    let list = [];
+    try {
+      list = editor.sketch.atoms.length ? await C.analysis(ket) : [];
+    } catch (e) {
+      console.error(e);
+    }
+    if (turn !== analyseTurn || !editing) return;
+    analysed = list;
+    fillInfo();
+  }, wait);
+}
+// the facts of what is drawn: one structure's, the chosen structure's, or how many there are
+// a formula as chemists write it, its counts lowered: C9H8O4 reads C₉H₈O₄
+function lowered(formula) {
+  const out = document.createDocumentFragment();
+  for (const [, letters, count] of String(formula).matchAll(/(\D+)(\d*)/g)) {
+    out.append(letters);
+    if (count) out.append(el('sub', '', count));
+  }
+  return out;
+}
+
+function sketchInfo(row) {
+  const s = editor.sketch,
+    groups = SK.parts(s),
+    list = analysed || [];
+  const chosenAtoms = new Set(editor.chosen.filter((t) => t.kind === 'atom').map((t) => t.id));
+  for (const t of editor.chosen)
+    if (t.kind === 'bond') {
+      const b = SK.bond(s, t.id);
+      if (b) chosenAtoms.add(b.a);
+    }
+  const picked = groups.map((g, i) => (g.some((a) => chosenAtoms.has(a)) ? i : -1)).filter((i) => i >= 0);
+  const at = groups.length === 1 ? 0 : picked.length === 1 ? picked[0] : -1;
+  if (groups.length > 1) row('分子数', grouped(groups.length));
+  const f = at >= 0 ? list[at] : null;
+  if (f) {
+    row('分子式', lowered(f.formula));
+    row('分子量', num(+f.weight.toFixed(2)) + ' g/mol');
+    row('精确质量', num(f.exact, { minimumFractionDigits: 4, maximumFractionDigits: 4 }));
+    row(
+      '元素组成',
+      f.composition
+        .map(([e, p]) => `${e}\u00a0${num(p, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`)
+        .join(' · ')
+    );
+  }
+  return groups.length > 1 && at < 0;
+}
+
+// a new drawing, empty, in a window of its own name
+const NEW = '\u0000new';
+const newSketch = () => shell.openPath(NEW + T('未命名') + '.cdx');
+
+// Put Back: the drawing written for the program that handed it over, then the window closes
+async function handBack() {
+  if (!handOff) return;
+  if (editor) editor.finishWriting();
+  const ket = editing ? SK.toKet(editor.sketch) : drawing && (drawing.sketchKet || drawing.ket);
+  let ok = false;
+  try {
+    if (!ket || !(await C.drawingOfKet(ket)).mols) {
+      sound();
+      shell.say(T('还没有画出结构式。'));
+      return;
+    }
+    shell.setState('正在放回文档…');
+    // the size on the page is the drawing's at print size (a bond of 14.4 pt); the picture is made four times larger
+    const svg = new TextDecoder().decode(await C.exportDrawing(ket, 'svg')),
+      size = (k) => {
+        const m = svg.match(new RegExp(`<svg[^>]*\\b${k}="([\\d.]+)(pt|px)?"`));
+        return m ? (m[2] === 'pt' ? +m[1] : +m[1] * 0.75) : 0;
+      },
+      width = size('width'),
+      height = size('height');
+    const png = await C.exportDrawing(ket, 'png', {
+        tall: Math.max(200, Math.min(2400, Math.round((height / 0.75) * 4))),
+        clear: true,
+      }),
+      cdx = await C.writeDrawing(ket, 'cdx'),
+      facts = new TextEncoder().encode(JSON.stringify({ width, height }));
+    ok =
+      (await own.handBack(handOff.path, '结构式-new.cdx', cdx))
+      && (await own.handBack(handOff.path, '结构式-new.png', png))
+      && (await own.handBack(handOff.path, '结构式-new.json', facts))
+      && (await own.handBack(handOff.path, 'done', new Uint8Array()));
+  } catch (e) {
+    console.error(e);
+  }
+  shell.setState('');
+  if (!ok) {
+    shell.say(T('未能放回文档。'));
+    return;
+  }
+  savedAt = edits;
+  shell.changed();
+  closeWindow();
+}
+const returnBtn = shell.headButton('returnBtn', 'skReturn', '放回文档');
+returnBtn.classList.add('m-return');
+returnBtn.hidden = true;
+returnBtn.addEventListener('click', () => {
+  sound();
+  handBack();
+});
 
 // ---------- picking one molecule of a drawing of several: it is seen alone in 3D, and its facts are shown ----------
 const partsOf = (d) => (d.parts ||= C.drawingParts(d.ket, d.keys, d.svg).catch((e) => (console.error(e), [])));
@@ -780,6 +1234,7 @@ async function choose(i) {
 // all about the shape in space
 function dockFor(two) {
   repPick.box.hidden = measureSep.hidden = measureBtn.hidden = two;
+  editBtn.hidden = editSep.hidden = !two || !drawing;
   viewSep.hidden = two || viewPick.box.hidden;
   placeScheme(!two && !!mol && mol.polymerish, false);
 }
@@ -790,6 +1245,7 @@ function leaveFlat() {
   flatBox.textContent = '';
   viewPick.box.hidden = true;
   root.classList.remove('flat-view');
+  stopEditing();
   dockFor(false);
   if (viewer) viewer.renderer.domElement.style.visibility = '';
   over.style.visibility = '';
@@ -1671,10 +2127,22 @@ function panelInfo(body) {
   const dl = el('dl', 'info-list'),
     row = (k, v) => {
       if (v == null || v === '') return;
-      const d = el('div');
-      d.append(el('dt', 'dyn', T(k)), el('dd', 'dyn', v));
+      const d = el('div'),
+        dd = el('dd', 'dyn');
+      // a formula comes as markup (its counts lowered), the rest as words
+      if (v instanceof Node) dd.append(v);
+      else dd.textContent = v;
+      d.append(el('dt', 'dyn', T(k)), dd);
       dl.appendChild(d);
     };
+  // a drawing being edited: what it holds, worked out as it changes
+  if (editing) {
+    const several = sketchInfo(row);
+    if (fileSize) row('文件大小', money(fileSize));
+    body.appendChild(dl);
+    if (several) body.appendChild(el('p', 'side-note dyn', T('选中一个结构，可查看其分子式与质量。')));
+    return;
+  }
   const chains = mol.groups.filter((g) => g.kind === 'chain').length;
   row('格式', mol.format);
   row('标题', mol.title);
@@ -1724,12 +2192,12 @@ function panelInfo(body) {
   // one small molecule: its formula and masses. From a drawing they count the hydrogens it leaves implicit; the exact
   // mass is the monoisotopic one, what a mass spectrometer reads
   if (facts) {
-    row('分子式', facts.formula);
+    row('分子式', lowered(facts.formula));
     row('分子量', num(+facts.weight.toFixed(2)) + ' g/mol');
     row('精确质量', num(facts.exact, { minimumFractionDigits: 4, maximumFractionDigits: 4 }));
   } else if (!mol.polymerish && !sheet && !(drawing && drawing.mols > 1)) {
     const f = M.formulaOf(mol);
-    row('分子式', f.text);
+    row('分子式', lowered(f.text));
     row('分子量', num(+f.weight.toFixed(2)) + ' g/mol');
   }
   row('文件大小', money(fileSize));
@@ -1795,6 +2263,10 @@ for (const [side, kind] of [
 async function openMolecule(path) {
   const seq = ++openSeq,
     name = baseName(path);
+  // a new drawing: nothing to read, and no file yet
+  if (path.startsWith(NEW)) return { status: 'ok', path: '', dir: '', name: path.slice(NEW.length), size: 0, _m: null };
+  // a drawing handed over by another program opens to be edited, even with nothing drawn in it yet
+  const given = DRAWING_NAME.test(name) ? await own.handOff(path).catch(() => null) : null;
   let buf;
   try {
     buf = await own.readMolecule(path);
@@ -1807,16 +2279,17 @@ async function openMolecule(path) {
     if (DRAWING_NAME.test(name)) m = await readDrawing(new Uint8Array(buf), name);
     else m = await withFlat(M.readMolecule(new Uint8Array(buf), name));
   } catch (e) {
-    if (e && e.message === 'nomol') return { status: 'nomol' };
-    if (!M) {
+    if (e && e.message === 'nomol' && given) m = null;
+    else if (e && e.message === 'nomol') return { status: 'nomol' };
+    else if (!M) {
       console.error(e);
       return { status: 'damaged' };
-    }
-    if (e instanceof M.NotMolecule && e.message === 'smallcif') return { status: 'smallcif' };
-    return { status: 'damaged' };
+    } else if (e instanceof M.NotMolecule && e.message === 'smallcif') return { status: 'smallcif' };
+    else return { status: 'damaged' };
   }
   if (seq !== openSeq) return { status: 'abandoned' };
   const r = await own.adoptMolecule(path);
+  if (given) return { ...r, name: T('结构式') + ' · ' + (given.from || r.name), _m: m, _handOff: { ...given, path } };
   return { ...r, _m: m };
 }
 // a ChemDraw file: its drawing for the flat view and its molecules, flat as drawn, as a structure. A molecule is given a
@@ -1907,7 +2380,26 @@ function stageFor(m) {
   repPick.set(rep);
   schemePick.set(scheme);
 }
-function hold(m, size) {
+function hold(m, size, given) {
+  handOff = given || null;
+  returnBtn.hidden = !handOff;
+  sketched = false;
+  // a new drawing, or a handed-over one with nothing in it yet: the editor, empty
+  if (!m) {
+    stopEditing();
+    leaveFlat();
+    if (viewer) viewer.clear();
+    base = mol = null;
+    drawing = null;
+    src = null;
+    made = null;
+    fileSize = size || 0;
+    opened = true;
+    edits = savedAt = 0;
+    startEditing(SK.emptySketch());
+    return;
+  }
+  stopEditing();
   stageFor(m);
   fileSize = size;
   src = { kind: KIND[base.kind] || '', bytes: base.source, asm: -1, model: null };
@@ -1921,13 +2413,17 @@ function hold(m, size) {
   viewPick.box.hidden = !drawing;
   viewPick.btns.forEach((b) => (b.disabled = false));
   viewing = null;
-  if (drawing) viewing = setView(m.kind === 'chemdraw' ? '2d' : '3d', true);
+  if (drawing) viewing = setView(m.kind === 'chemdraw' || handOff ? '2d' : '3d', true);
   else leaveFlat();
+  if (handOff && drawing) viewing = viewing.then(() => opened && drawing && startEditing());
   refitScheme();
   if (!reduce) viewer.renderer.domElement.animate([{ opacity: 0 }, { opacity: 1 }], GROW);
 }
 function goEmpty() {
   viewTurn++;
+  stopEditing();
+  handOff = null;
+  returnBtn.hidden = true;
   waitOver();
   setMeasure(false);
   shell.closePop();
@@ -1948,6 +2444,13 @@ function keys(e) {
     k = e.key,
     a = document.activeElement,
     typing = /INPUT|TEXTAREA/.test(a.tagName) && a.type !== 'range';
+  if (editing && opened && editor && !document.querySelector('.dlg.on, .set.on, .ask-wrap.on, .pop.on')) {
+    if (editor.key(e)) {
+      e.preventDefault();
+      sound();
+      return;
+    }
+  }
   if (!opened || typing || mod) return;
   if (k === 'Escape') {
     if (measuring) {
@@ -1985,7 +2488,7 @@ const shapedIn2d = (fmt) => view === '2d' && !!drawing && !!drawing.ket && STRUC
 const flatFrom3d = (fmt) => view !== '2d' && !!drawing && (fmt === 'svg' || fmt === 'pdf');
 // why the file can't be saved as fmt just now, or ''
 function formatOff(fmt) {
-  if (!mol) return '';
+  if (!mol || editing) return '';
   // its counts line holds three digits, so a protein doesn't fit
   if (fmt === 'sdf' && !sdfFits()) return '原子或化学键数量超过 999；无法保存为 SDF。';
   if (shapedIn2d(fmt) && drawing.mols > 1 && drawing.chosen == null) return '请先在图中点选一个分子。';
@@ -1996,9 +2499,33 @@ function formatOff(fmt) {
 // the file's own bytes, when it is shown as the file holds it (not as an assembly) and saved in its own format; bytes
 // this program wrote hold one model, so they are the file only while that model is shown
 const sameFile = (fmt) =>
-  !!src && !!src.bytes && src.kind === fmt && src.asm === asmAt && (src.model == null || src.model === modelAt);
+  !sketched
+  && !!src
+  && !!src.bytes
+  && src.kind === fmt
+  && src.asm === asmAt
+  && (src.model == null || src.model === modelAt);
+// the drawing as the editor holds it, or as the file's drawing reads
+async function currentKet() {
+  if (editing) return SK.toKet(editor.sketch);
+  if (drawing.sketchKet) return drawing.sketchKet;
+  if (drawing.ket) return drawing.ket;
+  await flatReady(drawing);
+  return C.editable(drawing.input);
+}
 async function bytesFor(fmt) {
   if (sameFile(fmt)) return src.bytes;
+  // a drawing in its own formats, and while it is edited its pictures too, are made from the drawing as edited
+  if (fmt === 'cdx' || fmt === 'cdxml' || fmt === 'mol' || (editing && FORMATS[fmt].export)) {
+    const key = [fmt, edits, sharpKey, transparentOn].join('|');
+    if (made && made.key === key) return made.bytes;
+    const ket = await currentKet(),
+      bytes = FORMATS[fmt].export
+        ? await C.exportDrawing(ket, fmt, { tall: +sharpKey, clear: transparentOn })
+        : await C.writeDrawing(ket, fmt);
+    made = { key, bytes };
+    return bytes;
+  }
   // the flat view's pictures are Indigo's drawing, in black, at print size (SVG, PDF) or as tall as asked (PNG); the
   // drawing is made first when the stage shows 3D
   if ((view === '2d' && FORMATS[fmt].export) || flatFrom3d(fmt)) {
@@ -2031,6 +2558,7 @@ async function bytesFor(fmt) {
 }
 // the new file's size: exact for the structure formats, from the bytes themselves; a fair guess for a picture
 async function estimate(fmt) {
+  if (editing || fmt === 'cdx' || fmt === 'cdxml' || fmt === 'mol') return (await bytesFor(fmt)).length;
   if (!mol) return null;
   if (view === '2d' && fmt === 'png') {
     // line art on a plain page packs small
@@ -2097,6 +2625,8 @@ async function saveTo(path, fmt) {
 // ---------- language ----------
 shell.onLang(() => {
   refitScheme();
+  editGroups.forEach((g) => g.place());
+  syncTools();
   if (opened) {
     [repPick, schemePick, viewPick].forEach((g) => g.place());
     syncModelNum();
@@ -2174,6 +2704,20 @@ Object.defineProperties(
     get flatAt() {
       return flatAt;
     },
+    get editor() {
+      return editor;
+    },
+    get editing() {
+      return editing;
+    },
+    get analysed() {
+      return analysed;
+    },
+    startEditing,
+    finishEditing,
+    handBack,
+    useTool,
+    newSketch,
     setView,
     choose,
     sameFile,
@@ -2215,3 +2759,35 @@ new MutationObserver((_, mo) => {
   mo.disconnect();
   idle(() => warm(), { timeout: 2000 });
 }).observe(root, { attributes: true, attributeFilter: ['data-ready'] });
+
+// ---------- the view on paper, and on the clipboard: a picture of it as Save As draws a PNG, on white ----------
+const paper = el('div', 'print-sheet');
+document.body.appendChild(paper);
+async function printView() {
+  const blob = await viewPicture();
+  if (!blob) return;
+  const im = el('img');
+  im.src = URL.createObjectURL(blob);
+  await new Promise((ok) => {
+    im.onload = im.onerror = ok;
+  });
+  paper.replaceChildren(im);
+  printWindow();
+}
+// the clipboard is asked at once, while the click still counts as the person's (WebKit insists); the picture follows
+function copyView() {
+  const png = viewPicture().then((b) => b || Promise.reject(new Error('nothing open')));
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(
+    () => shell.say(T('已复制')),
+    () => shell.say(T('未能复制。'))
+  );
+}
+async function viewPicture() {
+  if (!mol) return null;
+  if (view === '2d') {
+    if (!drawing.input || !drawing.svg) await flatReady(drawing);
+    const bytes = await C.exportDrawing(drawing.input, 'png', { tall: 2160, clear: false });
+    return new Blob([bytes], { type: 'image/png' });
+  }
+  return (await viewer.snapshot(2160, false)).blob;
+}

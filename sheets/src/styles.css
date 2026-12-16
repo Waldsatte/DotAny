@@ -142,3 +142,18 @@
 @media (max-width: 640px) {
   .side.right { top: auto; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 62px); width: auto; max-height: 50%; transform: translateY(10px); }
 }
+
+/* on paper, only the sheet in view: the cells' text in the paper's own ink whatever the window's theme, a hairline
+   between them, headers bold */
+.print-sheet { display: none; }
+@media print {
+  @page { margin: 12mm; }
+  html, body { height: auto; overflow: visible; background: none; }
+  body > *:not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; color-scheme: light; color: CanvasText; }
+  .print-sheet table { border-collapse: collapse; table-layout: fixed; font-size: 12px; line-height: 1.35; }
+  .print-sheet td { padding: 2px 5px; border: .5pt solid color-mix(in srgb, CanvasText 18%, Canvas); overflow: hidden; white-space: nowrap; text-overflow: clip; vertical-align: top; }
+  .print-sheet td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .print-sheet tr.head td { font-weight: 700; }
+  .print-sheet tr { break-inside: avoid; }
+}

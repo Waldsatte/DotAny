@@ -34,7 +34,8 @@ between the sheets of a workbook. Treat the first row as a header. Read a cell's
 average and count in the dock. Undo and redo. Open the file's facts in the Info panel (format, sheets, rows, columns,
 size, charts, pivot tables, macros, and for a text table its delimiter and encoding). Start a new workbook. Make the
 whole window larger or smaller with Ctrl and the wheel or Ctrl+= and Ctrl+-, and back to 100% with Ctrl+0 (⌘ on the
-Mac); Sheets keeps the size for its next window.
+Mac); Sheets keeps the size for its next window. Save (Ctrl+S) writes the workbook over itself in its own format (XLSX,
+CSV or TSV; a file only read goes to Save As, which is Ctrl+Shift+S). Print the sheet in view, in the order it is shown.
 
 CSV and TSV files are read again in another encoding (UTF-8, GBK, Big5, Shift JIS) from the Info panel, which fixes a
 garbled file; saving writes the encoding you choose. A filtered and sorted view can be saved as a copy of what is shown.

@@ -13,6 +13,8 @@ import { cutSpans, keepSpans, lengthOf, editFrom } from './edit.js';
 import { JobError } from '@dotany/web/job.js';
 import { modKey, os, yRedoes } from '@dotany/web/keys.js';
 import { mac, wheelSource, pinch } from '@dotany/web/gestures.js';
+import { baseName } from '@dotany/web/paths.js';
+import { neighbour } from '@dotany/web/backend.js';
 
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${LUCIDE[n]}</svg>`;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -372,13 +374,31 @@ function togglePlay() {
   else {
     pushAudio();
     player.play();
+    wholeSong = true;
   }
   syncPlay();
 }
+// the song played to its end (not a part of it picked out): the next one in its folder plays on, never round again from
+// the first, and only when nothing here is unsaved
+let wholeSong = false;
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 player.onend = () => {
   syncPlay();
   paint();
+  const all = wholeSong;
+  wholeSong = false;
+  if (all) playOn();
 };
+async function playOn() {
+  if (!doc || !doc.path || doc.beside < 2 || recipeKey() !== savedKey || metaDirty) return;
+  const from = doc.path,
+    to = await neighbour(1);
+  if (!to || !doc || doc.path !== from || player.playing) return;
+  if (byName.compare(baseName(to), baseName(from)) <= 0) return;
+  playNext = true;
+  shell.openPath(to);
+}
+let playNext = false;
 player.onnodevice = () => {
   syncPlay();
   shell.say(T('未检测到可用的音频输出设备。'));
@@ -1079,6 +1099,13 @@ function openDoc(r) {
   syncPlay();
   placeSel();
   prevBtn.disabled = nextBtn.disabled = r.beside < 2;
+  // the song after one that played to its end plays at once
+  if (playNext) {
+    playNext = false;
+    player.play();
+    wholeSong = true;
+    syncPlay();
+  }
 }
 function closeDoc() {
   player.reset();

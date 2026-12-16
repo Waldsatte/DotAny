@@ -80,8 +80,8 @@ The Mac's application, its `Info.plist` and its `lproj/` folders are made by `sh
 
 - `app.rs`: the family table (`FAMILY`), the windows (the main window and the converter's small one), the commands the
   page calls, the settings that belong to the system, and the update state that the page follows.
-- `update.rs`: checking for a release and downloading it: where it is, what is believed, what is verified. `net.rs`:
-  fetching and posting over https with the system's own HTTP stack (WinHTTP on Windows, `NSURLSession` on the Mac).
+- `update.rs`: checking for a release and downloading it: where it is, what is believed, what is verified. The
+  fetching and posting over https is `dotany_base::net` (shared/rust), with the system's own HTTP stack.
 - `feedback.rs`: the Contact page's sender and the draft it keeps. `convert.rs`: turns the page's choices into the
   converter's options.
 - `system/`: what DotAny asks of the operating system, with the same functions on each: `windows.rs` (the registry, the

@@ -290,7 +290,10 @@ html, body { height: 100%; }
   .print-sheet:last-child { break-after: auto; }
   .print-sheet > .slide { position: absolute; left: 0; top: 0; }
   .print-deck .x-hint, .print-deck .x-play { display: none !important; }
+  /* Print…: on the printer's paper turned sideways, each slide centred on its sheet */
+  .print-deck.paper .print-sheet { page: paper; height: var(--ph); margin: 0 auto; }
 }
+@page paper { size: landscape; margin: 12mm; }
 
 /* a notice row makes the top bar taller: the slide and the panels move down with it */
 .side { top: calc(var(--chrome-now, 53px) + 10px); max-height: calc(100% - var(--chrome-now, 53px) - 88px); }

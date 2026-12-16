@@ -123,6 +123,7 @@ let jobNow = null,
 let docs = new Map();
 
 const shell = createShell({
+  fullScreen: true,
   name: 'DotAny PDF',
   icons: LUCIDE,
   words: WORDS,
@@ -177,7 +178,7 @@ const shell = createShell({
   drop: (paths) => {
     const add = pagesMode && rights.assemble ? paths.filter((x) => /\.(pdf|jpe?g|png)$/i.test(x)) : [];
     if (add.length) addPaths(add);
-    else shell.openRequest(paths[0]);
+    else shell.openFiles(paths);
   },
   dropLabel: () => (pagesMode && rights.assemble ? '松开以添加文件' : '松开以打开文件'),
   // the `dotany` command's jobs (@dotany/web/job.js): the window never shows and nothing asks anything; a file that

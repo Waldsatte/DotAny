@@ -133,5 +133,8 @@
   "占位符::新对象的名称": "Espace réservé",
   "备注占位符::新对象的名称": "Espace réservé des notes",
   "演讲者备注::新对象的名称": "Notes",
-  "未安装": "Non installée"
+  "未安装": "Non installée",
+  "剪切": "Couper",
+  "复制": "Copier",
+  "粘贴": "Coller"
 }

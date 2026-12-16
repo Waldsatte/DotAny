@@ -4,10 +4,10 @@ import { app, el, root, sound, store } from '@dotany/web/shared.js';
 import { T } from './i18n.js';
 import { icon, LUCIDE } from './icons.js';
 import * as be from './backend.js';
-import { setImageResolver, setBodyFont } from './schema.js';
+import { setImageResolver, setBodyFont, setBodySize, getBodySize, pxOfPt } from './schema.js';
 import { baseName, dirOf, isAbsolute, isRemotePath, joinPath, onSameShare } from '@dotany/web/paths.js';
 import { parseMarkdown, serializeMarkdown, parseText, serializeText } from './markdown.js';
-import { blocksToDoc, docToBlocks, assignListNumbers, commentsOf, marginsOf, BLANK_BASE_SZ } from './docx-view.js';
+import { blocksToDoc, docToBlocks, assignListNumbers, commentsOf, marginsOf } from './docx-view.js';
 import { view, showDoc, motion, setPaged, resetBar, setNextNote } from './doc-editor.js';
 import { createArtView } from './art-view.js';
 import {
@@ -45,8 +45,6 @@ export const cur = {
   large: false,
   lang: null,
   sources: null,
-  // a Word file's body text size, in half-points (docx-view.js)
-  baseSz: BLANK_BASE_SZ,
 };
 const DOC_KINDS = ['doc', 'md', 'txt'];
 const isArticle = () => DOC_KINDS.includes(cur.kind);
@@ -188,6 +186,53 @@ export function currentText() {
 }
 app.currentText = currentText;
 
+// ---------- a Markdown file's own pictures ----------
+// A picture put into a Markdown file in the editor is held as a data URL. Saving writes it beside the file
+// (`<name> 图1.png`) and links to it, as Markdown files keep their pictures: held in the text, it would grow
+// the file past what the article view opens, and few other programs show one. The data URLs the file itself
+// was written with stay as they are, as every unedited byte does.
+let pictureNames = new Map(); // data URL -> { dir, name } it was written under by an earlier save
+let filePictures = new Set(); // data URLs the open file has in its own text
+function dataPictures(doc) {
+  const out = [];
+  doc.descendants((n) => {
+    const src = n.type.name === 'image' && n.attrs.src;
+    if (src && src.startsWith('data:') && !out.includes(src)) out.push(src);
+    return true;
+  });
+  return out;
+}
+function markdownOpened(doc) {
+  pictureNames = new Map();
+  filePictures = new Set(doc ? dataPictures(doc) : []);
+}
+/** The text to save at `path` (null: the open file's own), pictures written beside it: { text } or { failed: kind } */
+export async function textToSave(path = null) {
+  const text = currentText();
+  if (cur.kind !== 'md') return { text };
+  const srcs = dataPictures(view.state.doc).filter((s) => !filePictures.has(s));
+  if (!srcs.length) return { text };
+  const dir = path ? dirOf(path) : cur.dir;
+  const kept = srcs.map((s) => {
+    const k = pictureNames.get(s);
+    return k && k.dir === dir ? k.name : null;
+  });
+  let r;
+  try {
+    r = await be.keepPictures(path, srcs, kept, T('图{n}'));
+  } catch {
+    return { failed: 'other' };
+  }
+  if (!r || r.status !== 'kept') return { failed: (r && r.kind) || 'other' };
+  let out = text;
+  srcs.forEach((s, i) => {
+    if (!r.links[i]) return;
+    out = out.split('](' + s + ')').join('](' + r.links[i] + ')');
+    pictureNames.set(s, { dir, name: r.names[i] });
+  });
+  return { text: out };
+}
+
 const saveByHand = () => {
   if (edited || !cur.path) sound();
   return save();
@@ -271,12 +316,12 @@ export async function save(opts = {}) {
   const version = editVersion;
   const job =
     cur.kind === 'doc'
-      ? be.saveWord(
-          docToBlocks(view.state.doc, undefined, cur.baseSz),
-          commentsOf(view.state.doc),
-          marginsOf(view.state.doc)
-        )
-      : be.saveDocument(currentText(), cur.pickedEncoding, cur.pickedEol);
+      ? be.saveWord(docToBlocks(view.state.doc), commentsOf(view.state.doc), marginsOf(view.state.doc))
+      : textToSave().then((out) =>
+          out.failed
+            ? { status: 'failed', kind: out.failed }
+            : be.saveDocument(out.text, cur.pickedEncoding, cur.pickedEol)
+        );
   saving = job
     .catch(() => {})
     .then(() => {
@@ -331,7 +376,12 @@ function resetChrome() {
   art.clear();
   cur.readOnly = false;
   cur.source = null;
-  cur.baseSz = BLANK_BASE_SZ;
+  showBodySize(0);
+}
+// text that names no size is drawn at the Word file's body size; a Markdown or text file at the editor's usual one
+function showBodySize(sz) {
+  setBodySize(sz);
+  root.style.setProperty('--body-size', pxOfPt(getBodySize() / 2) + 'px');
 }
 // a new file not saved yet keeps the name the program gave it in the language on screen: 未命名.md, Untitled.md
 export function renameUntitled() {
@@ -404,18 +454,37 @@ function presentWord(r) {
   setRootKind();
   app.refreshSaveFormats();
   cur.nextComment = r.next_comment || 0;
-  cur.baseSz = r.base_sz || BLANK_BASE_SZ;
+  showBodySize(r.base_sz);
   // before the words are drawn: words in the body font are drawn as the rest of the body
   setBodyFont(r.body_font);
-  showDoc(blocksToDoc(r.blocks, T, r.comments || [], cur.baseSz, { header: r.header, footer: r.footer }));
+  showDoc(blocksToDoc(r.blocks, T, r.comments || [], { header: r.header, footer: r.footer }));
   setNextNote(r.next_note || 1);
   app.comments.reset(cur.nextComment);
   view.focus();
   if (cur.readOnly) {
     setLocked(true);
     showNotice(cur.source ? (r.has_locked ? 'formatPartial' : 'formatReadOnly') : 'wordReadOnly');
-  } else if (r.has_locked) showNotice('wordPartial');
+  } else if (r.has_locked) {
+    const kind = onlyObjects(r.blocks) ? 'wordObjects' : 'wordPartial';
+    // with DotAny Molecule beside Text, a ChemDraw structure is edited there: the notice says how, not that it can't be
+    if (kind === 'wordObjects' && onlyChemDraw(r.blocks))
+      moleculeHere().then((there) => showNotice(there ? 'wordStructures' : kind));
+    else showNotice(kind);
+  }
 }
+const onlyChemDraw = (blocks) =>
+  (blocks || []).filter((b) => b.type === 'locked').every((b) => /^ChemDraw\.Document/i.test(b.prog || ''));
+let moleculeAsked = null;
+const moleculeHere = () =>
+  (moleculeAsked ||= be
+    .invoke('structure_tool')
+    .then((v) => !!v)
+    .catch(() => false));
+// every block of a Word file that can't be edited here is an embedded object (a ChemDraw structure and the like)
+const onlyObjects = (blocks) => {
+  const locked = (blocks || []).filter((b) => b.type === 'locked');
+  return locked.length > 0 && locked.every((b) => b.kind === 'object');
+};
 // DOS text art: the characters (or an .ans's picture) in their DOS face, view-only; Save As writes them as plain text
 async function presentArt(r) {
   resetChrome();
@@ -486,6 +555,7 @@ async function present(r) {
   if (kind === 'md' || kind === 'txt') {
     if (parsed) {
       cur.sources = parsed.sources;
+      markdownOpened(parsed.doc);
       await be.allowImages(imagesFrom(parsed.doc));
       showDoc(parsed.doc);
     } else showDoc(plainDoc);
@@ -556,6 +626,7 @@ export async function createInHere(f) {
   if (f.kind === 'md') {
     const p = parseMarkdown('');
     cur.sources = p.sources;
+    markdownOpened(null);
     showDoc(p.doc);
     view.focus();
     return;
@@ -639,6 +710,7 @@ async function chooseEncoding(label) {
     const p = parseMarkdown(r.text);
     if (p) {
       cur.sources = p.sources;
+      markdownOpened(p.doc);
       showDoc(p.doc);
     } else {
       // this reading doesn't fit the article view
@@ -683,6 +755,17 @@ const notices = {
     ],
   },
   large: { icon: 'info', text: () => T('文件体积较大，已自动以只读长卷模式打开。'), actions: [['知道了', null]] },
+  // what can't be edited is only embedded objects, shown by their previews
+  wordObjects: {
+    icon: 'info',
+    text: () => T('文档含嵌入对象（如 ChemDraw 结构式）；此类对象不可编辑，保存时原样保留。'),
+    actions: [['知道了', null]],
+  },
+  wordStructures: {
+    icon: 'info',
+    text: () => T('文档含 ChemDraw 结构式；双击结构式可在 DotAny Molecule 中编辑。'),
+    actions: [['知道了', null]],
+  },
   wordPartial: {
     icon: 'info',
     text: () => T('文档含修订记录、尾注、文本框等复杂元素；此类元素不可编辑，保存时原样保留。'),

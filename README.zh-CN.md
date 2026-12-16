@@ -29,7 +29,7 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
 - **界面简洁美观**：13 款工具采用统一的现代设计，支持明暗主题，无广告与冗余控件
 - **极其轻量**：61 MB 安装包，完整安装约 171 MB，瞬时启动，Windows 安装时可按需单装所需工具
 - **内置格式转换**：各工具保存时可直接切换格式，中枢亦支持本地离线批量转换，无需在线工具
-- **纯粹本地离线**：免登录、无追踪，仅在检查更新时联网；Academic 另会在第一次打开时下载排版组件，按需下载论文用到的 LaTeX 宏包，并在你粘贴 DOI 时查询文献
+- **纯粹本地离线**：免登录、无追踪，仅在检查更新时联网；Academic 另会在第一次打开时下载排版组件，按需下载论文用到的 LaTeX 宏包，并在你粘贴 DOI 时查询文献；Text 粘贴网页内容时会取回其中的图片
 - **跨平台与多语言**：支持 macOS（Apple 芯片，已签名并公证）与 Windows，内置 9 种界面语言
 
 ## 工具与支持格式
@@ -39,7 +39,7 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
 | 工具 | 核心能力与内置格式转换 | 支持格式（含扩展格式） |
 | :--- | :--- | :--- |
 | [PDF](pdf/README.md) | 原位段落改字（自动嵌入子集字体）、不可逆涂黑脱敏、表单与签名、页面拖拽重排/合并拆页、两档压缩；可导出 Word（`.docx`）、PNG、JPG | pdf（可插入 jpg、png 页面） |
-| [Text](text/README.md) | Word（`.docx`）排版与批注、Markdown、代码与 JSON 大纲、500 MB+ 大日志实时追踪；文档可存为 PDF；`.doc`/`.rtf`/`.odt` 可转存 `.docx`/`.md`/`.txt` | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh，及 nfo、diz、ans |
+| [Text](text/README.md) | Word（`.docx`）排版与批注、ChemDraw 结构式交给 Molecule 编辑、Markdown、代码与 JSON 大纲、500 MB+ 大日志实时追踪；文档可存为 PDF；`.doc`/`.rtf`/`.odt` 可转存 `.docx`/`.md`/`.txt` | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh，及 nfo、diz、ans |
 | [Image](image/README.md) | 广色域 ICC 色彩管理、JPG 零重压缩旋转、动图 GIF/WebP 裁剪、调色画笔与批注；多格式本地互转 | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico，及 tga、qoi、pbm、pgm、ppm、pnm、pam、farbfeld、pcx、iff/ilbm |
 | [Sheets](sheets/README.md) | 80+ 公式引擎、保留原图表与透视表的 XLSX 增量写回、筛选排序与防乱码切编码；可直开并转换 SQLite / DBF / XLS / ODS 为 XLSX / CSV / TSV | xlsx、csv、tsv、xls、ods、xlsm，及 xlsb、fods、dbf、sqlite、sqlite3、db |
 | [Slides](slides/README.md) | 幻灯片编辑、动画转场、多屏演讲者视图与激光笔；可导出原生尺寸 PDF 与最高 4K PNG，`.pptm` 可去宏另存 `.pptx` | pptx、ppsx、potx、pptm，及 ppsm、potm |
@@ -48,7 +48,7 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
 | [Archive](archive/README.md) | 单趟流式解压与重组、ZIP/7z AES-256 加密、空格直览包内文件、拖出解压、乱码文件名切编码；只读包可转存 ZIP / TAR.GZ | zip、7z、tar、gz、rar，及 tar.bz2、tar.xz、tar.zst、bz2、xz、zst、lzh/lha、cpio、ar、deb、rpm |
 | [Books](books/README.md) | 翻页与长卷阅读、按字频分片的思源宋体排版、固定字数页码、脚注弹窗、全文搜索与书签 | epub、fb2、fbz、cbz、cbt、cb7、djvu、mobi、prc、azw3、txt |
 | [3D](model/README.md) | 材质/白模/线框预览、点对点吸附测距、三轴剖切、动画回放、流形闭合与体积计算、最高 8K 透明背景出图；支持互转 GLB/OBJ/STL | glb、gltf、obj、stl、fbx、3mf，及 ply、off、vox、gcode、gco、nc |
-| [Molecule](molecule/README.md) | 卡通、球棍、空间填充与分子表面；生物组装体、NMR 多模型、配体结合位点与氢键、距离/夹角/二面角测量、按残基选择、深度渐隐；ChemDraw 文件与小分子可看平面结构式，显示精确质量；支持互转 PDB/mmCIF/SDF/XYZ，可导出 PNG 图与 SVG/PDF 结构式 | pdb、cif、sdf、mol、mol2、xyz、cdxml、cdx，及 ent、pdbqt、mmcif、sd，均可为 .gz 压缩 |
+| [Molecule](molecule/README.md) | 卡通、球棍、空间填充与分子表面；生物组装体、NMR 多模型、配体结合位点与氢键、距离/夹角/二面角测量、按残基选择、深度渐隐；ChemDraw 文件与小分子可看平面结构式，显示精确质量；可画结构式（键、楔形键、环、电荷、反应箭头，边画边算分子式与质量），存为 CDX/CDXML/MOL；支持互转 PDB/mmCIF/SDF/XYZ，可导出 PNG 图与 SVG/PDF 结构式 | pdb、cif、sdf、mol、mol2、xyz、cdxml、cdx，及 ent、pdbqt、mmcif、sd，均可为 .gz 压缩 |
 | [Academic](academic/README.md) | LaTeX 与 Typst 源码和排版预览双向跳转；多文件论文的章节与图表大纲；BibTeX 与 biblatex 参考文献，支持粘贴 DOI 自动补全 `.bib` 及引用本机 Zotero 文献；LaTeX 宏包按需自动下载；可导出 PDF，LaTeX 另支持导出可编辑 Word（`.docx`）；排版组件（Windows 约 95 MB，macOS 约 135 MB）于首次打开时下载 | tex、typ、bib，及 ltx |
 | [Recorder](recorder/README.md) | 每 10 ms 实时落盘防丢录（崩溃自动修复）、录音打点，一键转交 Audio 剪辑；导出 WAV/FLAC/MP3 | 录制为 16-bit WAV，导出 wav、flac、mp3 |
 | [离线转换](shared/convert/README.md) | 通过主程序或系统右键菜单批量本地转换图片、音频、表格/数据库、文档、PDF 转图、3D 模型与压缩包 | 覆盖 7 大类本地离线批量互转 |
@@ -89,6 +89,7 @@ DotAny 是一款开源、轻量、界面简洁美丽的桌面工具套件，将 
   查询顺序为 dotany.app、GitHub，仅限 HTTPS，且拒绝降级。此机制不等同于代码签名，首次运行时的 SmartScreen 提示仍会出现。
 - **联系我们**：点击「发送」前不发送任何内容。发送时经 HTTPS 向 dotany.app 提交你填写的内容、中枢版本、界面语言与系统类型
   （Windows 或 macOS）。
+- **DotAny Text**：粘贴来自网页的内容时，其中的图片经 HTTPS 按原地址取回一次，存进文档。除此之外不取回、不发送任何内容。
 - **DotAny Academic**：第一次打开 Academic 时，从 dotany.app 下载一次排版引擎与常用宏包；论文首次用到其他 LaTeX 宏包时
   再下载该宏包（请求中只含文件名）。Typst 文档引入外部包时，从 Typst 包仓库获取。仅在选择「查询文献」时将 DOI 发送至
   doi.org；引用 Zotero 文献时仅与本机 Zotero 程序通信。

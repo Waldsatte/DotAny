@@ -139,9 +139,50 @@ fn save_molecule(window: WebviewWindow, request: Request) -> Saved {
     Saved::Saved { name: file_name(&target), path, size: bytes.len() as u64 }
 }
 
+// ---------- a drawing handed over by another program, to be edited and handed back ----------
+// The other program (DotAny Text, for a structure in a Word document) makes a folder of its own, writes HAND_OFF in it
+// with the name of the document the drawing comes from, puts the drawing beside it and opens that here. Handing back
+// writes the new drawing, its picture and its size into the same folder under the names the other program reads, and
+// `done` last, which tells it everything is there.
+const HAND_OFF: &str = "hand-off.json";
+const HANDED_BACK: [&str; 4] = ["结构式-new.cdx", "结构式-new.png", "结构式-new.json", "done"];
+
+#[derive(Serialize)]
+struct HandOff {
+    from: String,
+}
+
+/// The document a drawing was handed over from, when the folder it was opened from holds a hand-off.
+#[tauri::command(async)]
+fn hand_off(path: String) -> Option<HandOff> {
+    let dir = Path::new(&path).parent()?;
+    let text = fs::read_to_string(dir.join(HAND_OFF)).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some(HandOff { from: v.get("from").and_then(|f| f.as_str()).unwrap_or_default().to_string() })
+}
+
+/// One file of a drawing handed back, written whole (through a temporary file, so the other program never reads half
+/// of it) into the hand-off folder of the drawing at the `path` header. Only the names the other program reads are
+/// written, and only into a folder that holds a hand-off.
+#[tauri::command(async)]
+fn hand_back(request: Request) -> bool {
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(unescape);
+    let (Some(path), Some(name)) = (header("path"), header("name")) else { return false };
+    let InvokeBody::Raw(bytes) = request.body() else { return false };
+    handed_back(Path::new(&path), &name, bytes)
+}
+
+fn handed_back(drawing: &Path, name: &str, bytes: &[u8]) -> bool {
+    let Some(dir) = drawing.parent() else { return false };
+    if !HANDED_BACK.contains(&name) || !dir.join(HAND_OFF).is_file() {
+        return false;
+    }
+    atomic_write(&dir.join(name), bytes).is_ok()
+}
+
 pub fn run() {
     dotany_base::builder_per_window(&TOOL, FileWindows { forget, extra: dotany_base::no_extra })
-        .invoke_handler(dotany_base::handler![read_molecule, adopt_molecule, save_molecule])
+        .invoke_handler(dotany_base::handler![read_molecule, adopt_molecule, save_molecule, hand_off, hand_back])
         .run_family(tauri::generate_context!())
         .expect("error while running DotAny Molecule");
 }
@@ -149,6 +190,24 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drawing_is_handed_back_only_into_its_hand_off_folder() {
+        let dir = std::env::temp_dir().join(format!("dotany-molecule-hand-off-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let drawing = dir.join("结构式.cdx");
+        fs::write(&drawing, b"VjCD0100").unwrap();
+        assert!(hand_off(drawing.to_string_lossy().into_owned()).is_none(), "no hand-off yet");
+        assert!(!handed_back(&drawing, "done", b""), "nothing is written beside a drawing that wasn't handed over");
+        fs::write(dir.join(HAND_OFF), r#"{"from":"实验报告.docx"}"#).unwrap();
+        assert_eq!(hand_off(drawing.to_string_lossy().into_owned()).unwrap().from, "实验报告.docx");
+        assert!(handed_back(&drawing, "结构式-new.cdx", b"VjCD0100"));
+        assert!(!handed_back(&drawing, "../elsewhere.cdx", b"x"), "only the names the other program reads");
+        assert!(handed_back(&drawing, "done", b""));
+        assert!(dir.join("done").is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn structure_names() {

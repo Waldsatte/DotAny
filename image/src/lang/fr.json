@@ -75,5 +75,13 @@
   "已复制": "Copié",
   "已拷贝": "Copié",
   "未能复制。": "Impossible de copier.",
-  "未能拷贝。": "Impossible de copier."
+  "未能拷贝。": "Impossible de copier.",
+  "翻页顺序": "Ordre de défilement",
+  "按时间": "Par date",
+  "按名称": "Par nom",
+  "上一张、下一张在同一文件夹中的切换顺序；按时间时以拍摄时间为准，无拍摄时间的以修改时间为准。": "Ordre des images précédente et suivante dans le dossier. Par date utilise la date de prise de vue, ou à défaut la date de modification.",
+  "已移至回收站": "Placé dans la Corbeille",
+  "已移到废纸篓": "Placé dans la corbeille",
+  "未能移至回收站。": "Impossible de placer dans la Corbeille.",
+  "未能移到废纸篓。": "Impossible de placer dans la corbeille."
 }
