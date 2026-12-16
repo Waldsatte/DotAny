@@ -407,6 +407,8 @@ function inlineText(node, opts = {}) {
   // the pieces to write: text, code (next pieces of code with the same bold and italic as one), and line breaks
   const kids = [];
   node.forEach((child) => {
+    // words a Word file's tracked change took out: Markdown has the words as they read with every change accepted
+    if (child.isText && M.del.isInSet(child.marks)) return;
     const code = child.isText && M.code.isInSet(child.marks),
       last = kids[kids.length - 1];
     if (child.type === N.hard_break && !opts.breaks) kids.push({ text: ' ', marks: [] });

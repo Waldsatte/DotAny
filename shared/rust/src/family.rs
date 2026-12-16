@@ -1,6 +1,7 @@
 //! What the whole family shares between programs, in `%APPDATA%\DotAny\Shared`: one list of recent files that every
 //! tool writes to and DotAny (the hub) reads, the settings every tool follows (appearance, the top bar's labels,
-//! sound, language and autosave), and the update DotAny has downloaded and checked, which every tool shows.
+//! sound, language, autosave and offline mode), and the update DotAny has downloaded and checked, which every tool
+//! shows.
 //! Each program changes these files under a lock, so two tools saving at once never lose each other's line.
 //!
 //! The folder is `DOTANY_FAMILY_DATA` when set. When it isn't, but the tool's own data folder was moved (a test), it is
@@ -14,10 +15,13 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The settings every tool follows: every setting of the family's own (appearance, the top bar's labels, sound,
-/// language, and Text's autosave, which any tool that saves in place would follow). A tool's own settings stay its own:
-/// Recorder's microphone, Video's volume, Text's recent formats, PDF's dimmed pages, Books' reading choices.
-pub const SHARED_KEYS: [&str; 6] =
-    ["dotany-theme", "dotany-scheme", "dotany-sound", "dotany-lang", "dotany-labels", "dotany-autosave"];
+/// language, Text's autosave, which any tool that saves in place would follow, and offline mode). A tool's own
+/// settings stay its own: Recorder's microphone, Video's volume, Text's recent formats, PDF's dimmed pages, Books'
+/// reading choices.
+pub const SHARED_KEYS: [&str; 7] =
+    ["dotany-theme", "dotany-scheme", "dotany-sound", "dotany-lang", "dotany-labels", "dotany-autosave", OFFLINE];
+/// Offline mode: "on" while no program of the family may reach the internet (`offline`). Only DotAny's settings set it.
+pub const OFFLINE: &str = "dotany-offline";
 /// The keys that were shared first: a settings file that exists but has no `SEEDED` entry already holds every
 /// program's choice of these.
 const FIRST_KEYS: [&str; 3] = ["dotany-theme", "dotany-sound", "dotany-lang"];
@@ -48,6 +52,20 @@ pub struct Recents {
     /// The tools whose own old lists were already brought in, so a list cleared in DotAny stays cleared.
     #[serde(default)]
     pub imported: Vec<String>,
+}
+
+/// The shared folder of this program, once `join` has found it: `offline` reads the setting from there.
+static JOINED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Whether offline mode is on in the shared settings in `dir`.
+pub fn offline_in(dir: &Path) -> bool {
+    settings(dir).is_some_and(|s| s.get(OFFLINE).is_some_and(|v| v == "on"))
+}
+
+/// Whether offline mode is on for this program: read from the shared settings each time, so a change made in another
+/// program holds from the next request on. False before the program joined the family (nothing is shared yet).
+pub fn offline() -> bool {
+    JOINED.get().is_some_and(|d| offline_in(d))
 }
 
 pub fn dir(tool_env: &str) -> PathBuf {
@@ -324,6 +342,7 @@ pub fn follow(own: &mut BTreeMap<String, String>, shared: &BTreeMap<String, Stri
 /// family's. Returns the shared folder, for `set_setting` and `watch_settings`.
 pub fn join(tool_env: &str, own: &mut BTreeMap<String, String>) -> PathBuf {
     let dir = dir(tool_env);
+    let _ = JOINED.set(dir.clone());
     seed_settings(&dir, own);
     if let Some(shared) = settings(&dir) {
         follow(own, &shared);
@@ -421,6 +440,18 @@ mod tests {
         std::fs::write(update_file(&dir), "not json").unwrap();
         assert_eq!(update_for(&dir, "Text", "1.0.3"), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offline_mode_is_on_only_when_the_shared_settings_say_on() {
+        let dir = fresh("offline");
+        assert!(!offline_in(&dir), "no shared settings yet");
+        set_setting(&dir, OFFLINE, Some("on"));
+        assert!(offline_in(&dir));
+        set_setting(&dir, OFFLINE, None);
+        assert!(!offline_in(&dir));
+        set_setting(&dir, OFFLINE, Some("off"));
+        assert!(!offline_in(&dir));
     }
 
     #[test]

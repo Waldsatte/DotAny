@@ -29,7 +29,8 @@ export const writeMade = (path, bytes) => invoke('write_made', bytes, { headers:
 // A Word template for the Word copy, chosen in the open dialog (its path, or null), and its bytes, read again each time
 export const pickTemplate = (label) => invoke('pick_template', { label });
 export const templateBytes = (path) => invoke('template_bytes', { path });
-// A work looked up by its DOI at doi.org, as BibTeX: { ok, bibtex } or { ok: false, why: 'offline' | 'missing' }
+// A work looked up by its DOI at doi.org, as BibTeX: { ok, bibtex } or { ok: false, why: 'offline' | 'offline-mode' |
+// 'missing' }
 export const lookUpDoi = (doi) => invoke('look_up_doi', { doi });
 // The writer's Zotero library, through the Zotero program on this computer: whether it is there to search ('ready',
 // 'off' while Zotero doesn't let other programs read it, 'old' for Zotero 6, 'closed' while it isn't running, 'none'),
@@ -48,7 +49,8 @@ export const renameMain = (name) => invoke('rename_main', { name });
 export const pdfTool = () => invoke('pdf_tool');
 export const openInPdf = (path) => invoke('open_in_pdf', { path });
 // The typesetting kit, downloaded once (src-tauri/src/kit.rs): { state: 'ready' | 'waiting' | 'getting' | 'unpacking' |
-// 'stopped', got, total, why: 'offline' | 'space' | 'failed' }. kitStart starts it, or again after it stopped.
+// 'stopped', got, total, why: 'offline' | 'offline-mode' | 'space' | 'failed' }. kitStart starts it, or again after it
+// stopped.
 export const kitStatus = () => invoke('kit_status');
 export const kitStart = () => invoke('kit_start');
 // The TeX distribution and the Typst installed on the computer: { tex: 'TeX Live 2025' | 'MiKTeX' | null, typst, own }.

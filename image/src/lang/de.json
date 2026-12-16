@@ -79,9 +79,9 @@
   "翻页顺序": "Blätterreihenfolge",
   "按时间": "Nach Datum",
   "按名称": "Nach Name",
-  "上一张、下一张在同一文件夹中的切换顺序；按时间时以拍摄时间为准，无拍摄时间的以修改时间为准。": "Reihenfolge für „Vorheriges Bild“ und „Nächstes Bild“ im Ordner. Nach Datum gilt das Aufnahmedatum, ohne dieses das Änderungsdatum.",
+  "同一文件夹内切换上一张、下一张的顺序。按时间排序时优先使用拍摄时间，否则使用修改时间。": "Reihenfolge für „Vorheriges Bild“ und „Nächstes Bild“ im Ordner. Nach Datum gilt das Aufnahmedatum, ohne dieses das Änderungsdatum.",
   "已移至回收站": "In den Papierkorb verschoben",
-  "已移到废纸篓": "In den Papierkorb gelegt",
+  "已移至废纸篓": "In den Papierkorb gelegt",
   "未能移至回收站。": "Konnte nicht in den Papierkorb verschoben werden.",
-  "未能移到废纸篓。": "Konnte nicht in den Papierkorb gelegt werden."
+  "未能移至废纸篓。": "Konnte nicht in den Papierkorb gelegt werden."
 }

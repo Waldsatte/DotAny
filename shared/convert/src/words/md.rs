@@ -174,8 +174,9 @@ fn js_number(v: f64) -> String {
 fn inline(runs: &[Run]) -> Vec<Inline> {
     let mut out = Vec::new();
     for run in runs {
-        // a footnote's number has no words to carry
-        if run.note.is_some() {
+        // a footnote's number has no words to carry; words a tracked change took out are not in the words as they
+        // read with every change accepted
+        if run.note.is_some() || run.rev.as_ref().is_some_and(|r| r.kind == "del") {
             continue;
         }
         let marks = Marks {
@@ -350,6 +351,7 @@ fn runs_of(t: &Textblock) -> Vec<Run> {
             s: false,
             va: None,
             hl: None,
+            rev: None,
         };
         if let Some(last) = runs.last_mut() {
             if last.b == run.b

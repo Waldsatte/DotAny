@@ -179,7 +179,7 @@ mountWindowControls(winBox, winBox, []);
 // (on the Mac the system draws the window's buttons, so there are none of the family's to take away)
 if (solo) ['#winMax', '#winRestore'].forEach((s) => winBox.querySelector(s)?.remove());
 // Windows: the main window's close button puts DotAny in the notification area, where it keeps running (its menu's
-// Quit DotAny ends it). Heard before the button's own close; Alt+F4 and the taskbar's Close still end DotAny
+// Quit DotAny ends it). Heard before the button's own close; Alt+F4 and the taskbar's Close do the same (src-tauri/src/tray.rs)
 if (!solo && platform !== 'mac')
   winBox.querySelector('#winClose')?.addEventListener(
     'click',
@@ -837,6 +837,13 @@ function askClear() {
 // The Rust side checks and downloads (src-tauri/src/update.rs); this page says how far it is. One download, the whole
 // installer, serves every Update and Install, so every row it is for shows the same progress.
 let upd = { state: 'idle', newer: [], offered: [], parts: [], pct: 0, version: '' };
+// offline mode (Settings › Network), followed by every tool: nothing is checked, downloaded or sent. An update already
+// downloaded and checked can still go in
+const OFFLINE_KEY = 'dotany-offline';
+const offline = () => store.get(OFFLINE_KEY) === 'on';
+const OFFLINE_WORD = '内网模式已开启；联网功能不可用。';
+// what offline mode leaves standing: a download that waits for Update, or one going in
+const offlineQuiet = () => offline() && !['ready', 'downloading', 'installing'].includes(upd.state);
 // the Mac: Update found DotAny programs open that it would replace; it waits, still ready, until they are closed (as
 // Windows' installer asks in its update mode)
 const openWord = () =>
@@ -852,6 +859,7 @@ const newerOf = (k) => upd.newer.find((n) => n.id === k);
 const inWork = (k) => (upd.state === 'downloading' || upd.state === 'installing') && upd.parts.includes(k);
 // the line under the title: what the last check or download came to
 function toolsWord() {
+  if (offlineQuiet()) return T(OFFLINE_WORD);
   const pct = Math.round(upd.pct * 100);
   return (
     {
@@ -898,8 +906,11 @@ function toolRow(t) {
       if (upd.state === 'ready') installUpdate();
       else getUpdate(up ? null : t.key);
     });
-    // Install only for a tool the latest release has, once a check has said which
-    b.disabled = working() || (!up && upd.offered.length > 0 && !upd.offered.includes(t.key));
+    // Install only for a tool the latest release has, once a check has said which; offline, only what is downloaded
+    b.disabled =
+      working()
+      || (offline() && !(up && upd.state === 'ready'))
+      || (!up && upd.offered.length > 0 && !upd.offered.includes(t.key));
     row.appendChild(b);
   }
   return row;
@@ -924,7 +935,7 @@ function drawTools() {
     sound();
     checkUpdate();
   });
-  toolsCheck.disabled = working();
+  toolsCheck.disabled = working() || offline();
   const top = el('div');
   top.append(pageHead('工具', toolsCheck), toolsNote);
   pageIn.append(top, toolsBody);
@@ -954,6 +965,7 @@ const rowsKey = () =>
     upd.newer,
     upd.offered,
     working(),
+    offline(),
     upd.state === 'downloading' || upd.state === 'installing' ? upd.parts : [],
   ]);
 function showUpdate(s) {
@@ -972,7 +984,7 @@ function showUpdate(s) {
         toolsNote.classList.add('swap');
       }
     }
-    toolsCheck.disabled = working();
+    toolsCheck.disabled = working() || offline();
     const key = rowsKey();
     if (key !== shownRows) {
       shownRows = key;
@@ -1284,7 +1296,7 @@ function drawSettings() {
   syncSwitches();
   // the Microsoft Store's DotAny has no right-click switch: a packaged program's registry writes land in the package's
   // private copy of the registry, which File Explorer never reads, so the switch would turn on and change nothing
-  const list = [appearance, soundPage, language, startSection, ...(boot.packaged ? [] : [menuSection])];
+  const list = [appearance, soundPage, language, startSection, networkPage, ...(boot.packaged ? [] : [menuSection])];
   list.forEach((s) => {
     s.hidden = false;
     translate(s);
@@ -1843,7 +1855,7 @@ const MAIL = 'contact@dotany.app';
 // what the line beside Send says, kept while DotAny runs: received, or why it was not sent
 let fbNote = '';
 // the line for each answer of send_feedback; any other answer is "Couldn’t send." (the text then stays in the box)
-const FB_NOTE = { sent: '已收到，感谢反馈。', offline: '网络不可用，未能发送。' };
+const FB_NOTE = { sent: '已收到，感谢反馈。', offline: '网络不可用，未能发送。', 'offline-mode': OFFLINE_WORD };
 function drawContact() {
   // copying is an action, so it is the family's icon button; it answers with a tick for a moment
   const mailBox = el('section', 'ct-mail'),
@@ -1903,7 +1915,10 @@ function drawContact() {
   text.placeholder = T('欢迎反馈使用问题或功能建议。');
   // as many as the receiver keeps (feedback.rs, MAX_CHARS)
   text.maxLength = 4000;
-  const done = el('p', 'ct-done dyn', fbNote ? T(fbNote) : '');
+  // offline mode: the box can be written in, and Send stays dimmed with the line saying why
+  const blocked = offline();
+  const done = el('p', 'ct-done dyn', blocked ? T(OFFLINE_WORD) : fbNote ? T(fbNote) : '');
+  const can = () => !blocked && !!text.value.trim();
   // sent to DotAny's receiver; what was written fades away rather than vanishing. When it was not sent, it stays (and
   // waits in DotAny's folder until it is), and the line says so
   const send = btn('primary big', '发送', 'feedbackSend', async () => {
@@ -1913,7 +1928,7 @@ function drawContact() {
     const [sent] = await Promise.all([hub.feedback(text.value, lang), wait(reduce ? 0 : 400)]);
     if (sent !== 'sent') {
       text.readOnly = false;
-      send.disabled = !text.value.trim();
+      send.disabled = !can();
       fbNote = FB_NOTE[sent] || '未能发送。';
       swapText(done, T(fbNote));
       return;
@@ -1928,7 +1943,7 @@ function drawContact() {
     swapText(done, T(fbNote));
   });
   const calm = () => {
-    if (!fbNote) return;
+    if (blocked || !fbNote) return;
     fbNote = '';
     if (reduce) {
       done.textContent = '';
@@ -1941,7 +1956,7 @@ function drawContact() {
     });
   };
   text.addEventListener('input', () => {
-    send.disabled = !text.value.trim();
+    send.disabled = !can();
     calm();
   });
   send.disabled = true;
@@ -1949,7 +1964,7 @@ function drawContact() {
   hub.feedbackDraft().then((t) => {
     if (!t || text.value || !text.isConnected) return;
     text.value = t;
-    send.disabled = !t.trim();
+    send.disabled = !can();
   });
   text.addEventListener('keydown', (e) => {
     e.stopPropagation();
@@ -2095,6 +2110,22 @@ soundRow.addEventListener('click', () => {
   syncSet();
 });
 soundPage.appendChild(soundRow);
+// Settings › Network: offline mode, which every tool follows
+const networkPage = mk('网络'),
+  offlineRow = el('button', 'row');
+offlineRow.type = 'button';
+offlineRow.setAttribute('role', 'switch');
+offlineRow.id = 'offlineRow';
+offlineRow.innerHTML =
+  '<span class="row-t"><b>内网模式</b><small>DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。</small></span><i class="tog"></i>';
+offlineRow.addEventListener('mousedown', (e) => e.preventDefault());
+offlineRow.addEventListener('click', () => {
+  sound();
+  store.set(OFFLINE_KEY, offline() ? null : 'on');
+  syncSet();
+  showUpdate(upd);
+});
+networkPage.appendChild(offlineRow);
 // Settings › Language (语言): one row and the family's menu, as every tool's settings have it (shared/web/parts.js)
 const language = mk('语言');
 const langMenu = el('div', 'pop');
@@ -2187,8 +2218,9 @@ const ABOUT_WORD = {
 };
 function renderAbout(changed) {
   const st = upd.state,
-    word =
-      st === 'newer'
+    word = offlineQuiet()
+      ? T(OFFLINE_WORD)
+      : st === 'newer'
         ? T('{n} 个工具有新版本', { n: upd.newer.length })
         : openWord() || (ABOUT_WORD[st] ? T(ABOUT_WORD[st]) : '');
   const text = T('版本 {version}', { version: boot.version || '1.0.0' }) + (word ? ' · ' + word : '');
@@ -2208,6 +2240,7 @@ function renderAbout(changed) {
         installing: T('正在安装…'),
       }[st] || (upd.newer.length ? T('更新') : T('检查更新'));
   updBtn.classList.toggle('busy', busy);
+  updBtn.disabled = !busy && offline() && st !== 'ready';
   if (!!updBtn.querySelector('.pulse') !== busy || !updBtn.lastChild)
     updBtn.innerHTML = busy ? '<i class="pulse"></i><span></span>' : '<span></span>';
   updBtn.lastChild.textContent = label;
@@ -2307,6 +2340,7 @@ function syncSet() {
   schemeLine.sync();
   cards.dataset.scheme = (currentScheme() || {}).id || '';
   soundRow.setAttribute('aria-checked', String(store.get('dotany-sound') === 'on'));
+  offlineRow.setAttribute('aria-checked', String(offline()));
   langRow.sync();
 }
 
@@ -2341,7 +2375,7 @@ function applyLang() {
       if (lang === want) applyLang();
     });
   }
-  [rail, winBox, drop2, ask, appearance, soundPage, language, about, langMenu].forEach(translate);
+  [rail, winBox, drop2, ask, appearance, soundPage, networkPage, language, about, langMenu].forEach(translate);
   if (!solo && platform !== 'mac')
     hub.trayWords({
       open: T('打开 DotAny'),

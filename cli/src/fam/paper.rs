@@ -50,6 +50,8 @@ pub fn typeset(p: &Path, pdf: &Path) -> Result<Vec<String>, Fail> {
     // a folder of this run's own: the engine empties the one it is given
     let work = std::env::temp_dir().join(format!("dotany-typeset-{}", std::process::id()));
     let mut engine = Engine::new(engines::setup(&data, work.clone()));
+    // DotAny's offline mode holds for the command too: only packages already on this computer are used
+    engine.set_without_network(engines::offline_mode());
     let answer = engine.typeset(Request {
         project: PROJECT.into(),
         main: main.clone(),
@@ -184,6 +186,12 @@ fn stop_sentence(s: &Stopped, main: &str) -> String {
 }
 
 fn offline_sentence(package: &str) -> String {
+    if engines::offline_mode() {
+        return format!(
+            "The package {package} isn't on this computer, and DotAny's offline mode is on, so it isn't downloaded. \
+             Turn offline mode off in DotAny's settings, then try again."
+        );
+    }
     format!(
         "The package {package} isn't on this computer and couldn't be fetched: there's no connection to the internet. \
          Connect, then try again."
@@ -324,6 +332,10 @@ pub fn cite(query: &str) -> Result<String, Fail> {
     let Some(doi) = doi else { return from_zotero };
     match from_zotero {
         Ok(found) => Ok(found),
+        // DotAny's offline mode: doi.org isn't asked
+        Err(why) if engines::offline_mode() => {
+            Err(library(format!("{} DotAny's offline mode is on, so the DOI isn't looked up online.", why.sentence())))
+        }
         Err(why) => match dotany_academic_engine::doi::look_up(&doi) {
             Lookup::Found(entry) => Ok(entry + "\n"),
             Lookup::Missing => Err(library(format!(

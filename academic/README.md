@@ -75,7 +75,8 @@ Before a LaTeX run (`engine/src/prepare.rs`):
 After a run (`engine/src/logs.rs`), the answer says where TeX or Typst stopped (file, line, message), which references,
 citations and labels LaTeX warned of, which lines are wider than the text block, which fonts were swapped and which
 characters had no shape. Without a network, a package that isn't in the cache is reported as missing; for a minute
-after that, runs read the cache only instead of waiting for the network again.
+after that, runs read the cache only instead of waiting for the network again. While the family's Offline Mode is on
+(`dotany_base::family::offline`), every run reads the cache only (`Engine::set_without_network`).
 
 A template that keeps its classes or bibliography styles in a folder of its own (`bst/`) has that folder searched too.
 
@@ -117,7 +118,8 @@ packages/         Tectonic's cache; the kit brings the packages the papers peopl
 
 `src-tauri/kit.json` names the kit's files, at the address it gives, with each file's size and SHA-256: a file is
 taken only when its SHA-256 is the one written there. A download cut short is taken up where it stopped the next time
-the program opens; without a network the window says so and offers to try again. The kit is two `.tar.xz` files for
+the program opens; without a network the window says so and offers to try again. In Offline Mode nothing is
+downloaded, a download under way stops, and the window says why; turning Offline Mode off starts it again. The kit is two `.tar.xz` files for
 each system: the engines, made from their makers' releases by `scripts/make-kit.sh` (each download checked against
 the checksum its maker publishes), and the packages, the same for every system (Chinese theses, the common journal
 templates, biblatex). A file there is never changed: a new kit has new names, and a program that lists them downloads
@@ -240,8 +242,8 @@ cargo test
 - `src/lang/`: the program's own words in other languages; the family's are in `shared/web/lang`.
 - `src-tauri/src/app.rs`: the `Tool`, each window's paper (its folder, its main file, pictures not yet saved), and the
   opening, saving and typesetting commands. Also the two that reach outside: a DOI typed into `\cite{` looked up at
-  doi.org as BibTeX, only when that choice is picked, through the system's own `curl` (in Windows 10 and later and in
-  macOS); and a saved PDF opened in DotAny PDF when that tool is installed beside this one. The Zotero commands ask the
+  doi.org as BibTeX, only when that choice is picked and Offline Mode is off, through the system's own `curl` (in
+  Windows 10 and later and in macOS); and a saved PDF opened in DotAny PDF when that tool is installed beside this one. The Zotero commands ask the
   Zotero program on the same computer (below), and `watch_bibs` watches the project's `.bib` files for another program
   writing them.
 - `engine/src/lib.rs`: a project's folder and the runs; `prepare.rs` and `logs.rs` as above.

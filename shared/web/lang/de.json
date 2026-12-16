@@ -123,5 +123,7 @@
   "自定义颜色": "Eigene Farbe",
   "取色": "Pipette",
   "在资源管理器中显示": "Im Explorer anzeigen",
-  "在访达中显示": "Im Finder zeigen"
+  "在访达中显示": "Im Finder zeigen",
+  "在浏览器中打开此链接？": "Diesen Link im Browser öffnen?",
+  "打开::链接": "Öffnen"
 }

@@ -158,6 +158,33 @@ pub fn data_dir() -> PathBuf {
     base.unwrap_or_else(std::env::temp_dir).join("DotAny").join("Academic")
 }
 
+/// Whether the DotAny family's offline mode is on (`dotany-offline` is `on` in the shared `settings.json`), for what
+/// typesets or looks up without a window of the family's own (the `dotany` command): it reads the shared folder the
+/// programs read, `DOTANY_FAMILY_DATA` when set. Read each time, so a change in DotAny's settings holds from the next
+/// request on.
+pub fn offline_mode() -> bool {
+    let dir = match std::env::var_os("DOTANY_FAMILY_DATA") {
+        Some(d) => PathBuf::from(d),
+        None => {
+            let base = if cfg!(target_os = "macos") {
+                std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+            } else {
+                std::env::var_os("APPDATA").map(PathBuf::from)
+            };
+            base.unwrap_or_else(std::env::temp_dir).join("DotAny").join("Shared")
+        }
+    };
+    offline_in(&dir)
+}
+
+/// Whether offline mode is on in the shared settings in `dir`.
+pub fn offline_in(dir: &Path) -> bool {
+    fs::read(dir.join("settings.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+        .is_some_and(|s| s.get("dotany-offline").and_then(|v| v.as_str()) == Some("on"))
+}
+
 /// Where the engines are: found elsewhere, or the kit in the data folder.
 pub fn dir(data: &Path) -> PathBuf {
     found_elsewhere().unwrap_or_else(|| data.join("engines"))
@@ -229,6 +256,21 @@ pub fn setup_with(data: &Path, work: PathBuf, using: &Installed) -> Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_mode_is_read_from_the_family_settings() {
+        let dir = std::env::temp_dir().join(format!("dotany-academic-offline-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert!(!offline_in(&dir), "no settings yet");
+        fs::write(dir.join("settings.json"), r#"{"dotany-offline":"on","dotany-lang":"en"}"#).unwrap();
+        assert!(offline_in(&dir));
+        fs::write(dir.join("settings.json"), r#"{"dotany-lang":"en"}"#).unwrap();
+        assert!(!offline_in(&dir));
+        fs::write(dir.join("settings.json"), "not json").unwrap();
+        assert!(!offline_in(&dir), "an unreadable file is not offline mode");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn without_bundle_txt_the_kits_bundle_is_read() {

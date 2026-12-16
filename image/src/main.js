@@ -2406,10 +2406,10 @@ async function trashPicture() {
   try {
     if (!(await be.trashCurrent())) {
       sound();
-      shell.say(T(os({ windows: '未能移至回收站。', mac: '未能移到废纸篓。' })));
+      shell.say(T(os({ windows: '未能移至回收站。', mac: '未能移至废纸篓。' })));
       return;
     }
-    shell.say(T(os({ windows: '已移至回收站', mac: '已移到废纸篓' })));
+    shell.say(T(os({ windows: '已移至回收站', mac: '已移至废纸篓' })));
     const next = (await neighbour(1)) || (await neighbour(-1));
     if (next) await shell.openPath(next);
     else shell.goEmpty();
@@ -2422,7 +2422,7 @@ async function trashPicture() {
 shell.settingRow('interface', {
   id: 'orderRow',
   title: '翻页顺序',
-  note: '上一张、下一张在同一文件夹中的切换顺序；按时间时以拍摄时间为准，无拍摄时间的以修改时间为准。',
+  note: '同一文件夹内切换上一张、下一张的顺序。按时间排序时优先使用拍摄时间，否则使用修改时间。',
   choices: [
     ['time', '按时间'],
     ['name', '按名称'],

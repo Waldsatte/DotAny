@@ -68,6 +68,7 @@ function inline(runs, spans = []) {
     if (run.extra != null) marks.push(M.rx.create({ id: run.extra }));
     if (run.font) marks.push(M.font.create({ latin: run.font.latin ?? null, east: run.font.east ?? null }));
     if (run.link) marks.push(M.link.create({ href: run.link.href, tag: run.link.tag ?? null }));
+    if (run.rev) marks.push(changeMarkOf(run.rev));
     // the run in pieces wherever a comment starts or ends, each piece with the comments over it
     const len = count(run.t);
     const inside = [...cuts].filter((c) => c > at && c < at + len).map((c) => c - at);
@@ -87,11 +88,25 @@ function inline(runs, spans = []) {
   return out;
 }
 
+// a tracked change as the reader writes one ({ kind, author, date, id }, what is missing left out) and as a mark
+const changeMarkOf = (r) =>
+  M[r.kind === 'del' ? 'del' : 'ins'].create({ author: r.author ?? null, date: r.date ?? null, rid: r.id ?? null });
+/** A tracked change as the reader writes one: `kind`, then who, when and its id where it has them. */
+export function revOf(kind, a) {
+  const r = { kind };
+  if (a.author != null) r.author = a.author;
+  if (a.date != null) r.date = a.date;
+  const id = a.rid ?? a.id;
+  if (id != null) r.id = id;
+  return r;
+}
+
 const blockAttrs = (p) => ({
   align: p.align || null,
   lh: p.line != null ? p.line / 240 : null,
   pid: p.id ?? null,
   ppr: p.ppr || '',
+  mark: p.mark || null,
 });
 function textblock(p) {
   const attrs = blockAttrs(p);
@@ -254,10 +269,13 @@ function runsOf(block) {
       else if (m.type === M.rx) run.extra = m.attrs.id;
       else if (m.type === M.font) run.font = fontOf(m.attrs);
       else if (m.type === M.link) run.link = m.attrs.tag == null ? { href: m.attrs.href } : { ...m.attrs };
+      else if (m.type === M.ins || m.type === M.del) run.rev = revOf(m.type === M.del ? 'del' : 'ins', m.attrs);
     }
     const last = runs[runs.length - 1];
     const sameLink = (a, b) => (!a && !b) || (a && b && a.href === b.href && a.tag === b.tag);
     const sameFont = (a, b) => (!a && !b) || (a && b && a.latin === b.latin && a.east === b.east);
+    const sameRev = (a, b) =>
+      (!a && !b) || (a && b && a.kind === b.kind && a.author === b.author && a.date === b.date && a.id === b.id);
     if (
       last
       && !last.math
@@ -266,6 +284,7 @@ function runsOf(block) {
       && ['b', 'i', 'u', 's', 'va', 'hl', 'sz', 'color', 'extra'].every((k) => last[k] === run[k])
       && sameLink(last.link, run.link)
       && sameFont(last.font, run.font)
+      && sameRev(last.rev, run.rev)
     )
       last.t += t;
     else runs.push(run);
@@ -323,6 +342,7 @@ function paraOf(node, list) {
   if (a.lh != null) p.line = Math.round(a.lh * 240);
   if (list) p.list = list;
   if (a.ppr) p.ppr = a.ppr;
+  if (a.mark) p.mark = a.mark;
   const spans = spansOf(node);
   if (spans.length) p.comments = spans;
   return p;
@@ -762,13 +782,41 @@ export function assignListNumbers(state, assigned) {
   return tr.docChanged ? tr.setMeta('addToHistory', false) : null;
 }
 
+/** A node's words between two places, as `textBetween` gives them, less the words tracked changes took out: the words
+ * as they read once every change is accepted. */
+export function shownBetween(node, from, to, blockSep, leafText) {
+  if (!hasTakenOut(node)) return node.textBetween(from, to, blockSep, leafText);
+  let out = '',
+    first = true;
+  node.nodesBetween(from, to, (n, pos) => {
+    if (n.isText) {
+      if (!M.del.isInSet(n.marks)) out += n.text.slice(Math.max(from, pos) - pos, to - pos);
+    } else if (n.isLeaf) {
+      if (leafText) out += typeof leafText === 'function' ? leafText(n) : leafText;
+      else if (n.type.spec.leafText) out += n.type.spec.leafText(n);
+    } else if (!first && n.isBlock) out += blockSep || '';
+    first = false;
+    return true;
+  });
+  return out;
+}
+const hasTakenOut = (node) => {
+  let found = false;
+  node.descendants((n) => {
+    if (found) return false;
+    if (n.isText && M.del.isInSet(n.marks)) found = true;
+    return !found;
+  });
+  return found;
+};
+
 /** Plain words, for saving as text: one line per paragraph, table cells separated by tabs. */
 export function docToPlain(doc) {
   const lines = [];
   const walk = (n) => {
     if (n.isTextblock) {
       lines.push(
-        n.textBetween(0, n.content.size, '', (leaf) =>
+        shownBetween(n, 0, n.content.size, '', (leaf) =>
           leaf.type === N.hard_break
             ? '\n'
             : leaf.type === N.math

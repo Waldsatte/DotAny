@@ -39,7 +39,8 @@ dotany mcp                                  an MCP server over stdio
 - Everything runs on this computer. The network is used only where DotAny Academic uses it: typesetting with Academic's
   own engine fetches a LaTeX package that isn't cached yet (a TeX distribution installed on the computer, which
   `typeset` uses as Academic does, never fetches anything), and `cite` looks a DOI up at doi.org when Zotero doesn't
-  have it or isn't open (only the DOI is sent).
+  have it or isn't open (only the DOI is sent). With DotAny's offline mode on (`dotany-offline` in the family's shared
+  `settings.json`), neither happens: `typeset` uses only packages already on the computer and `cite` asks Zotero alone.
 - A password is used only when one is given with `--password`.
 
 ## Output

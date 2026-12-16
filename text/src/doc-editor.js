@@ -39,7 +39,7 @@ import {
 } from './schema.js';
 import { docFindPlugin } from './doc-find.js';
 import { picturesToRead, filePath } from './doc-edit.js';
-import { commentsPlugin, canComment, startComment } from './doc-comments.js';
+import { commentsPlugin, canComment, startComment, changeSigner } from './doc-comments.js';
 import { linkRanges } from './markdown.js';
 import { setupEquations, MathView, mathForWord, COPY_EQ, COPIED_EQ } from './equations.js';
 import { setupNotes } from './notes.js';
@@ -48,8 +48,9 @@ import { setupMargins } from './margins.js';
 import { setupToc } from './toc.js';
 import { outlinePlugin } from './outline.js';
 import { tableFormatPlugin } from './table-format.js';
-import { setTocPages } from './docx-view.js';
+import { setTocPages, shownBetween } from './docx-view.js';
 import { setupChanges, SETTLING } from './changes.js';
+import { trackChanges } from './track.js';
 import { setupStructures } from './structures.js';
 import {
   chrome,
@@ -733,7 +734,7 @@ const countWords = (t) => {
 };
 let pages = 1;
 function syncCount() {
-  const n = countWords(view.state.doc.textBetween(0, view.state.doc.content.size, ' ', ' '));
+  const n = countWords(shownBetween(view.state.doc, 0, view.state.doc.content.size, ' ', ' '));
   const paged = root.classList.contains('paged');
   countEl.textContent = paged ? T('{n} 字 · 共 {pages} 页', { n, pages }) : T('{n} 字', { n });
 }
@@ -1532,6 +1533,12 @@ view = new EditorView(editorHost, {
       }),
       keymap(baseKeymap),
       keepLocked,
+      // Word's Track Changes, while the open Word document has it on
+      trackChanges({
+        on: () => app.kind === 'doc' && !!app.tracking,
+        signer: changeSigner,
+        skip: () => !!app.switching,
+      }),
       tableEditing(),
       tasksPlugin,
       pagePlugin,

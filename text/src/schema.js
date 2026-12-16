@@ -19,11 +19,24 @@ export const ALERT_TITLE = {
   caution: '注意::提示框',
 };
 // `pid` and `ppr`: which paragraph of a Word file this is, and its properties the toolbar doesn't know about, carried unread
-const blockAttrs = { align: { default: null }, lh: { default: null }, pid: { default: null }, ppr: { default: '' } };
+// `mark`: a Word paragraph's end put in or taken out as a tracked change ({ kind: 'ins' | 'del', author, date, id })
+const blockAttrs = {
+  align: { default: null },
+  lh: { default: null },
+  pid: { default: null },
+  ppr: { default: '' },
+  mark: { default: null },
+};
 const readBlock = (dom) => ({ align: dom.style.textAlign || null, lh: parseFloat(dom.style.lineHeight) || null });
+/** Who made a tracked change and on what day, for its tip. */
+export const changeTip = (a) => [a.author, a.date && a.date.slice(0, 10)].filter(Boolean).join(' · ') || null;
 const blockStyle = (a) => {
   const s = (a.align ? `text-align:${a.align};` : '') + (a.lh ? `line-height:${a.lh};` : '');
-  return s ? { style: s } : {};
+  const out = s ? { style: s } : {};
+  // the paragraph's end as a change: a mark after its words, underlined or struck as the words are
+  // (no tip of its own: the family's tip is drawn as ::after, which this sign is)
+  if (a.mark) out.class = 'mk-' + a.mark.kind;
+  return out;
 };
 
 // a picture's address stays as the file wrote it; only what the page loads goes through this
@@ -242,6 +255,31 @@ export function columnShares(grid, columns) {
   return widths.map((w) => w / total);
 }
 
+function changeMark(tag) {
+  return {
+    attrs: { author: { default: null }, date: { default: null }, rid: { default: null } },
+    excludes: 'ins del',
+    inclusive: false,
+    parseDOM: [
+      {
+        tag: tag + '.rv',
+        getAttrs: (d) => ({
+          author: d.dataset.author || null,
+          date: d.dataset.date || null,
+          rid: d.dataset.rid || null,
+        }),
+      },
+    ],
+    toDOM: (m) => {
+      const a = { class: 'rv', 'data-tip': changeTip(m.attrs) };
+      if (m.attrs.author) a['data-author'] = m.attrs.author;
+      if (m.attrs.date) a['data-date'] = m.attrs.date;
+      if (m.attrs.rid) a['data-rid'] = m.attrs.rid;
+      return [tag, a, 0];
+    },
+  };
+}
+
 // a paragraph's words with its tracked changes marked where they are: what was put in, what was taken out
 const withChanges = (text, revs) => {
   const chars = [...text],
@@ -249,10 +287,9 @@ const withChanges = (text, revs) => {
   let at = 0;
   for (const r of [...revs].sort((a, b) => a.at - b.at)) {
     if (r.at > at) out.push(chars.slice(at, r.at).join(''));
-    const who = [r.author, r.date && r.date.slice(0, 10)].filter(Boolean).join(' · ');
     out.push([
       r.kind === 'del' ? 'del' : 'ins',
-      { class: 'rv', 'data-tip': who || null },
+      { class: 'rv', 'data-tip': changeTip(r) },
       chars.slice(r.at, r.at + r.len).join(''),
     ]);
     at = r.at + r.len;
@@ -554,6 +591,11 @@ export const schema = new Schema({
       parseDOM: [{ tag: 'mark[data-hl]', getAttrs: (d) => ({ c: d.dataset.hl }) }],
       toDOM: (m) => ['mark', { 'data-hl': m.attrs.c, style: `--hl:${HIGHLIGHT_CSS[m.attrs.c] || 'yellow'}` }, 0],
     },
+    // a Word document's tracked changes: words put in, words taken out (kept until the change is accepted), each with
+    // who made it, when, and its id in the file. Words typed next to someone's change are not part of it; while Track
+    // Changes is on, track.js marks what is typed and taken out as the user's own
+    ins: changeMark('ins'),
+    del: changeMark('del'),
     // run properties the toolbar doesn't know about, by their place in the document's table
     rx: {
       attrs: { id: {} },

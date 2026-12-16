@@ -157,5 +157,8 @@
   "使用本机已安装的 TeX 与 Typst": "Installiertes TeX und Typst verwenden",
   "使用本机的 TeX Live、MiKTeX 或 Typst 及其宏包排版；关闭则改用内置组件。": "Verwendet Ihr lokales TeX Live, MiKTeX oder Typst und dessen Pakete. Ausschalten, um die integrierte Engine zu verwenden.",
   "由本机 {name} 排版": "Gesetzt mit lokalem {name}",
-  "本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。": "Dem lokalen TeX fehlt {pkg}. Installieren Sie es mit {tool} oder deaktivieren Sie „Installiertes TeX und Typst verwenden“ in den Einstellungen."
+  "本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。": "Dem lokalen TeX fehlt {pkg}. Installieren Sie es mit {tool} oder deaktivieren Sie „Installiertes TeX und Typst verwenden“ in den Einstellungen.",
+  "内网模式已开启；排版组件需联网下载。": "Offlinemodus ist aktiv; zum Herunterladen der Satz-Engine ist eine Verbindung erforderlich.",
+  "内网模式已开启；无法查询文献。": "Offlinemodus: Dieses Werk lässt sich nicht nachschlagen.",
+  "内网模式已开启，缺少宏包 {pkg}；关闭内网模式后将自动下载。": "Offlinemodus: Paket {pkg} fehlt. Es wird geladen, sobald der Offlinemodus aus ist."
 }

@@ -157,5 +157,8 @@
   "使用本机已安装的 TeX 与 Typst": "Use installed TeX and Typst",
   "使用本机的 TeX Live、MiKTeX 或 Typst 及其宏包排版；关闭则改用内置组件。": "Uses your local TeX Live, MiKTeX, or Typst and its packages. Turn off to use the built-in engine.",
   "由本机 {name} 排版": "Typeset with local {name}",
-  "本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。": "Local TeX is missing {pkg}. Install it with {tool}, or turn off \"Use installed TeX and Typst\" in Settings."
+  "本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。": "Local TeX is missing {pkg}. Install it with {tool}, or turn off \"Use installed TeX and Typst\" in Settings.",
+  "内网模式已开启；排版组件需联网下载。": "Offline mode is on; an internet connection is required to download the typesetting engine.",
+  "内网模式已开启；无法查询文献。": "Offline mode is on. Cannot look up reference.",
+  "内网模式已开启，缺少宏包 {pkg}；关闭内网模式后将自动下载。": "Offline mode is on. Package {pkg} is missing and will download once offline mode is off."
 }

@@ -124,5 +124,9 @@
   "是否卸载官网版 DotAny？": "Uninstall the website edition of DotAny?",
   "卸载": "Uninstall",
   "已卸载官网版 DotAny；原有设置与默认应用均已保留。": "Website edition uninstalled; settings and default apps are preserved.",
-  "官网版 DotAny 尚有程序运行；全部关闭后，下次启动时将重新提示卸载。": "Website edition tools are still running; close them to be prompted to uninstall on next launch."
+  "官网版 DotAny 尚有程序运行；全部关闭后，下次启动时将重新提示卸载。": "Website edition tools are still running; close them to be prompted to uninstall on next launch.",
+  "网络": "Network",
+  "内网模式": "Offline Mode",
+  "DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。": "DotAny and all its tools stay off the internet; checking for updates, sending feedback and other online features are turned off.",
+  "内网模式已开启；联网功能不可用。": "Offline mode is on; online features are unavailable."
 }

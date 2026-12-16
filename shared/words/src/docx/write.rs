@@ -3,7 +3,7 @@
 
 use super::comments::{CommentIn, Mark};
 use super::xml::{self, El, Node, escape_attr, escape_text};
-use super::{Block, Cell, Docx, ListRef, Merge, Para, Row, Run, Stored, Styles, WML, package};
+use super::{Block, Cell, Docx, ListRef, Merge, Para, Rev, Row, Run, Stored, Styles, WML, package};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -128,6 +128,37 @@ pub struct Context<'a> {
     pub note_looks: &'a super::notes::Looks,
     /// The simple fields as the file has them (`Docx::fields`).
     pub fields: &'a [String],
+    /// The id the next new tracked change takes.
+    pub next_rev: &'a std::cell::Cell<u64>,
+}
+
+/// A tracked change's opening tag. One with no id yet, or whose id this paragraph has already written, takes a new one:
+/// Word expects each change's id once.
+fn rev_open(rev: &Rev, used: &mut HashSet<String>, ctx: &Context) -> String {
+    let id = match &rev.id {
+        Some(id) if used.insert(id.clone()) => id.clone(),
+        _ => {
+            let n = ctx.next_rev.get();
+            ctx.next_rev.set(n + 1);
+            used.insert(n.to_string());
+            n.to_string()
+        }
+    };
+    let tag = if rev.kind == "del" { "w:del" } else { "w:ins" };
+    let mut out = format!(
+        "<{tag} w:id=\"{}\" w:author=\"{}\"",
+        escape_attr(&id),
+        escape_attr(rev.author.as_deref().unwrap_or(""))
+    );
+    if let Some(date) = &rev.date {
+        out.push_str(&format!(" w:date=\"{}\"", escape_attr(date)));
+    }
+    out.push('>');
+    out
+}
+
+fn rev_close(rev: &Rev) -> &'static str {
+    if rev.kind == "del" { "</w:del>" } else { "</w:ins>" }
 }
 
 const HYPERLINK_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -191,6 +222,23 @@ fn para_props(para: &Para, ctx: &Context) -> String {
         gone(&mut items, "jc");
         let val = if align == "justify" { "both" } else { align.as_str() };
         items.push(("jc".into(), format!("<w:jc w:val=\"{}\"/>", escape_attr(val))));
+    }
+    if let Some(mark) = &para.mark {
+        // the change comes first among the mark's properties, as the format requires
+        let mut used = HashSet::new();
+        let open = rev_open(mark, &mut used, ctx);
+        let change = format!("{}{}", open.trim_end_matches('>'), "/>");
+        match items.iter_mut().find(|(n, _)| n == "rPr") {
+            Some((_, raw)) => {
+                *raw = if raw.ends_with("/>") {
+                    format!("{}>{change}</w:rPr>", raw.trim_end_matches("/>"))
+                } else {
+                    let at = raw.find('>').map_or(0, |i| i + 1);
+                    format!("{}{change}{}", &raw[..at], &raw[at..])
+                };
+            }
+            None => items.push(("rPr".into(), format!("<w:rPr>{change}</w:rPr>"))),
+        }
     }
     if items.is_empty() {
         return String::new();
@@ -268,18 +316,20 @@ fn run_props(run: &Run, ctx: &Context) -> String {
     format!("<w:rPr>{}</w:rPr>", ordered(&RPR_ORDER, items))
 }
 
-fn run_xml(text: &str, props: &str, out: &mut String) {
+/// One run of words; `gone`: words a tracked change took out, which Word writes as `w:delText`.
+fn run_xml(text: &str, props: &str, gone: bool, out: &mut String) {
     if text.is_empty() {
         return;
     }
     out.push_str("<w:r>");
     out.push_str(props);
     let mut piece = String::new();
+    let tag = if gone { "w:delText" } else { "w:t" };
     let flush = |piece: &mut String, out: &mut String| {
         if !piece.is_empty() {
-            out.push_str("<w:t xml:space=\"preserve\">");
+            out.push_str(&format!("<{tag} xml:space=\"preserve\">"));
             out.push_str(&escape_text(piece));
-            out.push_str("</w:t>");
+            out.push_str(&format!("</{tag}>"));
             piece.clear();
         }
     };
@@ -308,8 +358,19 @@ pub fn para_xml(para: &Para, p_attrs: &str, anchors: &[(usize, String)], ctx: &C
     let mut at = 0usize;
     // the link being written: one `w:hyperlink` holds every run after another with the same link
     let mut open: Option<&super::Link> = None;
+    // the tracked change being written, inside the link if there is one: one `w:ins` or `w:del` holds every run after
+    // another in the same change
+    let mut changing: Option<&Rev> = None;
+    let mut used_revs: HashSet<String> = HashSet::new();
     for run in &para.runs {
-        let link = run.link.as_ref().filter(|_| run.math.is_none() && run.note.is_none() && run.field.is_none());
+        let words = run.math.is_none() && run.note.is_none() && run.field.is_none();
+        let link = run.link.as_ref().filter(|_| words);
+        let rev = run.rev.as_ref().filter(|_| words);
+        if link != open || rev != changing {
+            if let Some(r) = changing.take() {
+                out.push_str(rev_close(r));
+            }
+        }
         if link != open {
             if open.is_some() {
                 out.push_str("</w:hyperlink>");
@@ -318,6 +379,12 @@ pub fn para_xml(para: &Para, p_attrs: &str, anchors: &[(usize, String)], ctx: &C
                 out.push_str(&link_tag(l, ctx));
             }
             open = link;
+        }
+        if rev != changing {
+            if let Some(r) = rev {
+                out.push_str(&rev_open(r, &mut used_revs, ctx));
+            }
+            changing = rev;
         }
         if let Some(n) = &run.note {
             while let Some((offset, raw)) = anchors.peek() {
@@ -358,6 +425,7 @@ pub fn para_xml(para: &Para, p_attrs: &str, anchors: &[(usize, String)], ctx: &C
             continue;
         }
         let props = run_props(run, ctx);
+        let gone = rev.is_some_and(|r| r.kind == "del");
         let chars: Vec<char> = run.t.chars().collect();
         let mut from = 0usize;
         while let Some((offset, raw)) = anchors.peek() {
@@ -366,14 +434,17 @@ pub fn para_xml(para: &Para, p_attrs: &str, anchors: &[(usize, String)], ctx: &C
             }
             let cut = offset.saturating_sub(at).min(chars.len());
             if cut > from {
-                run_xml(&chars[from..cut].iter().collect::<String>(), &props, &mut out);
+                run_xml(&chars[from..cut].iter().collect::<String>(), &props, gone, &mut out);
                 from = cut;
             }
             out.push_str(raw);
             anchors.next();
         }
-        run_xml(&chars[from..].iter().collect::<String>(), &props, &mut out);
+        run_xml(&chars[from..].iter().collect::<String>(), &props, gone, &mut out);
         at += chars.len();
+    }
+    if let Some(r) = changing {
+        out.push_str(rev_close(r));
     }
     if open.is_some() {
         out.push_str("</w:hyperlink>");
@@ -691,6 +762,8 @@ pub fn same_as_read(docx: &Docx, src: &str) -> Option<()> {
 /// What a paragraph reads back as once written anew must be what it was.
 pub(crate) fn regenerates(para: &Para, anchors: &[(usize, String)], reader: &super::Reading, p_attrs: &str) -> bool {
     let empty = HashMap::new();
+    // a change read from the file has its id; this only counts ids, it never writes them
+    let fresh = std::cell::Cell::new(u64::MAX / 2);
     let mut notes = reader.notes.clone();
     notes.refs = reader.note_refs.clone();
     let looks = super::notes::Looks { reference: None, text: None };
@@ -703,6 +776,7 @@ pub(crate) fn regenerates(para: &Para, anchors: &[(usize, String)], reader: &sup
         notes: &notes,
         note_looks: &looks,
         fields: &reader.fields,
+        next_rev: &fresh,
     };
     let written = para_xml(para, p_attrs, anchors, &ctx);
     let wrapped = format!("<x>{written}</x>");
@@ -885,6 +959,7 @@ impl Docx {
             link_rels.insert(href, id);
         }
         let styles = parts.styles_after();
+        let next_rev = std::cell::Cell::new(self.next_rev);
         let looks = super::notes::Looks {
             reference: styles.named.get("footnote reference").cloned(),
             text: styles.named.get("footnote text").cloned(),
@@ -898,6 +973,7 @@ impl Docx {
             notes: &self.notes,
             note_looks: &looks,
             fields: &self.fields,
+            next_rev: &next_rev,
         };
 
         // what was attached to a removed block moves to the next one that remains
@@ -1104,6 +1180,7 @@ impl Docx {
         next.stored = stored;
         next.head = head;
         next.originals = originals;
+        next.next_rev = next_rev.get();
         next.comments = plan.next;
         next.comments.reread(&next.bytes);
         next.notes = super::notes::Notes::read(&next.bytes);

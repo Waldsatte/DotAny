@@ -46,5 +46,5 @@
   "暂不支持显示图片字幕": "Les sous-titres image ne sont pas encore pris en charge",
   "暂不支持该字幕格式": "Ce format de sous-titres n’est pas encore pris en charge",
   "未能读取该字幕轨。": "Impossible de lire cette piste de sous-titres.",
-  "从上次停下的位置继续播放。": "Lecture reprise là où vous l’aviez arrêtée."
+  "已从上次位置继续播放。": "Lecture reprise là où vous l’aviez arrêtée."
 }

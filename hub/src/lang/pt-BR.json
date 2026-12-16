@@ -124,5 +124,9 @@
   "是否卸载官网版 DotAny？": "Desinstalar o DotAny baixado do site?",
   "卸载": "Desinstalar",
   "已卸载官网版 DotAny；原有设置与默认应用均已保留。": "Edição do site desinstalada; as configurações e os aplicativos padrão foram mantidos.",
-  "官网版 DotAny 尚有程序运行；全部关闭后，下次启动时将重新提示卸载。": "Ainda há ferramentas da edição do site em execução; após fechá-las, a desinstalação será oferecida na próxima inicialização."
+  "官网版 DotAny 尚有程序运行；全部关闭后，下次启动时将重新提示卸载。": "Ainda há ferramentas da edição do site em execução; após fechá-las, a desinstalação será oferecida na próxima inicialização.",
+  "网络": "Rede",
+  "内网模式": "Modo offline",
+  "DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。": "O DotAny e todas as ferramentas não se conectam à internet; verificar atualizações, enviar feedback e outros recursos online ficam desativados.",
+  "内网模式已开启；联网功能不可用。": "Modo offline ativado; os recursos online estão indisponíveis."
 }

@@ -178,6 +178,7 @@
   "（空）": "(Vide)",
   "该脚注暂不支持编辑。": "Cette note de bas de page ne peut pas être modifiée.",
   "文档含修订记录、尾注、文本框等复杂元素；此类元素不可编辑，保存时原样保留。": "Contient des éléments complexes (suivi des modifications, notes de fin, zones de texte, etc.) ; ils sont en lecture seule et conservés à l’enregistrement.",
+  "文档已开启修订，编辑内容将记为修订。": "Le suivi des modifications est activé ; toutes les modifications sont enregistrées.",
   "字体": "Police",
   "搜索字体": "Rechercher une police",
   "未找到匹配的字体。": "Aucune police correspondante.",
@@ -196,7 +197,7 @@
   "在 Molecule 中编辑": "Modifier dans Molecule",
   "插入结构式…": "Insérer une formule développée…",
   "未安装 DotAny Molecule。": "DotAny Molecule n’est pas installé.",
-  "无法唤起 DotAny Molecule。": "Impossible de lancer DotAny Molecule.",
+  "无法启动 DotAny Molecule。": "Impossible de lancer DotAny Molecule.",
   "添加标题后，目录将显示于此。": "Ajoutez des titres et le sommaire apparaîtra ici.",
   "点击": "clic",
   "接受修订": "Accepter les modifications",
@@ -239,6 +240,6 @@
   "整个表格": "Tout le tableau",
   "无底纹": "Aucune trame",
   "浅灰": "Gris clair",
-  "文档含嵌入对象（如 ChemDraw 结构式）；此类对象不可编辑，保存时原样保留。": "Contient des objets incorporés (comme des structures ChemDraw) ; ils sont en lecture seule et conservés à l’enregistrement.",
-  "文档含 ChemDraw 结构式；双击结构式可在 DotAny Molecule 中编辑。": "Ce document contient des structures ChemDraw ; double-cliquez sur l’une d’elles pour la modifier dans DotAny Molecule."
+  "文档包含嵌入对象（如 ChemDraw 结构式），无法编辑，保存时将原样保留。": "Contient des objets incorporés (comme des structures ChemDraw) ; ils sont en lecture seule et conservés à l’enregistrement.",
+  "文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。": "Ce document contient des structures ChemDraw ; double-cliquez sur l’une d’elles pour la modifier dans DotAny Molecule."
 }

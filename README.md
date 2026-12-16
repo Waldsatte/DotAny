@@ -102,6 +102,8 @@ Previous builds are archived in [Releases](https://github.com/Waldsatte/DotAny/r
   Academic is opened, and any further LaTeX package the first time a paper uses it (the request names only the file).
   Typst documents importing external packages fetch them from the Typst package registry. A DOI is sent to doi.org
   only when you choose Look Up Reference. Zotero citations communicate only with the local Zotero application.
+- **Offline Mode.** Turned on under the hub's Settings › Network, it applies to every tool and to the `dotany` command: none of the above is fetched
+  or sent, and a download under way stops. An update already downloaded and verified can still be installed.
 
 </details>
 

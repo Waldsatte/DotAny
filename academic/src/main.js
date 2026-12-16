@@ -2018,9 +2018,11 @@ function kitWords() {
           ? T('排版组件已就绪')
           : why === 'offline'
             ? T('网络不可用；排版组件需联网下载。')
-            : why === 'space'
-              ? T('磁盘空间不足；排版组件未能安装。')
-              : T('排版组件下载失败。');
+            : why === 'offline-mode'
+              ? T('内网模式已开启；排版组件需联网下载。')
+              : why === 'space'
+                ? T('磁盘空间不足；排版组件未能安装。')
+                : T('排版组件下载失败。');
 }
 function kitButton() {
   const b = el('button', 'btn primary dyn', T('重试'));
@@ -2076,6 +2078,11 @@ async function kitGo(ask) {
 // back on the network after it stopped for want of one: again, by itself
 addEventListener('online', () => {
   if (kit && kit.state === 'stopped') kitGo(be.kitStart);
+});
+// offline mode turned off in DotAny's settings: what stopped for it comes down now
+shell.onSettings(() => {
+  if (kit && kit.state === 'stopped' && kit.why === 'offline-mode' && store.get('dotany-offline') !== 'on')
+    kitGo(be.kitStart);
 });
 
 // ---------- a TeX distribution and a Typst installed on the computer ----------
@@ -2678,7 +2685,10 @@ function sayProblem(p) {
     svg: () => T('SVG 图像需先转为 PDF。'),
     'typ-unknown': () => T('未识别的 {name}。', { name: p.name }),
     'typ-other': () => p.text,
-    offline: () => T('网络不可用，缺少宏包 {pkg}；联网后将自动下载。', { pkg: p.pkg }),
+    offline: () =>
+      store.get('dotany-offline') === 'on'
+        ? T('内网模式已开启，缺少宏包 {pkg}；关闭内网模式后将自动下载。', { pkg: p.pkg })
+        : T('网络不可用，缺少宏包 {pkg}；联网后将自动下载。', { pkg: p.pkg }),
     uninstalled: () =>
       T('本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。', {
         pkg: p.pkg,
@@ -3343,7 +3353,8 @@ shadow.addEventListener('contextmenu', (e) => {
 // Only when asked: the one choice the \\cite{ list offers for a DOI. The DOI is all that leaves the computer. The
 // entry goes into the project's .bib (a new one, named as \\bibliography asks, if there is none), and the DOI in
 // \\cite{ becomes its key. The program asks doi.org (the window can't reach the network itself): lookUpDoi(doi) answers
-// { ok, bibtex } or { ok: false, why: 'offline' | 'missing' }.
+// { ok, bibtex } or { ok: false, why: 'offline' | 'offline-mode' | 'missing' } ('offline-mode': the family's offline
+// mode is on, nothing was asked).
 const lookUpDoi = be.lookUpDoi;
 async function fetchWork(doi, from, to) {
   const typed = view.state.sliceDoc(from, to),
@@ -3357,7 +3368,13 @@ async function fetchWork(doi, from, to) {
   }
   const got = r.ok && readBib(r.bibtex)[0];
   if (!got) {
-    say(r.why === 'offline' ? T('网络不可用，无法查询文献。') : T('未找到该 DOI。'));
+    say(
+      r.why === 'offline'
+        ? T('网络不可用，无法查询文献。')
+        : r.why === 'offline-mode'
+          ? T('内网模式已开启；无法查询文献。')
+          : T('未找到该 DOI。')
+    );
     return;
   }
   putWork(got, typed, from, inFile, {

@@ -10,6 +10,7 @@ import { T } from './i18n.js';
 import { ICON } from './icons.js';
 import { openPop } from './shell.js';
 import { openWebLink } from './backend.js';
+import { openLink as askLink } from '@dotany/web/link-ask.js';
 
 // the shortcut key and the word for a click, as the keyboard names it: Ctrl+Click, ⌘Click
 const modClick = () => keyLabel('Mod') + (platform === 'mac' ? '' : '+') + T('点击');
@@ -92,7 +93,8 @@ export function setupNotes({ getView, parent, host, scroller, isWord, say, more 
     });
     return b;
   };
-  const bOpen = fb(ICON.openLink, '打开链接', () => openHref(tidyUrl(input.value)));
+  // the card shows the address being opened: the browser takes it straight away
+  const bOpen = fb(ICON.openLink, '打开链接', () => openHref(tidyUrl(input.value), false));
   const bUnlink = fb(ICON.unlink, '移除链接', () => finish('remove', true));
   const bDelete = fb(ICON.trash, '删除脚注', () => finish('remove', true));
   const bDone = fb(ICON.check, '完成 · Enter', () => finish('commit', true));
@@ -273,8 +275,11 @@ export function setupNotes({ getView, parent, host, scroller, isWord, say, more 
     return true;
   }
 
-  const openHref = (href) => {
-    if (isWeb(href)) openWebLink(href);
+  // the address goes to the browser once the link card has asked (`ask`), or at once where it is on screen already
+  const openHref = (href, ask = true) => {
+    if (!isWeb(href)) return;
+    if (ask) askLink(href, openWebLink);
+    else openWebLink(href);
   };
 
   // Ctrl+K: a link on the selected words, the one the caret is in, or a new one written as its address

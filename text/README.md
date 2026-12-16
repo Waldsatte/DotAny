@@ -98,7 +98,7 @@ its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mj
 - The three views: `doc-editor.js` (the article view), `code-mode.js` (the code view, with `latex.js` for LaTeX and
   BibTeX) and `long-scroll.js` (the long scroll), and `art-view.js` with `ansi.js` for text art. `markdown.js`: Markdown and the article view. `docx-view.js`:
   Word blocks and the editor's document. `equation.js`: an equation's one-line writing, read into MathML and Office
-  Math; `equations.js`: equations in the article view, their edit card and tools. `notes.js`: links and footnotes in Word documents, their card and the footnote list. `fonts.js`: the font button and its list, for Word documents. `margins.js`: a Word document's header and footer in page view, and their card. `toc.js`: a Word document's table of contents. `table-format.js`: a Word table's borders and shading, in the side panel opened from the table bar. `changes.js`: a Word paragraph's tracked changes, accepted or rejected from the right-click menu. `structures.js`: a Word document's ChemDraw structures, edited and inserted through DotAny Molecule. `doc-find.js`: find and replace in documents. `doc-edit.js`: the steps find, Replace All, a new comment and added Markdown take on the editor's document; `edit-job.js` runs them for the `dotany` command's edit job on a Word document and saves the result. `schema.js`: the editor's
+  Math; `equations.js`: equations in the article view, their edit card and tools. `notes.js`: links and footnotes in Word documents, their card and the footnote list. `fonts.js`: the font button and its list, for Word documents. `margins.js`: a Word document's header and footer in page view, and their card. `toc.js`: a Word document's table of contents. `table-format.js`: a Word table's borders and shading, in the side panel opened from the table bar. `changes.js`: a Word paragraph's tracked changes, accepted or rejected from the right-click menu; `track.js`: recording edits as tracked changes in a document with Track Changes on, and settling a paragraph's changes. `structures.js`: a Word document's ChemDraw structures, edited and inserted through DotAny Molecule. `doc-find.js`: find and replace in documents. `doc-edit.js`: the steps find, Replace All, a new comment and added Markdown take on the editor's document; `edit-job.js` runs them for the `dotany` command's edit job on a Word document and saves the result. `schema.js`: the editor's
   document shape. `backend.js`: the calls to the Rust side.
 - From `shared/web` (`@dotany/web/…`): the window frame, fonts, the text caret, keys, paths, sound, and the family's words
   and licences. `shared/web/family.css` comes first in the built stylesheet; `src/styles.css` only adds to it.
@@ -226,7 +226,8 @@ end of the article; `docx/notes.rs` rewrites only the entries whose words change
 those no longer referred to, and creates the footnotes part when a file has none. A footnote of more than one plain
 paragraph is shown and kept but not offered for editing. Clicking a link or a footnote opens the same card as an
 equation (`src/notes.js`); Ctrl+K and Ctrl+Alt+F make new ones, as in Word, and the right-click menu offers both.
-Ctrl+click opens a web link in the browser.
+Ctrl+click opens a web link in the browser, once the family's link card (`shared/web/link-ask.js`) has shown the
+address and Open is pressed; the card's own Open button sends it straight there, since the address is in the card.
 
 A run's fonts are read from its `w:rFonts`, a theme font looked up in the theme, and the element stays among the run's
 other properties; it is rewritten only where a name changed, and then only the names that did, as Word writes them
@@ -264,16 +265,22 @@ its heading (`src/toc.js`). While the headings are as they were it is written ba
 as a new `TOC` field whose result is the current entries, which Word can update in turn. The right-click menu inserts
 one.
 
-A paragraph with tracked changes (`docx/revisions.rs`) is shown with what was put in underlined and what was taken out
-struck through. It can't be typed in; its changes can be accepted or rejected from the right-click menu, one paragraph
-or all, and it then becomes an ordinary paragraph. A paragraph whose changes can't be settled as one paragraph (a
-paragraph mark put in or taken out the other way, a change of look to undo, comments or bookmarks inside) is kept as
-it is. Editing here does not itself record changes.
+Tracked changes: words put in (`w:ins`) and taken out (`w:del`) are read as marks on a paragraph's words, and a
+paragraph's end put in or taken out as a mark on the paragraph (`mark`); what was put in is drawn underlined, what was
+taken out struck through, the end as a paragraph sign after the words. Such a paragraph is edited like any other, and
+written back with its changes' ids, authors and dates. In a document with Track Changes switched on
+(`w:trackRevisions`), editing records changes the way Word does (`src/track.js`): words typed are marked as put in,
+words taken out stay struck through, a paragraph split or joined marks the end it made or took out, and words the same
+person put in and takes out again simply go; changes are signed with the name set for comments. Changes of look are made
+untracked. The right-click menu accepts or rejects a paragraph's changes, or every change in the document. A paragraph
+whose changes the editor can't hold as marks (words moved, a change of look to undo, a field or footnote put in) is
+shown with them and can't be typed in (`docx/revisions.rs`); accepted or rejected it becomes an ordinary paragraph, and
+one whose changes can't be settled as one paragraph is kept as it is.
 
 Pictures in a locked block, a table cell's included, are shown where they stand. Sizes are drawn as the file sets them, 12 pt at the editor's usual 17px and every other size in that
 proportion; text that names no size is drawn at the file's body size (its default paragraph style, else its document
 default). The size menu lists sizes in points, with their Chinese names (五号, 小四) on a Chinese screen. If the file as a whole cannot be kept exactly
-(tracked changes switched on, editing protection, the strict format, an unusual layout) it opens read only and offers
+(editing protection, the strict format, an unusual layout) it opens read only and offers
 Save As, which copies the bytes. If nothing changed, nothing is written. A picture never goes inside a table cell: it
 goes after the table.
 

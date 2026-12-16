@@ -123,5 +123,7 @@
   "自定义颜色": "Color personalizado",
   "取色": "Cuentagotas",
   "在资源管理器中显示": "Mostrar en el Explorador de archivos",
-  "在访达中显示": "Mostrar en el Finder"
+  "在访达中显示": "Mostrar en el Finder",
+  "在浏览器中打开此链接？": "¿Abrir este enlace en el navegador?",
+  "打开::链接": "Abrir"
 }

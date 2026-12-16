@@ -6,6 +6,7 @@ import { createShell, morph } from '@dotany/web/shell.js';
 import { el, root, reduce, icon, sound, EASE, store } from '@dotany/web/shared.js';
 import { T, size as sizeText, lang } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
+import { openLink as askLink } from '@dotany/web/link-ask.js';
 import { slider as familySlider } from '@dotany/web/parts.js';
 import { colourState, swatchRow } from '@dotany/web/colour-picker.js';
 import { pixelHex } from '@dotany/web/colour.js';
@@ -3928,7 +3929,7 @@ function goTo(t) {
   const i = pages.indexOf(t.key);
   // a little of what is above the place shows too
   if (i >= 0) goPage(i, Math.max(0, (t.y || 0) - 8));
-  else if (t.url) own.openWebLink(t.url);
+  else if (t.url) askLink(t.url, own.openWebLink);
 }
 // one picked row shows as the dark block that moves between rows; several, as Archive's picked rows
 function paintPicks() {

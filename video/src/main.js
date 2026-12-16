@@ -1308,7 +1308,7 @@ function hold(r) {
     if (was > 5 && was < next.duration - 15) {
       film.time = was;
       syncTime();
-      say('从上次停下的位置继续播放。');
+      say('已从上次位置继续播放。');
     }
     subtitlesBeside(next);
   }

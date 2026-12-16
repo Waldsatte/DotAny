@@ -48,7 +48,7 @@ export function setupStructures({ getView, isWord, say, place }) {
       });
       out.set(key, { want, doc: shown });
     } catch (e) {
-      say(String(e) === 'missing' ? T('未安装 DotAny Molecule。') : T('无法唤起 DotAny Molecule。'));
+      say(String(e) === 'missing' ? T('未安装 DotAny Molecule。') : T('无法启动 DotAny Molecule。'));
     }
   }
 

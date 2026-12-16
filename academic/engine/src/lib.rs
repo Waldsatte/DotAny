@@ -224,6 +224,12 @@ impl Engine {
         self
     }
 
+    /// Whether the runs from now on stay off the network (`without_network`), as a setting that can change between
+    /// runs says.
+    pub fn set_without_network(&mut self, on: bool) {
+        self.cache_only = on;
+    }
+
     /// Writes the project's files and sets it. One run at a time: the caller holds the engine.
     pub fn typeset(&mut self, req: Request) -> Answer {
         let id: String =

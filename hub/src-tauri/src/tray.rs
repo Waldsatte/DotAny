@@ -8,7 +8,8 @@
 //!   ready to install" while one is.
 //! - **The right-click menu** is Windows' own, light or dark as Windows is set: Open DotAny, Check for Updates (Update
 //!   while there is a newer version: it installs straight away, as the Tools page's Update does), and Quit DotAny.
-//! - The main window's close button hides the window here and DotAny keeps running (`hide_main`); Quit DotAny ends it.
+//! - The main window's close button, Alt+F4 and the taskbar's Close hide the window here and DotAny keeps running
+//!   (`hub_to_tray`, `keep_on_close`); Quit DotAny ends it.
 //!
 //! The words are the page's, in the person's language (`hub_tray_words`); the icon appears once they have come, a
 //! moment after DotAny starts, so it never shows in the wrong language.
@@ -61,6 +62,59 @@ pub fn set_words(app: &AppHandle, words: Words) {
 /// Whether the window can go to the notification area: the icon is there to bring it back.
 pub fn is_shown(app: &AppHandle) -> bool {
     app.state::<Tray>().icon.lock().unwrap().is_some()
+}
+
+/// The person closing the main window from outside the page (Alt+F4, the taskbar's Close, the window menu's Close)
+/// does what its close button does: the window goes to the notification area and DotAny keeps running. All three
+/// reach the window as `WM_SYSCOMMAND` with `SC_CLOSE`, which is caught here before Windows turns it into `WM_CLOSE`.
+/// A plain `WM_CLOSE` (the installer ending DotAny to update it) and the end of a Windows session are left alone, and
+/// so is every close before the icon is there to bring the window back.
+pub fn keep_on_close(window: &tauri::WebviewWindow) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+    let inner = window.clone();
+    let _ = window.run_on_main_thread(move || unsafe {
+        let Ok(hwnd) = inner.hwnd() else { return };
+        let data = Box::into_raw(Box::new(inner));
+        if SetWindowSubclass(hwnd.0 as HWND, Some(close_proc), CLOSE_SUBCLASS, data as usize) == 0 {
+            drop(Box::from_raw(data));
+        }
+    });
+}
+
+/// This subclass's id on the window (the shared frame's is 1).
+const CLOSE_SUBCLASS: usize = 0x7472;
+
+unsafe extern "system" fn close_proc(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    w: windows_sys::Win32::Foundation::WPARAM,
+    l: windows_sys::Win32::Foundation::LPARAM,
+    _id: usize,
+    data: usize,
+) -> windows_sys::Win32::Foundation::LRESULT {
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SC_CLOSE, WM_NCDESTROY, WM_SYSCOMMAND};
+    let window = &*(data as *const tauri::WebviewWindow);
+    match msg {
+        // the low four bits of the command are Windows' own
+        WM_SYSCOMMAND if (w & 0xFFF0) == SC_CLOSE as usize && is_shown(window.app_handle()) => {
+            // through Tauri, so its own record of the window being shown stays true and `show_main` brings it back;
+            // once this message is answered, not from inside it
+            let hidden = window.clone();
+            if window.run_on_main_thread(move || drop(hidden.hide())).is_ok() {
+                return 0;
+            }
+        }
+        WM_NCDESTROY => {
+            RemoveWindowSubclass(hwnd, Some(close_proc), CLOSE_SUBCLASS);
+            let result = DefSubclassProc(hwnd, msg, w, l);
+            drop(Box::from_raw(data as *mut tauri::WebviewWindow));
+            return result;
+        }
+        _ => {}
+    }
+    DefSubclassProc(hwnd, msg, w, l)
 }
 
 /// The update's state changed: the dot, the menu's second line and the tooltip follow it.

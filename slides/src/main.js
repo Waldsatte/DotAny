@@ -47,6 +47,7 @@ import { slideMarkdown, cardChoices, editPlan, replacePieces } from './jobs.js';
 import { JobError } from '@dotany/web/job.js';
 import { modKey, platform, os, yRedoes } from '@dotany/web/keys.js';
 import { on as hear, printWindow } from '@dotany/web/backend.js';
+import { openLink as askLink, linkAsking } from '@dotany/web/link-ask.js';
 import { presenterWindow } from './presenter.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
@@ -1483,7 +1484,7 @@ showMain.addEventListener('click', (e) => {
   }
   const link = e.target.closest && e.target.closest('.x-link');
   if (link && /^https?:/i.test(link.dataset.link)) {
-    own.openLink(link.dataset.link);
+    askLink(link.dataset.link, own.openLink);
     return;
   }
   advance();
@@ -4351,6 +4352,8 @@ addEventListener(
       e.stopImmediatePropagation();
       return;
     }
+    // the link card answers its own keys (Esc, Enter, Tab), the show waits
+    if (showing && linkAsking()) return;
     if (showing) {
       // the Mac's ⌘ keys are the menu bar's even in a show (⌘W closes, ⌘H hides, ⌘, opens Settings), never W's white
       // screen

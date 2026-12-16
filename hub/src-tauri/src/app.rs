@@ -282,7 +282,7 @@ fn act(app: &AppHandle, args: &[String]) {
         }
         return;
     }
-    let _ = dotany_base::open_window_as(
+    let opened = dotany_base::open_window_as(
         app,
         WindowSpec {
             label: "main",
@@ -293,6 +293,12 @@ fn act(app: &AppHandle, args: &[String]) {
             extra: json!({ "view": "main", "hidden": quiet, "place": place, "packaged": packaged() }),
         },
     );
+    #[cfg(windows)]
+    if let Ok(w) = &opened {
+        tray::keep_on_close(w);
+    }
+    #[cfg(not(windows))]
+    let _ = opened;
 }
 
 /// DotAny's window brought back (the notification area's icon or its Open DotAny, a tool's Update), on its Tools page
@@ -304,7 +310,7 @@ pub(crate) fn show_main(app: &AppHandle, tools: Option<()>) {
 
 /// Windows: the main window's close button puts DotAny in the notification area (it keeps running; the icon's Quit
 /// DotAny ends it). False when it can't (the converter's window, the Mac, no icon yet): then the window closes as before.
-/// Closing the window any other way (Alt+F4, the taskbar, an installer ending DotAny to update it) still ends DotAny.
+/// Alt+F4 and the taskbar's Close do the same (`tray::keep_on_close`); an installer ending DotAny to update it still ends it.
 #[tauri::command]
 fn hub_to_tray(window: WebviewWindow) -> bool {
     #[cfg(windows)]
@@ -749,9 +755,13 @@ fn other_copy_answer(app: AppHandle, remove: bool) -> bool {
 // ---------- feedback (feedback.rs does the work) ----------
 
 /// Send: the text goes to the receiver; the page gets "sent", or why it was not ("offline", "many", "later", "long",
-/// "refused") and keeps the text, which also waits in DotAny's folder until it is sent.
+/// "refused", or "offline-mode": offline mode is on and nothing was tried) and keeps the text, which also waits in
+/// DotAny's folder until it is sent.
 #[tauri::command(async)]
 fn send_feedback(app: AppHandle, state: State<Base>, text: String, lang: String) -> &'static str {
+    if family::offline_in(&state.family_dir) {
+        return "offline-mode";
+    }
     let version = app.package_info().version.to_string();
     let agent = format!("DotAny/{version}");
     feedback::send_and_keep(&feedback::Place::from_env(), &agent, &state.data_dir, &text, &version, &lang).word()
@@ -803,9 +813,15 @@ fn auto_download_set(app: AppHandle, on: bool) -> bool {
     auto_download(&app)
 }
 
+/// Offline mode (`family::OFFLINE`, set on the Settings page and followed by every tool): no check, no download. An
+/// update already downloaded and checked can still go in: that needs nothing from the internet.
+fn offline(app: &AppHandle) -> bool {
+    family::offline_in(&app.state::<Base>().family_dir)
+}
+
 /// A check has found a newer version and Auto-download updates is on: the download starts by itself, in the background.
 fn fetch_quietly(app: &AppHandle) {
-    if packaged() {
+    if packaged() || offline(app) {
         return;
     }
     let s = app.state::<Updates>().status.lock().unwrap().clone();
@@ -871,6 +887,11 @@ pub(crate) fn update_now(app: &AppHandle) -> Status {
 /// which shows the check and what it finds.
 pub(crate) fn tray_update(app: &AppHandle) {
     let s = update_now(app);
+    // offline: the Tools page, which says why nothing is checked or downloaded
+    if offline(app) && s.state != "ready" {
+        show_main(app, Some(()));
+        return;
+    }
     if s.state == "ready" || !s.newer.is_empty() {
         update_get(app.clone(), None);
     } else {
@@ -895,7 +916,11 @@ fn recall(app: &AppHandle) {
 }
 
 /// One check, if none is under way. A quiet one (the daily one) leaves the last good answer standing when it fails.
+/// None in offline mode: the state stays as it is.
 fn run_check(app: &AppHandle, quiet: bool) -> Status {
+    if offline(app) {
+        return update_now(app);
+    }
     let ups = app.state::<Updates>();
     if ups.busy.swap(true, Ordering::SeqCst) {
         return ups.status.lock().unwrap().clone();
@@ -1054,6 +1079,9 @@ fn update_get(app: AppHandle, tool: Option<String>) -> Status {
     if tool.is_none() && waiting {
         return install(&app);
     }
+    if offline(&app) {
+        return update_now(&app);
+    }
     fetch(&app, tool, true)
 }
 
@@ -1065,6 +1093,9 @@ fn update_install(app: AppHandle) -> Status {
 
 /// Downloads and checks the release; then installs it when the person asked (`then_install`), or keeps it `ready`.
 fn fetch(app: &AppHandle, tool: Option<String>, then_install: bool) -> Status {
+    if offline(app) {
+        return update_now(app);
+    }
     let ups = app.state::<Updates>();
     if ups.busy.swap(true, Ordering::SeqCst) {
         return ups.status.lock().unwrap().clone();

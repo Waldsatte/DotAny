@@ -504,6 +504,7 @@ impl Sink {
                 s: false,
                 va: None,
                 hl: None,
+                rev: None,
             }),
         }
     }

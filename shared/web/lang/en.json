@@ -123,5 +123,7 @@
   "自定义颜色": "Custom Color",
   "取色": "Eyedropper",
   "在资源管理器中显示": "Show in Explorer",
-  "在访达中显示": "Show in Finder"
+  "在访达中显示": "Show in Finder",
+  "在浏览器中打开此链接？": "Open this link in the browser?",
+  "打开::链接": "Open"
 }

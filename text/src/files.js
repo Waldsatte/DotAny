@@ -403,6 +403,8 @@ function setRootKind() {
 app.setKind = (k) => {
   cur.kind = k;
   app.kind = k;
+  // Track Changes is the open Word document's own; any other file has none
+  app.tracking = false;
 };
 function imagesFrom(doc) {
   const paths = [];
@@ -453,6 +455,8 @@ function presentWord(r) {
   app.setKind('doc');
   setRootKind();
   app.refreshSaveFormats();
+  // a document with Word's Track Changes on: what is typed and taken out is recorded as tracked changes (track.js)
+  app.tracking = !!r.tracking && !cur.readOnly;
   cur.nextComment = r.next_comment || 0;
   showBodySize(r.base_sz);
   // before the words are drawn: words in the body font are drawn as the rest of the body
@@ -464,7 +468,8 @@ function presentWord(r) {
   if (cur.readOnly) {
     setLocked(true);
     showNotice(cur.source ? (r.has_locked ? 'formatPartial' : 'formatReadOnly') : 'wordReadOnly');
-  } else if (r.has_locked) {
+  } else if (app.tracking) showNotice('wordTracking');
+  else if (r.has_locked) {
     const kind = onlyObjects(r.blocks) ? 'wordObjects' : 'wordPartial';
     // with DotAny Molecule beside Text, a ChemDraw structure is edited there: the notice says how, not that it can't be
     if (kind === 'wordObjects' && onlyChemDraw(r.blocks))
@@ -758,12 +763,17 @@ const notices = {
   // what can't be edited is only embedded objects, shown by their previews
   wordObjects: {
     icon: 'info',
-    text: () => T('文档含嵌入对象（如 ChemDraw 结构式）；此类对象不可编辑，保存时原样保留。'),
+    text: () => T('文档包含嵌入对象（如 ChemDraw 结构式），无法编辑，保存时将原样保留。'),
     actions: [['知道了', null]],
   },
   wordStructures: {
     icon: 'info',
-    text: () => T('文档含 ChemDraw 结构式；双击结构式可在 DotAny Molecule 中编辑。'),
+    text: () => T('文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。'),
+    actions: [['知道了', null]],
+  },
+  wordTracking: {
+    icon: 'info',
+    text: () => T('文档已开启修订，编辑内容将记为修订。'),
     actions: [['知道了', null]],
   },
   wordPartial: {

@@ -83,6 +83,25 @@ pub struct Run {
     /// A field in place of words, shown as its result. Its `t` is one object replacement character, as an equation's is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<Field>,
+    /// A tracked change these words belong to: put in (`w:ins`) or taken out (`w:del`). Words taken out are still among
+    /// the paragraph's words, as Word keeps them until the change is accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<Rev>,
+}
+
+/// One tracked change: who made it and when, as Word records them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Rev {
+    /// `ins` or `del`.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// As Word writes it: `2024-05-06T10:00:00Z`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    /// The change's id in the file, kept so a change written again keeps it. A new change has none and is given one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 /// A simple field as the file has it: a cross-reference (`REF`, `PAGEREF`), a caption's number (`SEQ`), a page number
@@ -190,6 +209,10 @@ pub struct Para {
     /// The words of this paragraph that comments are on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<Span>,
+    /// The paragraph's end put in or taken out as a tracked change (`w:ins` or `w:del` in its mark's properties): one
+    /// taken out joins this paragraph to the next once accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Rev>,
 }
 
 /// Part of a paragraph a comment is on, in characters: from `from` up to `to`. A comment over several paragraphs has
@@ -427,6 +450,9 @@ pub struct Opened {
     pub read_only: Option<String>,
     /// Something in the body is shown but can't be edited, or isn't shown at all.
     pub has_locked: bool,
+    /// Word's Track Changes is on in the file: edits are to be recorded as tracked changes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tracking: bool,
     /// The format this was read from when the file isn't a Word document itself: it is shown, never written back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -472,6 +498,10 @@ pub(crate) struct Stored {
 pub struct Docx {
     pub bytes: Vec<u8>,
     pub read_only: Option<String>,
+    /// Word's Track Changes is on in the file (`w:trackRevisions` in its settings).
+    pub tracking: bool,
+    /// The id the next new tracked change is written with: above every id the document part uses.
+    pub(crate) next_rev: u64,
     pub(crate) main: String,
     pub(crate) head: String,
     pub(crate) tail: String,
@@ -631,6 +661,8 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
     let mut docx = Docx {
         bytes,
         read_only: None,
+        tracking: tracks_changes(&settings),
+        next_rev: highest_id(&src) + 1,
         main: main.clone(),
         head: format!("{bom}{}", &src[..body.inner_start]),
         tail: String::new(),
@@ -743,6 +775,7 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
         extras,
         read_only,
         has_locked,
+        tracking: docx.tracking,
         source: None,
         comments: shown,
         next_comment,
@@ -773,6 +806,35 @@ fn main_part(bytes: &[u8]) -> Option<String> {
     Some(main.attr("Target")?.trim_start_matches('/').to_string())
 }
 
+/// Whether Word's Track Changes is on: `w:trackRevisions` present and not switched off.
+fn tracks_changes(settings: &str) -> bool {
+    let Some(at) = settings.find("<w:trackRevisions") else { return false };
+    let tag = &settings[at..at + settings[at..].find('>').unwrap_or(0)];
+    !["\"0\"", "\"false\"", "\"off\""].iter().any(|v| tag.contains(&format!("w:val={v}")))
+}
+
+/// The highest number any `w:id` in the part has (tracked changes, comments, bookmarks), 0 if none.
+fn highest_id(src: &str) -> u64 {
+    src.match_indices("w:id=\"")
+        .filter_map(|(at, m)| {
+            let rest = &src[at + m.len()..];
+            rest[..rest.find('"').unwrap_or(0)].parse::<u64>().ok()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// A tracked change as the file records it on `w:ins` or `w:del`. An empty author is no author.
+pub(crate) fn rev_of(e: &El) -> Rev {
+    let kind = if e.name == "w:del" { "del" } else { "ins" };
+    Rev {
+        kind: kind.into(),
+        author: e.attr("w:author").filter(|a| !a.is_empty()),
+        date: e.attr("w:date"),
+        id: e.attr("w:id"),
+    }
+}
+
 fn whole_file_problem(root: &El, settings: &str) -> Option<String> {
     let w = root.attr("xmlns:w");
     if w.as_deref() == Some(WML_STRICT) {
@@ -780,12 +842,6 @@ fn whole_file_problem(root: &El, settings: &str) -> Option<String> {
     }
     if w.as_deref() != Some(WML) || root.name != "w:document" {
         return Some("prefix".into());
-    }
-    if settings.contains("<w:trackRevisions")
-        && !settings.contains("<w:trackRevisions w:val=\"0\"")
-        && !settings.contains("<w:trackRevisions w:val=\"false\"")
-    {
-        return Some("tracking".into());
     }
     if let Some(at) = settings.find("<w:documentProtection") {
         let tag = &settings[at..at + settings[at..].find('>').unwrap_or(0)];
@@ -1277,6 +1333,23 @@ impl Reading<'_> {
             let val = e.attr("w:val");
             match e.name.as_str() {
                 "w:sectPr" | "w:pPrChange" => return None,
+                // the paragraph's end put in or taken out: the change is read, the mark's other properties kept
+                "w:rPr" if e.els().any(|c| c.name == "w:ins" || c.name == "w:del") => {
+                    if e.kids.iter().any(|k| matches!(k, Node::Other(..))) {
+                        return None;
+                    }
+                    let mut rest = String::new();
+                    for c in e.els() {
+                        if (c.name == "w:ins" || c.name == "w:del") && para.mark.is_none() {
+                            para.mark = Some(rev_of(c));
+                        } else {
+                            rest.push_str(c.raw(self.src));
+                        }
+                    }
+                    if !rest.is_empty() || !e.attrs.trim().is_empty() {
+                        extra.push_str(&format!("<w:rPr{}>{rest}</w:rPr>", e.attrs));
+                    }
+                }
                 "w:pStyle" => match val.as_deref().and_then(|v| self.styles.heading_of.get(v)) {
                     Some(l) => para.style = Some(format!("h{l}")),
                     None => extra.push_str(e.raw(self.src)),
@@ -1368,7 +1441,8 @@ impl Reading<'_> {
                     for c in e.els() {
                         match c.name.as_str() {
                             "w:proofErr" => {}
-                            "w:r" => self.run(c, Some(&link), &mut para, &mut anchors, &mut offset)?,
+                            "w:r" => self.run(c, Some(&link), None, &mut para, &mut anchors, &mut offset)?,
+                            "w:ins" | "w:del" => self.changed(c, Some(&link), &mut para, &mut anchors, &mut offset)?,
                             name if is_anchor(name) => anchors.push((offset, c.raw(self.src).to_string())),
                             _ => return None,
                         }
@@ -1384,12 +1458,38 @@ impl Reading<'_> {
                     });
                     offset += 1;
                 }
-                "w:r" => self.run(e, None, &mut para, &mut anchors, &mut offset)?,
+                "w:r" => self.run(e, None, None, &mut para, &mut anchors, &mut offset)?,
+                "w:ins" | "w:del" => self.changed(e, None, &mut para, &mut anchors, &mut offset)?,
                 name if is_anchor(name) => anchors.push((offset, e.raw(self.src).to_string())),
                 _ => return None,
             }
         }
         Some((para, anchors))
+    }
+
+    /// The runs of one tracked change (`w:ins`, `w:del`): words, and marks with no width among them. Anything else in
+    /// it (a field, a footnote, a moved range, a picture) leaves the paragraph locked.
+    fn changed(
+        &mut self,
+        e: &El,
+        link: Option<&(String, String)>,
+        para: &mut Para,
+        anchors: &mut Vec<(usize, String)>,
+        offset: &mut usize,
+    ) -> Option<()> {
+        if e.kids.iter().any(|k| matches!(k, Node::Other(..))) {
+            return None;
+        }
+        let rev = rev_of(e);
+        for c in e.els() {
+            match c.name.as_str() {
+                "w:proofErr" => {}
+                "w:r" => self.run(c, link, Some(&rev), para, anchors, offset)?,
+                name if is_anchor(name) => anchors.push((*offset, c.raw(self.src).to_string())),
+                _ => return None,
+            }
+        }
+        Some(())
     }
 
     /// A field's entry in the table of fields (`Docx::fields`).
@@ -1420,13 +1520,15 @@ impl Reading<'_> {
         &mut self,
         e: &El,
         link: Option<&(String, String)>,
+        rev: Option<&Rev>,
         para: &mut Para,
         anchors: &mut Vec<(usize, String)>,
         offset: &mut usize,
     ) -> Option<()> {
         if let Some(note) = self.note(e) {
-            // a footnote's number inside a link would be a link too, which the editor doesn't make
-            if link.is_some() {
+            // a footnote's number inside a link would be a link too, which the editor doesn't make; one put in or
+            // taken out as a tracked change stays as the file has it
+            if link.is_some() || rev.is_some() {
                 return None;
             }
             para.runs.push(Run { t: MATH_CHAR.to_string(), note: Some(note), ..Run::default() });
@@ -1438,6 +1540,10 @@ impl Reading<'_> {
         if let Some((tag, href)) = link {
             run.link = Some(Link { href: href.clone(), tag: Some(self.link_entry(tag, href, styled)) });
         }
+        run.rev = rev.cloned();
+        // words taken out are `w:delText`, words anywhere else `w:t`
+        let (words_tag, gone_tag) =
+            if run.rev.as_ref().is_some_and(|r| r.kind == "del") { ("w:delText", "w:t") } else { ("w:t", "w:delText") };
         let mut quiet_run = false;
         for c in &e.kids {
             let Node::El(c) = c else {
@@ -1448,7 +1554,8 @@ impl Reading<'_> {
             };
             match c.name.as_str() {
                 "w:rPr" | "w:lastRenderedPageBreak" => {}
-                "w:t" => {
+                name if name == gone_tag => return None,
+                name if name == words_tag => {
                     if c.kids.iter().any(|k| !matches!(k, Node::Text(..))) {
                         return None;
                     }
@@ -1463,7 +1570,9 @@ impl Reading<'_> {
                 "w:br" if c.attr("w:type").is_none_or(|v| v == "textWrapping") && c.attr("w:clear").is_none() => {
                     run.t.push('\n')
                 }
-                "w:br" | "w:commentReference" => quiet_run = true,
+                // a page break put in or taken out would be written back as an ordinary one
+                "w:br" if rev.is_none() => quiet_run = true,
+                "w:commentReference" => quiet_run = true,
                 _ => return None,
             }
         }
@@ -1791,6 +1900,7 @@ fn same_look(a: &Run, b: &Run) -> bool {
         && a.s == b.s
         && a.va == b.va
         && a.hl == b.hl
+        && a.rev == b.rev
 }
 
 /// The highlighter colours Word has (`ST_HighlightColor`), `none` left out.

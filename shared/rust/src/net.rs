@@ -14,6 +14,9 @@
 //!
 //! `post` sends one small body (the Contact page's message, feedback.rs) under the same rules, except that it follows
 //! no redirect at all: the status comes back as it is.
+//!
+//! Offline mode (`family::offline`) closes every address but this computer's, whoever asks: the same refusal as an
+//! address `allowed` turns down, before anything is sent.
 
 #[cfg(windows)]
 use std::ffi::c_void;
@@ -56,6 +59,12 @@ pub fn parse(url: &str) -> Option<Url> {
         return None;
     }
     Some(Url { secure, host: host.to_ascii_lowercase(), port, path: path.to_string() })
+}
+
+/// Offline mode is on and `at` isn't this computer (a test's server is): nothing goes there.
+#[cfg(any(windows, target_os = "macos"))]
+fn closed(at: &Url) -> bool {
+    !matches!(at.host.as_str(), "127.0.0.1" | "localhost") && crate::family::offline()
 }
 
 /// How long a place is waited for before it counts as not answering.
@@ -163,7 +172,7 @@ pub fn get(
     let s = session(agent, wait)?;
     let mut at = parse(url).ok_or_else(|| Fail::Refused(format!("not an address: {url}")))?;
     for _ in 0..6 {
-        if !allowed(&at) {
+        if !allowed(&at) || closed(&at) {
             return Err(Fail::Refused(format!(
                 "not allowed: {}://{}",
                 if at.secure { "https" } else { "http" },
@@ -247,7 +256,8 @@ pub fn get(
             if got > max {
                 return Err(Fail::Refused(format!("more than {max} bytes")));
             }
-            if !body(&buf[..read as usize], total) {
+            // offline mode turned on while a file comes in stops it too
+            if !body(&buf[..read as usize], total) || closed(&at) {
                 return Err(Fail::Stopped);
             }
         }
@@ -272,7 +282,7 @@ pub fn post(
     wait: Patience,
 ) -> Result<(u16, Vec<u8>), Fail> {
     let at = parse(url).ok_or_else(|| Fail::Refused(format!("not an address: {url}")))?;
-    if !allowed(&at) {
+    if !allowed(&at) || closed(&at) {
         return Err(Fail::Refused(format!("not allowed: {}://{}", if at.secure { "https" } else { "http" }, at.host)));
     }
     let len = u32::try_from(body.len()).map_err(|_| Fail::Refused("too big to send".into()))?;
@@ -514,7 +524,7 @@ mod mac {
     ) -> Result<(), Fail> {
         let mut at = super::parse(url).ok_or_else(|| Fail::Refused(format!("not an address: {url}")))?;
         for _ in 0..6 {
-            if !allowed(&at) {
+            if !allowed(&at) || super::closed(&at) {
                 return Err(Fail::Refused(format!(
                     "not allowed: {}://{}",
                     if at.secure { "https" } else { "http" },
@@ -550,7 +560,7 @@ mod mac {
                         if got > max {
                             return Err(Fail::Refused(format!("more than {max} bytes")));
                         }
-                        if !body(&piece, total) {
+                        if !body(&piece, total) || super::closed(&at) {
                             return Err(Fail::Stopped);
                         }
                     }
@@ -578,7 +588,7 @@ mod mac {
         wait: Patience,
     ) -> Result<(u16, Vec<u8>), Fail> {
         let at = super::parse(url).ok_or_else(|| Fail::Refused(format!("not an address: {url}")))?;
-        if !allowed(&at) {
+        if !allowed(&at) || super::closed(&at) {
             return Err(Fail::Refused(format!(
                 "not allowed: {}://{}",
                 if at.secure { "https" } else { "http" },

@@ -112,7 +112,8 @@ fn using(data: &Path) -> engines::Installed {
 
 /// Runs `f` on the engine, made for what there is to set with now: none until the kit (or what of it the installed
 /// tools leave) is in, unless an installed TeX sets LaTeX meanwhile, and runs answer that there is no engine; the page
-/// then sets the paper itself (LaTeX.js).
+/// then sets the paper itself (LaTeX.js). In the family's offline mode the engine fetches no package: one it doesn't
+/// have is answered as missing.
 fn with_engine<R>(f: impl FnOnce(&mut Engine) -> R) -> Option<R> {
     let data = dotany_base::settings::data_dir(&TOOL);
     let using = using(&data);
@@ -124,7 +125,11 @@ fn with_engine<R>(f: impl FnOnce(&mut Engine) -> R) -> Option<R> {
     if engine.as_ref().map(|e| e.setup()) != Some(&want) {
         *engine = Some(Engine::new(want));
     }
-    engine.as_mut().map(f)
+    let offline = dotany_base::family::offline();
+    engine.as_mut().map(|e| {
+        e.set_without_network(offline);
+        f(e)
+    })
 }
 
 /// Where the typesetting kit is (`kit::Status`): ready, or how far its download has come.
@@ -139,7 +144,7 @@ fn kit_status() -> kit::Status {
 #[tauri::command(async)]
 fn kit_start() -> kit::Status {
     let data = dotany_base::settings::data_dir(&TOOL);
-    kit::start(&data, &using(&data))
+    kit::start(&data, &using(&data), dotany_base::family::offline())
 }
 
 /// The installed tools found, for the setting that turns them off: the TeX distribution's name ("TeX Live 2025",
@@ -488,10 +493,14 @@ fn rename_main(window: WebviewWindow, wins: State<Wins>, name: String) -> Result
     Ok(to.to_string_lossy().into_owned())
 }
 
-/// Looks a work up by its DOI, only when the person picks that choice: the DOI is all that is sent.
+/// Looks a work up by its DOI, only when the person picks that choice: the DOI is all that is sent. Nothing is asked in
+/// the family's offline mode ("offline-mode").
 #[tauri::command(async)]
 fn look_up_doi(doi: String) -> Work {
     use dotany_academic_engine::doi::{Lookup, look_up};
+    if dotany_base::family::offline() {
+        return Work { ok: false, bibtex: None, why: Some("offline-mode") };
+    }
     match look_up(&doi) {
         Lookup::Found(bibtex) => Work { ok: true, bibtex: Some(bibtex), why: None },
         Lookup::Missing => Work { ok: false, bibtex: None, why: Some("missing") },

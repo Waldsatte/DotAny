@@ -264,7 +264,7 @@ svg.i circle.dot { fill: currentColor; stroke: none; }
 .ct-fb textarea::placeholder { color: var(--muted); }
 .ct-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 12px; }
 .ct-done { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
-.ct-foot .btn:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); background: var(--glass-hover); pointer-events: none; cursor: default; }
+.ct-foot .btn:disabled, .about-btns .btn:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); background: var(--glass-hover); pointer-events: none; cursor: default; }
 
 /* settings: the family's pages, one under another, for every tool at once */
 .main .set-pg { position: relative; padding: 0; }

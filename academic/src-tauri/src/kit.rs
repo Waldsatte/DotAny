@@ -44,8 +44,9 @@ pub use dotany_academic_engine::engines::{Installed, Kit, Part, exe_name, found_
 use dotany_academic_engine::engines::{got, needed};
 
 /// What a window shows. `state`: "ready" (nothing to do), "waiting" (not started), "getting" (downloading),
-/// "unpacking", or "stopped" with `why`: "offline" (no answer), "space" (the disk is full) or "failed" (anything else:
-/// a file that isn't the one asked for, an answer that isn't a file). `got` of `total` bytes, downloaded or unpacked.
+/// "unpacking", or "stopped" with `why`: "offline" (no answer), "offline-mode" (the family's offline mode is on, so
+/// nothing was asked), "space" (the disk is full) or "failed" (anything else: a file that isn't the one asked for, an
+/// answer that isn't a file). `got` of `total` bytes, downloaded or unpacked.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Status {
     pub state: &'static str,
@@ -86,12 +87,17 @@ pub fn status(data: &Path, using: &Installed) -> Status {
     now.unwrap_or(Status { state: "waiting", got: 0, total, why: None })
 }
 
-/// Starts getting what the kit still needs beside `using`, unless nothing is or it is already on its way. Answers
-/// where things stand.
-pub fn start(data: &Path, using: &Installed) -> Status {
+/// Starts getting what the kit still needs beside `using`, unless nothing is, it is already on its way, or `offline`
+/// (the family's offline mode) keeps it from asking. Answers where things stand.
+pub fn start(data: &Path, using: &Installed, offline: bool) -> Status {
     let now = status(data, using);
     if matches!(now.state, "ready" | "getting" | "unpacking") {
         return now;
+    }
+    if offline {
+        let stopped = Status { state: "stopped", why: Some("offline-mode"), ..now };
+        set(stopped.clone());
+        return stopped;
     }
     let parts = to_get(data, using);
     let first = Status { state: "getting", got: 0, total: now.total, why: None };
@@ -235,6 +241,10 @@ fn fetch(url: &str, p: &Part, dl: &Path, said: &dyn Fn(u64)) -> Result<(), Why> 
                         got += n as u64;
                         if got > p.size {
                             break Err("failed");
+                        }
+                        // offline mode turned on meanwhile: curl is stopped, what came stays for later
+                        if dotany_base::family::offline() {
+                            break Err("offline-mode");
                         }
                         if let Err(e) = f.write_all(&buf[..n]) {
                             break Err(from_io(&e));

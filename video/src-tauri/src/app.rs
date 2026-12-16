@@ -657,7 +657,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dotany-video-subs-{}", std::process::id())).join("第一季 字幕");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        for name in ["第一集.mkv", "第一集.zh.ass", "第一集.srt", "第一集 花絮.srt", "第二集.srt", "第一集.txt"] {
+        for name in ["第一集.mkv", "第一集.zh.ass", "第一集.srt", "第一集 花絮.srt", "第二集.srt", "第一集.txt"]
+        {
             fs::write(dir.join(name), b"x").unwrap();
         }
         let found: Vec<String> = subtitles_for(&dir.join("第一集.mkv")).iter().map(|p| file_name(p)).collect();

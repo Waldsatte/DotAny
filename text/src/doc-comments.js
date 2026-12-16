@@ -546,6 +546,11 @@ function takeId() {
 /** Where Text keeps the name new comments are signed with; empty means the account's own. */
 export const AUTHOR_KEY = 'dotany-comment-author';
 const authorName = () => String(store.get(AUTHOR_KEY) || '').trim() || author || '';
+/** Who a tracked change is made by and when, as Word records it: the name comments are signed with, to the minute. */
+export const changeSigner = () => ({
+  author: authorName() || null,
+  date: wordNow().date.replace(/:\d\d(Z)$/, ':00$1'),
+});
 /** The account's own name, as the system gives it: what an empty setting signs with. */
 export const accountName = () => signature();
 async function signature() {

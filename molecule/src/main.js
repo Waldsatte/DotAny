@@ -852,7 +852,7 @@ async function startEditing(sketch) {
         ket = await C.editable(d.input);
       } catch (e) {
         console.error(e);
-        shell.say(T('无法编辑该结构式。'));
+        shell.say(T('无法编辑此结构式。'));
         return;
       }
     }
@@ -920,7 +920,7 @@ async function finishEditing() {
   }
   if (!m) {
     sound();
-    shell.say(T('还没有画出结构式。'));
+    shell.say(T('尚未绘制结构式。'));
     return;
   }
   if (!editing) return;
@@ -1036,10 +1036,10 @@ async function handBack() {
   try {
     if (!ket || !(await C.drawingOfKet(ket)).mols) {
       sound();
-      shell.say(T('还没有画出结构式。'));
+      shell.say(T('尚未绘制结构式。'));
       return;
     }
-    shell.setState('正在放回文档…');
+    shell.setState('正在保存到文档…');
     // the size on the page is the drawing's at print size (a bond of 14.4 pt); the picture is made four times larger
     const svg = new TextDecoder().decode(await C.exportDrawing(ket, 'svg')),
       size = (k) => {
@@ -1064,14 +1064,14 @@ async function handBack() {
   }
   shell.setState('');
   if (!ok) {
-    shell.say(T('未能放回文档。'));
+    shell.say(T('未能保存到文档。'));
     return;
   }
   savedAt = edits;
   shell.changed();
   closeWindow();
 }
-const returnBtn = shell.headButton('returnBtn', 'skReturn', '放回文档');
+const returnBtn = shell.headButton('returnBtn', 'skReturn', '保存到文档');
 returnBtn.classList.add('m-return');
 returnBtn.hidden = true;
 returnBtn.addEventListener('click', () => {
@@ -2140,7 +2140,7 @@ function panelInfo(body) {
     const several = sketchInfo(row);
     if (fileSize) row('文件大小', money(fileSize));
     body.appendChild(dl);
-    if (several) body.appendChild(el('p', 'side-note dyn', T('选中一个结构，可查看其分子式与质量。')));
+    if (several) body.appendChild(el('p', 'side-note dyn', T('选中结构式以查看分子式与质量。')));
     return;
   }
   const chains = mol.groups.filter((g) => g.kind === 'chain').length;

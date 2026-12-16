@@ -157,5 +157,8 @@
   "使用本机已安装的 TeX 与 Typst": "Utiliser TeX et Typst installés",
   "使用本机的 TeX Live、MiKTeX 或 Typst 及其宏包排版；关闭则改用内置组件。": "Utilise votre TeX Live, MiKTeX ou Typst local et ses paquets. Désactivez pour utiliser le moteur intégré.",
   "由本机 {name} 排版": "Composé avec {name} local",
-  "本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。": "Il manque {pkg} au TeX local. Installez-le avec {tool} ou désactivez « Utiliser TeX et Typst installés » dans les Réglages."
+  "本机 TeX 缺少 {pkg}。请用 {tool} 安装，或在设置中关闭「使用本机已安装的 TeX 与 Typst」。": "Il manque {pkg} au TeX local. Installez-le avec {tool} ou désactivez « Utiliser TeX et Typst installés » dans les Réglages.",
+  "内网模式已开启；排版组件需联网下载。": "Mode hors ligne activé ; une connexion est requise pour télécharger le moteur de composition.",
+  "内网模式已开启；无法查询文献。": "Mode hors ligne : impossible de rechercher cet ouvrage.",
+  "内网模式已开启，缺少宏包 {pkg}；关闭内网模式后将自动下载。": "Mode hors ligne : le paquet {pkg} manque. Il sera téléchargé une fois le mode hors ligne désactivé."
 }

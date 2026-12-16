@@ -46,5 +46,5 @@
   "暂不支持显示图片字幕": "Los subtítulos de imagen aún no son compatibles",
   "暂不支持该字幕格式": "Este formato de subtítulos aún no es compatible",
   "未能读取该字幕轨。": "No se pudo leer esta pista de subtítulos.",
-  "从上次停下的位置继续播放。": "Se reanudó desde donde lo dejaste."
+  "已从上次位置继续播放。": "Se reanudó desde donde lo dejaste."
 }

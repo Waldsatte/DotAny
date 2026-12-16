@@ -101,15 +101,47 @@ fn change_line(text: &str, r: &Revision) -> String {
     format!("- {what}{by}: {}\n", quoted(&chars(text, r.at, r.at + r.len)))
 }
 
+/// A paragraph's words, those taken out included, and its tracked changes over them: each run of words in one change
+/// is one change.
+fn changes_of(p: &Para) -> (String, Vec<Revision>) {
+    let mut text = String::new();
+    let mut out: Vec<Revision> = Vec::new();
+    let mut at = 0usize;
+    let mut last: Option<&dotany_words::docx::Rev> = None;
+    for r in &p.runs {
+        let n = r.t.chars().count();
+        text.push_str(&r.t);
+        match (&r.rev, out.last_mut()) {
+            (Some(v), Some(o)) if last == Some(v) && o.at + o.len == at => o.len += n,
+            (Some(v), _) => {
+                out.push(Revision { kind: v.kind.clone(), at, len: n, author: v.author.clone(), date: v.date.clone() })
+            }
+            _ => {}
+        }
+        last = r.rev.as_ref();
+        at += n;
+    }
+    (text, out)
+}
+
 /// The tracked changes section: what each change put in or took out. The document above shows the words as they would
 /// read with every change accepted.
 pub fn changes(blocks: &[Block]) -> String {
     let mut out = String::new();
     for b in blocks {
-        if let Block::Locked { text, revisions, .. } = b {
-            for r in revisions {
-                out.push_str(&change_line(text, r));
+        match b {
+            Block::Locked { text, revisions, .. } => {
+                for r in revisions {
+                    out.push_str(&change_line(text, r));
+                }
             }
+            Block::Para(p) => {
+                let (text, revisions) = changes_of(p);
+                for r in &revisions {
+                    out.push_str(&change_line(&text, r));
+                }
+            }
+            _ => {}
         }
     }
     if out.is_empty() { out } else { format!("\n## Tracked changes\n\n{out}") }

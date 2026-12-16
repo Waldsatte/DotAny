@@ -516,6 +516,7 @@ dependencies = [
  "flate2",
  "quick-xml 0.41.0",
  "serde",
+ "uuid",
  "zip",
 ]
 

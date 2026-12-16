@@ -559,8 +559,12 @@ svg.i .dt { stroke-width: 3; }
 .toc-e .pg { margin-left: auto; color: var(--muted); }
 .toc.ProseMirror-selectednode { outline: 2px solid var(--muted); outline-offset: 2px; border-radius: 2px; }
 /* a Word paragraph's tracked changes: what was put in underlined, what was taken out struck through, both quiet */
-.doc-locked ins.rv { text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
-.doc-locked del.rv { text-decoration: line-through; color: var(--muted); }
+.ProseMirror ins.rv { text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.ProseMirror del.rv { text-decoration: line-through; color: var(--muted); }
+/* a paragraph's end put in or taken out: Word's paragraph mark after its words, marked the same way */
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6):is(.mk-ins, .mk-del)::after { content: '¶'; color: var(--muted); }
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6).mk-ins::after { text-decoration: underline; text-underline-offset: 3px; }
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6).mk-del::after { text-decoration: line-through; }
 /* Word's highlighter behind the words, see-through so the words read in either theme */
 .ProseMirror mark[data-hl] { background: color-mix(in srgb, var(--hl) 45%, transparent); color: inherit; border-radius: 2px; }
 

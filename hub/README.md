@@ -48,7 +48,7 @@ which the open dialog offers but the Default apps page has no chip for.
   back to the program that had it when it is switched off.
 - **Settings.** Open DotAny when the system starts (Windows: when Windows starts; the Mac: as a login item), the
   right-click menu (Windows) or Quick Action (the Mac), Auto-download updates (whether a newer release downloads by
-  itself), appearance, sound and language, all of which the other tools share.
+  itself), appearance, sound, language and Offline Mode, all of which the other tools share.
 - **Contact.** The address to write to, with a button that copies it, and a box that sends a message to DotAny
   (see "What it sends over the network").
 
@@ -157,7 +157,7 @@ reads it, and the page moves only the rows that changed when a tool adds to it.
   not deleted, until every new one is in place, and any step that fails puts back what was moved. A tool that was
   dragged to the Trash is not brought back.
 
-**What it sends over the network.** Two things, and nothing else.
+**What it sends over the network.** Two things, and nothing else; in Offline Mode, neither.
 
 - *The update check and download.* `GET` requests to the two places above for the files named, one `User-Agent` header
   (`DotAny/<version>`), and no body. Nothing about the person, the computer or what is installed is sent. This happens
@@ -171,6 +171,10 @@ reads it, and the page moves only the rows that changed when a tool adds to it.
   address within a minute, `503` could not keep it just now; any other answer is refused; no answer is offline.
   Until it is sent, the text is kept in the data folder as `feedback/draft.json`, so a message that could not be sent is
   in the box again the next time, and once one is sent the draft is removed.
+- *Offline Mode* (Settings › Network, the shared setting `dotany-offline`, which every tool follows): no check, no
+  download and no sending. The Tools and About pages and Send say so and stay dimmed; an update already downloaded and
+  verified can still be installed. Beneath that, every request made with `dotany_base::net` refuses any address but
+  this computer's while the setting is on, and a download under way stops at its next piece.
 
 ## What it is careful about
 

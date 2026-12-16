@@ -62,7 +62,7 @@
   "开机时自动启动 DotAny": "DotAny beim Systemstart automatisch starten",
   "登录时打开 DotAny": "DotAny bei der Anmeldung öffnen",
   "随系统在后台常驻就绪，以加快各工具启动速度。": "Bleibt beim Systemstart im Hintergrund bereit, um Tools schneller zu starten.",
-  "随系统在后台常驻就绪，以加快各工具启动速度。::Mac": "Bleibt beim Systemstart im Hintergrund bereit, um Tools schneller zu starten.",
+  "随系统在后台常驻就绪，以加快各工具启动速度。::Mac": "Bleibt nach der Anmeldung im Hintergrund bereit, um Tools schneller zu starten.",
   "前往 Windows 设置确认": "In den Windows-Einstellungen bestätigen",
   "此项设置需在 Windows 设置中确认。": "Diese Einstellung muss in den Windows-Einstellungen bestätigt werden.",
   "联系我们": "Kontakt",
@@ -124,5 +124,9 @@
   "是否卸载官网版 DotAny？": "DotAny von der Website deinstallieren?",
   "卸载": "Deinstallieren",
   "已卸载官网版 DotAny；原有设置与默认应用均已保留。": "Website-Version von DotAny deinstalliert; Einstellungen und Standard-Apps bleiben erhalten.",
-  "官网版 DotAny 尚有程序运行；全部关闭后，下次启动时将重新提示卸载。": "Programme der Website-Version von DotAny werden noch ausgeführt; nach dem Schließen erfolgt beim nächsten Start eine erneute Abfrage."
+  "官网版 DotAny 尚有程序运行；全部关闭后，下次启动时将重新提示卸载。": "Programme der Website-Version von DotAny werden noch ausgeführt; nach dem Schließen erfolgt beim nächsten Start eine erneute Abfrage.",
+  "网络": "Netzwerk",
+  "内网模式": "Offlinemodus",
+  "DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。": "DotAny und alle Tools verbinden sich nicht mit dem Internet; Updatesuche, Feedback und andere Onlinefunktionen sind deaktiviert.",
+  "内网模式已开启；联网功能不可用。": "Offlinemodus ist aktiv; Onlinefunktionen sind nicht verfügbar."
 }

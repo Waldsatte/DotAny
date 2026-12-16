@@ -123,5 +123,7 @@
   "自定义颜色": "Cor personalizada",
   "取色": "Conta-gotas",
   "在资源管理器中显示": "Mostrar no Explorador de Arquivos",
-  "在访达中显示": "Mostrar no Finder"
+  "在访达中显示": "Mostrar no Finder",
+  "在浏览器中打开此链接？": "Abrir este link no navegador?",
+  "打开::链接": "Abrir"
 }

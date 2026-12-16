@@ -110,6 +110,7 @@ file reading and writing, its save formats and their options, and its own words 
   family's motion for a box whose contents change) and `later.js` (how a part calls a part made after it).
 - **Parts for the work area** (`parts.js`): the dock's `barBtn` and `pill`, `slider`, `toggleRow`, `chips`,
   `languageRow`, `schemeRow` and `fitChips`; `new-panel.js` is the New panel that first asks which kind of file;
+  `link-ask.js` asks before a web link goes to the browser, with the whole address shown (Text, PDF, Slides);
   `colour-picker.js` is the custom colour at the end of a row of swatches (a square, a hue bar, R, G and B fields, and
   an eyedropper for a tool that gives it one), with its arithmetic in `colour.js` (hex, HSV, and one pixel of a canvas).
 - **Modules every tool uses**: `backend.js` (the family's commands as functions, and `fileSrc`), `shared.js` (`el`,

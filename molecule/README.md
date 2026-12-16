@@ -148,8 +148,8 @@ the watcher that notices when another program changes the file, fonts and the pl
 
 **Handing a drawing back.** A program that wants a structure drawn makes a folder of its own, writes `hand-off.json`
 there (`{"from": "<the document's name>"}`) and the drawing beside it (`结构式.cdx`, or an empty `结构式.cdxml` for a new
-one), and opens that drawing here. Molecule opens it in the editor, names the window after the document and shows Put
-Back. Put Back writes, in this order, `结构式-new.cdx`, `结构式-new.png` (the picture, transparent) and `结构式-new.json`
+one), and opens that drawing here. Molecule opens it in the editor, names the window after the document and shows Save to
+Document. Save to Document writes, in this order, `结构式-new.cdx`, `结构式-new.png` (the picture, transparent) and `结构式-new.json`
 (`{"width", "height"}`: its size on paper in points, at the 14.4 pt bond of the ACS style), then an empty `done`, and
 closes the window. `hand_back` writes only those names, and only into a folder that holds a hand-off.
 
