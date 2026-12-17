@@ -160,7 +160,13 @@ folder with both `pdflatex` and `xelatex` in it:
 | MiKTeX | `%LOCALAPPDATA%\Programs\MiKTeX\miktex\bin\x64`, `%ProgramFiles%\MiKTeX\miktex\bin\x64` | on the PATH, `/usr/local/bin`, `/opt/homebrew/bin` |
 | Typst | the PATH, `~\.cargo\bin`, winget's `%LOCALAPPDATA%\Microsoft\WinGet\Links` and `…\WinGet\Packages\Typst.Typst_*`, `~\scoop\shims` | the PATH, `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin`, `~/.cargo/bin` |
 
-A program started from the Finder gets a short PATH, so on macOS the default places are what finds them.
+A program started from the Finder gets a short PATH, so on macOS the PATH searched is the one the person's login shell
+makes (`$SHELL -i -l -c`, asked once per run), followed by the program's own; the default places still matter there.
+That PATH is also the one the installed TeX's programs run with.
+
+biber and BibTeX are run as a terminal would find them: from a PATH folder ahead of the distribution's own when one has
+them (a biber the person put there to replace one that won't start), else from the distribution's folder. When the
+distribution was found outside the PATH, its own are always used.
 
 What is found is used unless the switch on the Typesetting page of the settings is turned off (the setting
 `dotany-academic-own` is then `off` in the program's `settings.json`); the switch is only there when something was

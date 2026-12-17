@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-academic"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "dotany-academic-engine",
  "dotany-base",

@@ -1,6 +1,10 @@
-//! The TeX distribution and the Typst already installed on this computer, found without running anything: each
-//! folder on the PATH, then the places their installers put them by default. A program started from the Finder on
-//! macOS gets a short PATH (`/usr/bin:/bin:/usr/sbin:/sbin`), so the default places matter there as much as the PATH.
+//! The TeX distribution and the Typst already installed on this computer: each folder on the PATH, then the places
+//! their installers put them by default. A program started from the Finder on macOS gets a short PATH
+//! (`/usr/bin:/bin:/usr/sbin:/sbin`), so there the PATH is the one the person's login shell makes (`shell_path`, the
+//! only thing run to find them) followed by the program's own, and the default places matter as much as the PATH.
+//!
+//! The programs a TeX run calls on by name (biber, BibTeX) are taken from the PATH when a folder ahead of the
+//! distribution's own has one, as a terminal would take them (`Tex::helper`).
 //!
 //! - **TeX:** a folder with both `pdflatex` and `xelatex` in it. TeX Live puts them in `texlive/<year>/bin/<platform>`
 //!   (`C:\texlive\2025\bin\windows`; `win32` up to 2022; `/usr/local/texlive/2025/bin/universal-darwin`, which MacTeX
@@ -54,12 +58,24 @@ pub struct Tex {
     /// what it is called where the program names it: "TeX Live 2025", "TeX Live", "MiKTeX"
     pub name: String,
     os: Os,
+    /// the PATH's folders it was found with, in order
+    pub path: Vec<PathBuf>,
 }
 
 impl Tex {
     /// One of its programs by name ("pdflatex", "biber").
     pub fn program(&self, name: &str) -> PathBuf {
         self.bin.join(self.os.exe(name))
+    }
+
+    /// A program a run calls on by name ("biber", "bibtex"), the one a terminal would run: the first in a PATH folder
+    /// ahead of the distribution's own, else the distribution's. A biber the person put ahead on the PATH (to replace
+    /// one that won't start on their system) is then the one used. Nothing ahead counts when the distribution's folder
+    /// isn't on the PATH, as a program of the same name there may belong to another distribution.
+    pub fn helper(&self, name: &str) -> PathBuf {
+        let exe = self.os.exe(name);
+        let ahead = self.path.iter().position(|d| *d == self.bin).map_or(&[][..], |i| &self.path[..i]);
+        ahead.iter().map(|d| d.join(&exe)).find(|p| p.is_file()).unwrap_or_else(|| self.program(name))
     }
 
     /// The program its own packages are installed with, as the person knows it.
@@ -107,9 +123,15 @@ impl Places {
                 }
             }
         }
+        let mut path: Vec<PathBuf> = if os == Os::Mac { shell_path() } else { Vec::new() };
+        for d in std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default() {
+            if !path.contains(&d) {
+                path.push(d);
+            }
+        }
         Places {
             os: Some(os),
-            path: std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default(),
+            path,
             root,
             home: var(if os == Os::Windows { "USERPROFILE" } else { "HOME" }),
             appdata: var("APPDATA"),
@@ -208,6 +230,68 @@ impl Places {
     }
 }
 
+/// What `shell_path` prints its PATH between.
+const PATH_MARK: &str = "__DOTANY_PATH__";
+
+/// The PATH the person's terminal has on macOS: their login shell's, as its startup files make it (`/etc/zprofile`,
+/// `~/.zprofile`, `~/.zshrc`). A program started from the Finder doesn't get it. Asked once per run of the program, of
+/// `$SHELL` (zsh when unset) started as an interactive login shell; empty when it doesn't answer within five seconds.
+/// The PATH is read between two marks, as a startup file may print words of its own; the reading stops at the second
+/// mark rather than at the end of the output, which a program a startup file left running may hold open.
+fn shell_path() -> Vec<PathBuf> {
+    static PATH: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        use std::io::Read;
+        use std::process::{Command, Stdio};
+        let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
+        let script = format!("echo {PATH_MARK}; printenv PATH; echo {PATH_MARK}");
+        let Ok(mut child) = Command::new(shell)
+            .args(["-i", "-l", "-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return Vec::new();
+        };
+        let Some(mut out) = child.stdout.take() else { return Vec::new() };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = out.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..n]);
+                if String::from_utf8_lossy(&got).matches(PATH_MARK).count() >= 2 {
+                    break;
+                }
+            }
+            let _ = tx.send(got);
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or_default();
+        let _ = child.kill();
+        let _ = child.wait();
+        path_between_marks(&String::from_utf8_lossy(&got))
+    })
+    .clone()
+}
+
+/// The folders of the PATH `shell_path`'s shell printed between its marks, in order; empty without both marks.
+fn path_between_marks(out: &str) -> Vec<PathBuf> {
+    let mut parts = out.split(PATH_MARK);
+    let (Some(_), Some(between), Some(_)) = (parts.next(), parts.next(), parts.next()) else { return Vec::new() };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for d in between.trim().split(':').map(str::trim).filter(|d| d.starts_with('/')) {
+        let d = PathBuf::from(d);
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    dirs
+}
+
 fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -242,7 +326,7 @@ pub fn find_tex(places: &Places) -> Option<Tex> {
         let miktex = ["initexmf", "miktex-pdftex", "miktex"].iter().any(|n| bin.join(os.exe(n)).is_file());
         let (distro, name) =
             if miktex { (Distro::MiKTeX, "MiKTeX".to_string()) } else { (Distro::TexLive, texlive_name(&bin)) };
-        Some(Tex { bin, distro, name, os })
+        Some(Tex { bin, distro, name, os, path: places.path.clone() })
     })
 }
 
@@ -579,6 +663,42 @@ mod tests {
         let tex = find_tex(&p).unwrap();
         assert_eq!((tex.bin, tex.distro), (mine, Distro::MiKTeX));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_biber_ahead_of_the_distribution_on_the_path_is_the_one_run() {
+        let root = temp("helper");
+        let mut p = mac(&root);
+        let texbin = root.join("Library/TeX/texbin");
+        programs(&texbin, Os::Mac, TEX);
+        let mine = root.join("Users/me/bin");
+        programs(&mine, Os::Mac, &["biber"]);
+        let later = root.join("opt/other/bin");
+        programs(&later, Os::Mac, &["bibtex"]);
+        p.path = vec![mine.clone(), texbin.clone(), later];
+        let tex = find_tex(&p).unwrap();
+        assert_eq!(tex.bin, texbin);
+        assert_eq!(tex.helper("biber"), mine.join("biber"));
+        // one after the distribution's folder isn't taken
+        assert_eq!(tex.helper("bibtex"), texbin.join("bibtex"));
+        // nor one ahead when the distribution was found outside the PATH
+        p.path = vec![mine.clone()];
+        let tex = find_tex(&p).unwrap();
+        assert_eq!(tex.helper("biber"), texbin.join("biber"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_login_shells_path_is_read_between_its_marks() {
+        let out = format!(
+            "Welcome!\n{PATH_MARK}\n/opt/me/bin:/opt/homebrew/bin::/opt/me/bin:/Library/TeX/texbin\n{PATH_MARK}\n"
+        );
+        assert_eq!(
+            path_between_marks(&out),
+            ["/opt/me/bin", "/opt/homebrew/bin", "/Library/TeX/texbin"].map(PathBuf::from).to_vec()
+        );
+        assert!(path_between_marks(&format!("{PATH_MARK}\n/usr/bin")).is_empty());
+        assert!(path_between_marks("").is_empty());
     }
 
     #[test]

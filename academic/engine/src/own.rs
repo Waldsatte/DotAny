@@ -379,11 +379,16 @@ impl Runner<'_> {
     fn command(&self, program: &Path) -> Command {
         let mut c = Command::new(program);
         c.current_dir(&self.cwd).stdin(Stdio::null());
-        // the distribution's own programs first, for those TeX runs by name (repstopdf for an EPS picture)
+        // the distribution's own programs first, for those TeX runs by name (repstopdf for an EPS picture), then the
+        // PATH the distribution was found with (on macOS the login shell's, which a program started from the Finder
+        // lacks: a biber put on it may itself need programs from there)
         let mut path = vec![self.tex.bin.clone()];
-        path.extend(
-            std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default(),
-        );
+        let own = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
+        for d in self.tex.path.iter().cloned().chain(own) {
+            if !path.contains(&d) {
+                path.push(d);
+            }
+        }
         if let Ok(p) = std::env::join_paths(path) {
             c.env("PATH", p);
         }
@@ -436,7 +441,7 @@ impl Runner<'_> {
         Self::output(c)
     }
 
-    /// biber or BibTeX on the job. `Err(name)` when the distribution doesn't have the program.
+    /// biber or BibTeX on the job, the one a terminal would run (`Tex::helper`). `Err(name)` when there is none.
     pub fn bib(&self, which: &str) -> Result<Ran, String> {
         let job = self.file.rsplit_once('.').map(|(s, _)| s).unwrap_or(&self.file).to_string();
         if which == "bibtex" && cfg!(windows) {
@@ -448,7 +453,7 @@ impl Runner<'_> {
     }
 
     fn bib_job(&self, which: &str, job: &str) -> Result<Ran, String> {
-        let p = self.tex.program(which);
+        let p = self.tex.helper(which);
         if !p.is_file() {
             return Err(which.to_string());
         }
