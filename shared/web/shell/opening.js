@@ -27,6 +27,7 @@ import { baseName } from '../paths.js';
 import { onAppMenu, setWindowTitle } from '../window-frame.js';
 import { later } from './later.js';
 import { modKey, platform, used } from '../keys.js';
+import { passwordState } from '../password.js';
 
 /** Takes from ctx: cfg, boot, the window's nodes, the file's state, closeAll, say, openSaveAs, the notices' functions,
  *  guard; calls closePop; reads and writes ctx.doc, ctx.fileName, ctx.kept and reads ctx.noticeKind. Gives the
@@ -71,12 +72,26 @@ export function fileOpening(ctx) {
     if (cfg.show) cfg.show(r);
     changed();
   }
-  let opening = 0;
+  let opening = 0,
+    reading = 0;
+  // while a file's password is asked for, nothing is being read: the bar says so again once it's answered
+  passwordState((asking) => {
+    if (reading === opening && reading) setState(asking ? '' : '正在读取…');
+  });
   async function openPath(path) {
     const seq = ++opening;
+    reading = seq;
     setState('正在读取…');
-    const r = await cfg.open(path);
-    if (seq !== opening || r.status === 'abandoned') return false;
+    const r = await cfg.open(path).finally(() => {
+      if (reading === seq) reading = 0;
+    });
+    if (seq !== opening) return false;
+    // nothing opened (the password wasn't given): what the bar said before
+    if (r.status === 'abandoned') {
+      setState('');
+      changed();
+      return false;
+    }
     if (r.status === 'ok') {
       setState('');
       openDoc(r);

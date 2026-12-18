@@ -1,6 +1,6 @@
 [package]
 name = "dotany-pdf"
-version = "1.3.2"
+version = "1.4.0"
 edition = "2021"
 rust-version = "1.88"
 publish = false
@@ -23,8 +23,11 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Reading and writing the PDF itself: lopdf (MIT). It decrypts with the password the person typed and encrypts the same
-# way again, and appends changes after the original bytes, so what wasn't edited stays as it was.
+# way again (or, asked for a new password, with AES-256), and appends changes after the original bytes, so what
+# wasn't edited stays as it was.
 lopdf = { version = "0.46", default-features = false }
+# the random key a newly encrypted file gets (lopdf already uses it, so nothing new is built)
+getrandom = "0.4"
 # New words written into a PDF carry a subset of the family's font: ttf-parser reads it, subsetter (typst) cuts it down
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "variable-fonts"] }
 subsetter = { version = "0.2", features = ["variable-fonts"] }

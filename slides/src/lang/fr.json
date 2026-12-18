@@ -39,7 +39,6 @@
   "画面清晰度": "Résolution",
   "包含已隐藏的幻灯片": "Inclure les diapositives masquées",
   "文件已损坏，或并非有效的演示文稿。": "Ce fichier est endommagé ou n’est pas une présentation valide.",
-  "暂不支持打开受密码保护的演示文稿。": "L’ouverture des présentations protégées par mot de passe n’est pas encore prise en charge.",
   "撤销 · {Mod+Z}": "Annuler · {Mod+Z}",
   "重做 · {Mod+Y}": "Rétablir · {Mod+Y}",
   "文本框": "Zone de texte",
@@ -136,5 +135,8 @@
   "未安装": "Non installée",
   "剪切": "Couper",
   "复制": "Copier",
-  "粘贴": "Coller"
+  "粘贴": "Coller",
+  "此演示文稿受密码保护": "Cette présentation est protégée par mot de passe",
+  "此演示文稿的加密方式暂不支持。": "Le chiffrement de cette présentation n’est pas pris en charge.",
+  "文件加密": "Chiffrement des fichiers"
 }

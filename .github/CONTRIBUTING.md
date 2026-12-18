@@ -37,7 +37,8 @@ For new features, new formats, or UI copy changes, please open an issue first to
 ## License
 
 Contributions are licensed under the license of the files they modify: MIT ([`LICENSE`](../LICENSE)), or
-GPL-3.0-or-later inside `books/` ([`books/LICENSE`](../books/LICENSE)).
+GPL-3.0-or-later inside `books/` ([`books/LICENSE`](../books/LICENSE)). Fonts and code from other projects under
+`vendor/` keep their own licenses, listed in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 
 ## Security
 
@@ -78,7 +79,7 @@ opening a public issue.
 
 ## 许可协议
 
-您提交的代码将沿用所修改文件的许可协议：主体采用 MIT（[`LICENSE`](../LICENSE)），`books/` 目录采用 GPL-3.0-or-later（[`books/LICENSE`](../books/LICENSE)）。
+您提交的代码将沿用所修改文件的许可协议：主体采用 MIT（[`LICENSE`](../LICENSE)），`books/` 目录采用 GPL-3.0-or-later（[`books/LICENSE`](../books/LICENSE)）。字体和 `vendor/` 下来自其他项目的代码沿用各自协议，见 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)。
 
 ## 安全漏洞
 

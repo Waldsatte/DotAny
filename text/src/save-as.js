@@ -3,6 +3,7 @@
 // it is. The format's line is said at the card's foot, as Text has no size estimate to show there; a file that can't be
 // held in its encoding asks first and the card stays.
 import { app } from '@dotany/web/shared.js';
+import { passwordFor } from '@dotany/web/password.js';
 import * as be from './backend.js';
 import { baseName } from '@dotany/web/paths.js';
 import { cur, settleSaveAs, editStamp, preparePrint, printDone, textToSave } from './files.js';
@@ -65,16 +66,33 @@ export function picturesOf(doc) {
   });
   return seen;
 }
+// the card's lock, for a Word document written as itself: it starts from the file's own password, and what it says is
+// the file's password once saved (shut: kept or changed; open: taken off)
+const pass = { on: false, value: '' };
+const wordAsItself = (key) => app.kind === 'doc' && !cur.source && key === formatsFor()[0];
+app.resetPass = () => {
+  pass.on = !!cur.password;
+  pass.value = cur.password || '';
+};
+app.passwordFor = (key) => (wordAsItself(key) ? pass : null);
 function writeOwn(path) {
   if (cur.long || cur.readOnly) return be.copyLongAs(path, true);
-  if (app.kind === 'doc')
-    return be.saveWordAs(
-      path,
-      docToBlocks(view.state.doc),
-      true,
-      commentsOf(view.state.doc),
-      marginsOf(view.state.doc)
-    );
+  if (app.kind === 'doc') {
+    const password = passwordFor(pass);
+    return be
+      .saveWordAs(
+        path,
+        docToBlocks(view.state.doc),
+        true,
+        commentsOf(view.state.doc),
+        marginsOf(view.state.doc),
+        password
+      )
+      .then((r) => {
+        if (r.status === 'written') cur.password = password;
+        return r;
+      });
+  }
   // a Markdown file's pictures go beside it first
   return textToSave(path).then((out) =>
     out.failed

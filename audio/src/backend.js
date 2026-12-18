@@ -17,3 +17,7 @@ export const playerPlay = (from, until) => invoke('player_play', { from, until }
 export const playerPause = () => invoke('player_pause');
 export const playerSeek = (at) => invoke('player_seek', { at });
 export const playerStats = () => invoke('player_stats');
+// how the song is listened to, never what is saved: a second of the speakers is `speed` seconds of the song, and
+// `volume` (0 to 1) is how loud the speakers are given it
+export const playerSpeed = (speed) => invoke('player_speed', { speed });
+export const playerVolume = (volume) => invoke('player_volume', { volume });

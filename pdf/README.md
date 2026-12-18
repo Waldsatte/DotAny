@@ -21,7 +21,8 @@ still renders safely. Embedded PDF JavaScript never executes, external links req
 
 ## Features
 
-- **Reading & navigation**: Zoom, page jump, table of contents, full-text find, `Space` / `Shift+Space` viewport
+- **Reading & navigation**: Zoom, page jump, table of contents (nested bookmarks fold and unfold, starting as the
+  file lists them, and follow the page being read), full-text find, `Space` / `Shift+Space` viewport
   scrolling, document info (including full font embedding/installation status), print dialog, and automatic last-page
   resume.
 - **Annotations & signing**: Form filling, text highlighting, pressure/velocity-sensitive freehand ink pen (with stroke
@@ -36,9 +37,12 @@ still renders safely. Embedded PDF JavaScript never executes, external links req
 - **Page & bookmark management**: Rotate, delete, drag-reorder, extract, insert blank pages, and append pages from
   other PDFs or JPG/PNG images. Create, rename, drag-reorder, delete, and nest/unnest bookmarks (`Tab` / `Shift+Tab`),
   including creating bookmarks from selected headings. Full undo/redo across all operations.
-- **Compression & permissions**: Save at original quality or recompress embedded images at two JPEG quality levels.
-  PDF permission restrictions (no editing, copying, or printing) disable matching tools and exports unless unlocked with
-  an owner password.
+- **Compression, passwords & permissions**: Save at original quality or recompress embedded images at two JPEG quality
+  levels. Save As can add, change, or remove the open password (new passwords use AES-256, security handler revision
+  6); doing so needs the file opened with its password, and a file with permission restrictions needs its permissions
+  password first, after which the restrictions are kept. PDF permission restrictions (no editing, copying, or
+  printing) disable matching tools and exports unless unlocked with the permissions password. Passwords and restrictions are
+  never bypassed.
 - **Not implemented**: OCR, digital certificate signatures, and XFA forms.
 
 ## Building
@@ -78,7 +82,9 @@ OpenJPEG/Carlito licenses; generating `src/icons.js` and `src/notices.generated.
   overlays, form values, compression level, and bookmark tree) to Rust.
 - **Incremental vs. full rewrite**: Unchanged saves at original quality copy source bytes verbatim. In-place edits on
   original pages with a valid xref table write an incremental PDF update preserving untouched bytes; page reordering,
-  deletion, or compression writes a clean rewritten PDF. Encrypted inputs re-encrypt with the same settings.
+  deletion, or compression writes a clean rewritten PDF. Encrypted inputs re-encrypt with the same settings; a new,
+  changed, or removed open password always writes a rewritten file. Bookmarks are written only when edited, each
+  entry's `/Count` sign following whether it is shown folded.
 - **Paragraph detection**: Groups text items by font size, horizontal overlap, line spacing, column gaps, and table
   rules (keeping table cells distinct and preserving first-line indents). While editing, live preview matches saved
   output.

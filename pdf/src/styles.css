@@ -235,6 +235,14 @@
 /* a bookmark whose page was deleted: a save leaves it out */
 .toc-row.gone { color: var(--muted); }
 .toc-row.edit { background: var(--glass-hover); }
+/* levels: DotAny Text's fold mark ahead of each title, turned down when open; open or closed it always shows, since a
+   contents list is read at a glance (in code the open marks wait for the pointer, to keep the text quiet) */
+.toc-fold { flex: none; align-self: flex-start; width: 16px; height: 18px; margin: 0 2px 0 -4px; display: grid; place-items: center; color: var(--muted); transition: transform var(--t-2) var(--e-out); }
+.toc-fold svg.i { width: 14px; height: 14px; }
+.toc-fold.open { transform: rotate(90deg); }
+.toc-fold.none { visibility: hidden; }
+.toc-row[aria-current="true"] .toc-fold, .toc-row.on .toc-fold { color: inherit; }
+.toc-t { flex: 1; min-width: 0; }
 .toc-name { flex: 1; height: 18px; font-size: 13px; }
 .toc-name input { padding: 0; }
 /* dragging: the row picked up rides on the pointer, a floating glass surface, as Archive's does */
@@ -340,6 +348,7 @@
 .pw-note { min-height: 17px; margin: 8px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .pw-note.bad { color: var(--c-red); }
 .pw-wrap .ask { width: min(380px, 100%); }
+input::-ms-reveal, input::-ms-clear { display: none; }
 /* a tool the file doesn't allow: the family's button that can't be pressed */
 .tool:disabled, .add-blank:disabled, .add-file:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
 /* words on glass */

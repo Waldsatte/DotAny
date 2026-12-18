@@ -194,4 +194,4 @@ node shared/scripts/mac-release.mjs --package
 
 ## 许可协议
 
-采用 [MIT](LICENSE) 协议；其中 DotAny Books（`books/`）因集成 DjVu.js，采用 [GPL-3.0-or-later](books/LICENSE)。内置字体与第三方代码沿用各自协议，详见 [LICENSE](LICENSE)。
+采用 [MIT](LICENSE) 协议；其中 DotAny Books（`books/`）因集成 DjVu.js，采用 [GPL-3.0-or-later](books/LICENSE)。内置字体与第三方代码沿用各自协议，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

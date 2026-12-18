@@ -313,6 +313,18 @@ fn player_seek(window: WebviewWindow, state: State<AppState>, at: f64) {
     engine(&window, &state.win(&window)).send(Command::Seek(at));
 }
 
+/// How fast to listen, pitch kept. Only the speakers hear it; nothing saved changes.
+#[tauri::command]
+fn player_speed(window: WebviewWindow, state: State<AppState>, speed: f64) {
+    engine(&window, &state.win(&window)).send(Command::Speed(speed));
+}
+
+/// How loud to listen, 0 to 1. Only the speakers hear it; nothing saved changes.
+#[tauri::command]
+fn player_volume(window: WebviewWindow, state: State<AppState>, volume: f32) {
+    engine(&window, &state.win(&window)).set_volume(volume);
+}
+
 /// What the real device has really taken from this window's player. For tests.
 #[tauri::command(async)]
 fn player_stats(window: WebviewWindow, state: State<AppState>) -> serde_json::Value {
@@ -491,6 +503,8 @@ pub fn run() {
             player_play,
             player_pause,
             player_seek,
+            player_speed,
+            player_volume,
             player_stats,
             estimate_save,
             save_notes,

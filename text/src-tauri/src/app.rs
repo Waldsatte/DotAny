@@ -56,6 +56,8 @@ struct Doc {
     loaded: Option<Loaded>,
     long: Option<Arc<LongDoc>>,
     docx: Option<Docx>,
+    /// The Word file's password, when it has one: `docx` holds the package inside, and a save locks it again.
+    password: Option<String>,
     /// A doc, rtf or odt file's own bytes: shown through `docx`, never written.
     source: Option<Vec<u8>>,
     baseline: Option<Meta>,
@@ -125,6 +127,12 @@ enum Opened {
     Binary,
     /// A format Text reads, but this file can't be read: damaged, or not what its name says.
     Damaged,
+    /// A Word file with a password (ECMA-376 Agile or Standard Encryption): asked for, then `wrong` until it opens it.
+    Password {
+        wrong: bool,
+    },
+    /// A Word file encrypted some other way (a certificate in place of a password, an unknown cipher).
+    Encrypted,
     Missing,
     Failed {
         detail: String,
@@ -187,7 +195,31 @@ fn read_head(path: &Path, len: u64) -> std::io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-fn open_into(app: &AppHandle, state: &AppState, label: &str, path: PathBuf) -> Opened {
+/// A Word file with a password, opened with the one given: its package, or what to answer instead.
+fn unlocked(bytes: Vec<u8>, password: Option<&str>) -> Result<Vec<u8>, Opened> {
+    if !dotany_office_lock::is_locked(&bytes) {
+        return Ok(bytes);
+    }
+    let Some(password) = password else { return Err(Opened::Password { wrong: false }) };
+    dotany_office_lock::unlock(&bytes, password).map_err(|e| match e {
+        dotany_office_lock::Error::Password => Opened::Password { wrong: true },
+        dotany_office_lock::Error::Unsupported => Opened::Encrypted,
+        dotany_office_lock::Error::Damaged => Opened::Damaged,
+    })
+}
+
+/// The bytes a Word document is written as: locked with its password when it has one.
+fn word_bytes<'a>(bytes: &'a [u8], password: Option<&str>, locked: &'a mut Vec<u8>) -> Result<&'a [u8], String> {
+    match password.filter(|p| !p.is_empty()) {
+        Some(p) => {
+            *locked = dotany_office_lock::lock(bytes, p)?;
+            Ok(locked.as_slice())
+        }
+        None => Ok(bytes),
+    }
+}
+
+fn open_into(app: &AppHandle, state: &AppState, label: &str, path: PathBuf, password: Option<&str>) -> Opened {
     let Ok(meta) = fs::metadata(&path) else { return Opened::Missing };
     if !meta.is_file() {
         return Opened::Missing;
@@ -203,6 +235,14 @@ fn open_into(app: &AppHandle, state: &AppState, label: &str, path: PathBuf) -> O
             Ok(b) => b,
             Err(e) => return Opened::Failed { detail: e.to_string() },
         };
+        let locked = dotany_office_lock::is_locked(&bytes);
+        let bytes = match unlocked(bytes, password) {
+            Ok(b) => b,
+            Err(answer) => return answer,
+        };
+        if locked {
+            new_doc.password = password.map(str::to_string);
+        }
         // an empty file, as Explorer's New > Word document makes, is a blank document; it's written as a whole one when saved
         let opened = if bytes.is_empty() { docx::blank().map_err(|_| ()) } else { docx::open(bytes).map_err(|_| ()) };
         let Ok((word, doc)) = opened else { return Opened::Damaged };
@@ -287,9 +327,15 @@ fn remember(app: &AppHandle, _state: &AppState, path: &str) {
 }
 
 #[tauri::command(async)]
-fn open_path(app: AppHandle, window: WebviewWindow, state: State<AppState>, path: String) -> Opened {
+fn open_path(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<AppState>,
+    path: String,
+    password: Option<String>,
+) -> Opened {
     let path = std::path::absolute(&path).unwrap_or_else(|_| PathBuf::from(&path));
-    open_into(&app, &state, window.label(), path)
+    open_into(&app, &state, window.label(), path, password.as_deref())
 }
 
 /// The open dialog, with no filter: Text opens any file that is text. It starts where this window's file is.
@@ -408,9 +454,14 @@ fn reopen_as(
 
 #[tauri::command(async)]
 fn reload_document(app: AppHandle, window: WebviewWindow, state: State<AppState>) -> Opened {
-    let path = lock(&state.doc(window.label())).path.clone();
+    // read again with the password it was opened with
+    let (path, password) = {
+        let slot = state.doc(window.label());
+        let doc = lock(&slot);
+        (doc.path.clone(), doc.password.clone())
+    };
     match path {
-        Some(p) => open_into(&app, &state, window.label(), p),
+        Some(p) => open_into(&app, &state, window.label(), p, password.as_deref()),
         None => Opened::Missing,
     }
 }
@@ -670,7 +721,13 @@ fn save_word(
     }
     let disk = meta_of(&path);
     if disk != doc.baseline {
-        let same = fs::read(&path).map(|b| b == word.bytes).unwrap_or(false);
+        // a file with a password is the same when its package is
+        let same = fs::read(&path)
+            .map(|b| match &doc.password {
+                Some(p) => dotany_office_lock::unlock(&b, p).is_ok_and(|b| b == word.bytes),
+                None => b == word.bytes,
+            })
+            .unwrap_or(false);
         if !same {
             return Saved::Conflict { deleted: disk.is_none() };
         }
@@ -687,7 +744,12 @@ fn save_word(
         doc.docx = Some(done.next);
         return Saved::Unchanged { path: text, name };
     }
-    match atomic_write(&path, &done.next.bytes) {
+    let mut locked = Vec::new();
+    let bytes = match word_bytes(&done.next.bytes, doc.password.as_deref(), &mut locked) {
+        Ok(b) => b,
+        Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
+    };
+    match atomic_write(&path, bytes) {
         Ok(()) => {
             doc.docx = Some(done.next);
             doc.baseline = meta_of(&path);
@@ -730,7 +792,8 @@ fn start_structure(
     crate::structures::start(&app, window.label(), cdx, &from)
 }
 
-/// The same document under another name; this window follows it.
+/// The same document under another name; this window follows it. With a `password` it is written encrypted (Agile
+/// Encryption, AES-256), as Word writes one, and keeps that password from then on; without, as it is.
 #[tauri::command(async)]
 fn save_word_as(
     app: AppHandle,
@@ -742,8 +805,10 @@ fn save_word_as(
     header: Option<docx::MarginIn>,
     footer: Option<docx::MarginIn>,
     overwrite: bool,
+    password: Option<String>,
 ) -> Saved {
     let target = PathBuf::from(&path);
+    let password = password.filter(|p| !p.is_empty());
     let slot = state.doc(window.label());
     let mut doc = lock(&slot);
     let is_same = doc.path.as_deref().map(|p| same_file(p, &target)).unwrap_or(false);
@@ -756,10 +821,16 @@ fn save_word_as(
         Ok(d) => d,
         Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
     };
-    if let Err(e) = atomic_write(&target, &done.next.bytes) {
+    let mut locked = Vec::new();
+    let bytes = match word_bytes(&done.next.bytes, password.as_deref(), &mut locked) {
+        Ok(b) => b,
+        Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
+    };
+    if let Err(e) = atomic_write(&target, bytes) {
         return Saved::Failed { kind: e.kind, detail: e.detail };
     }
     doc.docx = Some(done.next);
+    doc.password = password;
     doc.path = Some(target.clone());
     doc.baseline = meta_of(&target);
     doc.announced = None;
@@ -1430,8 +1501,22 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64, names_another_machine, paste_picture, picture_allowed};
+    use super::{Opened, base64, names_another_machine, paste_picture, picture_allowed, unlocked, word_bytes};
     use std::path::Path;
+
+    #[test]
+    fn a_word_file_with_a_password_opens_with_it_and_keeps_it() {
+        let package = b"PK\x03\x04 the document".to_vec();
+        let mut locked = Vec::new();
+        let written = word_bytes(&package, Some("pw"), &mut locked).unwrap().to_vec();
+        assert!(dotany_office_lock::is_locked(&written));
+        assert!(matches!(unlocked(written.clone(), None), Err(Opened::Password { wrong: false })));
+        assert!(matches!(unlocked(written.clone(), Some("PW")), Err(Opened::Password { wrong: true })));
+        assert_eq!(unlocked(written, Some("pw")).ok(), Some(package.clone()));
+        // no password, or an empty one, writes the package as it is
+        assert_eq!(word_bytes(&package, None, &mut locked).unwrap(), package.as_slice());
+        assert_eq!(word_bytes(&package, Some(""), &mut locked).unwrap(), package.as_slice());
+    }
 
     #[test]
     fn a_local_document_never_gets_a_network_picture() {

@@ -10,6 +10,8 @@ export const pickSources = (label) => invoke('pick_sources', { label });
 export const addSources = (paths) => invoke('add_sources', { paths });
 export const readSource = (id) => invoke('read_source', { id });
 export const sourcePassword = (id, password) => invoke('source_password', { id, password });
+/** The open file's permissions password, when it is that: answers what the file allows now, or null for a wrong one. */
+export const permissionsPassword = (password) => invoke('permissions_password', { password });
 /** A picture of a signature, chosen in the system's open dialog. Rejects with 'none' when nothing was chosen. */
 export const pickPicture = (label) => invoke('pick_picture', { label });
 /** Bytes the page drew for a save, kept under an id until the window lets go of the file. */

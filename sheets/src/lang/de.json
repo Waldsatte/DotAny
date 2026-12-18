@@ -59,10 +59,12 @@
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。": "Dieses Format ist schreibgeschützt; zum Bearbeiten als XLSX-Arbeitsmappe speichern.",
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。": "Dieses Format ist schreibgeschützt; zum Bearbeiten als XLSX speichern. Makros werden nicht ausgeführt und nicht in die neue Datei übernommen.",
   "可编辑的新文档，原文件不变。": "Neues, bearbeitbares Dokument. Die Originaldatei bleibt unverändert.",
-  "暂不支持打开受密码保护的加密表格。": "Kennwortgeschützte Tabellen können noch nicht geöffnet werden.",
   "表格中包含当前字符编码无法表示的文字，未能保存。请尝试切换为 UTF-8，当前编辑仍完整保留在此窗口中。": "Die Tabelle enthält Zeichen, die in der aktuellen Zeichencodierung nicht darstellbar sind, und konnte nicht gespeichert werden. Mit UTF-8 ist das Speichern möglich. Alle Bearbeitungen bleiben in diesem Fenster erhalten.",
   "触发按钮操作时播放提示音。": "Beim Klicken auf Schaltflächen einen Ton wiedergeben.",
   "XLS、ODS": "XLS, ODS",
   "显示 {shown} / {all} 行 · 清除": "{shown} von {all} Zeilen angezeigt · Löschen",
-  "{rows} 行 · {cols} 列": "Zeilen: {rows} · Spalten: {cols}"
+  "{rows} 行 · {cols} 列": "Zeilen: {rows} · Spalten: {cols}",
+  "此表格受密码保护": "Diese Tabelle ist kennwortgeschützt",
+  "此表格的加密方式暂不支持。": "Die Verschlüsselung dieser Tabelle wird nicht unterstützt.",
+  "文件加密": "Dateiverschlüsselung"
 }

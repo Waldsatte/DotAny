@@ -79,8 +79,25 @@ enum Opened {
     Refused,
     Missing,
     Damaged,
-    /// A workbook with a password: its contents are encrypted and Sheets doesn't open those.
+    /// A workbook encrypted in a way Sheets can't open (a certificate in place of a password, an unknown cipher).
     Locked,
+    /// A workbook with a password (ECMA-376 Agile or Standard Encryption): asked for, then `wrong` until it opens it.
+    Password {
+        wrong: bool,
+    },
+}
+
+/// A workbook with a password, opened with the one given: its package, or what to answer instead.
+fn unlocked(bytes: Vec<u8>, password: Option<&str>) -> Result<Vec<u8>, Opened> {
+    if !dotany_office_lock::is_locked(&bytes) {
+        return Ok(bytes);
+    }
+    let Some(password) = password else { return Err(Opened::Password { wrong: false }) };
+    dotany_office_lock::unlock(&bytes, password).map_err(|e| match e {
+        dotany_office_lock::Error::Password => Opened::Password { wrong: true },
+        dotany_office_lock::Error::Unsupported => Opened::Locked,
+        dotany_office_lock::Error::Damaged => Opened::Damaged,
+    })
 }
 
 fn ext_of(name: &str) -> String {
@@ -99,8 +116,10 @@ fn encrypted(bytes: &[u8]) -> bool {
 pub fn judge(name: &str, bytes: &[u8]) -> Result<(&'static str, bool), &'static str> {
     let ext = ext_of(name);
     let old_name = matches!(ext.as_str(), "xls" | "ods" | "xlsm");
+    // encrypted in a way Sheets can't open (`unlocked` opens what it can); a compound file that only names
+    // EncryptionInfo, with nothing behind it, has no password to ask for and is damaged
     if encrypted(bytes) {
-        return Err("locked");
+        return Err(if dotany_office_lock::is_locked(bytes) { "locked" } else { "damaged" });
     }
     // a database: only under a database's name (.db is also Windows' thumbnail cache and many programs' own files)
     if sqlite::looks(bytes) {
@@ -151,7 +170,7 @@ fn database_at(path: &Path) -> bool {
 }
 
 #[tauri::command(async)]
-fn open_file(window: WebviewWindow, docs: State<Docs>, path: String) -> Opened {
+fn open_file(window: WebviewWindow, docs: State<Docs>, path: String, password: Option<String>) -> Opened {
     let path = std::path::absolute(&path).unwrap_or_else(|_| PathBuf::from(&path));
     if !path.is_file() {
         return Opened::Missing;
@@ -163,6 +182,11 @@ fn open_file(window: WebviewWindow, docs: State<Docs>, path: String) -> Opened {
     // a database is read where it is, a table at a time and only so much of each (sqlite.rs), never all into memory
     let database = is_database(&ext_of(&name)) && database_at(&path);
     let Ok(bytes) = (if database { Ok(Vec::new()) } else { fs::read(&path) }) else { return Opened::Damaged };
+    // a workbook with a password is held as the package inside it: the page reads that, and a save locks it again
+    let bytes = match unlocked(bytes, password.as_deref()) {
+        Ok(b) => b,
+        Err(answer) => return answer,
+    };
     let judged = if database { Ok(("sqlite", true)) } else { judge(&name, &bytes) };
     let (kind, readonly) = match judged {
         Ok(k) => k,
@@ -296,7 +320,8 @@ fn write(window: &WebviewWindow, path: String, bytes: &[u8], export: bool) -> Sa
 }
 
 /// XLSX: the parts the page rewrote, over the file it was opened from (`fresh`: a new package, nothing to copy;
-/// `export`: a copy of the filtered and sorted view, which is not the open file).
+/// `export`: a copy of the filtered and sorted view, which is not the open file). With a `password` the package is
+/// written encrypted (Agile Encryption, AES-256), as Excel writes one; without, as it is.
 #[tauri::command(async)]
 fn save_xlsx(
     window: WebviewWindow,
@@ -306,12 +331,17 @@ fn save_xlsx(
     remove: Vec<String>,
     fresh: bool,
     export: Option<bool>,
+    password: Option<String>,
 ) -> Saved {
     let Some(doc) = docs.get(window.label()) else { return Saved::Nothing };
     let Some(h) = lock(&doc.open).clone() else { return Saved::Nothing };
     let base = if fresh || !matches!(h.kind, "xlsx" | "xlsm") { None } else { Some(h.bytes.as_slice()) };
     let remove: HashSet<String> = remove.into_iter().collect();
-    match package::build(base, &parts, &remove) {
+    let built = package::build(base, &parts, &remove).and_then(|bytes| match password.filter(|p| !p.is_empty()) {
+        Some(p) => dotany_office_lock::lock(&bytes, &p),
+        None => Ok(bytes),
+    });
+    match built {
         Ok(bytes) => write(&window, path, &bytes, export == Some(true)),
         Err(detail) => Saved::Failed { kind: "other".into(), detail },
     }
@@ -412,8 +442,19 @@ mod tests {
         assert_eq!(judge("a.xlsx", b"just text"), Err("damaged"));
         let mut cfb = CFB.to_vec();
         cfb.extend("EncryptionInfo".encode_utf16().flat_map(|u| u.to_le_bytes()));
-        assert_eq!(judge("a.xlsx", &cfb), Err("locked"));
+        assert_eq!(judge("a.xlsx", &cfb), Err("damaged"), "the name of encryption with nothing behind it");
         assert_eq!(judge("a.xls", &CFB), Ok(("xls", true)));
+    }
+
+    #[test]
+    fn a_workbook_with_a_password_opens_with_it() {
+        let package = b"PK\x03\x04 the workbook".to_vec();
+        let locked = dotany_office_lock::lock(&package, "pw").unwrap();
+        assert_eq!(judge("a.xlsx", &locked), Err("locked"), "never read as anything else while still locked");
+        assert!(matches!(unlocked(locked.clone(), None), Err(Opened::Password { wrong: false })));
+        assert!(matches!(unlocked(locked.clone(), Some("PW")), Err(Opened::Password { wrong: true })));
+        assert_eq!(unlocked(locked, Some("pw")).ok(), Some(package));
+        assert_eq!(unlocked(b"a,b\n".to_vec(), None).ok(), Some(b"a,b\n".to_vec()));
     }
 
     #[test]

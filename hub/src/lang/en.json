@@ -111,6 +111,7 @@
   "正在下载 {pct}%": "Downloading {pct}%",
   "正在安装…": "Installing…",
   "校验失败，下载的文件已删除。": "Verification failed. The download was deleted.",
+  "DotAny 所在文件夹缺少写入权限，无法完成更新。": "Permission denied. Cannot write to the DotAny folder.",
   "网络不可用，未能连接 GitHub。": "Network unavailable. Couldn't reach GitHub.",
   "未能读取更新信息。": "Couldn't read the update information.",
   "图{n}": "Figure {n}",
@@ -128,5 +129,14 @@
   "网络": "Network",
   "内网模式": "Offline Mode",
   "DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。": "DotAny and all its tools stay off the internet; checking for updates, sending feedback and other online features are turned off.",
-  "内网模式已开启；联网功能不可用。": "Offline mode is on; online features are unavailable."
+  "内网模式已开启；联网功能不可用。": "Offline mode is on; online features are unavailable.",
+  "公告板": "Broadcast",
+  "添加表情": "Add a reaction",
+  "投票后可以看到结果": "Results show after you vote",
+  "还剩 {n} 天": "{n, plural, one {# day left} other {# days left}}",
+  "{n} 人参与": "{n, plural, one {# vote} other {# votes}}",
+  "可以随时改投": "You can change your vote",
+  "投票已结束": "Voting has closed",
+  "这条公告已删除。": "This notice has been removed.",
+  "还没有公告。": "No notices yet."
 }

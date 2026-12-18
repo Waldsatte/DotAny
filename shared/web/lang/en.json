@@ -125,5 +125,12 @@
   "在资源管理器中显示": "Show in Explorer",
   "在访达中显示": "Show in Finder",
   "在浏览器中打开此链接？": "Open this link in the browser?",
-  "打开::链接": "Open"
+  "打开::链接": "Open",
+  "密码::打开有密码的文件": "Password",
+  "解锁::打开有密码的文件": "Unlock",
+  "密码不正确，请重新输入。::打开有密码的文件": "Incorrect password. Please try again.",
+  "设置密码::另存为": "Set Password",
+  "输入密码::另存为": "Enter Password",
+  "显示密码::另存为": "Show Password",
+  "密码::另存为": "Password"
 }

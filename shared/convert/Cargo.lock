@@ -399,7 +399,6 @@ dependencies = [
  "gif",
  "gltf",
  "image",
- "jpeg-encoder",
  "libc",
  "libwebp-sys",
  "lofty",
@@ -413,7 +412,6 @@ dependencies = [
  "symphonia",
  "tar",
  "tiff",
- "weezl",
  "windows",
  "windows-sys 0.59.0",
  "zip",
@@ -425,8 +423,12 @@ version = "0.1.0"
 dependencies = [
  "fast_image_resize",
  "flate2",
+ "image",
+ "jpeg-encoder",
+ "libwebp-sys",
  "rayon",
  "serde",
+ "weezl",
 ]
 
 [[package]]

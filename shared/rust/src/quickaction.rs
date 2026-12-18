@@ -36,16 +36,13 @@ pub fn services_dir() -> PathBuf {
 }
 
 /// The `.app` this program runs in and its identifier; none for a program run from a build folder, which the system
-/// can't hand files to.
+/// can't hand files to. The `.app` is the one the person opened, not the system's temporary copy of it
+/// (`platform::original_path`): the action outlives this run.
 pub fn this_app() -> Option<(PathBuf, String)> {
-    let exe = std::env::current_exe().ok()?;
-    let app = exe.parent()?.parent()?.parent()?;
-    if !app.extension().is_some_and(|e| e == "app") {
-        return None;
-    }
+    let app = crate::platform::own_bundle()?;
     let plist = std::fs::read_to_string(app.join("Contents").join("Info.plist")).ok()?;
     let id = plist_string(&plist, "CFBundleIdentifier")?;
-    Some((app.to_path_buf(), id))
+    Some((app, id))
 }
 
 /// A string value from an XML property list, by its key.

@@ -1,7 +1,7 @@
 # Builds DotAny for release in GitHub's cloud.
 #
-#   Windows  the 14 programs (hub + 13 tools) once each, then DotAny-Setup.exe with dotany-pack. The installer is not
-#            code-signed, so Windows SmartScreen shows "unknown publisher" on first run.
+#   Windows  the 15 programs (hub, the dotany command and 13 tools) once each, then DotAny-Setup.exe with dotany-pack.
+#            The installer is not code-signed, so Windows SmartScreen shows "unknown publisher" on first run.
 #   macOS    the same programs as .apps in the DotAny folder, DotAny.dmg and DotAny-mac.zip, on an Apple-silicon runner.
 #            Signed with the Developer ID, notarised and stapled when the Apple secrets are set; otherwise signed ad
 #            hoc (macOS then asks for Open Anyway the first time). They are part of the release either way.

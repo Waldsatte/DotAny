@@ -45,6 +45,10 @@ in whichever tool opened it last.
 - **Default Apps**: Inspect current file associations per tool. On Windows, opens Windows Settings directly to the
   tool's Default Apps entry. On macOS, sets associations directly via Launch Services and remembers previous defaults
   for restoration.
+- **Broadcast**: Short announcements from DotAny, one card each with a picture, newest first, in the interface language
+  (falling back to English, then Chinese). Each can carry emoji reactions and, sometimes, a poll with two to four
+  options; results show after voting, and a vote can be changed until the poll closes. A count beside Broadcast shows
+  how many are new.
 - **Settings**: Configure launch at login, OS context menu / Finder Quick Action integration, automatic update
   downloads, theme and color scheme, interface sounds, display language, and Offline Mode (shared across the entire
   suite).
@@ -76,11 +80,14 @@ fallback order, and feedback submission against local loopback servers.
   - `update.rs`: release checking, signature/hash verification, mirror fallback, and download/launch flow over
     `dotany_base::net`.
   - `feedback.rs`: Contact Us submission and local draft persistence.
+  - `notice.rs`: the Broadcast page: fetching and checking the list, sending reactions and votes, and what this computer keeps
+    (`notices/feed.json`, `notices/mine.json`).
   - `convert.rs`: maps frontend options to `dotany-convert` calls.
   - `system/windows.rs` & `system/macos.rs`: OS integration (registry, single-instance mutex, PE version resources,
     login items, Finder Quick Actions, Launch Services, `Info.plist` version lookup, and running-process detection).
 - **Frontend (`src/`)**:
-  - `main.js`: Home, Convert, Tools, Default Apps, Settings, and Contact views.
+  - `main.js`: Home, Convert, Tools, Default Apps, Broadcast, Settings, and Contact views.
+  - `emoji/`: the Broadcast page's emoji pictures (Twemoji, CC-BY 4.0), made into `emoji.js` by `scripts/build.mjs`.
   - `backend.js`: IPC wrappers for Rust commands.
   - `lang/`: hub-specific translations merged with `@dotany/web`.
   - `styles.css`: hub-specific styles layered over `shared/web/family.css`.
@@ -125,7 +132,7 @@ fallback order, and feedback submission against local loopback servers.
 
 ### Network Activity
 
-The hub makes only two types of network requests (both blocked when Offline Mode is on):
+The hub makes only these network requests (all blocked when Offline Mode is on):
 
 - **Updates**: HTTPS `GET` requests to `dotany.app`, `github.com`, and `*.githubusercontent.com` with `User-Agent:
   DotAny/<version>` and no identifying payload. Redirects (max 5) are followed manually with host allowlist checks at
@@ -133,8 +140,13 @@ The hub makes only two types of network requests (both blocked when Offline Mode
 - **Contact Us**: Single HTTPS `POST` (no redirects) of `{ "text", "version", "lang", "system" }` (max 4,000 chars) to
   `https://dotany.app/feedback:443` only when the user clicks Send. Unsent drafts persist locally in
   `feedback/draft.json` and are deleted upon a `200 {"result":"accepted"}` response.
-- **Offline Mode**: Configured under **Settings › Network** (`dotany-offline`), blocking update checks, downloads, and
-  feedback across all tools. Already downloaded and verified updates can still be installed.
+- **Notices**: HTTPS `GET https://dotany.app/notices` (no redirects, 1 MiB cap) at most once a day while the hub runs,
+  and when the Broadcast page is opened; nothing is sent with it. Pressing an emoji sends `POST /notices/react`
+  `{ "id", "emoji", "on" }`, picking a poll option sends `POST /notices/vote` `{ "id", "option", "from" }`, each only on
+  that press and with nothing that identifies the person or computer. Which emoji and option were chosen is kept only
+  in `notices/mine.json`. Pictures arrive as SVG and are shown only as images (`<img>`), so nothing in them runs.
+- **Offline Mode**: Configured under **Settings › Network** (`dotany-offline`), blocking update checks, downloads,
+  notices, and feedback across all tools. Already downloaded and verified updates can still be installed.
 
 ## Platform Notes (Windows & macOS)
 

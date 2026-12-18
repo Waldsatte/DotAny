@@ -1,23 +1,20 @@
 //! Archives: zip, 7z and tar both ways; read only: tar in gzip, bzip2, xz or zstd, one file in any of those, rar, lzh,
-//! cpio, ar, deb and rpm. No archive is ever written as RAR.
-//! Reading is DotAny Archive's own, shared: `source` is dotany-unpack's (`shared/unpack`), which lists and streams what
-//! an archive holds, undoes gzip, bzip2, xz and zstd, and reads RAR, LHA, cpio and ar through libarchive (built there,
-//! those readers only). `write`, beside this module, is a copy of Archive's `pack.rs`, which writes a new archive from a
-//! list of entries; it lacks what Archive's own copy has since added (names composed on the Mac: a conversion takes its
-//! names from the archive it reads, never from a disk, and writes them as that archive has them). A conversion is Archive's "save as another format": every entry, in the source's own order, one pass even
-//! through a solid 7z, with its time. Names an old zip keeps in a local code page are read the way Archive's page guesses
-//! them.
+//! cpio, ar, deb and rpm. No archive is ever written as RAR. Reading is DotAny Archive's own, shared: `source` is
+//! dotany-unpack's (`shared/unpack`), which lists and streams what an archive holds, undoes gzip, bzip2, xz and zstd,
+//! and reads RAR, LHA, cpio and ar through libarchive (built there, those readers only). Writing is dotany-unpack's
+//! `pack` too, the writer Archive uses. A conversion is Archive's "save as another format": every entry with its time,
+//! one pass even through a solid 7z. Names are written as the archive read has them: they never come from a disk, so
+//! they aren't composed as Archive does on the Mac. Names an old zip keeps in a local code page are read the way
+//! Archive's page guesses them.
 
 #![allow(dead_code)]
 
-mod write;
-
 use crate::out::Outputs;
 use crate::{Options, Pack, Reason, Step};
+use dotany_unpack::pack::{self as write, Format, Level, Node, PackError};
 use dotany_unpack::source::{self, Entry, Kind, OpenError, Source};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use write::{Format, Level, Node, PackError};
 
 fn level(p: Pack) -> Level {
     match p {
@@ -145,7 +142,7 @@ pub fn convert(p: &Path, target: &str, opts: &Options, out: &mut Outputs, step: 
         return Err(Reason::Locked);
     }
     let names = names(&src.entries);
-    let nodes: Vec<Node> = src
+    let mut nodes: Vec<Node> = src
         .entries
         .iter()
         .zip(&names)
@@ -158,6 +155,9 @@ pub fn convert(p: &Path, target: &str, opts: &Options, out: &mut Outputs, step: 
             t: e.t.clone().or_else(|| e.u.and_then(local_time)),
         })
         .collect();
+    // every folder first, then the files in the archive's own order: the writer keeps this order, so the files stream
+    // out in one pass with nothing read ahead, and every reader meets a folder before what's in it
+    nodes.sort_by_key(|n| !n.dir);
     let total: u64 = src.entries.iter().map(|e| e.s).sum::<u64>().max(1);
     let done = AtomicU64::new(0);
     let stop = AtomicBool::new(false);

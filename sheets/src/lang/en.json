@@ -59,10 +59,12 @@
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。": "This format is view-only; save as an XLSX workbook to edit.",
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。": "This format is view-only; save as XLSX to edit. Macros are never executed and are omitted from the new file.",
   "可编辑的新文档，原文件不变。": "Editable copy. Original untouched.",
-  "暂不支持打开受密码保护的加密表格。": "Password-protected spreadsheets aren't supported yet.",
   "表格中包含当前字符编码无法表示的文字，未能保存。请尝试切换为 UTF-8，当前编辑仍完整保留在此窗口中。": "Contains characters not supported by this text encoding. Switch to UTF-8 to save—your edits remain in this window.",
   "触发按钮操作时播放提示音。": "Play audio feedback on button clicks.",
   "XLS、ODS": "XLS, ODS",
   "显示 {shown} / {all} 行 · 清除": "Showing {shown} of {all} · Clear",
-  "{rows} 行 · {cols} 列": "{rows} rows · {cols} columns"
+  "{rows} 行 · {cols} 列": "{rows} rows · {cols} columns",
+  "此表格受密码保护": "Password Protected",
+  "此表格的加密方式暂不支持。": "This spreadsheet's encryption isn't supported.",
+  "文件加密": "File Encryption"
 }

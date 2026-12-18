@@ -7,6 +7,7 @@ import { createShell } from '@dotany/web/shell.js';
 import { el, root, reduce, sound, icon, EASE } from '@dotany/web/shared.js';
 import { T, num, size as sizeText } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
+import { openWithPassword, passwordFor } from '@dotany/web/password.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import {
@@ -76,10 +77,11 @@ const shell = createShell({
     ['calamine', 'XLS、ODS', 'MIT'],
     ['SQLite', 'SQLite', 'Public Domain'],
     ['chardetng', '字符编码', 'MIT / Apache-2.0'],
+    ['RustCrypto', '文件加密', 'MIT / Apache-2.0'],
   ],
   formats: FORMATS,
   formatOf: () => (!readOnly && (kind === 'csv' || kind === 'tsv') ? kind : 'xlsx'),
-  cantOpen: { damaged: '文件已损坏，或并非有效的电子表格。', locked: '暂不支持打开受密码保护的加密表格。' },
+  cantOpen: { damaged: '文件已损坏，或并非有效的电子表格。', locked: '此表格的加密方式暂不支持。' },
   failWords: {
     encoding: '表格中包含当前字符编码无法表示的文字，未能保存。请尝试切换为 UTF-8，当前编辑仍完整保留在此窗口中。',
   },
@@ -96,6 +98,8 @@ const shell = createShell({
   save: saveTo,
   saved: afterSave,
   saveRows,
+  // an XLSX can carry a password: kept, changed or taken off with the card's lock; a CSV or TSV can't
+  passwordFor: (fmt) => (fmt === 'xlsx' ? pass : null),
   saveNote,
   keys,
   print: () => printSheet(),
@@ -105,7 +109,8 @@ const shell = createShell({
     // the whole workbook, never only the rows a filter shows (that is Save As's copy)
     save: () => {
       if (readOnly) return shell.openSaveAs();
-      keepView = false;
+      // the card's own choices as the file has them: its encoding, and its password
+      resetCard();
       return shell.saveHere(kind);
     },
     auto: () => false,
@@ -2179,7 +2184,10 @@ findBtn.addEventListener('click', () => {
 
 // ---------- save as: the family's card with this tool's rows ----------
 let encKey = 'utf-8',
-  keepView = false;
+  keepView = false,
+  // the open workbook's password (null: none), and the card's lock, which starts from it
+  filePassword = null;
+const pass = { on: false, value: '' };
 const anyFormula = () => sheet().rows.some((r) => r && r.some((x) => x && typeof x === 'object' && x.f != null));
 function saveNote(fmt) {
   if (fmt === 'xlsx') return readOnly ? '可编辑的新文档，原文件不变。' : '';
@@ -2254,13 +2262,15 @@ function saveRows(rows, fmt, again) {
     rows.appendChild(t);
   }
 }
-// the card opens on the file's own encoding, and the view is saved as it is only when asked
+// the card opens on the file's own encoding and password, and the view is saved as it is only when asked
 document.getElementById('saveAs').addEventListener('click', resetCard, true);
 fileBtn.addEventListener('click', resetCard, true);
 function resetCard() {
   encKey = csvInfo ? csvInfo.enc : 'utf-8';
   if (!encodings().some(([k]) => k === encKey)) encKey = 'utf-8';
   keepView = false;
+  pass.on = !!filePassword;
+  pass.value = filePassword || '';
 }
 // when the card closes, the keys belong to the table again (the card keeps its keys to itself)
 const dlgEl = document.querySelector('.dlg');
@@ -2325,10 +2335,11 @@ async function saveTo(path, fmt) {
         : pkg
           ? patchXlsx(book, pkg, valueForFile)
           : freshXlsx(book, valueForFile, nameList);
-    r = await own.saveXlsx(path, p.parts, p.remove, fresh, exp);
+    r = await own.saveXlsx(path, p.parts, p.remove, fresh, exp, passwordFor(pass));
   } else r = await own.saveText(path, textFor(fmt), encKey, bomFor(), exp);
   if (r.status !== 'saved' || !exp) {
-    if (r.status === 'saved') lastSave = { fmt, enc: encKey, bom: bomFor() };
+    if (r.status === 'saved')
+      lastSave = { fmt, enc: encKey, bom: bomFor(), password: fmt === 'xlsx' ? passwordFor(pass) : null };
     return r;
   }
   // the filtered and sorted copy isn't the file: the page stays on what's open
@@ -2340,6 +2351,7 @@ function afterSave(r, fmt) {
   savedAt = hAt;
   kind = fmt;
   fileSize = r.size || fileSize;
+  if (lastSave) filePassword = lastSave.password;
   if (fmt !== 'xlsx' && lastSave)
     csvInfo = {
       ...(csvInfo || { d: fmt === 'tsv' ? '\t' : ',', eol: '\r\n', finalEol: true }),
@@ -2370,10 +2382,11 @@ async function openPath(path) {
       ? { status: 'ok', path: '', dir: '', name: path.slice(NEW.length), size: 0, kind: 'new' }
       : { status: 'abandoned' };
   pendingNames = [];
-  const r = await own.openFile(path);
-  // a job says why in words of its own: Sheets opens no encrypted workbook, whatever the password
+  // a workbook with a password asks for it (a job takes the command's), until it opens or the question is cancelled
+  const r = await openWithPassword((password) => own.openFile(path, password), '此表格受密码保护');
+  // a job says why in words of its own: encrypted some other way (a certificate, an unknown cipher), never opened
   if (jobNow && r.status === 'locked')
-    throw new JobError('unsupported', "DotAny Sheets can't open workbooks that are encrypted with a password");
+    throw new JobError('unsupported', "DotAny Sheets can't open workbooks encrypted this way");
   if (r.status !== 'ok') return r;
   try {
     let sheets,
@@ -2414,7 +2427,18 @@ async function openPath(path) {
       sheets = [makeSheet(r.name.replace(/\.[^.]+$/, ''), parsed.rows, {}, null, parsed.raw)];
       info = { enc: d.enc, d: delim, eol: lineEndOf(d.text), bom: d.bom, finalEol: /[\r\n]$/.test(d.text) };
     }
-    pending = { path: r.path, sheets, info, ex, pkg: p, names: nm, kind: r.kind, readonly: r.readonly, size: r.size };
+    pending = {
+      path: r.path,
+      sheets,
+      info,
+      ex,
+      pkg: p,
+      names: nm,
+      kind: r.kind,
+      readonly: r.readonly,
+      size: r.size,
+      password: r.password,
+    };
     return r;
   } catch {
     own.sheetFailed();
@@ -2425,6 +2449,7 @@ function holdPending(r) {
   const p = pending;
   pending = null;
   hold(p.sheets, p.size, p.kind, p.info, p.ex, p.pkg, p.names, p.readonly);
+  filePassword = p.password || null;
   openedNow = own.sheetOpened(r.path);
 }
 function hold(sheets, size, k, info, ex, p, nm, ro) {
@@ -2470,6 +2495,7 @@ function hold(sheets, size, k, info, ex, p, nm, ro) {
 }
 function closeBook() {
   opened = false;
+  filePassword = null;
   book = [];
   pending = null;
   pkg = null;

@@ -81,7 +81,7 @@
   "深色模式下调暗页面文字与线条，图片保持原色。": "Im dunklen Modus werden Text und Linien der Seiten abgedunkelt; Bilder behalten ihre Originalfarben.",
   "触发按钮操作时播放提示音。": "Beim Klicken auf Schaltflächen einen Ton wiedergeben.",
   "此 PDF 受密码保护": "Dieses PDF ist kennwortgeschützt",
-  "访问密码": "Kennwort",
+  "密码": "Kennwort",
   "解锁": "Entsperren",
   "密码不正确，请重新输入。": "Das Kennwort ist falsch. Bitte erneut eingeben.",
   "该文档设有权限保护；部分编辑与导出功能不可用。": "Dieses Dokument ist zugriffsgeschützt; einige Bearbeitungs- und Exportfunktionen sind deaktiviert.",
@@ -105,5 +105,8 @@
   "已复制": "Kopiert",
   "已拷贝": "Kopiert",
   "未能复制。": "Kopieren fehlgeschlagen.",
-  "未能拷贝。": "Kopieren fehlgeschlagen."
+  "未能拷贝。": "Kopieren fehlgeschlagen.",
+  "输入新密码": "Neues Kennwort eingeben",
+  "输入权限密码": "Berechtigungskennwort eingeben",
+  "权限密码": "Berechtigungskennwort"
 }

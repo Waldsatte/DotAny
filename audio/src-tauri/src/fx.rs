@@ -2,6 +2,7 @@
 //! The speakers and every save go through this same code, so what you hear is what you get.
 
 use crate::store::Pcm;
+use crate::stretch::Stretch;
 use realfft::num_complex::Complex;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use serde::Deserialize;
@@ -33,7 +34,11 @@ impl Space {
     }
 }
 
-/// `spans` are the pieces of the source that remain, in order, in frames.
+/// `spans` are the pieces of the source that remain, in order, in frames. A span from a later frame to an earlier one,
+/// `(a, z)` with `a > z`, is source frames `z..a` played backwards, from frame `a - 1` down.
+///
+/// `speed` changes the tempo of the whole sound, pitch kept: above 1 faster and shorter. Fades and reverb come after it,
+/// so a fade's seconds are seconds of the result.
 #[derive(Clone, PartialEq, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recipe {
@@ -44,6 +49,25 @@ pub struct Recipe {
     pub fade_out: f64,
     pub space: Space,
     pub wet: f32,
+    #[serde(default = "normal_speed")]
+    pub speed: f64,
+}
+
+fn normal_speed() -> f64 {
+    1.0
+}
+
+/// The speeds a recipe may ask for; anything outside is held to the nearer end.
+pub const SPEEDS: (f64, f64) = (0.25, 4.0);
+
+/// A span's length, whichever way it runs.
+pub fn span_len(&(a, z): &(u64, u64)) -> u64 {
+    a.abs_diff(z)
+}
+
+/// The spans as plain ranges of the source, low to high: what's in them, not the order it plays in.
+pub fn forward(spans: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    spans.iter().map(|&(a, z)| (a.min(z), a.max(z))).collect()
 }
 
 impl Recipe {
@@ -56,10 +80,19 @@ impl Recipe {
             fade_out: 0.0,
             space: Space::Off,
             wet: 50.0,
+            speed: 1.0,
         }
     }
+    /// The source frames the spans take, before any change of speed.
     pub fn frames(&self) -> u64 {
-        self.spans.iter().map(|(a, z)| z - a).sum()
+        self.spans.iter().map(span_len).sum()
+    }
+    pub fn speed(&self) -> f64 {
+        if self.speed.is_finite() { self.speed.clamp(SPEEDS.0, SPEEDS.1) } else { 1.0 }
+    }
+    /// How long the sound is once its speed has changed, in frames: what a save holds, ring-out aside.
+    pub fn out_frames(&self) -> u64 {
+        out_frames(self.frames(), self.speed())
     }
     /// Does this change the sound at all? How strong a reverb that's off would be doesn't.
     pub fn same_sound(&self, other: &Recipe) -> bool {
@@ -71,6 +104,7 @@ impl Recipe {
             && self.fade_out == other.fade_out
             && self.space == other.space
             && wet(self) == wet(other)
+            && self.speed() == other.speed()
     }
     pub fn tail_frames(&self, rate: u32) -> u64 {
         (self.space.seconds() * rate as f64).round() as u64
@@ -84,6 +118,8 @@ impl Recipe {
 const TARGET_LUFS: f64 = -16.0;
 
 pub fn level_gain(pcm: &Pcm, spans: &[(u64, u64)]) -> f32 {
+    // played backwards a sound is as loud as it was
+    let spans = &forward(spans);
     let Some(lufs) = pcm.loudness(spans) else { return 1.0 };
     let peak = spans.iter().map(|&(a, z)| pcm.peak(a, z)).fold(0f32, f32::max);
     if peak <= 0.0 {
@@ -109,9 +145,9 @@ impl Timeline {
     pub fn new(pcm: Arc<Pcm>, spans: &[(u64, u64)]) -> Self {
         let mut starts = Vec::with_capacity(spans.len());
         let mut at = 0;
-        for &(a, z) in spans {
+        for span in spans {
             starts.push(at);
-            at += z - a;
+            at += span_len(span);
         }
         let join = (pcm.rate as f64 * JOIN_SECONDS) as u64;
         Timeline { spans: spans.to_vec(), starts, frames: at, join, pcm }
@@ -125,22 +161,35 @@ impl Timeline {
         let mut i = self.starts.partition_point(|s| *s <= pos).saturating_sub(1);
         while done < n && i < self.spans.len() {
             let (a, z) = self.spans[i];
+            let len = span_len(&self.spans[i]);
             let into = pos - self.starts[i];
-            if a + into >= z {
+            if into >= len {
                 i += 1;
                 continue;
             }
-            let take = ((z - a - into) as usize).min(n - done);
-            let src = self.pcm.frames_at(a + into, take);
+            let take = ((len - into) as usize).min(n - done);
+            let backwards = a > z;
+            // a backwards span is read as the same frames forwards, then turned round
+            let src = if backwards {
+                self.pcm.frames_at(a - into - take as u64, take)
+            } else {
+                self.pcm.frames_at(a + into, take)
+            };
             let got = src.len() / c;
             for ch in 0..c {
                 let o = &mut out[ch];
-                for f in 0..got {
-                    o[done + f] = src[f * c + ch];
+                if backwards {
+                    for f in 0..got {
+                        o[done + f] = src[(got - 1 - f) * c + ch];
+                    }
+                } else {
+                    for f in 0..got {
+                        o[done + f] = src[f * c + ch];
+                    }
                 }
             }
             // the fade at an inner edge
-            let (len, last) = (z - a, self.spans.len() - 1);
+            let last = self.spans.len() - 1;
             if self.join > 0 {
                 for f in 0..got as u64 {
                     let x = into + f;
@@ -184,8 +233,9 @@ impl Timeline {
             while i < self.spans.len() && self.starts[i] < y {
                 let (a, z) = self.spans[i];
                 let s = self.starts[i];
-                let (m, n) = (a + x.saturating_sub(s), (a + (y - s)).min(z));
-                if n > m {
+                let (lo, hi) = (x.saturating_sub(s), (y - s).min(span_len(&self.spans[i])));
+                if hi > lo {
+                    let (m, n) = if a > z { (a - hi, a - lo) } else { (a + lo, a + hi) };
                     peak = peak.max(self.pcm.peak(m, n));
                 }
                 i += 1;
@@ -193,6 +243,81 @@ impl Timeline {
             *slot = peak;
         }
         out
+    }
+}
+
+/// How many frames `frames` become at `speed`.
+pub fn out_frames(frames: u64, speed: f64) -> u64 {
+    if speed == 1.0 { frames } else { (frames as f64 / speed).round() as u64 }
+}
+
+// ---------- the spans at the recipe's speed ----------
+
+// how much of the timeline is fed to the stretch at a time
+const FEED: usize = 4096;
+
+/// The timeline at the recipe's speed, pitch kept: what the chain reads, for the speakers and for a save. Reading on
+/// from where the last read stopped is the quick way; reading anywhere else starts the stretch afresh from there.
+pub struct Source {
+    pub timeline: Timeline,
+    pub frames: u64,
+    speed: f64,
+    stretch: Option<Stretch>,
+    // the next output frame the stretch will give, and the next timeline frame it will be fed
+    next: u64,
+    fed: u64,
+    buf: Vec<Vec<f32>>,
+}
+
+impl Source {
+    pub fn new(pcm: Arc<Pcm>, spans: &[(u64, u64)], speed: f64) -> Self {
+        let channels = pcm.channels;
+        let rate = pcm.rate;
+        let timeline = Timeline::new(pcm, spans);
+        let frames = out_frames(timeline.frames, speed);
+        let stretch = (speed != 1.0).then(|| Stretch::new(channels, rate, speed));
+        let buf = if stretch.is_some() { vec![vec![0f32; FEED]; channels] } else { Vec::new() };
+        Source { timeline, frames, speed, stretch, next: 0, fed: 0, buf }
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.speed
+    }
+
+    /// Fills `out` from position `at` of the sound at its new speed. Returns how many frames there were.
+    pub fn read(&mut self, at: u64, out: &mut [Vec<f32>], n: usize) -> usize {
+        let Some(stretch) = &mut self.stretch else { return self.timeline.read(at, out, n) };
+        let n = (self.frames.saturating_sub(at) as usize).min(n);
+        if at != self.next {
+            stretch.reset();
+            self.next = at;
+            self.fed = ((at as f64 * self.speed).round() as u64).min(self.timeline.frames);
+        }
+        let mut done = 0;
+        while done < n {
+            done += stretch.pull(out, done, n - done);
+            if done == n {
+                break;
+            }
+            if self.fed < self.timeline.frames {
+                let got = self.timeline.read(self.fed, &mut self.buf, FEED);
+                stretch.push(&self.buf, got);
+                self.fed += got as u64;
+                if got == 0 {
+                    self.fed = self.timeline.frames;
+                }
+            } else {
+                // past the end the stretch is fed silence, and always has more
+                stretch.end();
+                let more = stretch.pull(out, done, n - done);
+                if more == 0 {
+                    break;
+                }
+                done += more;
+            }
+        }
+        self.next += done as u64;
+        done
     }
 }
 
@@ -438,17 +563,17 @@ pub fn render(
     recipe: &Recipe,
     sink: &mut dyn FnMut(&[Vec<f32>], usize) -> Result<(), String>,
 ) -> Result<(), String> {
-    let timeline = Timeline::new(pcm.clone(), &recipe.spans);
+    let mut source = Source::new(pcm.clone(), &recipe.spans, recipe.speed());
     let mut chain = Chain::new(pcm.channels, pcm.rate);
     let k = if recipe.level { level_gain(pcm, &recipe.spans) } else { 1.0 };
-    chain.set(recipe, k, timeline.frames);
+    chain.set(recipe, k, source.frames);
     chain.settle();
     let b = chain.block;
     let mut buf = vec![vec![0f32; b]; pcm.channels];
     let mut at = 0u64;
-    let total = timeline.frames + recipe.tail_frames(pcm.rate);
+    let total = source.frames + recipe.tail_frames(pcm.rate);
     while at < total {
-        let live = if at < timeline.frames { timeline.read(at, &mut buf, b) } else { 0 };
+        let live = if at < source.frames { source.read(at, &mut buf, b) } else { 0 };
         chain.run(at, &mut buf, live);
         let n = ((total - at) as usize).min(b);
         sink(&buf, n)?;

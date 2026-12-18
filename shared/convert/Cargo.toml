@@ -14,15 +14,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rayon = "1"
 
-# pictures, as DotAny Image reads and writes them; what a file is, what it carries, the work on pixels and the PCX and
-# ILBM readers are Image's own crate (shared/picture)
-dotany-picture = { path = "../picture" }
+# pictures, as DotAny Image reads and writes them; what a file is, what it carries, the work on pixels, the PCX and
+# ILBM readers and the writers are Image's own crate (shared/picture)
+dotany-picture = { path = "../picture", features = ["encode"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "ico", "jpeg", "png", "tga", "qoi", "pnm", "ff"] }
 gif = { version = "0.14", default-features = false, features = ["std"] }
 tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw", "jpeg", "fax"] }
 libwebp-sys = { version = "0.14", default-features = false, features = ["std", "parallel"] }
-jpeg-encoder = { version = "0.7", default-features = false, features = ["simd", "std"] }
-weezl = "0.1"
 flate2 = "1"
 
 # sound: DotAny Audio's own reading and writing (shared/sound), and what sound/mod.rs reads the files with, as Audio does
@@ -44,8 +42,8 @@ quick-xml = "0.41"
 cfb = "0.14"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat"] }
 
-# archives: read by DotAny Archive's own reader (shared/unpack), written as Archive packs them
-dotany-unpack = { path = "../unpack" }
+# archives: read and written by DotAny Archive's own code (shared/unpack, its source and pack modules)
+dotany-unpack = { path = "../unpack", features = ["pack"] }
 zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "ppmd", "xz", "time"] }
 sevenz-rust2 = { version = "0.24", default-features = false, features = ["aes256", "compress", "bzip2", "deflate", "ppmd", "util"] }
 tar = { version = "0.4", default-features = false }

@@ -8,12 +8,20 @@
 //! the same way if the file was. Anything else, and always a redaction, is a new file written whole, with nothing left in
 //! it that no page uses. So is a file whose cross-reference table had to be repaired to be read at all: an update can't
 //! point back to a table that is wrong.
+//!
+//! A plan may also give the file a new open password, or none (`Lock`). That too is a new file written whole: every
+//! string and stream is encrypted again, with AES-256 (security handler revision 6, ISO 32000-2, 7.6.4). Only a person
+//! who could lift the file's own limits may do it: a file that limits what can be done needs its permissions password first.
 
 use crate::embed::{self, Fonts, Style};
 use crate::geom::{Mat, fmt, rgb};
 use crate::{outline, shrink, textcut};
 use dotany_base::limits;
-use lopdf::{Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat, dictionary};
+use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
+use lopdf::{
+    Dictionary, Document, EncryptionState, EncryptionVersion, IncrementalDocument, Object, ObjectId, Permissions,
+    Stream, StringFormat, dictionary,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -28,6 +36,16 @@ pub struct Plan {
     /// the bookmarks as they are to be written; none when they weren't edited, and the file's own are kept
     #[serde(default)]
     pub outline: Option<Vec<outline::Bookmark>>,
+    /// the open password the file is to have from now on; none when it keeps the one it has (or has none)
+    #[serde(default)]
+    pub lock: Option<Lock>,
+}
+
+/// A new open password: empty for a file that opens without one.
+#[derive(Deserialize, Clone)]
+pub struct Lock {
+    #[serde(default)]
+    pub password: String,
 }
 fn same() -> String {
     "same".into()
@@ -185,7 +203,7 @@ pub fn load(src: &Source) -> Result<Document, Fail> {
 }
 
 /// What a person may do with an encrypted file opened with the password they typed (ISO 32000-1, table 22). The file's
-/// owner password lifts the limits; the open password doesn't.
+/// permissions password lifts the limits; the open password doesn't.
 #[derive(serde::Serialize, Clone, Copy)]
 pub struct Rights {
     pub encrypted: bool,
@@ -199,6 +217,49 @@ pub struct Rights {
     pub print_hq: bool,
     /// lopdf read it; otherwise only an untouched copy can be saved
     pub writable: bool,
+    /// the password given is the file's permissions password, or the file isn't encrypted: its password may be changed
+    pub permissions_password: bool,
+    /// it can't be opened without a password
+    pub locked: bool,
+    /// its permissions keep something from being done (whoever opened it)
+    pub limited: bool,
+}
+
+/// The permission bits a reader acts on (ISO 32000-1, table 22): print, modify, copy, annotate, fill in, assemble,
+/// print at full quality.
+const ACTED_ON: [u32; 7] = [3, 4, 5, 6, 9, 11, 12];
+
+/// Where a decrypted file stands with the password it was opened with: whether that is the permissions password, whether it
+/// opens without any password, and whether its permissions limit anything.
+struct Standing {
+    permissions_password: bool,
+    locked: bool,
+    limited: bool,
+}
+
+fn standing(doc: &Document, state: &EncryptionState, password: Option<&str>) -> Standing {
+    // the Encrypt dictionary is set aside once decrypted: put it back on an empty document to ask it about passwords
+    let probe = (|| -> Option<Document> {
+        let mut probe = Document::new();
+        let enc = state.encode().ok()?;
+        let id = probe.add_object(Object::Dictionary(enc));
+        probe.trailer.set("Encrypt", Object::Reference(id));
+        if let Ok(ids) = doc.trailer.get(b"ID") {
+            probe.trailer.set("ID", ids.clone());
+        }
+        Some(probe)
+    })();
+    let p = state.permissions().bits() as i64;
+    let limited = ACTED_ON.iter().any(|n| p & (1 << (n - 1)) == 0);
+    match probe {
+        Some(probe) => Standing {
+            permissions_password: probe.authenticate_owner_password(password.unwrap_or("")).is_ok(),
+            locked: probe.authenticate_user_password("").is_err(),
+            limited,
+        },
+        // a dictionary that can't be written again: as limited as it says, and no password lifts that
+        None => Standing { permissions_password: false, locked: password.is_some_and(|p| !p.is_empty()), limited },
+    }
 }
 
 pub fn rights(src: &Source) -> Rights {
@@ -212,24 +273,18 @@ pub fn rights(src: &Source) -> Rights {
         print: true,
         print_hq: true,
         writable: w,
+        permissions_password: true,
+        locked: false,
+        limited: false,
     };
     let Ok(doc) = load(src) else { return all(false) };
     let Some(state) = doc.encryption_state.clone() else { return all(true) };
-    // the Encrypt dictionary is set aside once decrypted: put it back on an empty document to ask whose password this is
-    let owner = (|| -> Option<bool> {
-        let mut probe = Document::new();
-        let enc = state.encode().ok()?;
-        let id = probe.add_object(Object::Dictionary(enc));
-        probe.trailer.set("Encrypt", Object::Reference(id));
-        if let Ok(ids) = doc.trailer.get(b"ID") {
-            probe.trailer.set("ID", ids.clone());
-        }
-        Some(probe.authenticate_owner_password(src.password.as_deref().unwrap_or("")).is_ok())
-    })()
-    .unwrap_or(false);
-    if owner {
+    let st = standing(&doc, &state, src.password.as_deref());
+    if st.permissions_password {
         let mut r = all(true);
         r.encrypted = true;
+        r.locked = st.locked;
+        r.limited = st.limited;
         return r;
     }
     let p = state.permissions().bits() as i64;
@@ -245,7 +300,47 @@ pub fn rights(src: &Source) -> Rights {
         // bit 12 only counts with bit 3: without it a permitted print is the degraded one
         print_hq: bit(3) && bit(12),
         writable: true,
+        permissions_password: false,
+        locked: st.locked,
+        limited: st.limited,
     }
+}
+
+/// How a file saved with a new open password is encrypted: AES-256, revision 6, under a fresh random key. A file whose
+/// permissions limit something keeps them, and keeps the permissions password it was opened with, so that password
+/// still lifts them; only that password lets its open password be changed. Any other file gets every permission and the
+/// new password as its permissions password too, so whoever knows it may do everything. None: no password and nothing to keep, so the file
+/// is written without encryption.
+fn lock_state(main: &Source, original: &Document, lock: &Lock) -> Result<Option<EncryptionState>, Fail> {
+    let (limited, permissions) = match &original.encryption_state {
+        None => (false, Permissions::all()),
+        Some(state) => {
+            let st = standing(original, state, main.password.as_deref());
+            if st.limited && !st.permissions_password {
+                return Err(Fail::Other("only the permissions password lets the password be changed".into()));
+            }
+            (st.limited, state.permissions())
+        }
+    };
+    if lock.password.is_empty() && !limited {
+        return Ok(None);
+    }
+    let perms = if limited { main.password.clone().unwrap_or_default() } else { lock.password.clone() };
+    let mut key = [0u8; 32];
+    getrandom::fill(&mut key).map_err(|e| Fail::Other(e.to_string()))?;
+    let mut filters: BTreeMap<Vec<u8>, Arc<dyn CryptFilter>> = BTreeMap::new();
+    filters.insert(b"StdCF".to_vec(), Arc::new(Aes256CryptFilter));
+    let state = EncryptionState::try_from(EncryptionVersion::V5 {
+        encrypt_metadata: true,
+        crypt_filters: filters,
+        file_encryption_key: &key,
+        stream_filter: b"StdCF".to_vec(),
+        string_filter: b"StdCF".to_vec(),
+        owner_password: &perms,
+        user_password: &lock.password,
+        permissions: if limited { permissions } else { Permissions::all() },
+    })?;
+    Ok(Some(state))
 }
 
 fn get<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
@@ -1245,6 +1340,7 @@ pub fn build(
             .enumerate()
             .all(|(i, p)| p.src == 0 && p.n as usize == i + 1 && !p.blank && p.raster.is_none());
     let untouched = same_pages
+        && plan.lock.is_none()
         && plan.fields.is_empty()
         && plan.outline.is_none()
         && plan.pages.iter().all(|p| p.marks.is_empty() && p.rot.rem_euclid(360) == 0);
@@ -1254,7 +1350,12 @@ pub fn build(
     // An update added after the original bytes leans on the original's own cross-reference table: its /Prev points
     // there for every object it doesn't repeat. A table lopdf had to rebuild by scanning (xref_start 0) or correct
     // (wrong offsets) can't be leaned on, so such a file is written whole instead.
-    let in_place = same_pages && original.xref_start != 0 && original.xref_recovery.is_none();
+    // A new password re-encrypts every string and stream, so that file is written whole too.
+    let in_place = same_pages && plan.lock.is_none() && original.xref_start != 0 && original.xref_recovery.is_none();
+    let state = match &plan.lock {
+        Some(lock) => lock_state(main, &original, lock)?,
+        None => state,
+    };
 
     let mut w = Work { doc: original.clone(), dirty: BTreeSet::new(), fonts: Fonts::new(files), blobs, serial: 0 };
     w.serial =
@@ -1449,6 +1550,7 @@ pub fn build(
         shrink::pictures(&mut w.doc, if plan.size == "least" { shrink::LEAST } else { shrink::SMALL });
     }
     w.doc.compress();
+    w.doc.encryption_state = None;
     if let Some(s) = state {
         w.doc.encrypt(&s)?;
     }
@@ -1725,6 +1827,118 @@ mod guard_tests {
         assert!(again.xref_start != 0 && again.xref_recovery.is_none(), "the new file's table is its own");
         let page = again.get_pages()[&1];
         assert_eq!(again.get_dictionary(page).unwrap().get(b"Rotate").unwrap().as_i64().unwrap(), 90);
+    }
+
+    fn saved(bytes: Vec<u8>, password: Option<&str>, lock: serde_json::Value) -> Result<Vec<u8>, Fail> {
+        let plan: Plan = serde_json::from_value(serde_json::json!({
+            "pages": [{ "src": 0, "n": 1, "w": 200, "h": 200 }],
+            "lock": lock,
+        }))
+        .unwrap();
+        let mut sources = HashMap::new();
+        sources
+            .insert(0, Source { bytes: Arc::new(bytes), kind: Kind::Pdf, password: password.map(|p| p.to_string()) });
+        build(&plan, &sources, &HashMap::new(), &embed::Files::new())
+    }
+    fn source(bytes: &[u8], password: Option<&str>) -> Source {
+        Source { bytes: Arc::new(bytes.to_vec()), kind: Kind::Pdf, password: password.map(|p| p.to_string()) }
+    }
+    /// The small file encrypted the old way (RC4, 128 bits), with an open password and a permissions password, and the
+    /// permissions given.
+    fn old_lock(user: &str, perms: &str, permissions: Permissions) -> Vec<u8> {
+        let mut doc = Document::load_mem(&small_pdf()).unwrap();
+        doc.trailer.set("ID", vec![Object::string_literal(b"0123456789abcdef".to_vec()); 2]);
+        let state = EncryptionState::try_from(EncryptionVersion::V2 {
+            document: &doc,
+            owner_password: perms,
+            user_password: user,
+            key_length: 128,
+            permissions,
+        })
+        .unwrap();
+        doc.encrypt(&state).unwrap();
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    }
+    /// The Encrypt dictionary's /V and /R, read from the bytes (lopdf sets it aside once it decrypts); None without one.
+    fn revision(bytes: &[u8]) -> Option<(i64, i64)> {
+        let raw = String::from_utf8_lossy(bytes);
+        if !raw.contains("/Encrypt") {
+            return None;
+        }
+        let v = raw.split("/V ").nth(1).and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())?;
+        let r = raw.split("/R ").nth(1).and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())?;
+        Some((v, r))
+    }
+
+    #[test]
+    fn a_file_without_a_password_gets_one() {
+        let out = saved(small_pdf(), None, serde_json::json!({ "password": "秘密 key" })).unwrap();
+        assert_eq!(revision(&out), Some((5, 6)), "AES-256, revision 6");
+        assert!(load(&source(&out, None)).is_err(), "it doesn't open without the password");
+        let r = rights(&source(&out, Some("秘密 key")));
+        assert!(r.encrypted && r.locked && r.permissions_password && !r.limited, "whoever knows it may do everything");
+        assert!(rights(&source(&out, Some("wrong"))).writable == false);
+    }
+
+    #[test]
+    fn a_password_is_changed_and_removed() {
+        let old = old_lock("old", "boss", Permissions::all());
+        let r = rights(&source(&old, Some("old")));
+        assert!(r.encrypted && r.locked && !r.permissions_password && !r.limited);
+        let changed = saved(old.clone(), Some("old"), serde_json::json!({ "password": "new" })).unwrap();
+        assert_eq!(revision(&changed), Some((5, 6)));
+        assert!(load(&source(&changed, Some("old"))).is_err(), "the old password no longer opens it");
+        assert!(load(&source(&changed, Some("new"))).is_ok());
+        let removed = saved(old, Some("old"), serde_json::json!({ "password": "" })).unwrap();
+        assert_eq!(revision(&removed), None, "no encryption at all");
+        assert_eq!(Document::load_mem(&removed).unwrap().get_pages().len(), 1);
+    }
+
+    #[test]
+    fn a_limited_file_needs_its_permissions_password() {
+        let limits = Permissions::PRINTABLE | Permissions::COPYABLE;
+        let old = old_lock("", "boss", limits);
+        let r = rights(&source(&old, None));
+        assert!(r.encrypted && !r.locked && !r.permissions_password && r.limited && !r.modify);
+        assert!(
+            saved(old.clone(), None, serde_json::json!({ "password": "x" })).is_err(),
+            "not without the permissions password"
+        );
+        assert!(saved(old.clone(), None, serde_json::json!({ "password": "" })).is_err());
+        // with it: an open password is added, and the limits and the permissions password stay
+        let r = rights(&source(&old, Some("boss")));
+        assert!(r.permissions_password && r.limited && r.modify);
+        let locked = saved(old, Some("boss"), serde_json::json!({ "password": "open" })).unwrap();
+        assert_eq!(revision(&locked), Some((5, 6)));
+        let opener = rights(&source(&locked, Some("open")));
+        assert!(
+            opener.locked && !opener.permissions_password && !opener.modify && opener.copy,
+            "the limits are still there"
+        );
+        assert!(
+            rights(&source(&locked, Some("boss"))).permissions_password,
+            "and still lifted by the permissions password"
+        );
+        // and taken off again: it opens without a password, still limited
+        let open = saved(locked, Some("boss"), serde_json::json!({ "password": "" })).unwrap();
+        let r = rights(&source(&open, None));
+        assert!(r.encrypted && !r.locked && r.limited && !r.modify);
+    }
+
+    #[test]
+    fn without_a_lock_an_encrypted_file_keeps_its_own() {
+        let old = old_lock("old", "boss", Permissions::all());
+        let plan: Plan = serde_json::from_value(
+            serde_json::json!({ "pages": [{ "src": 0, "n": 1, "w": 200, "h": 200, "rot": 90 }] }),
+        )
+        .unwrap();
+        let mut sources = HashMap::new();
+        sources.insert(0, source(&old, Some("old")));
+        let out = build(&plan, &sources, &HashMap::new(), &embed::Files::new()).unwrap();
+        assert!(out.starts_with(&old), "an update in place, encrypted as before");
+        assert!(load(&source(&out, Some("old"))).is_ok());
     }
 
     fn crc32(data: &[u8]) -> u32 {

@@ -9,7 +9,8 @@
   "上一曲": "Previous",
   "下一曲": "Next",
   "全局波形": "Fit to Window",
-  "音量增益": "Volume",
+  "音量增益": "Gain",
+  "音频变速": "Tempo",
   "响度均衡": "Normalize Loudness",
   "淡入": "Fade In",
   "淡出": "Fade Out",
@@ -18,6 +19,7 @@
   "室内": "Room",
   "音乐厅": "Concert Hall",
   "重置全部参数": "Reset All",
+  "倒放": "Reverse",
   "曲目名称": "Title",
   "艺术家": "Artist",
   "专辑": "Album",
@@ -32,6 +34,7 @@
   "试听选区": "Preview Selection",
   "仅保留选区": "Trim to Selection",
   "删除选区": "Delete Selection",
+  "倒放选区": "Reverse Selection",
   "拖拽音频至此": "Drop an audio file here",
   "触发按钮操作时播放提示音，音频播放期间自动静默。": "Play audio feedback for actions, staying silent during playback.",
   "音频": "Audio",
@@ -57,5 +60,11 @@
   "当前 Windows 系统缺少 M4A 解码组件，请在系统「可选功能」中安装「媒体功能包」。": "Windows is missing the M4A decoder. Please install the \"Media Feature Pack\" under Windows Optional Features.",
   "{s} 秒": "{s} s",
   "关闭::混响": "Off",
-  "{n} 声道": "{n} channels"
+  "{n} 声道": "{n} channels",
+  "音量": "Volume",
+  "静音": "Mute",
+  "取消静音": "Unmute",
+  "播放速度": "Playback Speed",
+  "倍速": "Speed",
+  "{rate} 倍": "{rate}×"
 }

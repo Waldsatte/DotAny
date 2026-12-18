@@ -1,9 +1,11 @@
-//! Playing. A thread of its own reads the store, runs the same chain a save uses, changes the rate to the speakers', and keeps
-//! a little sound waiting in a ring. The system's audio callback only ever takes from the ring, so nothing it does can stall.
+//! Playing. A thread of its own reads the store, runs the same chain a save uses, changes the speed if the listener asked,
+//! changes the rate to the speakers', and keeps a little sound waiting in a ring. The system's audio callback only ever
+//! takes from the ring, and turns it up or down to the listener's volume, so nothing it does can stall.
 
-use crate::fx::{Chain, Recipe, Timeline};
+use crate::fx::{Chain, Recipe, Source};
 use crate::rate::Rate;
 use crate::store::Pcm;
+use crate::stretch::Stretch;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
@@ -14,14 +16,23 @@ use std::time::{Duration, Instant};
 // how much waits in the ring: enough for a busy computer, little enough that a slider feels live
 const AHEAD_SECONDS: f64 = 0.06;
 const RAMP: u32 = 128;
+// the listener's volume moves to a new setting over about 10 ms, so a slider never crackles
+const VOLUME_EASE: f32 = 0.002;
+/// The listening speeds the player takes; anything outside is held to the nearer end.
+pub const PLAY_SPEEDS: (f64, f64) = (0.5, 2.0);
 const IDLE_CLOSE: Duration = Duration::from_secs(3);
 
 pub enum Command {
     Load(Option<Arc<Pcm>>),
     Set(Recipe, f32),
-    Play { from: f64, until: Option<f64> },
+    Play {
+        from: f64,
+        until: Option<f64>,
+    },
     Pause,
     Seek(f64),
+    /// How fast to listen, pitch kept. It changes nothing that is saved.
+    Speed(f64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,7 +47,7 @@ pub enum Note {
 
 #[derive(Default)]
 pub struct Stats {
-    /// Frames the real device has taken from us, and the loudest of them, for tests.
+    /// Frames the real device has taken from us, and the loudest of them before the listener's volume, for tests.
     pub device_frames: AtomicU64,
     pub device_peak: AtomicU32,
     pub device_rate: AtomicU32,
@@ -49,6 +60,8 @@ struct Shared {
     played: AtomicU64,
     lost: AtomicBool,
     stats: Arc<Stats>,
+    /// The listener's volume, 0 to 1, as f32 bits: only for listening, never in a save.
+    volume: Arc<AtomicU32>,
 }
 
 struct Output {
@@ -66,8 +79,10 @@ fn fill<T: cpal::SizedSample + cpal::FromSample<f32>>(
     seen: &mut u64,
     out_left: &mut u32,
     in_left: &mut u32,
+    volume: &mut f32,
 ) {
     let asked = shared.flush_asked.load(Ordering::Acquire);
+    let volume_to = f32::from_bits(shared.volume.load(Ordering::Relaxed));
     if asked != *seen && *out_left == 0 {
         *out_left = RAMP;
     }
@@ -102,10 +117,11 @@ fn fill<T: cpal::SizedSample + cpal::FromSample<f32>>(
             }
             continue;
         }
+        *volume += (volume_to - *volume) * VOLUME_EASE;
         for s in frame.iter_mut() {
             let v = ring.pop().unwrap_or(0.0) * gain;
             peak = peak.max(v.abs());
-            *s = T::from_sample(v);
+            *s = T::from_sample(v * *volume);
         }
         played += 1;
     }
@@ -134,11 +150,12 @@ fn open_output(shared: &Arc<Shared>) -> Result<Output, String> {
             let shared_err = shared.clone();
             let mut cons = cons;
             let (mut seen, mut out_left, mut in_left) = (shared.flush_asked.load(Ordering::Acquire), 0u32, 0u32);
+            let mut volume = f32::from_bits(shared.volume.load(Ordering::Relaxed));
             shared.flush_done.store(seen, Ordering::Release);
             device.build_output_stream(
                 stream_config.clone(),
                 move |data: &mut [$t], _: &cpal::OutputCallbackInfo| {
-                    fill(data, channels, &mut cons, &shared_cb, &mut seen, &mut out_left, &mut in_left)
+                    fill(data, channels, &mut cons, &shared_cb, &mut seen, &mut out_left, &mut in_left, &mut volume)
                 },
                 move |_| shared_err.lost.store(true, Ordering::Release),
                 None,
@@ -161,13 +178,20 @@ fn open_output(shared: &Arc<Shared>) -> Result<Output, String> {
 
 struct Song {
     pcm: Arc<Pcm>,
-    timeline: Timeline,
+    source: Source,
     chain: Chain,
     recipe: Recipe,
     k: f32,
     block: Vec<Vec<f32>>,
+    // the listener's speed, when it isn't 1, and what it gave for the block just made
+    play: Option<Stretch>,
+    played: Vec<Vec<f32>>,
     rate: Option<Rate>,
     rate_for: u32,
+}
+
+fn play_stretch(pcm: &Pcm, speed: f64) -> Option<Stretch> {
+    (speed != 1.0).then(|| Stretch::new(pcm.channels, pcm.rate, speed))
 }
 
 struct Worker {
@@ -185,6 +209,8 @@ struct Worker {
     playing: bool,
     tail_left: u64,
     sent: u64,
+    // the listener's speed: a second of the device is this many seconds of the song
+    speed: f64,
     // how many frames had been sent when the song's own last frame went
     end_mark: u64,
     idle_since: Option<Instant>,
@@ -195,12 +221,12 @@ struct Worker {
 impl Worker {
     fn frames_end(&self) -> u64 {
         let s = self.song.as_ref().unwrap();
-        self.until.unwrap_or(s.timeline.frames).min(s.timeline.frames)
+        self.until.unwrap_or(s.source.frames).min(s.source.frames)
     }
 
     fn time_now(&self) -> f64 {
         let Some(out) = &self.output else { return self.base };
-        self.base + self.shared.played.load(Ordering::Acquire) as f64 / out.rate as f64
+        self.base + self.shared.played.load(Ordering::Acquire) as f64 / out.rate as f64 * self.speed
     }
 
     fn flush(&mut self) {
@@ -220,6 +246,9 @@ impl Worker {
         if let Some(s) = &mut self.song {
             if let Some(r) = &mut s.rate {
                 r.reset();
+            }
+            if let Some(p) = &mut s.play {
+                p.reset();
             }
         }
     }
@@ -251,13 +280,16 @@ impl Worker {
     fn start(&mut self, from: f64, until: Option<f64>) {
         let Some(s) = &self.song else { return };
         let rate = s.pcm.rate as f64;
-        let total = s.timeline.frames;
+        let total = s.source.frames;
         let at = ((from * rate).round() as u64).min(total);
         // from the very end, playing starts again from the beginning
         let at = if at + (rate * 0.01) as u64 >= total { 0 } else { at };
         self.until = until.map(|u| (u * rate).round() as u64);
         if self.output.is_some() {
             self.flush();
+        }
+        if let Some(p) = self.song.as_mut().and_then(|s| s.play.as_mut()) {
+            p.reset();
         }
         if !self.ensure_output() {
             return;
@@ -293,22 +325,35 @@ impl Worker {
                 self.tail_left = 0;
                 self.base = 0.0;
                 self.cursor = 0;
+                let speed = self.speed;
                 self.song = pcm.map(|pcm| {
                     let recipe = Recipe::whole(&pcm);
-                    let timeline = Timeline::new(pcm.clone(), &recipe.spans);
+                    let source = Source::new(pcm.clone(), &recipe.spans, recipe.speed());
                     let mut chain = Chain::new(pcm.channels, pcm.rate);
-                    chain.set(&recipe, 1.0, timeline.frames);
+                    chain.set(&recipe, 1.0, source.frames);
                     chain.settle();
                     let block = vec![vec![0f32; chain.block]; pcm.channels];
-                    Song { pcm, timeline, chain, recipe, k: 1.0, block, rate: None, rate_for: 0 }
+                    let play = play_stretch(&pcm, speed);
+                    Song {
+                        pcm,
+                        source,
+                        chain,
+                        recipe,
+                        k: 1.0,
+                        block,
+                        play,
+                        played: Vec::new(),
+                        rate: None,
+                        rate_for: 0,
+                    }
                 });
             }
             Command::Set(recipe, k) => {
                 if let Some(s) = &mut self.song {
-                    if recipe.spans != s.recipe.spans {
-                        s.timeline = Timeline::new(s.pcm.clone(), &recipe.spans);
+                    if recipe.spans != s.recipe.spans || recipe.speed() != s.source.speed() {
+                        s.source = Source::new(s.pcm.clone(), &recipe.spans, recipe.speed());
                     }
-                    s.chain.set(&recipe, k, s.timeline.frames);
+                    s.chain.set(&recipe, k, s.source.frames);
                     s.recipe = recipe;
                     s.k = k;
                 }
@@ -324,6 +369,23 @@ impl Worker {
                     self.start(t, None);
                 } else {
                     self.base = t;
+                }
+            }
+            Command::Speed(v) => {
+                let v = if v.is_finite() { v.clamp(PLAY_SPEEDS.0, PLAY_SPEEDS.1) } else { 1.0 };
+                if v == self.speed {
+                    return;
+                }
+                // where it is now is counted at the old speed; from there on, at the new one
+                let at = self.playing.then(|| self.time_now());
+                self.speed = v;
+                if let Some(s) = &mut self.song {
+                    s.play = play_stretch(&s.pcm, v);
+                }
+                if let Some(at) = at {
+                    let rate = self.song.as_ref().map(|s| s.pcm.rate as f64).unwrap_or(1.0);
+                    let until = self.until.map(|u| u as f64 / rate);
+                    self.start(at, until);
                 }
             }
         }
@@ -345,21 +407,19 @@ impl Worker {
         let mut just_ended = false;
         let at = self.cursor;
         let resampling = s.pcm.rate != out.rate;
+        let stretching = s.play.is_some();
         if self.source_on {
             let n = ((end.saturating_sub(self.cursor)) as usize).min(b);
-            live = s.timeline.read(self.cursor, &mut s.block, n);
+            live = s.source.read(self.cursor, &mut s.block, n);
             self.cursor += live as u64;
             if self.cursor >= end || live == 0 {
                 self.source_on = false;
                 just_ended = true;
-                // what's still ringing keeps ringing; a rate change is holding a little back, and silence pushes it out
-                self.tail_left = if s.chain.has_tail() {
-                    s.recipe.tail_frames(s.pcm.rate)
-                } else if resampling {
-                    b as u64 * 2
-                } else {
-                    0
-                };
+                // what's still ringing keeps ringing; a rate or speed change is holding a little back, and silence
+                // pushes it out
+                let held =
+                    if resampling { b as u64 * 2 } else { 0 } + s.play.as_ref().map_or(0, |p| p.latency() + b as u64);
+                self.tail_left = if s.chain.has_tail() { s.recipe.tail_frames(s.pcm.rate).max(held) } else { held };
             }
         } else {
             self.tail_left = self.tail_left.saturating_sub(b as u64);
@@ -375,17 +435,26 @@ impl Worker {
         let produced = &mut self.out;
         produced.clear();
         // past the song's end only the ring-out is left, and it fills the block
-        let frames_for_speaker = if resampling || s.chain.has_tail() { b } else { live };
+        let frames_for_speaker = if resampling || stretching || s.chain.has_tail() { b } else { live };
         let mut emit = |p: &[Vec<f32>], n: usize| -> Result<(), String> {
             map_channels(p, n, src_channels, dst_channels, produced);
             Ok(())
         };
+        // at the listener's speed the block becomes however much it becomes
+        let (heard, heard_n): (&[Vec<f32>], usize) = match &mut s.play {
+            Some(p) => {
+                p.push(&s.block, frames_for_speaker);
+                let n = p.pull_all(&mut s.played);
+                (&s.played, n)
+            }
+            None => (&s.block, frames_for_speaker),
+        };
         match &mut s.rate {
             Some(r) if s.pcm.rate != dst_rate => {
-                let _ = r.push(&s.block, frames_for_speaker, &mut emit);
+                let _ = r.push(heard, heard_n, &mut emit);
             }
             _ => {
-                let _ = emit(&s.block, frames_for_speaker);
+                let _ = emit(heard, heard_n);
             }
         }
         if let Some(tap) = &mut self.tap {
@@ -396,7 +465,7 @@ impl Worker {
         self.sent += (produced.len() / dst_channels) as u64;
         if just_ended {
             // the frames of this block after the song's last aren't the song; near enough for a line on the screen
-            let extra = if !resampling && s.chain.has_tail() { (b - live) as u64 } else { 0 };
+            let extra = if !resampling && !stretching && s.chain.has_tail() { (b - live) as u64 } else { 0 };
             self.end_mark = self.sent.saturating_sub(extra);
         }
         let mut i = 0;
@@ -530,6 +599,7 @@ fn map_channels(p: &[Vec<f32>], n: usize, from: usize, to: usize, out: &mut Vec<
 pub struct Engine {
     tx: Sender<Command>,
     pub stats: Arc<Stats>,
+    volume: Arc<AtomicU32>,
 }
 
 impl Engine {
@@ -537,12 +607,14 @@ impl Engine {
     pub fn start(notify: impl Fn(Note) + Send + 'static, tap: Option<std::path::PathBuf>) -> Engine {
         let (tx, rx) = channel();
         let stats = Arc::new(Stats::default());
+        let volume = Arc::new(AtomicU32::new(1f32.to_bits()));
         let shared = Arc::new(Shared {
             flush_asked: AtomicU64::new(0),
             flush_done: AtomicU64::new(0),
             played: AtomicU64::new(0),
             lost: AtomicBool::new(false),
             stats: stats.clone(),
+            volume: volume.clone(),
         });
         let tap = tap.and_then(|p| std::fs::File::create(p).ok());
         std::thread::Builder::new()
@@ -562,6 +634,7 @@ impl Engine {
                     playing: false,
                     tail_left: 0,
                     sent: 0,
+                    speed: 1.0,
                     end_mark: 0,
                     idle_since: None,
                     last_note: Instant::now(),
@@ -570,10 +643,16 @@ impl Engine {
                 .run()
             })
             .expect("audio thread");
-        Engine { tx, stats }
+        Engine { tx, stats, volume }
     }
 
     pub fn send(&self, c: Command) {
         let _ = self.tx.send(c);
+    }
+
+    /// The listener's volume, 0 to 1. The device's callback follows it at once, whatever is waiting in the ring.
+    pub fn set_volume(&self, v: f32) {
+        let v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
+        self.volume.store(v.to_bits(), Ordering::Relaxed);
     }
 }

@@ -1,0 +1,26 @@
+[package]
+name = "dotany-office-lock"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+description = "Opening and writing password-protected DOCX, XLSX and PPTX files (ECMA-376 Agile and Standard Encryption)"
+
+[lib]
+name = "dotany_office_lock"
+
+[dependencies]
+# an encrypted Office file is a compound file: the encrypted package and how it was encrypted are streams in it
+cfb = "0.14"
+# Agile Encryption describes itself in XML
+quick-xml = "0.42"
+# the ciphers and hashes the two encryptions use (RustCrypto, the same versions Archive's 7z and ZIP encryption use)
+aes = "0.9"
+cbc = { version = "0.2", default-features = false }
+sha1 = "0.11"
+sha2 = "0.11"
+hmac = "0.13"
+# the keys and salts of a file being locked
+getrandom = "0.4"
+# the salts and keys in Agile Encryption's XML are Base64
+base64 = "0.23"

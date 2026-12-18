@@ -57,7 +57,7 @@ This runs `node scripts/build.mjs` (generating `dist/`, `src/icons.js` from `luc
 - `app.rs`: Tool definition (`TOOL`), per-window image state, and Tauri IPC commands.
 - `decode.rs`: Decodes raw bytes into upright 8-bit RGBA slots (per TIFF page, ICO size, or animation frame).
   `store.rs`: In-memory and temp-file frame storage for animated images.
-- `export.rs` & `encode.rs`: Export planning, size estimation, and format-specific encoding.
+- `export.rs`: Export planning and size estimation; the format-specific encoding is `dotany-picture`'s `encode.rs`.
 - `colour.rs`: ICC color profile handling. `svg.rs`: SVG sanitizer. `folder.rs`: Sibling-image discovery and sorting
   (EXIF capture timestamp with its timezone when present, else local time, falling back to mtime; or alphabetical).
   `memory.rs`: Available-memory checks before decoding oversized images.
@@ -65,8 +65,9 @@ This runs `node scripts/build.mjs` (generating `dist/`, `src/icons.js` from `luc
 **Shared crates**:
 
 - `dotany-picture` (`../shared/picture`, shared with Hub's batch converter): `formats.rs` (magic-byte sniffing and
-  explicit rejections), `ops.rs` (transforms, adjustments, compositing, resizing), `metadata.rs` & `exif.rs`, plus
-  `pcx.rs` and `ilbm.rs` decoders.
+  explicit rejections), `ops.rs` (transforms, adjustments, compositing, resizing), `metadata.rs` & `exif.rs`,
+  `pcx.rs` and `ilbm.rs` decoders, and `encode.rs` (JPG, PNG, WebP, GIF, BMP, ICO and TIFF writers, behind the `encode`
+  and `encode-gif` features).
 - `dotany-base` (`../shared/rust`): Window chrome, atomic saves, settings, recent files, file watching, fonts, and OS
   abstractions. Image implements `can_open` directly so renamed camera RAW/HEIC files report as unsupported rather than
   corrupted, and tells the watcher to ignore timestamp-only changes when bytes are identical.

@@ -245,6 +245,8 @@ export function makeShell(ctx) {
         if (boot.job) {
           // nothing a job does is heard: a tool's own sounds (a click on open) stay silent
           app.quiet = () => true;
+          // and nothing asks: a file with a password takes the one the command gave (password.js)
+          app.job = boot.job;
           await fontsChosen;
           // what the window waits for before it shows (Text: its fonts), so a job's pages are laid out the same
           if (cfg.beforeShow) await cfg.beforeShow();

@@ -59,10 +59,12 @@
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。": "Ce format est en lecture seule ; enregistrer en classeur XLSX pour modifier.",
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。": "Ce format est en lecture seule ; enregistrer en XLSX pour modifier. Les macros ne sont jamais exécutées et sont exclues du nouveau fichier.",
   "可编辑的新文档，原文件不变。": "Nouveau document modifiable ; le fichier d’origine reste inchangé.",
-  "暂不支持打开受密码保护的加密表格。": "L’ouverture des feuilles de calcul protégées par mot de passe n’est pas encore prise en charge.",
   "表格中包含当前字符编码无法表示的文字，未能保存。请尝试切换为 UTF-8，当前编辑仍完整保留在此窗口中。": "La feuille contient des caractères que l’encodage actuel ne peut pas représenter, l’enregistrement a échoué. Essayer de passer en UTF-8 ; les modifications en cours sont intégralement conservées dans cette fenêtre.",
   "触发按钮操作时播放提示音。": "Émettre un son lors d’un clic sur un bouton.",
   "XLS、ODS": "XLS, ODS",
   "显示 {shown} / {all} 行 · 清除": "{shown, plural, one {# ligne affichée} other {# lignes affichées}} sur {all} · Effacer",
-  "{rows} 行 · {cols} 列": "{rows, plural, one {# ligne} other {# lignes}} · {cols, plural, one {# colonne} other {# colonnes}}"
+  "{rows} 行 · {cols} 列": "{rows, plural, one {# ligne} other {# lignes}} · {cols, plural, one {# colonne} other {# colonnes}}",
+  "此表格受密码保护": "Cette feuille de calcul est protégée par mot de passe",
+  "此表格的加密方式暂不支持。": "Le chiffrement de cette feuille de calcul n’est pas pris en charge.",
+  "文件加密": "Chiffrement des fichiers"
 }

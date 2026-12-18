@@ -594,6 +594,9 @@ export function readKf8(palm, h, h0 = h) {
     title: titleOf(h, dec) || titleOf(h0, dec),
     author: authorOf(h, dec) || authorOf(h0, dec),
     language: exthText(h, 524, dec) || exthText(h0, 524, dec),
+    // the writing mode (EXTH 525: horizontal-lr, vertical-rl) and page direction (EXTH 527: ltr, rtl), when given
+    writing: exthText(h, 525, dec) || exthText(h0, 525, dec),
+    direction: exthText(h, 527, dec) || exthText(h0, 527, dec),
     parts: out,
     toc: toc.map((t) => ({
       title: t.title,

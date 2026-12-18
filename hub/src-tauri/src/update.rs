@@ -136,6 +136,10 @@ pub enum Problem {
     /// The Mac: programs from the .apps an update would replace are open (their names); nothing was replaced.
     #[cfg(target_os = "macos")]
     Open(Vec<String>),
+    /// The Mac: the checked package couldn't be put in place, because DotAny's folder can't be written (another user's,
+    /// or on a read-only disk); nothing was replaced.
+    #[cfg(target_os = "macos")]
+    Blocked,
 }
 
 impl Problem {
@@ -147,6 +151,8 @@ impl Problem {
             // what was downloaded and checked still waits
             #[cfg(target_os = "macos")]
             Problem::Open(_) => "ready",
+            #[cfg(target_os = "macos")]
+            Problem::Blocked => "blocked",
         }
     }
 }
@@ -166,7 +172,7 @@ fn worse(a: Option<Problem>, b: Problem) -> Problem {
         Problem::Unreadable => 1,
         Problem::Failed => 2,
         #[cfg(target_os = "macos")]
-        Problem::Open(_) => 3,
+        Problem::Open(_) | Problem::Blocked => 3,
     };
     match a {
         Some(a) if rank(&a) >= rank(&b) => a,
@@ -642,8 +648,9 @@ pub mod mac {
         let work = root.join(format!(".DotAny-update-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work);
         let (fresh, aside) = (work.join("new"), work.join("old"));
-        std::fs::create_dir_all(&fresh).map_err(|_| Problem::Failed)?;
-        std::fs::create_dir_all(&aside).map_err(|_| Problem::Failed)?;
+        // the work folder sits in DotAny's folder: not being able to make it means that folder can't be written
+        std::fs::create_dir_all(&fresh).map_err(|_| Problem::Blocked)?;
+        std::fs::create_dir_all(&aside).map_err(|_| Problem::Blocked)?;
         let done = place(package, root, hub, &fresh, &aside, open);
         let _ = std::fs::remove_dir_all(&work);
         done
@@ -699,7 +706,7 @@ pub mod mac {
                 let to = aside.join(name(app));
                 if std::fs::rename(&at, &to).is_err() {
                     undo(&moved, fresh);
-                    return Err(Problem::Failed);
+                    return Err(Problem::Blocked);
                 }
                 Some(to)
             } else {
@@ -710,7 +717,7 @@ pub mod mac {
                     let _ = std::fs::rename(old, &at);
                 }
                 undo(&moved, fresh);
-                return Err(Problem::Failed);
+                return Err(Problem::Blocked);
             }
             moved.push((at, old));
         }
@@ -925,9 +932,31 @@ pub mod mac {
             std::fs::create_dir_all(&fresh).unwrap();
             std::fs::create_dir_all(aside.join("DotAny.app").join("x")).unwrap();
             let r = place(&package, &root, "DotAny.app", &fresh, &aside, &none);
-            assert_eq!(r, Err(Problem::Failed));
+            assert_eq!(r, Err(Problem::Blocked), "a move that fails is the folder's trouble, not the package's");
             assert_eq!(version(&root, "DotAny"), "1.0.0");
             assert_eq!(version(&root, "DotAny Text"), "1.0.0", "the one already replaced is put back");
+        }
+
+        #[test]
+        fn a_folder_that_cant_be_written_is_blocked_not_failed() {
+            use std::os::unix::fs::PermissionsExt;
+            let s = Scratch::new("readonly");
+            let root = s.0.join("DotAny");
+            std::fs::create_dir_all(&root).unwrap();
+            app(&root, "DotAny", "com.dotany.hub", "1.0.0");
+            let release = s.0.join("release");
+            std::fs::create_dir_all(&release).unwrap();
+            app(&release, "DotAny", "com.dotany.hub", "1.1.0");
+            let package = s.0.join("DotAny-mac.zip");
+            zip(&release, &package);
+            // as another user's folder, or one on a read-only disk, is to this user
+            std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let r = install(&package, &root, "DotAny.app", &none);
+            std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(r, Err(Problem::Blocked));
+            assert_eq!(Problem::Blocked.state(), "blocked");
+            assert_eq!(version(&root, "DotAny"), "1.0.0");
+            assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing left beside");
         }
     }
 }

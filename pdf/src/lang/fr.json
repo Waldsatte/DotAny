@@ -81,9 +81,9 @@
   "深色模式下调暗页面文字与线条，图片保持原色。": "En mode sombre, le texte et les traits des pages sont assombris ; les images gardent leurs couleurs d’origine.",
   "触发按钮操作时播放提示音。": "Émettre un son lors d’un clic sur un bouton.",
   "此 PDF 受密码保护": "Ce PDF est protégé par mot de passe",
-  "访问密码": "Mot de passe",
+  "密码": "Mot de passe",
   "解锁": "Déverrouiller",
-  "密码不正确，请重新输入。": "Mot de passe incorrect. Le saisir à nouveau.",
+  "密码不正确，请重新输入。": "Mot de passe incorrect. Réessayer.",
   "该文档设有权限保护；部分编辑与导出功能不可用。": "Ce document comporte des restrictions d’accès ; certaines fonctions d’édition et d’export sont désactivées.",
   "该文档的权限设置不允许打印。": "Les autorisations de ce document n’en permettent pas l’impression.",
   "正在准备打印…": "Préparation de l’impression…",
@@ -105,5 +105,8 @@
   "已复制": "Copié",
   "已拷贝": "Copié",
   "未能复制。": "Impossible de copier.",
-  "未能拷贝。": "Impossible de copier."
+  "未能拷贝。": "Impossible de copier.",
+  "输入新密码": "Entrer un nouveau mot de passe",
+  "输入权限密码": "Entrer le mot de passe des autorisations",
+  "权限密码": "Mot de passe des autorisations"
 }

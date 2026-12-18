@@ -116,24 +116,7 @@
 .ar-where .btn { flex: none; }
 .ar-pw { font-family: var(--font-text); font-weight: 400; }
 .ar-pw .field-in { flex: 1; }
-.ar-pass { align-items: center; height: 30px; gap: 12px; }
-.ar-pass-l { position: relative; flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; }
-.ar-pass-l::before, .ar-pass-l::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--glass-edge); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--t-3) var(--e-out); }
-.ar-pass-l::after { background: var(--text); }
-.ar-pass[aria-checked="true"] .ar-pass-l::before { transform: scaleX(1); }
-.ar-pass[aria-checked="true"] .ar-pass-l:focus-within::after { transform: scaleX(1); }
-.ar-pass b { position: absolute; left: 0; cursor: default; transition: opacity var(--t-1) var(--e-out); }
-.ar-pass[aria-checked="true"] b { opacity: 0; pointer-events: none; }
-.ar-pass input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; caret-color: var(--accent); opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
-.ar-pass[aria-checked="true"] input { opacity: 1; pointer-events: auto; }
-.ar-pass input::placeholder { color: var(--muted); }
 input::-ms-reveal, input::-ms-clear { display: none; }
-.ar-eye { opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
-.ar-pass[aria-checked="true"] .ar-eye { opacity: 1; pointer-events: auto; }
-.ar-tog { flex: none; display: flex; padding: 5px 0; }
-.ar-tog:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 999px; }
-.ar-tog[aria-checked="true"] .tog { background: var(--text); }
-.ar-tog[aria-checked="true"] .tog::after { transform: translateX(14px); background: var(--bg); }
 .ar-ask { width: min(400px, 100%); }
 .ar-which { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask .ar-pw { margin: 12px 0 0; height: 44px; font-size: 15px; }

@@ -12,14 +12,18 @@ name = "dotany_unpack"
 # libarchive's RAR, LHA, cpio and ar readers, built from vendor/ by build.rs. On by default; a program built without them
 # (`default-features = false`, as the phone app is) still reads ZIP, 7z, TAR and the single-file formats, and opening a
 # RAR, LHA, cpio, ar, .deb or RPM there fails as damaged
+#
+# `pack`: the writer for ZIP, 7z, TAR and TAR.GZ (src/pack.rs), with what writing needs of zip (DOS times) and of 7z
+# (its compressors). Off by default, so a program that only reads builds no writing code.
 [features]
 default = ["libarchive"]
 libarchive = []
+pack = ["zip/time", "sevenz-rust2/compress", "sevenz-rust2/util"]
 
 [build-dependencies]
 cc = "1"
 
-# Only what reading needs: each program asks for the writing side (zip's "time", 7z's "compress" and "util") itself.
+# What reading needs; the `pack` feature adds the writing side (zip's "time", 7z's "compress" and "util").
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 # ZIP: every method and encryption Archive opens (deflate, deflate64, bzip2, LZMA, PPMd, xz; ZipCrypto and AES)

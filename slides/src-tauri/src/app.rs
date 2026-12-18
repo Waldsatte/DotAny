@@ -32,7 +32,7 @@ use crate::media_foundation as mf;
 #[cfg(target_os = "macos")]
 use crate::media_macos as mf;
 
-/// A presentation is a ZIP. A compound file is let through too: that's a pptx with a password, which the page names as such.
+/// A presentation is a ZIP. A compound file is let through too: that's a pptx with a password (`read_deck`).
 fn looks_like_a_deck(path: &Path) -> bool {
     let mut head = [0u8; 8];
     let Ok(mut f) = fs::File::open(path) else { return false };
@@ -83,8 +83,10 @@ pub static TOOL: Tool = Tool {
 };
 
 /// The presentation's bytes, whole, straight to the page. Answers "missing", "refused" or "damaged" when it can't.
+/// One with a password (ECMA-376 Agile or Standard Encryption) is opened with `password` and its package sent instead:
+/// "password" when none was given, "wrong" when it didn't open it, "encrypted" when it is encrypted some other way.
 #[tauri::command(async)]
-fn read_deck(path: String) -> Result<Response, String> {
+fn read_deck(path: String, password: Option<String>) -> Result<Response, String> {
     let path = std::path::absolute(&path).unwrap_or_else(|_| PathBuf::from(&path));
     if !path.is_file() {
         return Err("missing".into());
@@ -93,7 +95,20 @@ fn read_deck(path: String) -> Result<Response, String> {
         return Err("refused".into());
     }
     let bytes = fs::read(&path).map_err(|_| "damaged".to_string())?;
-    Ok(Response::new(bytes))
+    unlocked(bytes, password.as_deref()).map(Response::new).map_err(str::to_string)
+}
+
+/// A presentation with a password, opened with the one given; any other file as it is.
+fn unlocked(bytes: Vec<u8>, password: Option<&str>) -> Result<Vec<u8>, &'static str> {
+    if !dotany_office_lock::is_locked(&bytes) {
+        return Ok(bytes);
+    }
+    let password = password.ok_or("password")?;
+    dotany_office_lock::unlock(&bytes, password).map_err(|e| match e {
+        dotany_office_lock::Error::Password => "wrong",
+        dotany_office_lock::Error::Unsupported => "encrypted",
+        dotany_office_lock::Error::Damaged => "damaged",
+    })
 }
 
 #[derive(Serialize)]
@@ -150,7 +165,8 @@ fn header(request: &Request, k: &str) -> Option<String> {
 }
 
 /// The bytes the page made, written whole to the path in the `path` header. A PDF or a picture isn't a file this tool
-/// opens, so it doesn't go on the recent list (header `export: 1`).
+/// opens, so it doesn't go on the recent list (header `export: 1`). A presentation with a `password` header is written
+/// encrypted with it (Agile Encryption, AES-256), as PowerPoint writes one.
 #[tauri::command(async)]
 fn save_bytes(window: WebviewWindow, request: Request) -> Saved {
     let Some(path) = header(&request, "path") else {
@@ -158,6 +174,17 @@ fn save_bytes(window: WebviewWindow, request: Request) -> Saved {
     };
     let InvokeBody::Raw(bytes) = request.body() else {
         return Saved::Failed { kind: WriteFailure::Other, detail: "no bytes".into() };
+    };
+    let locked;
+    let bytes = match header(&request, "password").filter(|p| !p.is_empty()) {
+        Some(p) => match dotany_office_lock::lock(bytes, &p) {
+            Ok(b) => {
+                locked = b;
+                &locked
+            }
+            Err(detail) => return Saved::Failed { kind: WriteFailure::Other, detail },
+        },
+        None => bytes,
     };
     let target = PathBuf::from(&path);
     if let Err(e) = atomic_write(&target, bytes) {

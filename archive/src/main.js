@@ -11,6 +11,7 @@ import * as own from './backend.js';
 import { modKey, os } from '@dotany/web/keys.js';
 import { bare, taken, wholeUtf8 } from './names.js';
 import { JobError } from '@dotany/web/job.js';
+import { passwordFor } from '@dotany/web/password.js';
 import {
   chosen,
   extractAnswer,
@@ -248,6 +249,8 @@ const shell = createShell({
   },
   estimate: (fmt) => own.estimateSave(fmt, levelKey, plainNodes(nodes)),
   saveRows: (box, fmt, estimate) => drawSaveRows(box, fmt, estimate),
+  // a ZIP or a 7z can carry a password: the card's lock; a TAR can't
+  passwordFor: (fmt) => (fmt === 'tar' || fmt === 'tgz' ? null : lock),
   save: saveArchive,
   saved: (r) => afterSave(r),
   keys: onKey,
@@ -1625,18 +1628,17 @@ findBtn.addEventListener('click', () => {
   if (!closeFind()) openFind();
 });
 
-// ---------- the save card's own rows: how hard to compress, and a password ----------
-let levelKey = 'std',
-  passValue = '',
-  wantPass = false;
+// ---------- the save card's own rows: how hard to compress; and the card's lock, a password for the new archive ----------
+let levelKey = 'std';
+const lock = { on: false, value: '' };
 const LEVELS = { fast: '快速', std: '均衡', tight: '极致体积' };
 function drawSaveRows(box, fmt, estimate) {
   const dlg = box.closest('.dlg');
   if (!dlg.classList.contains('on')) {
     // a fresh card: the default level, no password
     levelKey = 'std';
-    passValue = '';
-    wantPass = false;
+    lock.on = false;
+    lock.value = '';
   }
   {
     const b0 = el('div'),
@@ -1658,69 +1660,6 @@ function drawSaveRows(box, fmt, estimate) {
     b0.append(el('span', 'side-label dyn', T('压缩级别')), chips);
     box.appendChild(b0);
   }
-  if (fmt === 'tgz' || fmt === 'tar') return;
-  const r = el('div', 'row compact ar-pass'),
-    l = el('div', 'ar-pass-l'),
-    word = el('b', 'dyn', T('设置密码')),
-    i = document.createElement('input'),
-    eye = el('button', 'f-b ar-eye'),
-    tog = el('button', 'ar-tog');
-  r.setAttribute('aria-checked', String(wantPass));
-  i.type = 'password';
-  i.id = 'passInput';
-  i.autocomplete = 'new-password';
-  i.spellcheck = false;
-  i.value = passValue;
-  i.setAttribute('aria-label', T('密码'));
-  i.placeholder = T('输入密码');
-  i.tabIndex = wantPass ? 0 : -1;
-  i.addEventListener('input', () => {
-    passValue = i.value;
-  });
-  i.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      document.getElementById('saveAsConfirm').click();
-    }
-  });
-  eye.type = 'button';
-  eye.id = 'passEye';
-  eye.innerHTML = icon('eye');
-  eye.setAttribute('aria-label', T('显示密码'));
-  eye.tabIndex = wantPass ? 0 : -1;
-  eye.addEventListener('mousedown', (e) => e.preventDefault());
-  eye.addEventListener('click', () => {
-    sound();
-    const show = i.type === 'password';
-    i.type = show ? 'text' : 'password';
-    eye.innerHTML = icon(show ? 'eyeOff' : 'eye');
-  });
-  tog.type = 'button';
-  tog.id = 'passToggle';
-  tog.setAttribute('role', 'switch');
-  tog.setAttribute('aria-checked', String(wantPass));
-  tog.setAttribute('aria-label', T('设置密码'));
-  tog.innerHTML = '<i class="tog"></i>';
-  const flip = () => {
-    sound();
-    wantPass = !wantPass;
-    r.setAttribute('aria-checked', String(wantPass));
-    tog.setAttribute('aria-checked', String(wantPass));
-    i.tabIndex = eye.tabIndex = wantPass ? 0 : -1;
-    if (wantPass) setTimeout(() => i.focus(), 30);
-    else {
-      i.blur();
-      i.type = 'password';
-      eye.innerHTML = icon('eye');
-    }
-  };
-  tog.addEventListener('mousedown', (e) => e.preventDefault());
-  tog.addEventListener('click', flip);
-  word.addEventListener('mousedown', (e) => e.preventDefault());
-  word.addEventListener('click', flip);
-  l.append(word, i, eye);
-  r.append(l, tog);
-  box.appendChild(r);
 }
 // the list as the Rust side wants it
 const plainNodes = (list) =>
@@ -1737,12 +1676,12 @@ async function saveArchive(path, fmt) {
     if (kindExt === 'rar') return { status: 'failed', kind: 'damaged' };
     if (!(await needPassword(false))) return { status: 'failed', kind: 'password' };
   }
-  const pass = wantPass && fmt !== 'tar' && fmt !== 'tgz' && passValue ? passValue : null;
+  const pass = fmt !== 'tar' && fmt !== 'tgz' ? passwordFor(lock) : null;
   return behind('正在保存…', () => own.saveArchive(path, fmt, levelKey, pass, password, plainNodes(nodes)));
 }
 function afterSave(r) {
   const was = cwd;
-  password = wantPass && passValue ? passValue : password;
+  password = passwordFor(lock) || password;
   hold({ ...r, dir: r.path.replace(/[\\/][^\\/]*$/, '') }, true);
   if (nodes.some((n) => n.path === was)) {
     cwd = was;
@@ -2216,8 +2155,8 @@ async function jobCompress(j, kit) {
   if (!name) throw new JobError('failed', 'bad name: ' + String(j.args?.name || ''));
   shell.opened(await openArchive(NEW));
   addItems(items);
-  wantPass = !!pass;
-  passValue = pass;
+  lock.on = !!pass;
+  lock.value = pass || '';
   const r = await saveArchive(kit.path(name), fmt);
   if (r?.status !== 'saved')
     throw new JobError(r?.kind === 'password' || r?.kind === 'damaged' ? r.kind : 'failed', r?.detail || r?.kind || '');

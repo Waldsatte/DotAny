@@ -44,6 +44,8 @@ await buildTool({
     down: 'chevron-down',
     close: 'x',
     external: 'external-link',
+    eye: 'eye',
+    eyeOff: 'eye-off',
   },
   // what ships inside PDF.js's worker and beside it, with no package of its own to carry its licence
   notices: {

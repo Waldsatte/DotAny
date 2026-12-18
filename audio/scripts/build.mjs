@@ -28,6 +28,9 @@ await buildTool({
     trash: 'trash-2',
     crop: 'crop',
     image: 'image-plus',
+    volume: 'volume-2',
+    mute: 'volume-x',
+    reverse: 'arrow-left-right',
   },
   // what LAME's, libFLAC's and libopenmpt's licences ask to be said about how they ship, before the fonts
   notices: {

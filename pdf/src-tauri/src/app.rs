@@ -143,6 +143,9 @@ fn adopt_pdf(window: WebviewWindow, held: State<Held>, path: String, password: O
                 print: false,
                 print_hq: false,
                 writable: false,
+                permissions_password: false,
+                locked: false,
+                limited: false,
             },
         }
     };
@@ -242,6 +245,24 @@ fn source_password(window: WebviewWindow, held: State<Held>, id: u32, password: 
     if let Some(s) = lock(&held.win(&window).sources).get_mut(&id) {
         s.password = Some(password).filter(|p| !p.is_empty());
     }
+}
+
+/// The open file's permissions password, typed to lift the limits the file sets: when it is that password, the window's file
+/// is read with it from now on and the answer is what the file allows now; None for any other password. Nothing is
+/// tried but the one password given.
+#[tauri::command(async)]
+fn permissions_password(window: WebviewWindow, held: State<Held>, password: String) -> Option<save::Rights> {
+    let win = held.win(&window);
+    let mut sources = lock(&win.sources);
+    let src = sources.get_mut(&0).filter(|s| matches!(s.kind, Kind::Pdf))?;
+    let trial = Source { bytes: src.bytes.clone(), kind: Kind::Pdf, password: Some(password.clone()) };
+    let r = save::rights(&trial);
+    if !(r.encrypted && r.permissions_password) {
+        return None;
+    }
+    src.password = Some(password);
+    *lock(&win.made) = None;
+    Some(r)
 }
 
 /// A picture for a signature: the system's open dialog, then its bytes.
@@ -544,6 +565,7 @@ pub fn run() {
             add_sources,
             read_source,
             source_password,
+            permissions_password,
             pick_picture,
             stash,
             drop_stash,

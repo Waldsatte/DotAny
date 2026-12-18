@@ -17,7 +17,8 @@ on this foundation so individual tools only implement their domain workspace, pa
 | `table/` | `dotany-table`: CSV/TSV encoding detection, XLSX zip patching, and XLS/XLSB/ODS/FODS/DBF/SQLite readers (shared by Sheets and `dotany-convert`) |
 | `picture/` | `dotany-picture`: image sniffing, ICC/EXIF/XMP handling, pixel transforms, and PCX/IFF ILBM decoders (shared by Image and `dotany-convert`) |
 | `words/` | `dotany-words`: `.docx` block parser/writer and `.doc`/`.rtf`/`.odt` importers (shared by Text and `dotany-convert`) |
-| `sound/` | `dotany-sound`: audio sniffing, AU/VOC/G.711/tracker decoding, encoding, resampling, and tag I/O (shared by Audio and `dotany-convert`) |
+| `office-lock/` | `dotany-office-lock`: opening and writing password-protected `.docx`/`.xlsx`/`.pptx` files (ECMA-376 Agile and Standard Encryption; writes Agile, AES-256/SHA-512), shared by Text, Sheets, Slides, and the CLI |
+| `sound/` | `dotany-sound`: audio sniffing, AU/VOC/G.711/tracker decoding, encoding, resampling, time-stretching, and tag I/O (shared by Audio and `dotany-convert`) |
 | `sound-encode/` | `dotany-sound-encode`: LAME 3.100 dynamic library (`libmp3lame`) and embedded libFLAC 1.5.0 encoder (used by Recorder, Audio, and `dotany-convert`) |
 | `unpack/` | `dotany-unpack`: streaming archive reader for ZIP, 7z, TAR, gzip/bzip2/xz/zstd, and RAR/LHA/cpio/ar via vendored libarchive (shared by Archive and `dotany-convert`) |
 | `repack/` | `dotany-repack`: lossless MKV/AVI-to-MP4 remuxer for macOS WebKit playback (used by Video and Slides) |
@@ -75,8 +76,9 @@ on this foundation so individual tools only implement their domain workspace, pa
   `state.js`, `side.js`, `save-as.js`, `notices.js`, `leaving.js`, `opening.js`, `file-menu.js`, `rename.js`, `drop.js`,
   `settings.js`, `language.js`, `begin.js`, `morph.js`, `later.js`).
 - **UI primitives (`parts.js`)**: Dock controls (`barBtn`, `pill`), sliders, toggle rows, chip pickers, language and
-  color-scheme selectors, New File picker (`new-panel.js`), link confirmation dialog (`link-ask.js`), and custom color
-  picker with eyedropper (`colour-picker.js`, `colour.js`).
+  color-scheme selectors, New File picker (`new-panel.js`), link confirmation dialog (`link-ask.js`), a file's password
+  (`password.js`: the open-time prompt and the Save As card's Set Password row), and custom color picker with
+  eyedropper (`colour-picker.js`, `colour.js`).
 - **Core utilities**: `backend.js`, `shared.js`, `keys.js`, `paths.js`, `fonts.js`, `job.js`, `job-pages.js`,
   `sound.js`, `inkfall-input.js`, `core.js`, `gestures.js`, `window-frame.js`, `schemes.js`, `i18n.js`, `licences.js`.
 - **Stylesheet (`family.css`)**: Loaded first in every tool's bundle; defines all CSS custom properties for colors,
@@ -217,6 +219,7 @@ release builds:
 `shared/` has no `package.json` of its own; each tool installs `esbuild` and `lucide-static` and builds from its own
 folder. Run `cargo test` in `shared/rust/` for unit tests.
 
-All code in `shared/` is MIT-licensed (see root `LICENSE`). Bundled font licenses sit beside each font under `fonts/`,
+The code in `shared/` is MIT-licensed (see root `LICENSE`), except the libraries under each `vendor/` folder, which
+keep their own licenses (see root `THIRD_PARTY_NOTICES.md`). Bundled font licenses sit beside each font under `fonts/`,
 and `scripts/notices.mjs` collects every compiled crate and npm package license (including MPL-2.0 source URLs) into
 each app's About › Licenses & Credits view.

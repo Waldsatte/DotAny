@@ -33,25 +33,25 @@
 .sans .page { font-family: var(--read-sans); }
 .page p { margin: 0; text-indent: 2em; orphans: 2; widows: 2; }
 .page h1 + p, .page h2 + p, .page h3 + p, .page figure + p { text-indent: 2em; }
-.page h1, .page h2, .page h3, .page h4 { margin: 0; font-weight: 700; line-height: 1.35; text-align: left; text-indent: 0; text-wrap: balance; break-after: avoid; break-inside: avoid; color: var(--text); }
+.page h1, .page h2, .page h3, .page h4 { margin: 0; font-weight: 700; line-height: 1.35; text-align: start; text-indent: 0; text-wrap: balance; break-after: avoid; break-inside: avoid; color: var(--text); }
 .page h1 { font-size: 2em; margin-block: 1.6em 1.2em; }
 .page h2 { font-size: 1.55em; margin-block: 1.6em 1.1em; }
-.page .ch > h1:first-child, .page .ch > h2:first-child, .page .ch > h3:first-child { margin-top: .4em; }
+.page .ch > h1:first-child, .page .ch > h2:first-child, .page .ch > h3:first-child { margin-block-start: .4em; }
 .page h3 { font-size: 1.2em; margin-block: 1.4em .7em; }
 .page h4 { font-size: 1.05em; margin-block: 1.2em .5em; }
 .page .gap { text-indent: 0; }
-.page blockquote { margin: 1em 0; padding: 0 0 0 1.4em; color: color-mix(in srgb, var(--text) 72%, var(--bg)); }
+.page blockquote { margin-block: 1em; margin-inline: 0; padding: 0; padding-inline-start: 1.4em; color: color-mix(in srgb, var(--text) 72%, var(--bg)); }
 .page blockquote p { text-indent: 0; }
-.page .by { text-align: right; text-indent: 0; }
-.page ul, .page ol { margin: .6em 0; padding-left: 2em; }
+.page .by { text-align: end; text-indent: 0; }
+.page ul, .page ol { margin-block: .6em; margin-inline: 0; padding: 0; padding-inline-start: 2em; }
 .page li p { text-indent: 0; }
-.page hr { width: 4em; margin: 1.6em auto; border: 0; border-top: 1px solid var(--glass-edge); }
-.page figure { margin: 1em 0 1.4em; break-inside: avoid; text-align: center; }
-.page figcaption { margin-top: .6em; font-family: var(--read-sans); font-size: .72em; line-height: 1.5; color: var(--muted); text-align: center; }
-.page img { display: block; max-width: 100%; max-height: calc(var(--page-h) - 2em); height: auto; margin-inline: auto; border-radius: 3px; break-inside: avoid; object-fit: contain; }
-.page table { width: 100%; margin: 1em 0; border-collapse: collapse; font-size: .9em; break-inside: avoid; }
-.page td, .page th { padding: .3em .6em; border-bottom: 1px solid var(--glass-edge); text-align: left; }
-.page pre { font-family: var(--font-mono); font-size: .8em; white-space: pre-wrap; text-align: left; }
+.page hr { inline-size: 4em; block-size: 0; margin-block: 1.6em; margin-inline: auto; border: 0; border-block-start: 1px solid var(--glass-edge); }
+.page figure { margin-block: 1em 1.4em; margin-inline: 0; break-inside: avoid; text-align: center; }
+.page figcaption { margin-block-start: .6em; font-family: var(--read-sans); font-size: .72em; line-height: 1.5; color: var(--muted); text-align: center; }
+.page img { display: block; max-inline-size: 100%; max-block-size: calc(var(--page-h) - 2em); block-size: auto; margin-inline: auto; border-radius: 3px; break-inside: avoid; object-fit: contain; }
+.page table { inline-size: 100%; margin-block: 1em; margin-inline: 0; border-collapse: collapse; font-size: .9em; break-inside: avoid; }
+.page td, .page th { padding-block: .3em; padding-inline: .6em; border-block-end: 1px solid var(--glass-edge); text-align: start; }
+.page pre { font-family: var(--font-mono); font-size: .8em; white-space: pre-wrap; text-align: start; }
 .page code { font-family: var(--font-mono); font-size: .88em; }
 .page sup { font-size: .7em; line-height: 0; }
 .page ::selection { background: var(--sel); }
@@ -61,6 +61,17 @@
 .latin .page { hyphens: auto; }
 .latin .page p { text-indent: 0; }
 .latin .page p + p { text-indent: 1.5em; }
+/* Japanese indents a paragraph by one character */
+.page:lang(ja) p { text-indent: 1em; }
+/* a text set vertically: lines from top to bottom, read right to left (main.js measureVertical); its pages follow
+   downwards. Latin letters lie on their side, as in print, unless the book keeps them upright */
+.vertical .page { writing-mode: vertical-rl; text-orientation: mixed; }
+/* a few characters set across within the line (縦中横), kept upright, or with emphasis marks beside them, where the book
+   (or, for short numbers, the reader) marks them */
+.page .tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }
+.page .up { text-orientation: upright; }
+.page .em-sesame { text-emphasis: filled sesame; }
+.page .em-dot { text-emphasis: filled dot; }
 
 /* one quiet line under the book */
 .foot { position: absolute; z-index: 2; inset: auto 0 0; display: flex; justify-content: space-between; gap: 24px; height: 44px; align-items: center; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); font-size: 12px; line-height: 1; color: var(--muted); pointer-events: none; font-variant-numeric: tabular-nums; }
@@ -73,6 +84,10 @@
 .book-pages .plate { display: flex; }
 .fit-width .plate { align-items: flex-start; padding-block: 64px 56px; }
 .plate > * { display: block; max-width: none; box-shadow: 0 2px 18px color-mix(in srgb, #000 16%, transparent); }
+/* two pages side by side, meeting at the fold as an open book does (main.js puts the first on the right when it reads
+   right to left) */
+.plate > .spread { display: flex; }
+.spread > * { display: block; flex: none; max-width: none; }
 
 /* the contents: the family's side panel, on the left, opening at --t-3 */
 .side.left { left: max(16px, env(safe-area-inset-left, 0px)); right: auto; display: flex; flex-direction: column; overflow: hidden; max-height: calc(100% - 53px - 26px); transform: translateX(-16px); will-change: opacity, transform; }
@@ -81,6 +96,8 @@
 .side.left h3:has(+ .side-label:not([hidden])) { margin-bottom: 4px; }
 .side.left > .side-label { margin-bottom: 14px; }
 .side .chip { min-width: 0; white-space: nowrap; }
+/* a choice that can't be made now: the family's button that can't be pressed */
+.side .chip:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; cursor: default; background: transparent; }
 .toc-list { position: relative; min-height: 0; flex: 1; margin: 0 -8px; padding: 0 8px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; display: flex; flex-direction: column; gap: 2px; }
 .toc-pl { position: absolute; left: 8px; right: 8px; top: 0; border-radius: 7px; background: var(--text); transition: transform var(--t-3) var(--e-out), height var(--t-3) var(--e-out); }
 .toc-row { position: relative; z-index: 1; flex: none; box-sizing: border-box; width: 100%; min-height: 34px; padding: 7px 12px; display: flex; align-items: center; border-radius: 7px; font-size: 13px; line-height: 1.4; color: var(--body); transition: color var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out); }

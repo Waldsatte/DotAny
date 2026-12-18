@@ -39,7 +39,6 @@
   "画面清晰度": "Resolution",
   "包含已隐藏的幻灯片": "Include hidden slides",
   "文件已损坏，或并非有效的演示文稿。": "This file is corrupted or is not a valid presentation.",
-  "暂不支持打开受密码保护的演示文稿。": "Password-protected presentations aren't supported yet.",
   "撤销 · {Mod+Z}": "Undo · {Mod+Z}",
   "重做 · {Mod+Y}": "Redo · {Mod+Y}",
   "文本框": "Text",
@@ -136,5 +135,8 @@
   "未安装": "Missing",
   "剪切": "Cut",
   "复制": "Copy",
-  "粘贴": "Paste"
+  "粘贴": "Paste",
+  "此演示文稿受密码保护": "Password Protected",
+  "此演示文稿的加密方式暂不支持。": "This presentation's encryption isn't supported.",
+  "文件加密": "File Encryption"
 }

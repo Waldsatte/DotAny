@@ -71,6 +71,14 @@ fn on_one(call: &Call, each: Each) -> Result<Answer, Fail> {
             each(&inner, &inner, call).map_err(|f| Fail { file: Some(shown.display().to_string()), ..f })
         }
         Some(_) => Err(Fail::at(file, What::Usage("--entry is for a file inside an archive.".into()))),
+        // a Word, Excel or PowerPoint file with a password: the package inside it, opened with --password
+        None if crate::locked::has_password(file) => {
+            let work = crate::place::Work::new()?;
+            match crate::locked::open(file, call, &work)? {
+                Some(o) => each(&o.file, file, call).map_err(crate::locked::of(file)),
+                None => each(file, file, call),
+            }
+        }
         None => each(file, file, call),
     }
 }
@@ -218,6 +226,32 @@ fn convert(file: &Path, call: &Call) -> Result<Vec<PathBuf>, Fail> {
     if !file.exists() {
         return Err(Fail::at(file, What::Missing));
     }
+    // a Word, Excel or PowerPoint file with a password: converted from the package inside it, opened with --password
+    // beside it, and what that makes put beside the file itself
+    if crate::locked::has_password(file) {
+        let work = crate::place::Work::beside(file)?;
+        let Some(o) = crate::locked::open(file, call, &work)? else { return convert_from(file, call) };
+        let made = convert_from(&o.file, call).map_err(crate::locked::of(file))?;
+        let (dirs, files): (Vec<PathBuf>, Vec<PathBuf>) = made.into_iter().partition(|p| p.is_dir());
+        let named: Vec<(PathBuf, Option<String>, String)> = files
+            .into_iter()
+            .map(|p| {
+                let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned());
+                let ext = kind::ext(&p);
+                (p, stem, ext)
+            })
+            .collect();
+        let mut kept = crate::place::keep_beside(file, &named)?;
+        for d in dirs {
+            let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            kept.push(crate::place::move_dir_beside(file, &d, &name)?);
+        }
+        return Ok(kept);
+    }
+    convert_from(file, call)
+}
+
+fn convert_from(file: &Path, call: &Call) -> Result<Vec<PathBuf>, Fail> {
     let k = kind::of(file).ok_or_else(|| unknown(file))?;
     only_for(file, call, k)?;
     let to = call.get("to").map(|t| t.trim_start_matches('.').to_lowercase());

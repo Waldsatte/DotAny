@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "Shared audio format detection, decoding, resampling, tagging, and encoding for DotAny Audio and DotAny Hub"
+description = "Shared audio format detection, decoding, resampling, time-stretching, tagging, and encoding for DotAny Audio and DotAny Hub"
 
 [lib]
 name = "dotany_sound"

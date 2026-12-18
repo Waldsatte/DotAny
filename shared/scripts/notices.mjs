@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { either, licenceParts, noticesModule, on, rustPackages } from './notice-parts.mjs';
+import { byName, either, licenceParts, noticesModule, on, rustPackages } from './notice-parts.mjs';
 import { mplSources, ownLicence } from './own-licence.mjs';
 
 const SHARED = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,7 +15,8 @@ function licenceFiles(dir, license) {
   if (!existsSync(dir)) return [];
   const all = readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isFile() && LICENCE_FILE.test(e.name))
-    .map((e) => e.name);
+    .map((e) => e.name)
+    .sort(byName);
   // with a choice of licences, MIT is enough to carry; a NOTICE file always travels
   const either = /\bOR\b|\//.test(license || '') && !/\bAND\b/.test(license || '');
   const picked =

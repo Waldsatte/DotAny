@@ -431,9 +431,15 @@ impl Runner<'_> {
     pub fn tex_pass(&self, program: &Path) -> Result<Ran, String> {
         let mut c = self.command(program);
         c.args(["-interaction=nonstopmode", "-halt-on-error", "-file-line-error", "-synctex=1"]);
+        // A document is set as soon as it is opened, so it may come from anywhere: \write18 is held to the
+        // distribution's list of safe programs (repstopdf for an EPS picture) even where texmf.cnf or MiKTeX's settings
+        // let it run any command.
         if self.tex.distro == crate::installed::Distro::MiKTeX {
             // MiKTeX installs a missing package as it is asked for, in a dialog or from the network
-            c.args(["--disable-installer", "--max-print-line=10000", "--error-line=254", "--half-error-line=238"]);
+            c.args(["--restrict-write18", "--disable-installer"]);
+            c.args(["--max-print-line=10000", "--error-line=254", "--half-error-line=238"]);
+        } else {
+            c.arg("-shell-restricted");
         }
         // TeX Live reads these from the environment: long lines unbroken, and the whole line where TeX stopped
         c.env("max_print_line", "10000").env("error_line", "254").env("half_error_line", "238");

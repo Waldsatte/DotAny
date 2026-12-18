@@ -1,9 +1,10 @@
-//! From finished pixels to the bytes of each format: the same writers DotAny Image uses (`image/src-tauri/src/encode.rs`),
-//! except that animated GIF and WebP are not written here. Nothing here chooses what to write: the caller does.
+//! From finished pixels to the bytes of each format, for DotAny Image's Save As and for the converter
+//! (`shared/convert`). Nothing here decides anything: the caller says what to write. The moving GIF writer (`GifAnim`)
+//! is there with the `encode-gif` feature.
 
-use super::exif::{self, Tag, Tree};
-use super::metadata::{self, Meta};
-use super::ops::{self, Image8};
+use crate::exif::{self, Tag, Tree};
+use crate::metadata::{self, Meta};
+use crate::ops::{self, Image8};
 use rayon::prelude::*;
 use std::io::Cursor;
 
@@ -113,6 +114,153 @@ pub fn webp(img: &Image8, quality: u8, lossless: bool, m: &Meta) -> Res<Vec<u8>>
         };
         w::WebPMemoryWriterClear(&mut writer);
         Ok(metadata::webp_with(&out?, m, img.w, img.h, img.has_alpha()))
+    }
+}
+
+/// Frames come one at a time, so none has to wait in memory.
+pub struct WebpAnim {
+    enc: *mut libwebp_sys::WebPAnimEncoder,
+    cfg: libwebp_sys::WebPConfig,
+    at: i32,
+    w: u32,
+    h: u32,
+    alpha: bool,
+}
+
+impl WebpAnim {
+    pub fn new(w: u32, h: u32, loops: u16, quality: u8, lossless: bool) -> Res<WebpAnim> {
+        use libwebp_sys as s;
+        if w > 16383 || h > 16383 {
+            return Err("too large for WebP".into());
+        }
+        unsafe {
+            let mut opts = std::mem::zeroed::<s::WebPAnimEncoderOptions>();
+            if s::WebPAnimEncoderOptionsInitInternal(&mut opts, s::WEBP_MUX_ABI_VERSION as _) == 0 {
+                return Err("webp options".into());
+            }
+            opts.anim_params.loop_count = loops as i32;
+            opts.anim_params.bgcolor = 0;
+            opts.allow_mixed = (!lossless) as i32;
+            let enc = s::WebPAnimEncoderNewInternal(w as i32, h as i32, &opts, s::WEBP_MUX_ABI_VERSION as _);
+            if enc.is_null() {
+                return Err("webp encoder".into());
+            }
+            Ok(WebpAnim { enc, cfg: webp_config(quality, lossless)?, at: 0, w, h, alpha: false })
+        }
+    }
+
+    pub fn add(&mut self, rgba: &[u8], delay_ms: u32) -> Res<()> {
+        self.alpha = self.alpha || ops::has_alpha(rgba);
+        let mut pic = Picture::from(rgba, self.w, self.h)?;
+        if unsafe { libwebp_sys::WebPAnimEncoderAdd(self.enc, &mut pic.0, self.at, &self.cfg) } == 0 {
+            return Err("webp frame".into());
+        }
+        // a frame needs some length to be a frame
+        self.at += delay_ms.max(10) as i32;
+        Ok(())
+    }
+
+    pub fn finish(self, m: &Meta) -> Res<Vec<u8>> {
+        use libwebp_sys as s;
+        unsafe {
+            if s::WebPAnimEncoderAdd(self.enc, std::ptr::null_mut(), self.at, std::ptr::null()) == 0 {
+                return Err("webp end".into());
+            }
+            let mut data = s::WebPData::default();
+            if s::WebPAnimEncoderAssemble(self.enc, &mut data) == 0 {
+                return Err("webp assemble".into());
+            }
+            let raw = std::slice::from_raw_parts(data.bytes, data.size).to_vec();
+            s::WebPFree(data.bytes as *mut _);
+            Ok(metadata::webp_with(&raw, m, self.w, self.h, self.alpha))
+        }
+    }
+}
+
+impl Drop for WebpAnim {
+    fn drop(&mut self) {
+        unsafe { libwebp_sys::WebPAnimEncoderDelete(self.enc) }
+    }
+}
+
+// ---------- GIF ----------
+
+#[cfg(feature = "encode-gif")]
+pub struct GifAnim {
+    enc: gif::Encoder<Vec<u8>>,
+    w: u16,
+    h: u16,
+    last: Option<Vec<u8>>,
+}
+
+#[cfg(feature = "encode-gif")]
+impl GifAnim {
+    pub fn new(w: u32, h: u32, loops: u16) -> Res<GifAnim> {
+        if w > 65535 || h > 65535 {
+            return Err("too large for GIF".into());
+        }
+        let mut enc = gif::Encoder::new(Vec::new(), w as u16, h as u16, &[]).map_err(|e| e.to_string())?;
+        enc.set_repeat(if loops == 0 { gif::Repeat::Infinite } else { gif::Repeat::Finite(loops) })
+            .map_err(|e| e.to_string())?;
+        Ok(GifAnim { enc, w: w as u16, h: h as u16, last: None })
+    }
+
+    /// `single` leaves out the looping block's effect by being one frame. Opaque frames after the first store only what changed.
+    pub fn add(&mut self, rgba: &[u8], delay_ms: u32) -> Res<()> {
+        let (w, h) = (self.w as usize, self.h as usize);
+        let opaque = !ops::has_alpha(rgba);
+        let delay = (delay_ms / 10).min(65535) as u16;
+        let mut frame = match (&self.last, opaque) {
+            (Some(prev), true) => {
+                let same = |x: usize, y: usize| rgba[(y * w + x) * 4..][..3] == prev[(y * w + x) * 4..][..3];
+                let (mut l, mut r, mut t, mut b) = (w, 0usize, h, 0usize);
+                for y in 0..h {
+                    for x in 0..w {
+                        if !same(x, y) {
+                            l = l.min(x);
+                            r = r.max(x + 1);
+                            t = t.min(y);
+                            b = b.max(y + 1);
+                        }
+                    }
+                }
+                if l >= r {
+                    // nothing moved: one pixel to hold the time
+                    (l, r, t, b) = (0, 1, 0, 1);
+                }
+                let (fw, fh) = (r - l, b - t);
+                let mut part = Vec::with_capacity(fw * fh * 4);
+                for y in t..b {
+                    for x in l..r {
+                        let at = (y * w + x) * 4;
+                        if same(x, y) && fw * fh > 1 {
+                            part.extend_from_slice(&[0, 0, 0, 0]);
+                        } else {
+                            part.extend_from_slice(&rgba[at..at + 4]);
+                        }
+                    }
+                }
+                let mut f = gif::Frame::from_rgba_speed(fw as u16, fh as u16, &mut part, 10);
+                f.left = l as u16;
+                f.top = t as u16;
+                f.dispose = gif::DisposalMethod::Keep;
+                f
+            }
+            _ => {
+                let mut whole = rgba.to_vec();
+                let mut f = gif::Frame::from_rgba_speed(self.w, self.h, &mut whole, 10);
+                f.dispose = if opaque { gif::DisposalMethod::Keep } else { gif::DisposalMethod::Background };
+                f
+            }
+        };
+        frame.delay = delay;
+        self.enc.write_frame(&frame).map_err(|e| e.to_string())?;
+        self.last = if opaque { Some(rgba.to_vec()) } else { None };
+        Ok(())
+    }
+
+    pub fn finish(self) -> Res<Vec<u8>> {
+        self.enc.into_inner().map_err(|e| e.to_string())
     }
 }
 

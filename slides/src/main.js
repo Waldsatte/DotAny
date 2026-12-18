@@ -7,7 +7,7 @@ import { T, size as sizeText, langInfo } from '@dotany/web/i18n.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { SystemFilm } from './system-film.js';
-import { readDeck, Encrypted, fontInstalled, kids, kid, str, phOf, paraText } from './deck.js';
+import { readDeck, fontInstalled, kids, kid, str, phOf, paraText } from './deck.js';
 import {
   NS,
   NAMES,
@@ -48,6 +48,7 @@ import { JobError } from '@dotany/web/job.js';
 import { modKey, platform, os, yRedoes } from '@dotany/web/keys.js';
 import { on as hear, printWindow } from '@dotany/web/backend.js';
 import { openLink as askLink, linkAsking } from '@dotany/web/link-ask.js';
+import { openWithPassword, passwordFor } from '@dotany/web/password.js';
 import { presenterWindow } from './presenter.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
@@ -119,7 +120,10 @@ const shell = createShell({
   dropTitle: '拖拽演示文稿至此',
   fileKind: '演示文稿',
   soundNote: '触发按钮操作时播放提示音。',
-  licences: [['fflate', '解压缩', 'MIT']],
+  licences: [
+    ['fflate', '解压缩', 'MIT'],
+    ['RustCrypto', '文件加密', 'MIT / Apache-2.0'],
+  ],
   formats: FORMATS,
   // a copy to send is what people came for, unless there's something unsaved; a file only read becomes a pptx
   // each time the card opens: all pages, as they are, hidden ones left out
@@ -127,9 +131,10 @@ const shell = createShell({
     sizeKey = 'same';
     rangeKey = 'all';
     withHidden = false;
+    resetPass();
     return locked || dirty2() ? 'pptx' : 'pdf';
   },
-  cantOpen: { damaged: '文件已损坏，或并非有效的演示文稿。', encrypted: '暂不支持打开受密码保护的演示文稿。' },
+  cantOpen: { damaged: '文件已损坏，或并非有效的演示文稿。', encrypted: '此演示文稿的加密方式暂不支持。' },
   failWords: { picture: '导出幻灯片图像失败。' },
   open: openDeck,
   show() {
@@ -149,6 +154,8 @@ const shell = createShell({
   },
   estimate: (fmt) => estimate(fmt),
   saveRows: (box, fmt, again) => drawCard(box, fmt, again),
+  // a presentation can carry a password: kept, changed or taken off with the card's lock; a PDF or a picture can't
+  passwordFor: (fmt) => (fmt === 'pptx' ? pass : null),
   saveNote: (fmt) => (fmt === 'pptx' && locked ? '可编辑的新文档，原文件不变。' : ''),
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r, fmt) => afterSave(r, fmt),
@@ -156,7 +163,12 @@ const shell = createShell({
   print: () => printPaper(),
   // Save {Mod+S} writes the deck over itself (Save As is {Mod+Shift+S}); a file only read goes to Save As
   saveInPlace: {
-    save: () => (locked ? shell.openSaveAs() : shell.saveHere('pptx')),
+    save: () => {
+      if (locked) return shell.openSaveAs();
+      // written with the file's own password, whatever a card left unsaved
+      resetPass();
+      return shell.saveHere('pptx');
+    },
     auto: () => false,
     whileDirty: true,
   },
@@ -176,6 +188,7 @@ const shell = createShell({
       rangeKey = 'all';
       withHidden = c.hidden;
       sharpKey = c.width;
+      resetPass();
     },
     read: (job, kit) => jobRead(kit),
     info: () => jobInfo(),
@@ -3701,7 +3714,14 @@ addEventListener('pointerup', () => {
 let sizeKey = 'same',
   rangeKey = 'all',
   sharpKey = '1920',
-  withHidden = false;
+  withHidden = false,
+  // the open presentation's password (null: none), and the card's lock, which starts from it
+  filePassword = null;
+const pass = { on: false, value: '' };
+function resetPass() {
+  pass.on = !!filePassword;
+  pass.value = filePassword || '';
+}
 const SIZES = { same: ['原始品质', 1], small: ['均衡压缩', 0.58], least: ['极致压缩', 0.34] },
   SHARP = { 1280: '1280', 1920: '1920', 3840: '3840' };
 const shownList = () =>
@@ -3837,8 +3857,9 @@ async function saveTo(path, fmt) {
     } catch (e) {
       return { status: 'failed', kind: 'other', detail: String(e) };
     }
-    const r = await own.saveBytes(path, bytes, false);
-    if (r.status === 'saved') r.size = bytes.length;
+    const password = passwordFor(pass);
+    const r = await own.saveBytes(path, bytes, false, password);
+    if (r.status === 'saved') saidPassword = password;
     return r;
   }
   const list_ = shownList();
@@ -3849,10 +3870,12 @@ async function saveTo(path, fmt) {
   else r = await exportPng(deck, list_, +sharpKey, path, own.saveBytes);
   return r;
 }
+let saidPassword = null;
 function afterSave(r, fmt) {
   if (r.exported) return;
   savedAt = hAt;
   fileSize = r.size || fileSize;
+  if (fmt === 'pptx') filePassword = saidPassword;
   if (locked) {
     locked = false;
     macros = false;
@@ -4175,24 +4198,32 @@ async function shrinkPictures(slide, f) {
 
 // ---------- opening: the bytes from Rust, read by deck.js, then adopted ----------
 async function openDeck(path) {
-  let bytes;
-  try {
-    bytes = new Uint8Array(await own.readDeck(path));
-  } catch (e) {
-    return { status: String(e) === 'missing' || String(e) === 'refused' ? String(e) : 'damaged' };
-  }
+  // a presentation with a password asks for it (a job takes the command's), until it opens or the question is cancelled
+  const got = await openWithPassword(async (password) => {
+    try {
+      return { status: 'ok', bytes: new Uint8Array(await own.readDeck(path, password)) };
+    } catch (e) {
+      const why = String(e);
+      if (why === 'password' || why === 'wrong') return { status: 'password', wrong: why === 'wrong' };
+      // encrypted some other way (a certificate, an unknown cipher): a job says it isn't taken
+      if (why === 'encrypted') return { status: jobNow ? 'unsupported' : 'encrypted' };
+      return { status: why === 'missing' || why === 'refused' ? why : 'damaged' };
+    }
+  }, '此演示文稿受密码保护');
+  if (got.status !== 'ok') return got;
+  const bytes = got.bytes;
   const ext = (path.split('.').pop() || '').toLowerCase();
   let d;
   try {
     d = readDeck(bytes);
     if (!d.slides.length) throw new Error('no slides');
-  } catch (e) {
-    // a job answers in the family's words: a presentation that needs a password is 'password'
-    if (e instanceof Encrypted) return { status: jobNow ? 'password' : 'encrypted' };
+  } catch {
+    // a compound file the Rust side didn't open has no password to ask for (an old binary .ppt under a pptx name, or
+    // encryption with nothing behind it): it isn't a presentation Slides reads, said as any other such file is
     return { status: 'damaged' };
   }
   const r = await own.adoptDeck(path);
-  pending = { deck: d, r: { ...r, ext } };
+  pending = { deck: d, r: { ...r, ext, password: got.password } };
   return r;
 }
 function holdDeck(d, r) {
@@ -4204,6 +4235,7 @@ function holdDeck(d, r) {
   deck = d;
   fileName = r.name;
   fileSize = r.size;
+  filePassword = r.password || null;
   opened = true;
   nowAt = 0;
   pagesMode = false;
@@ -4268,6 +4300,7 @@ function goEmpty() {
   pages = [];
   list.textContent = '';
   fileName = '';
+  filePassword = null;
   pagesMode = false;
   locked = false;
   macros = false;

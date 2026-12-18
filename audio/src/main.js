@@ -2,14 +2,14 @@
 // the top bar, the file menu, settings, the save card, the close prompt, the notice row, the empty and drop views.
 // What's Audio's own is here: the wave, editing it, the dock, the adjust and info panels, and the save card's options.
 import { createShell } from '@dotany/web/shell.js';
-import { el, root, reduce, sound, EASE } from '@dotany/web/shared.js';
+import { el, root, reduce, sound, store, EASE } from '@dotany/web/shared.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { T, WORDS } from './i18n.js';
 import { num } from '@dotany/web/i18n.js';
 import { LUCIDE } from './icons.js';
 import { player } from './player.js';
 import * as be from './backend.js';
-import { cutSpans, keepSpans, lengthOf, editFrom } from './edit.js';
+import { cutSpans, keepSpans, reverseSpans, lengthOf, editFrom } from './edit.js';
 import { JobError } from '@dotany/web/job.js';
 import { modKey, os, yRedoes } from '@dotany/web/keys.js';
 import { mac, wheelSource, pinch } from '@dotany/web/gestures.js';
@@ -28,8 +28,10 @@ const clock = (t) => {
 };
 
 // ---------- what's open, and what's been done to it ----------
-const FRESH = () => ({ fadeIn: 0, fadeOut: 0, db: 0, level: false, space: 'off', wet: 50 });
-// `spans` are the parts of the source still in the song, in frames. The samples themselves never change.
+const FRESH = () => ({ fadeIn: 0, fadeOut: 0, db: 0, level: false, space: 'off', wet: 50, speed: 1 });
+// `spans` are the parts of the source still in the song, in frames, a backwards span (a > z) playing in reverse. The
+// samples themselves never change. `s.speed` is the song's own speed, pitch kept: every time on the line is the song's
+// time after it, so a frame of the spans is at frame / rate / speed
 let doc = null,
   meta = {},
   meta0 = {},
@@ -44,7 +46,7 @@ let past = [],
   sel = null,
   vA = 0,
   vZ = 1;
-const total = () => (doc ? lengthOf(spans) / doc.rate : 1);
+const total = () => (doc ? lengthOf(spans) / doc.rate / s.speed : 1);
 player.total = total;
 const gainNow = () => Math.pow(10, s.db / 20) * (s.level ? levelK : 1);
 const recipe = () => ({
@@ -55,6 +57,7 @@ const recipe = () => ({
   fadeOut: s.fadeOut,
   space: s.space,
   wet: s.wet,
+  speed: s.speed,
 });
 const keyOf = (r) => JSON.stringify({ ...r, wet: r.space === 'off' ? 0 : r.wet });
 const recipeKey = () => keyOf(recipe());
@@ -84,6 +87,11 @@ const CANT_OPEN = {
     mac: '无法读取该文件。',
   }),
 };
+// how the song is listened to: never part of the song, never saved with it. The volume is remembered between runs, the
+// speed only while the window is open
+let level = +(store.get('dotany-audio-volume') ?? 1),
+  muted = false,
+  rate = 1;
 let chosenQuality = null,
   cardFmt = null,
   rowsFmt = null,
@@ -187,14 +195,121 @@ fitBtn.addEventListener('click', () => {
   sound();
   setView(0, total());
 });
+const volBtn = barBtn('volBtn', 'volume', '静音', () => {
+  sound();
+  setMuted(!muted);
+});
+const volBox = el('label', 'vol'),
+  volIn = document.createElement('input');
+volIn.type = 'range';
+volIn.id = 'vol';
+volIn.min = 0;
+volIn.max = 1;
+volIn.step = 0.01;
+volIn.setAttribute('aria-label', T('音量'));
+volBox.appendChild(volIn);
+const rateBtn = el('button', 'tb rate', '倍速');
+rateBtn.type = 'button';
+rateBtn.id = 'rate';
+rateBtn.setAttribute('aria-label', T('播放速度'));
+rateBtn.addEventListener('mousedown', (e) => e.preventDefault());
 const pill = el('div', 'pill');
-pill.append(undoBtn, redoBtn, el('i', 'sep'), prevBtn, playBtn, nextBtn, el('i', 'sep'), clockEl, fitBtn);
+pill.append(
+  undoBtn,
+  redoBtn,
+  el('i', 'sep'),
+  prevBtn,
+  playBtn,
+  nextBtn,
+  el('i', 'sep'),
+  clockEl,
+  fitBtn,
+  el('i', 'sep'),
+  volBtn,
+  volBox,
+  rateBtn
+);
 const selbar = el('div', 'selbar'),
   tip = el('div', 'tip');
 selbar.id = 'selbar';
 shell.place(pill, selbar, tip);
 // with the side panel open the dock moves left, into the room beside it; its width says how far it can go
 new ResizeObserver(() => pill.style.setProperty('--pill-w', pill.offsetWidth + 'px')).observe(pill);
+
+// ---------- the listener's volume and speed: the speakers only, never the song ----------
+function paintVol() {
+  const v = muted ? 0 : level;
+  volIn.value = v;
+  volIn.style.setProperty('--b', v * 100 + '%');
+  volBtn.innerHTML = icon(v ? 'volume' : 'mute');
+  const label = T(v ? '静音' : '取消静音');
+  volBtn.setAttribute('aria-label', label);
+  volBtn.dataset.tip = label;
+  player.setVolume(v);
+}
+function setMuted(on) {
+  muted = on;
+  if (!on && !level) level = 0.5;
+  paintVol();
+}
+function setLevel(v) {
+  level = v;
+  muted = !level;
+  store.set('dotany-audio-volume', String(level));
+  paintVol();
+}
+volIn.addEventListener('input', () => setLevel(+volIn.value));
+const rateWord = () => (rate === 1 ? T('倍速') : T('{rate} 倍', { rate }));
+function setRate(v) {
+  rate = v;
+  rateBtn.textContent = rateWord();
+  player.setSpeed(v);
+  placeRate();
+}
+const rateSheet = el('div', 'seg rate-sheet'),
+  ratePl = el('i', 'pl');
+rateSheet.id = 'rateSheet';
+rateSheet.appendChild(ratePl);
+document.body.appendChild(rateSheet);
+const rateBtns = [0.5, 1, 1.25, 1.5, 2].map((v) => {
+  const b = el('button', 'sg', String(v));
+  b.type = 'button';
+  b.dataset.v = v;
+  b.addEventListener('mousedown', (e) => e.preventDefault());
+  b.addEventListener('click', () => {
+    sound();
+    setRate(v);
+  });
+  rateSheet.appendChild(b);
+  return b;
+});
+function placeRate() {
+  const on = rateBtns.find((b) => +b.dataset.v === rate);
+  rateBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === on)));
+  ratePl.style.transform = `translateX(${on.offsetLeft}px)`;
+  ratePl.style.width = on.offsetWidth + 'px';
+}
+function closeRate() {
+  if (!rateSheet.classList.contains('on')) return false;
+  rateSheet.classList.remove('on');
+  rateBtn.removeAttribute('aria-pressed');
+  return true;
+}
+rateBtn.addEventListener('click', () => {
+  sound();
+  if (closeRate()) return;
+  const r = rateBtn.getBoundingClientRect(),
+    dock = pill.getBoundingClientRect(),
+    w = rateSheet.offsetWidth;
+  rateSheet.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px';
+  rateSheet.style.bottom = innerHeight - dock.top + 8 + 'px';
+  placeRate();
+  rateBtn.setAttribute('aria-pressed', 'true');
+  rateSheet.classList.add('on');
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!rateSheet.contains(e.target) && !rateBtn.contains(e.target)) closeRate();
+});
 
 // ---------- the wave: bars that grow into whatever the sound now is ----------
 const g = canvas.getContext('2d');
@@ -264,15 +379,15 @@ function shape(snap) {
 }
 function measure(snap) {
   if (!doc || !bars) return;
-  const key = JSON.stringify(spans) + '|' + vA + '|' + vZ + '|' + bars;
+  const key = JSON.stringify(spans) + '|' + s.speed + '|' + vA + '|' + vZ + '|' + bars;
   if (key === rawKey) {
     shape(snap);
     return;
   }
   rawKey = key;
   const seq = ++barSeq,
-    span = vZ - vA,
-    from = vA,
+    span = (vZ - vA) * s.speed,
+    from = vA * s.speed,
     n = bars;
   be.waveBars(spans, from, span, n).then((buf) => {
     if (seq !== barSeq) return;
@@ -422,8 +537,10 @@ function pushAudio() {
   if (doc) be.playerSet(recipe(), levelK);
 }
 function restore(st) {
-  const changed = st.spans !== spans;
-  const t = player.time(),
+  // the same place in the sound is at another time on the line when the speed changes
+  const k = s.speed / st.s.speed,
+    changed = st.spans !== spans || k !== 1;
+  const t = player.time() * k,
     was = player.playing;
   s = { ...st.s };
   spans = st.spans;
@@ -465,13 +582,16 @@ function followLevel() {
     measure(false);
   });
 }
-function replace(next, at) {
+function replace(next, at, same = false) {
   remember();
   const was = player.playing;
   spans = next;
-  sel = null;
-  vA = 0;
-  vZ = total();
+  // the same length (a reverse): the view and the selection stay where they are
+  if (!same) {
+    sel = null;
+    vA = 0;
+    vZ = total();
+  }
   s.fadeIn = Math.min(s.fadeIn, total() / 2);
   s.fadeOut = Math.min(s.fadeOut, total() / 2);
   pushAudio();
@@ -485,7 +605,7 @@ function replace(next, at) {
   syncPlay();
   syncUndo();
 }
-const toFrame = (t) => Math.round(t * doc.rate);
+const toFrame = (t) => Math.round(t * doc.rate * s.speed);
 function deleteSel() {
   if (!sel) return;
   const { a, b } = sel;
@@ -498,6 +618,33 @@ function keepSel() {
   const { a, b } = sel,
     t = player.time();
   replace(keepSpans(spans, toFrame(a), toFrame(b)), t >= a && t <= b ? t - a : 0);
+}
+// the selection plays backwards, or the whole song with nothing selected
+function reverseSel() {
+  if (!doc) return;
+  const whole = !sel || sel.b - sel.a < 0.05;
+  replace(
+    whole ? reverseSpans(spans, 0, lengthOf(spans)) : reverseSpans(spans, toFrame(sel.a), toFrame(sel.b)),
+    player.time(),
+    true
+  );
+}
+// the song's own speed changed from `old`: everything on the line keeps its place in the sound, at its new time
+function respeed(old, t, was) {
+  const k = old / s.speed;
+  if (k === 1) return;
+  if (sel) sel = { a: sel.a * k, b: Math.min(sel.b * k, total()) };
+  const span = Math.min((vZ - vA) * k, total());
+  vA = clamp(vA * k, 0, total() - span);
+  vZ = vA + span;
+  s.fadeIn = Math.min(s.fadeIn, total() / 2);
+  s.fadeOut = Math.min(s.fadeOut, total() / 2);
+  pushAudio();
+  player.offset = clamp(t * k, 0, total());
+  if (was) player.play(player.offset);
+  syncZoom();
+  placeSel();
+  syncPlay();
 }
 
 const selTime = el('span', 'clock');
@@ -524,6 +671,7 @@ function drawSelbar() {
       syncPlay();
     }),
     selBtn('sbKeep', 'crop', '仅保留选区', keepSel),
+    selBtn('sbRev', 'reverse', '倒放选区', reverseSel),
     selBtn('sbDel', 'trash', '删除选区', deleteSel)
   );
 }
@@ -656,6 +804,7 @@ function keys(e) {
     k = e.key,
     typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
   if (k === 'Escape') {
+    if (closeRate()) return;
     if (sel) {
       sel = null;
       placeSel();
@@ -694,6 +843,12 @@ function keys(e) {
     player.seek(0);
     paint();
     syncTime();
+  } else if (k === 'ArrowUp' || k === 'ArrowDown') {
+    // the listener's volume, as in Video
+    e.preventDefault();
+    setLevel(Math.round(clamp(level + (k === 'ArrowUp' ? 0.05 : -0.05), 0, 1) * 100) / 100);
+  } else if (k.toLowerCase() === 'm' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    setMuted(!muted);
   }
 }
 
@@ -716,7 +871,7 @@ function slider({ id, label, min, max, step: st, get, input, fmt, center }) {
   const paintIt = () => {
     i.value = get();
     const p = ((i.value - min) / (max - min)) * 100,
-      c = center ? 50 : 0;
+      c = center === true ? 50 : center === undefined ? 0 : ((center - min) / (max - min)) * 100;
     i.style.setProperty('--a', Math.min(p, c) + '%');
     i.style.setProperty('--b', Math.max(p, c) + '%');
     val.textContent = fmt(+i.value);
@@ -802,20 +957,35 @@ function drawAdjust() {
     wet.hidden = s.space === 'off';
   });
   spaceBox.append(el('span', 'side-label', T('空间混响')), chips, wet);
-  const resetRow = el('div', 'side-row'),
+  // the reverse is an edit of the song, on a row of its own above the reset
+  const revRow = el('div', 'side-row'),
+    rev = el('button', 'btn soft', T('倒放')),
+    resetRow = el('div', 'side-row'),
     reset = el('button', 'btn soft', T('重置全部参数'));
+  rev.type = 'button';
+  rev.id = 'reverse';
+  rev.addEventListener('mousedown', (e) => e.preventDefault());
+  rev.addEventListener('click', () => {
+    sound();
+    reverseSel();
+  });
   reset.type = 'button';
   reset.id = 'resetAll';
   reset.addEventListener('mousedown', (e) => e.preventDefault());
   reset.addEventListener('click', () => {
     sound();
     remember();
+    const old = s.speed,
+      t = player.time(),
+      was = player.playing;
     s = FRESH();
     pushAudio();
+    respeed(old, t, was);
     syncControls();
     measure(false);
     syncUndo();
   });
+  revRow.appendChild(rev);
   resetRow.appendChild(reset);
   body.append(
     slider({
@@ -834,6 +1004,25 @@ function drawAdjust() {
       fmt: (v) => (v > 0 ? '+' : '') + v.toFixed(1) + ' dB',
     }),
     levelRow,
+    slider({
+      id: 'speedSl',
+      label: '音频变速',
+      min: 0.5,
+      max: 2,
+      step: 0.05,
+      center: 1,
+      get: () => s.speed,
+      input: (v) => {
+        const old = s.speed,
+          t = player.time(),
+          was = player.playing;
+        s.speed = v;
+        respeed(old, t, was);
+        syncControls();
+        measure(false);
+      },
+      fmt: (v) => v.toFixed(2) + '×',
+    }),
     slider({
       id: 'inSl',
       label: '淡入',
@@ -863,6 +1052,7 @@ function drawAdjust() {
       fmt: (v) => v.toFixed(1) + ' s',
     }),
     spaceBox,
+    revRow,
     resetRow
   );
   adjPanel.append(el('h3', '', T('调音')), body);
@@ -1039,7 +1229,7 @@ async function editJob(job, kit) {
   const r = await saveTo(kit.path('out' + FORMAT[e.format].ext), e.format);
   if (!r || r.status !== 'saved')
     throw new JobError(r && r.status === 'toolarge' ? 'toolarge' : 'failed', (r && (r.detail || r.status)) || '');
-  return { seconds: +(lengthOf(spans) / doc.rate).toFixed(3) };
+  return { seconds: +total().toFixed(3) };
 }
 function afterSave(r, fmt) {
   doc.path = r.path;
@@ -1141,6 +1331,8 @@ shell.onLang(() => {
   canvas.setAttribute('aria-label', T('波形'));
   redraw();
   syncPlay();
+  paintVol();
+  rateBtn.textContent = rateWord();
   if (doc) placeSel();
 });
 
@@ -1171,7 +1363,12 @@ Object.defineProperties(shell.test, {
   raw: { get: () => raw },
   vA: { get: () => vA },
   vZ: { get: () => vZ },
+  reverse: { value: reverseSel },
+  setRate: { value: setRate },
+  setLevel: { value: setLevel },
+  listen: { get: () => ({ level, muted, rate }) },
 });
+paintVol();
 readColors();
 syncUndo();
 shell.begin();

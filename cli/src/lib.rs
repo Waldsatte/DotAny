@@ -18,6 +18,7 @@ mod fam;
 mod help;
 mod job;
 mod kind;
+mod locked;
 mod mcp;
 mod place;
 mod range;

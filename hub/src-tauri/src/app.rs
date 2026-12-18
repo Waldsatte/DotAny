@@ -9,7 +9,7 @@
 use crate::tray;
 use crate::update::Problem;
 use crate::update::{self, Status};
-use crate::{convert, feedback, system};
+use crate::{convert, feedback, notice, system};
 use dotany_base::RunFamily;
 use dotany_base::{Base, Tool, WindowSpec, family, file_name};
 use serde::Serialize;
@@ -773,6 +773,160 @@ fn feedback_draft(state: State<Base>) -> Option<String> {
     feedback::draft(&state.data_dir)
 }
 
+// ---------- notices: the Notices page (notice.rs does the work) ----------
+//
+// The list is fetched at most once a day while DotAny runs (`daily_notices`) and again whenever the page asks for it;
+// each fetch that brings a list sends it to the page as the `notices` event. Pressing an emoji or picking an option is
+// sent at once, and the answer brings that notice's numbers back.
+
+#[derive(Default)]
+struct Notices {
+    /// the kept list and what this person did are read and written one at a time
+    files: Mutex<()>,
+    /// a fetch is under way: a second one is not started
+    busy: AtomicBool,
+}
+
+fn notice_agent(app: &AppHandle) -> String {
+    format!("DotAny/{}", app.package_info().version)
+}
+
+/// What the page is given: the list as kept, and what this person did (their emoji, their votes, the newest notice
+/// they have seen).
+fn notice_payload(data_dir: &Path) -> serde_json::Value {
+    let mine = notice::mine(data_dir);
+    json!({ "notices": notice::kept_feed(data_dir).notices, "mine": { "reacts": mine.reacts, "votes": mine.votes, "seen": mine.seen } })
+}
+
+/// Fetches the list once, if none is being fetched and offline mode is off; a list that came is kept and sent to the
+/// page. A failed fetch leaves the kept list as it is.
+fn refresh_notices(app: &AppHandle) {
+    if offline(app) {
+        return;
+    }
+    let state = app.state::<Notices>();
+    if state.busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let got = notice::fetch(&notice::Place::from_env(), &notice_agent(app));
+    let data_dir = app.state::<Base>().data_dir.clone();
+    if let Ok(feed) = got {
+        let _held = state.files.lock().unwrap();
+        notice::keep_feed(&data_dir, &feed);
+        let mut mine = notice::mine(&data_dir);
+        mine.trim(&feed);
+        mine.fetched = family::now_ms();
+        notice::keep_mine(&data_dir, &mine);
+        let _ = app.emit("notices", notice_payload(&data_dir));
+    }
+    state.busy.store(false, Ordering::SeqCst);
+}
+
+/// The list as kept, at once; with `fetch`, a fetch follows in the background and comes as the `notices` event.
+#[tauri::command(async)]
+fn notice_list(app: AppHandle, fetch: bool) -> serde_json::Value {
+    let data_dir = app.state::<Base>().data_dir.clone();
+    let notices = app.state::<Notices>();
+    let now = {
+        let _held = notices.files.lock().unwrap();
+        notice_payload(&data_dir)
+    };
+    if fetch {
+        let a = app.clone();
+        std::thread::spawn(move || refresh_notices(&a));
+    }
+    now
+}
+
+/// One press of an emoji on a notice; the answer is `{ result, reacts }`.
+#[tauri::command(async)]
+fn notice_react(app: AppHandle, id: String, emoji: String, on: bool) -> serde_json::Value {
+    if offline(&app) {
+        return json!({ "result": "offline-mode" });
+    }
+    let answer = notice::react(&notice::Place::from_env(), &notice_agent(&app), &id, &emoji, on);
+    let data_dir = app.state::<Base>().data_dir.clone();
+    let notices = app.state::<Notices>();
+    let _held = notices.files.lock().unwrap();
+    let mut feed = notice::kept_feed(&data_dir);
+    let mut mine = notice::mine(&data_dir);
+    match &answer {
+        notice::Answer::Reacts(_) => mine.set_pressed(&id, &emoji, on),
+        notice::Answer::Gone => feed.notices.retain(|n| n.id != id),
+        _ => {}
+    }
+    notice::apply(&mut feed, &id, &answer);
+    notice::keep_feed(&data_dir, &feed);
+    mine.trim(&feed);
+    notice::keep_mine(&data_dir, &mine);
+    let reacts = feed.notices.iter().find(|n| n.id == id).map(|n| n.reacts.clone()).unwrap_or_default();
+    json!({ "result": answer.word(), "reacts": reacts })
+}
+
+/// One vote on a notice's poll, or a change of it; the answer is `{ result, votes }`.
+#[tauri::command(async)]
+fn notice_vote(app: AppHandle, id: String, option: usize) -> serde_json::Value {
+    if offline(&app) {
+        return json!({ "result": "offline-mode" });
+    }
+    let data_dir = app.state::<Base>().data_dir.clone();
+    let from = notice::mine(&data_dir).votes.get(&id).copied();
+    if from == Some(option) {
+        return json!({ "result": "ok" });
+    }
+    let answer = notice::vote(&notice::Place::from_env(), &notice_agent(&app), &id, option, from);
+    let notices = app.state::<Notices>();
+    let _held = notices.files.lock().unwrap();
+    let mut feed = notice::kept_feed(&data_dir);
+    let mut mine = notice::mine(&data_dir);
+    match &answer {
+        notice::Answer::Votes(_) => {
+            mine.votes.insert(id.clone(), option);
+        }
+        notice::Answer::Gone => feed.notices.retain(|n| n.id != id),
+        _ => {}
+    }
+    notice::apply(&mut feed, &id, &answer);
+    notice::keep_feed(&data_dir, &feed);
+    mine.trim(&feed);
+    notice::keep_mine(&data_dir, &mine);
+    let votes = feed.notices.iter().find(|n| n.id == id).and_then(|n| n.votes.clone());
+    json!({ "result": answer.word(), "votes": votes })
+}
+
+/// The newest notice this person has seen, for the mark beside Notices in the side bar.
+#[tauri::command(async)]
+fn notice_seen(app: AppHandle, id: String) {
+    let data_dir = app.state::<Base>().data_dir.clone();
+    let notices = app.state::<Notices>();
+    let _held = notices.files.lock().unwrap();
+    let mut mine = notice::mine(&data_dir);
+    if mine.seen != id {
+        mine.seen = id;
+        notice::keep_mine(&data_dir, &mine);
+    }
+}
+
+/// At most once a day while DotAny runs, starting a little after it does; in a packaged DotAny too (the Store's
+/// updates don't bring notices). Never in a test unless a test receiver is set.
+fn daily_notices(app: &AppHandle) {
+    if dotany_base::testing() && std::env::var_os("DOTANY_NOTICE_URL").is_none() {
+        return;
+    }
+    let first = std::env::var("DOTANY_NOTICE_FIRST_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(25_000);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(first));
+        loop {
+            let fetched = notice::mine(&app.state::<Base>().data_dir).fetched;
+            if family::now_ms().saturating_sub(fetched) >= DAY_MS {
+                refresh_notices(&app);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    });
+}
+
 // ---------- updates: Check for Updates and Install (update.rs does the work) ----------
 //
 // Once a check finds a newer version, it is downloaded and checked in the background and waits as `ready`
@@ -1150,6 +1304,13 @@ fn install_with(app: &AppHandle, add: &[String]) -> Status {
     if ups.busy.swap(true, Ordering::SeqCst) {
         return ups.status.lock().unwrap().clone();
     }
+    // what waited as ready may be gone or changed since its check (the system empties its temporary folder now and
+    // then): it is downloaded and checked again, then goes in, instead of failing
+    if !update::still_as_checked(&got) {
+        *ups.ready.lock().unwrap() = None;
+        ups.busy.store(false, Ordering::SeqCst);
+        return fetch(app, add.first().cloned(), true);
+    }
     let was = ups.status.lock().unwrap().clone();
     #[cfg(not(target_os = "macos"))]
     let next = {
@@ -1165,11 +1326,12 @@ fn install_with(app: &AppHandle, add: &[String]) -> Status {
     #[cfg(target_os = "macos")]
     let next = {
         let _ = add;
-        let me = std::env::current_exe().ok();
-        match me.as_deref().and_then(|p| p.ancestors().find(|a| a.extension().is_some_and(|e| e == "app"))) {
+        // the .app where the person put it, also when the system runs it from a temporary copy (App Translocation)
+        match dotany_base::platform::own_bundle() {
             // a DotAny not run from its .app (a build folder) has nothing to replace
             None => Status { state: "failed".into(), ..was },
             Some(hub) => {
+                let hub = hub.as_path();
                 let was = Status { open: Vec::new(), ..was };
                 set_status(app, Status { state: "installing".into(), ..was.clone() });
                 let root = hub.parent().unwrap_or(Path::new("/"));
@@ -1275,6 +1437,7 @@ pub fn run() {
             first_start(app);
             recall(app);
             daily_check(app);
+            daily_notices(app);
             #[cfg(windows)]
             std::thread::spawn(restore_chosen);
         }
@@ -1306,6 +1469,7 @@ pub fn run() {
     })
     .manage(Windows::default())
     .manage(Updates::default())
+    .manage(Notices::default())
     .manage(tray_state())
     .invoke_handler(dotany_base::handler![
         hub_tools,
@@ -1330,6 +1494,10 @@ pub fn run() {
         other_copy_answer,
         send_feedback,
         feedback_draft,
+        notice_list,
+        notice_react,
+        notice_vote,
+        notice_seen,
         convert_waiting,
         convert_takes,
         update_status,

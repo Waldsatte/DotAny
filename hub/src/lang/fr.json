@@ -111,6 +111,7 @@
   "正在下载 {pct}%": "Téléchargement : {pct} %",
   "正在安装…": "Installation…",
   "校验失败，下载的文件已删除。": "Échec de la vérification. Le téléchargement a été supprimé.",
+  "DotAny 所在文件夹缺少写入权限，无法完成更新。": "Autorisation d’écriture manquante dans le dossier de DotAny ; mise à jour impossible.",
   "网络不可用，未能连接 GitHub。": "Réseau indisponible. Impossible de joindre GitHub.",
   "未能读取更新信息。": "Impossible de lire les informations de mise à jour.",
   "图{n}": "Figure {n}",
@@ -128,5 +129,14 @@
   "网络": "Réseau",
   "内网模式": "Mode hors ligne",
   "DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。": "DotAny et tous ses outils ne se connectent pas à Internet ; la recherche de mises à jour, l’envoi de commentaires et les autres fonctions en ligne sont désactivés.",
-  "内网模式已开启；联网功能不可用。": "Mode hors ligne activé ; les fonctions en ligne sont indisponibles."
+  "内网模式已开启；联网功能不可用。": "Mode hors ligne activé ; les fonctions en ligne sont indisponibles.",
+  "公告板": "Annonces",
+  "添加表情": "Ajouter une réaction",
+  "投票后可以看到结果": "Les résultats s’affichent après votre vote",
+  "还剩 {n} 天": "{n, plural, one {Encore # jour} other {Encore # jours}}",
+  "{n} 人参与": "{n, plural, one {# vote} other {# votes}}",
+  "可以随时改投": "Vous pouvez changer votre vote",
+  "投票已结束": "Le vote est clos",
+  "这条公告已删除。": "Cette annonce a été supprimée.",
+  "还没有公告。": "Aucune annonce pour le moment."
 }

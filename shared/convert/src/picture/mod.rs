@@ -1,13 +1,13 @@
 //! Pictures: png, jpg, webp, tiff and bmp both ways; gif, ico, tga, qoi, Netpbm, farbfeld, pcx and IFF ILBM are only read.
 //! What a file is (`formats`), what it carries besides pixels (`metadata`, `exif`), pixel work (`ops`) and the PCX and ILBM
-//! readers (`pcx`, `ilbm`) come from the `dotany-picture` crate (`shared/picture`), which DotAny Image uses too. The
-//! writers are in `encode`, beside this file; only the five formats above are written, and a moving picture is never
-//! written. A picture is read upright, as Image shows it, and only its first frame or page is converted. The colour
+//! readers (`pcx`, `ilbm`) and the writers (`encode`) come from the `dotany-picture` crate (`shared/picture`), which
+//! DotAny Image uses too, so a converted file is written exactly as Image's Save As writes it. Only the five formats above
+//! are written, and a moving picture is never written. A picture is read upright, as Image shows it, and only its first frame or page is converted. The colour
 //! profile, EXIF and XMP go across the way Image's Save As carries them.
 
 #![allow(dead_code)]
 
-mod encode;
+use dotany_picture::encode;
 
 use crate::out::Outputs;
 use crate::{Options, Reason, Step};

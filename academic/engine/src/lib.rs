@@ -729,6 +729,7 @@ fn system_font_dirs() -> Vec<PathBuf> {
 /// The packages a Typst source imports from a namespace (`#import "@preview/cetz:0.3.4"`): each as written, and as
 /// the folder Typst keeps it in under a package folder (`preview/cetz/0.3.4`).
 fn typst_packages(text: &str) -> Vec<(String, PathBuf)> {
+    let text = &typst_uncommented(text);
     let mut out: Vec<(String, PathBuf)> = Vec::new();
     for (i, _) in text.match_indices("\"@") {
         let spec = &text[i + 2..];
@@ -740,6 +741,57 @@ fn typst_packages(text: &str) -> Vec<(String, PathBuf)> {
         let written = format!("@{spec}");
         if [ns, name, version].iter().all(|s| plain(s)) && !out.iter().any(|(w, _)| *w == written) {
             out.push((written, [ns, name, version].iter().collect()));
+        }
+    }
+    out
+}
+
+/// A Typst source without its comments (`// …` to the end of the line, `/* … */`, which nest), so an import that is
+/// commented out isn't asked for. Strings are kept whole: `"https://…"` holds no comment.
+fn typst_uncommented(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let (mut string, mut depth) = (false, 0usize);
+    while let Some(c) = chars.next() {
+        if depth > 0 {
+            match (c, chars.peek()) {
+                ('*', Some('/')) => {
+                    chars.next();
+                    depth -= 1;
+                }
+                ('/', Some('*')) => {
+                    chars.next();
+                    depth += 1;
+                }
+                ('\n', _) => out.push('\n'),
+                _ => {}
+            }
+            continue;
+        }
+        if string {
+            out.push(c);
+            match c {
+                '\\' => out.extend(chars.next()),
+                '"' => string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match (c, chars.peek()) {
+            ('"', _) => {
+                string = true;
+                out.push(c);
+            }
+            ('/', Some('/')) => {
+                while chars.peek().is_some_and(|&n| n != '\n') {
+                    chars.next();
+                }
+            }
+            ('/', Some('*')) => {
+                chars.next();
+                depth = 1;
+            }
+            _ => out.push(c),
         }
     }
     out
@@ -862,7 +914,9 @@ mod tests {
     #[test]
     fn the_packages_a_typst_source_imports_are_found() {
         let text = "#import \"@preview/cetz:0.3.4\": canvas\n#import \"lib.typ\"\n#import \"@local/mine:1.0.0\"\n\
-                    // \"@preview/cetz:0.3.4\" again\n#import \"@bad/../x:1\"";
+                    // \"@preview/cetz:0.3.4\" again\n#import \"@bad/../x:1\"\n\
+                    // #import \"@preview/off:1.0.0\"\n/* #import \"@preview/block:1.0.0\" /* nested */ still */\n\
+                    #link(\"https://typst.app\")[site] // #import \"@preview/after:1.0.0\"";
         let found = typst_packages(text);
         assert_eq!(
             found,

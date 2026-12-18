@@ -241,5 +241,8 @@
   "无底纹": "Sem sombreamento",
   "浅灰": "Cinza-claro",
   "文档包含嵌入对象（如 ChemDraw 结构式），无法编辑，保存时将原样保留。": "Contém objetos incorporados (como estruturas do ChemDraw); eles são somente leitura e preservados ao salvar.",
-  "文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。": "O documento tem estruturas do ChemDraw; clique duas vezes em uma para editá-la no DotAny Molecule."
+  "文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。": "O documento tem estruturas do ChemDraw; clique duas vezes em uma para editá-la no DotAny Molecule.",
+  "此文档受密码保护": "Este documento é protegido por senha",
+  "此文档的加密方式暂不支持。": "A criptografia deste documento não é compatível.",
+  "文件加密": "Criptografia de arquivos"
 }

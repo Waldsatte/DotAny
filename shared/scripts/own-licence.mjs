@@ -1,7 +1,8 @@
 // The program's own licence, printed at the top of its licence page, and the source lines for the libraries under the
 // Mozilla Public License. Used by notices.mjs here and by text/scripts/notices.mjs.
 //
-// The family's code is under the MIT licence: the repository's LICENSE, up to its list of exceptions. A program with a
+// The family's code is under the MIT licence, the repository's LICENSE (what is under another licence is listed in
+// THIRD_PARTY_NOTICES.md beside it, and each program's page shows those libraries further down). A program with a
 // LICENSE of its own (Books: GPL-3.0-or-later, because DjVu.js inside it is GPL) is under that one, and the GPL asks a
 // program with a user interface to say so, that there is no warranty, and where its source is (GPL-3, sections 0 and
 // 5 d). The MPL asks that whoever receives the program is told where the source of those libraries is (MPL-2.0, 3.2 a).
@@ -37,9 +38,9 @@ export function ownLicence({ root, name }) {
     ];
     return { licence: 'GPL-3.0-or-later', text: notice.join('\n\n') + `\n\n${LINE}\n` };
   }
-  // the MIT text alone, without the exceptions that follow it in the repository's LICENSE
-  const mit = family.split(/\n-{20,}\n/)[0].trim();
-  return { licence: 'MIT', text: [name, mit, `Source code: ${SOURCE}`].join('\n\n') + `\n\n${LINE}\n` };
+  if (!/^MIT License\n/.test(family) || /\n-{20,}\n/.test(family))
+    throw new Error(`${join(REPO, 'LICENSE')}: expected the MIT License alone (other licences go in THIRD_PARTY_NOTICES.md)`);
+  return { licence: 'MIT', text: [name, family, `Source code: ${SOURCE}`].join('\n\n') + `\n\n${LINE}\n` };
 }
 
 /** Where the source of each library under the MPL is, as a section of the notices, or nothing when there is none. */

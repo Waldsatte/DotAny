@@ -81,7 +81,7 @@
   "深色模式下调暗页面文字与线条，图片保持原色。": "Dims page text and lines in dark mode while preserving original image colors.",
   "触发按钮操作时播放提示音。": "Play audio feedback on button clicks.",
   "此 PDF 受密码保护": "Password Protected",
-  "访问密码": "Password",
+  "密码": "Password",
   "解锁": "Unlock",
   "密码不正确，请重新输入。": "Incorrect password. Please try again.",
   "该文档设有权限保护；部分编辑与导出功能不可用。": "This document has permission restrictions; some editing and export features are disabled.",
@@ -105,5 +105,8 @@
   "已复制": "Copied",
   "已拷贝": "Copied",
   "未能复制。": "Couldn't copy.",
-  "未能拷贝。": "Couldn't copy."
+  "未能拷贝。": "Couldn't copy.",
+  "输入新密码": "Enter New Password",
+  "输入权限密码": "Enter Permissions Password",
+  "权限密码": "Permissions Password"
 }

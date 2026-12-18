@@ -10,6 +10,8 @@ use serde_json::{Map, Value, json};
 use std::io::{BufRead, Write};
 
 const PROTOCOL: &str = "2025-06-18";
+/// The versions whose tool calls are the ones answered here, newest first.
+const PROTOCOLS: &[&str] = &["2025-11-25", PROTOCOL, "2025-03-26", "2024-11-05"];
 
 fn schema(v: &Verb) -> Value {
     let mut props = Map::new();
@@ -58,9 +60,26 @@ pub fn tools() -> Value {
     let list: Vec<Value> = VERBS
         .iter()
         .filter(|v| v.tool)
-        .map(|v| json!({ "name": v.name, "description": description(v), "inputSchema": schema(v) }))
+        .map(|v| {
+            json!({ "name": v.name, "description": description(v), "inputSchema": schema(v), "annotations": annotations(v) })
+        })
         .collect();
     json!({ "tools": list })
+}
+
+/// What a tool does to the files it is given, as MCP's tool annotations say it, so a client can ask before the ones
+/// that change something. Only `edit` replaces a file (the old one goes to the Recycle Bin); the others that write make
+/// a new file or folder beside the original. `cite` asks doi.org, and `convert` may fetch what a LaTeX or Typst paper
+/// needs; the rest stay on this computer.
+fn annotations(v: &Verb) -> Value {
+    let reads = matches!(v.name, "read" | "info" | "look");
+    json!({
+        "title": v.summary,
+        "readOnlyHint": reads,
+        "destructiveHint": v.name == "edit",
+        "idempotentHint": reads,
+        "openWorldHint": matches!(v.name, "cite" | "convert"),
+    })
 }
 
 /// An MCP call's arguments as a command, checked the way the command line is.
@@ -165,7 +184,9 @@ pub fn handle(msg: &Value) -> Option<Value> {
     };
     match method {
         "initialize" => {
-            let asked = msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL).to_string();
+            // the client's version when it is one this server speaks, else this server's own, which the client may
+            // then turn down
+            let asked = msg["params"]["protocolVersion"].as_str().filter(|a| PROTOCOLS.contains(a)).unwrap_or(PROTOCOL);
             reply(Ok(json!({
                 "protocolVersion": asked,
                 "capabilities": { "tools": {} },
@@ -252,10 +273,22 @@ mod tests {
     fn initialize_list_and_unknown_methods() {
         let r = handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
+        let r = handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "1999-01-01" } })).unwrap();
+        assert_eq!(r["result"]["protocolVersion"], PROTOCOL);
         assert_eq!(r["result"]["serverInfo"]["name"], "dotany");
         assert!(handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
         let r = handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "nope" })).unwrap();
         assert_eq!(r["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn tools_say_what_they_change() {
+        let list = tools();
+        let tool = |n: &str| list["tools"].as_array().unwrap().iter().find(|t| t["name"] == n).unwrap().clone();
+        assert_eq!(tool("read")["annotations"]["readOnlyHint"], true);
+        assert_eq!(tool("edit")["annotations"]["destructiveHint"], true);
+        assert_eq!(tool("convert")["annotations"]["destructiveHint"], false);
+        assert_eq!(tool("cite")["annotations"]["openWorldHint"], true);
     }
 
     #[test]

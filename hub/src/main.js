@@ -26,6 +26,7 @@ import { languageRow, schemeRow, fitChips, barBtn } from '@dotany/web/parts.js';
 import { SCHEME_KEY, currentScheme } from '@dotany/web/schemes.js';
 import { LUCIDE as ICONS } from './icons.js';
 import * as hub from './backend.js';
+import { EMOJI_PICTURES } from './emoji.js';
 import { modKey, os, platform } from '@dotany/web/keys.js';
 
 Object.assign(LUCIDE, ICONS);
@@ -153,6 +154,7 @@ const PLACES = [
   ['convert', 'convert', '转换'],
   ['tools', 'tools', '工具'],
   ['defaults', 'check', '默认应用'],
+  ['notices', 'notice', '公告板'],
   ['settings', 'settings', '设置'],
   ['contact', 'mail', '联系我们'],
   ['about', 'info', '关于'],
@@ -167,7 +169,7 @@ const placeBtns = PLACES.map(([k, ic, t]) => {
 });
 const railGap = el('i', 'rail-gap'),
   railName = el('p', 'rail-name', 'DotAny');
-navBox.append(navPl, ...placeBtns.slice(0, 4), railGap, ...placeBtns.slice(4));
+navBox.append(navPl, ...placeBtns.slice(0, 5), railGap, ...placeBtns.slice(5));
 rail.append(railName, navBox);
 const toast = el('div', 'toast');
 toast.id = 'toast';
@@ -256,6 +258,7 @@ function paintPage() {
     convert: drawConvert,
     tools: drawTools,
     defaults: drawDefaults,
+    notices: drawNotices,
     settings: drawSettings,
     contact: drawContact,
     about: drawAbout,
@@ -871,6 +874,8 @@ function toolsWord() {
       // downloaded and checked by itself, waiting for Update
       ready: openWord() || T('新版本已就绪'),
       failed: T('校验失败，下载的文件已删除。'),
+      // the Mac: checked, but DotAny's folder can't be written, so nothing was replaced
+      blocked: T('DotAny 所在文件夹缺少写入权限，无法完成更新。'),
       offline: T('网络不可用，未能连接 GitHub。'),
       unreadable: T('未能读取更新信息。'),
     }[upd.state] || ''
@@ -1979,6 +1984,374 @@ function drawContact() {
   pageIn.append(pageHead('联系我们'), mailBox, fb);
 }
 
+// ---------- notices: one card per notice, newest first (src-tauri/src/notice.rs) ----------
+// A card: the notice's picture, its date, title and words, a poll when it has one, and the emoji people put on it. The
+// list comes kept from the last fetch at once; opening the page fetches it again, and a list that arrives updates the
+// numbers in place. Pressing an emoji or an option changes the page at once and is sent; the answer brings the
+// notice's numbers, and a press that could not be sent is taken back.
+const NOTICE_EMOJI = ['👍', '❤️', '🎉', '㊗️', '🙌', '🙏', '💯', '😂', '😮', '🥹', '🤔', '👀', '🔥', '✨'];
+// the poll's mark: a ring, with a tick drawn into it when it is the option picked (as a settings option's tick)
+LUCIDE.radio = '<circle cx="12" cy="12" r="10"/><path class="tick" pathLength="1" d="M8 12l2.5 2.5L16 9"/>';
+const DAY = 86_400_000;
+let notices = { notices: [], mine: { reacts: {}, votes: {}, seen: '' } };
+// what each card shown can update in place, by the notice's id
+const noticeCards = new Map();
+const noticeWords = (n) => n.text[lang] || n.text.en || n.text.zh;
+const shownNotices = () => notices.notices.filter((n) => !n.langs || n.langs.includes(lang));
+const pressedByMe = (id, e) => (notices.mine.reacts[id] || []).includes(e);
+const NOTICE_FAIL = { offline: '网络不可用，未能发送。', 'offline-mode': OFFLINE_WORD, gone: '这条公告已删除。' };
+// how many notices are newer than the last one seen, beside Notices in the column
+function syncNoticeCount() {
+  const list = shownNotices(),
+    at = list.findIndex((n) => n.id === notices.mine.seen),
+    n = place === 'notices' ? 0 : at === -1 ? list.length : at;
+  const b = placeBtns[PLACES.findIndex((p) => p[0] === 'notices')];
+  let c = b.querySelector('.nav-n');
+  if (!n) {
+    if (c) c.remove();
+    return;
+  }
+  if (!c) {
+    c = el('span', 'nav-n');
+    b.appendChild(c);
+  }
+  c.textContent = String(n);
+}
+function takeNotices(p) {
+  const ids = (l) => l.map((n) => n.id).join();
+  const same = ids(p.notices) === ids(notices.notices);
+  notices = p;
+  syncNoticeCount();
+  if (place !== 'notices') return;
+  if (!same) {
+    paintPage();
+    return;
+  }
+  notices.notices.forEach((n) => noticeCards.get(n.id)?.(n));
+}
+be.on('notices', takeNotices);
+function noticeFailed(word, card) {
+  say(T(NOTICE_FAIL[word] || '未能发送。'));
+  if (word === 'gone' && card) {
+    notices.notices = notices.notices.filter((n) => n.id !== card.dataset.id);
+    morph(pageIn.querySelector('.notes'), () => card.remove(), () => []);
+  }
+}
+
+// an emoji's picture: the same on every system
+function emojiFace(e) {
+  const s = el('span', 'nt-e');
+  s.dataset.e = e;
+  const i = document.createElement('img');
+  i.src = EMOJI_PICTURES[e];
+  i.alt = e;
+  i.draggable = false;
+  s.appendChild(i);
+  return s;
+}
+// the emoji's motion: the number rolls by one like a counter (up when one is added, down when one is taken back), a
+// faint copy of the emoji floats up from the one pressed; a new emoji grows from nothing, one that falls to none folds
+function rollTo(num, text, dir) {
+  const v = num.querySelector('.nt-v'),
+    was = v.textContent;
+  if (was === text) return;
+  v.textContent = text;
+  if (reduce) return;
+  num.querySelectorAll('.nt-roll').forEach((x) => x.remove());
+  const out = el('span', 'nt-roll', was),
+    inn = el('span', 'nt-roll', text);
+  v.style.visibility = 'hidden';
+  num.append(out, inn);
+  out.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: `translateY(${dir * 100}%)`, opacity: 0 }], { ...MOVE, fill: 'forwards' });
+  inn.animate([{ transform: `translateY(${-dir * 100}%)`, opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], MOVE).onfinish = () => {
+    out.remove();
+    inn.remove();
+    v.style.visibility = '';
+  };
+}
+function floatUp(face) {
+  if (reduce || !face) return;
+  const r = face.getBoundingClientRect(),
+    g = el('span', 'nt-rise');
+  g.appendChild(face.firstChild.cloneNode());
+  g.style.left = r.left + 'px';
+  g.style.top = r.top + 'px';
+  document.body.appendChild(g);
+  g.animate([{ transform: 'translateY(0)', opacity: 0.9 }, { transform: 'translateY(-26px)', opacity: 0 }], { duration: 420, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
+}
+function chipIn(b) {
+  if (reduce || !b) return;
+  const w = b.offsetWidth;
+  b.style.overflow = 'hidden';
+  b.animate([{ width: '0px', opacity: 0, paddingLeft: '0px', paddingRight: '0px', borderWidth: '0px' }, { width: w + 'px', opacity: 1 }], MOVE).onfinish = () => {
+    b.style.overflow = '';
+  };
+}
+function chipOut(b, then) {
+  if (reduce) {
+    then();
+    return;
+  }
+  const w = b.offsetWidth;
+  b.style.overflow = 'hidden';
+  b.animate([{ width: w + 'px', opacity: 1 }, { width: '0px', opacity: 0, paddingLeft: '0px', paddingRight: '0px', borderWidth: '0px', marginRight: '-6px' }], { ...MOVE, fill: 'forwards' }).onfinish = then;
+}
+
+// the emoji picker: one for the page, opened under the button that asked for it
+const picker = el('div', 'pop nt-pick');
+document.body.appendChild(picker);
+let pickerFor = null;
+const closePicker = () => {
+  picker.classList.remove('on');
+  pickerFor = null;
+};
+addEventListener('mousedown', (e) => {
+  if (pickerFor && !picker.contains(e.target) && !pickerFor.contains(e.target)) closePicker();
+});
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && pickerFor) closePicker();
+}, true);
+function openPicker(btnEl, n, row) {
+  if (pickerFor === btnEl) {
+    closePicker();
+    return;
+  }
+  picker.textContent = '';
+  NOTICE_EMOJI.forEach((e) => {
+    const b = el('button', '');
+    b.type = 'button';
+    b.setAttribute('aria-label', e);
+    b.appendChild(emojiFace(e));
+    if (pressedByMe(n.id, e)) b.setAttribute('aria-pressed', 'true');
+    b.addEventListener('mousedown', (ev) => ev.preventDefault());
+    b.addEventListener('click', () => {
+      sound();
+      closePicker();
+      row.press(e, true);
+    });
+    picker.appendChild(b);
+  });
+  const r = btnEl.getBoundingClientRect();
+  picker.style.left = Math.min(r.left, innerWidth - 260) + 'px';
+  picker.style.top = r.bottom + 6 + 'px';
+  pickerFor = btnEl;
+  picker.classList.add('on');
+}
+
+function reactRow(n, card) {
+  const row = el('div', 'nt-react');
+  const order = () => NOTICE_EMOJI.filter((e) => n.reacts[e] > 0);
+  const chipOf = (e) => [...row.querySelectorAll('.chip')].find((b) => b.querySelector('.nt-e')?.dataset.e === e);
+  const chip = (e) => {
+    const b = el('button', 'chip'),
+      num = el('span', 'nt-n');
+    num.appendChild(el('span', 'nt-v', String(n.reacts[e])));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(pressedByMe(n.id, e)));
+    b.append(emojiFace(e), num);
+    b.addEventListener('mousedown', (ev) => ev.preventDefault());
+    b.addEventListener('click', () => {
+      sound();
+      row.press(e, !pressedByMe(n.id, e));
+    });
+    return b;
+  };
+  const add = el('button', 'chip nt-add');
+  add.type = 'button';
+  add.innerHTML = icon('react');
+  add.setAttribute('aria-label', T('添加表情'));
+  add.title = T('添加表情');
+  add.addEventListener('mousedown', (ev) => ev.preventDefault());
+  add.addEventListener('click', () => {
+    sound();
+    openPicker(add, n, row);
+  });
+  const fill = () => {
+    row.textContent = '';
+    order().forEach((e) => row.appendChild(chip(e)));
+    row.appendChild(add);
+  };
+  // the numbers as they are now: counts roll, a new emoji grows in, one that fell to none folds away
+  row.show = (reacts, fresh) => {
+    const before = order();
+    n.reacts = reacts;
+    const after = order();
+    if (before.join() !== after.join()) {
+      const gone = before.filter((e) => !after.includes(e)).map(chipOf);
+      const keep = () => {
+        fill();
+        after.filter((e) => !before.includes(e)).forEach((e) => {
+          chipIn(chipOf(e));
+          if (e === fresh) floatUp(chipOf(e)?.querySelector('.nt-e'));
+        });
+      };
+      if (gone.length) gone.forEach((b, i) => chipOut(b, i === gone.length - 1 ? keep : () => {}));
+      else keep();
+      return;
+    }
+    after.forEach((e) => {
+      const b = chipOf(e),
+        num = b.querySelector('.nt-n'),
+        was = Number(num.querySelector('.nt-v').textContent);
+      b.setAttribute('aria-pressed', String(pressedByMe(n.id, e)));
+      rollTo(num, String(n.reacts[e]), n.reacts[e] > was ? -1 : 1);
+      if (e === fresh) floatUp(b.querySelector('.nt-e'));
+    });
+  };
+  // a press: shown at once, sent, then the numbers the answer brings; taken back if it could not be sent
+  row.press = async (e, on) => {
+    if (on === pressedByMe(n.id, e)) return;
+    const was = { ...n.reacts },
+      mine = notices.mine.reacts[n.id] || [];
+    notices.mine.reacts[n.id] = on ? [...mine, e] : mine.filter((x) => x !== e);
+    row.show({ ...n.reacts, [e]: Math.max(0, (n.reacts[e] || 0) + (on ? 1 : -1)) }, on ? e : null);
+    const a = await hub.noticeReact(n.id, e, on);
+    if (a.result === 'ok') {
+      row.show(a.reacts);
+      return;
+    }
+    notices.mine.reacts[n.id] = mine;
+    row.show(was);
+    noticeFailed(a.result, card);
+  };
+  fill();
+  return row;
+}
+
+function pollBox(n, card) {
+  const box = el('div', 'nt-poll'),
+    opts = el('div', 'nt-opts'),
+    foot = el('p', 'nt-foot');
+  const rows = noticeWords(n).options.map((words, i) => {
+    const b = el('button', 'opt nt-opt'),
+      track = el('i', 'nt-track'),
+      bar = el('i', 'nt-bar'),
+      label = el('span', '', words),
+      dot = el('em', 'nt-dot'),
+      pct = el('b', 'nt-pct');
+    b.type = 'button';
+    track.appendChild(bar);
+    dot.innerHTML = icon('radio');
+    b.append(dot, label, pct, track);
+    b.addEventListener('mousedown', (ev) => ev.preventDefault());
+    b.addEventListener('click', () => {
+      sound();
+      pick(i);
+    });
+    opts.appendChild(b);
+    return { b, bar, pct };
+  });
+  const ended = () => Date.now() >= n.poll.ends;
+  // before a vote only the options; after it (or once the poll has closed) each option's share
+  box.show = () => {
+    const mine = notices.mine.votes[n.id],
+      votes = n.votes || [],
+      total = votes.reduce((a, v) => a + v, 0),
+      done = mine !== undefined || ended();
+    box.classList.toggle('done', done);
+    box.classList.toggle('ended', ended());
+    rows.forEach(({ b, bar, pct }, i) => {
+      const p = total ? Math.round(((votes[i] || 0) / total) * 100) : 0;
+      b.setAttribute('aria-pressed', String(mine === i));
+      b.disabled = ended();
+      bar.style.width = done ? p + '%' : '0%';
+      if (done) swapText(pct, p + '%');
+    });
+    const days = Math.max(1, Math.ceil((n.poll.ends - Date.now()) / DAY));
+    swapText(
+      foot,
+      ended()
+        ? T('{n} 人参与', { n: total }) + ' · ' + T('投票已结束')
+        : mine === undefined
+          ? T('投票后可以看到结果') + ' · ' + T('还剩 {n} 天', { n: days })
+          : T('{n} 人参与', { n: total }) + ' · ' + T('可以随时改投') + ' · ' + T('还剩 {n} 天', { n: days })
+    );
+  };
+  const pick = async (i) => {
+    const from = notices.mine.votes[n.id];
+    if (from === i || ended()) return;
+    const was = n.votes.slice();
+    n.votes = n.votes.map((v, k) => v + (k === i ? 1 : 0) - (k === from && v > 0 ? 1 : 0));
+    notices.mine.votes[n.id] = i;
+    box.show();
+    const a = await hub.noticeVote(n.id, i);
+    if (a.result === 'ok' && a.votes) {
+      n.votes = a.votes;
+      box.show();
+      return;
+    }
+    if (a.result === 'ended' && a.votes) {
+      n.votes = a.votes;
+      n.poll.ends = Math.min(n.poll.ends, Date.now());
+      if (from === undefined) delete notices.mine.votes[n.id];
+      else notices.mine.votes[n.id] = from;
+      box.show();
+      return;
+    }
+    n.votes = was;
+    if (from === undefined) delete notices.mine.votes[n.id];
+    else notices.mine.votes[n.id] = from;
+    box.show();
+    noticeFailed(a.result, card);
+  };
+  box.append(opts, foot);
+  box.show();
+  return box;
+}
+
+function noticeCard(n) {
+  const card = el('article', 'nt');
+  card.dataset.id = n.id;
+  const art = el('div', 'nt-art'),
+    pic = document.createElement('img');
+  // the picture is shown as an image: nothing in it can run
+  pic.src = 'data:image/svg+xml,' + encodeURIComponent(n.art);
+  pic.alt = '';
+  pic.draggable = false;
+  art.appendChild(pic);
+  const text = el('div', 'nt-text'),
+    words = noticeWords(n),
+    when = new Date(n.at);
+  text.append(
+    el('p', 'nt-when', date(when, { month: 'long', day: 'numeric', ...(when.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })),
+    el('h2', 'nt-title', words.title)
+  );
+  words.body.forEach((p) => text.appendChild(el('p', 'nt-p', p)));
+  const poll = n.poll && pollBox(n, card);
+  if (poll) text.appendChild(poll);
+  const row = reactRow(n, card);
+  text.appendChild(row);
+  card.append(art, text);
+  noticeCards.set(n.id, (fresh) => {
+    row.show(fresh.reacts);
+    if (poll) {
+      n.votes = fresh.votes;
+      n.poll = fresh.poll;
+      poll.show();
+    }
+  });
+  return card;
+}
+function drawNotices() {
+  closePicker();
+  noticeCards.clear();
+  const list = el('div', 'notes'),
+    shown = shownNotices();
+  shown.forEach((n) => list.appendChild(noticeCard(n)));
+  if (!shown.length) list.appendChild(el('p', 'rec-none', T('还没有公告。')));
+  pageIn.append(pageHead('公告板'), list);
+  // seen: the mark beside Notices goes
+  if (shown.length && notices.mine.seen !== shown[0].id) {
+    notices.mine.seen = shown[0].id;
+    hub.noticeSeen(shown[0].id);
+  }
+  syncNoticeCount();
+}
+// opening the page asks for the list again
+placeBtns[PLACES.findIndex((p) => p[0] === 'notices')].addEventListener('click', () => {
+  if (!offline()) hub.notices(true).then(takeNotices);
+});
+
 // ---------- about: the family's about page, as it is ----------
 function drawAbout() {
   translate(about);
@@ -2212,6 +2585,7 @@ ver.id = 'aboutVer';
 const ABOUT_WORD = {
   latest: '已是最新版本',
   failed: '校验失败，下载的文件已删除。',
+  blocked: 'DotAny 所在文件夹缺少写入权限，无法完成更新。',
   offline: '网络不可用，未能连接 GitHub。',
   unreadable: '未能读取更新信息。',
   ready: '新版本已就绪',
@@ -2464,6 +2838,7 @@ addEventListener('resize', () => {
     }),
   ]);
   syncToolCount();
+  if (!solo) hub.notices(false).then(takeNotices);
   // opened from the right-click menu: only the converter, with the files already in it
   if (solo) {
     root.classList.add('solo');

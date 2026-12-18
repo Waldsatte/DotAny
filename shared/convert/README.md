@@ -99,9 +99,10 @@ libopenmpt, libarchive, libwebp) are built by their respective crates. Release b
 - `src/parts.rs`: granular helpers for `dotany` CLI
 - `src/notices.rs`, `notices.mjs`: C library license notices
 
-Note: `src/picture/encode.rs` and `src/pack/write.rs` are maintained as reduced copies of Image's and Archive's writers
-(without animated image encoding or macOS NFC filename normalization); fixes affecting shared behavior should be
-applied to both copies.
+Pictures and archives are written by the same code Image and Archive use: `dotany-picture`'s `encode` module and
+`dotany-unpack`'s `pack` module. Archive names are written as the source archive has them (no macOS NFC composition,
+which Archive applies only to names coming from disk), with every folder first and then the files in the source's
+order.
 
 ## Safety & Platform Notes
 

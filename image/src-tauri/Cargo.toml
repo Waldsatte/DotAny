@@ -1,6 +1,6 @@
 [package]
 name = "dotany-image"
-version = "1.3.2"
+version = "1.4.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
@@ -23,16 +23,14 @@ serde_json = "1"
 # the family's part: the window, atomic saves, settings and recent files, the watcher, fonts and the platform layer
 dotany-base = { path = "../../shared/rust" }
 # what a file is, what a picture carries besides pixels, the work on pixels, and the PCX and ILBM readers, kept once with
-# the hub's converter (shared/picture)
-dotany-picture = { path = "../../shared/picture" }
+# the hub's converter (shared/picture), and the writers behind Save As (its encode.rs)
+dotany-picture = { path = "../../shared/picture", features = ["encode", "encode-gif"] }
 # picture formats: only these. No AVIF, HEIC, JPEG XL, PSD or RAW code is compiled in; scripts/check-deps.mjs fails the build otherwise.
 # tga, qoi, pnm (PBM, PGM, PPM, PAM) and ff (farbfeld) are only read, never written; PCX and IFF ILBM are read by our own code (dotany-picture's pcx.rs and ilbm.rs)
 image = { version = "0.25", default-features = false, features = ["bmp", "ico", "jpeg", "png", "tga", "qoi", "pnm", "ff"] }
 gif = { version = "0.14", default-features = false, features = ["std", "color_quant"] }
 tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw", "jpeg", "fax"] }
 libwebp-sys = { version = "0.14", default-features = false, features = ["std", "parallel"] }
-jpeg-encoder = { version = "0.7", default-features = false, features = ["simd", "std"] }
-weezl = "0.1"
 rayon = "1"
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 qcms = "0.3"

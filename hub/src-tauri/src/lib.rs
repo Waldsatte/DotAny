@@ -2,6 +2,8 @@ pub mod app;
 mod convert;
 pub mod feedback;
 pub use dotany_base::net;
+// the Notices page: the list, its emoji and polls
+pub mod notice;
 mod system;
 // the notification area's DotAny
 #[cfg(windows)]

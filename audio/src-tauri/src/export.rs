@@ -134,7 +134,7 @@ fn mix_to(planar: &[Vec<f32>], n: usize, to: usize) -> Vec<Vec<f32>> {
 
 // a WAV or AIFF is as large as its samples say: no encoding needed to know
 fn plain_size(pcm: &Pcm, req: &Request, shape: &Shape) -> u64 {
-    let frames = req.recipe.frames() + req.recipe.tail_frames(pcm.rate);
+    let frames = req.recipe.out_frames() + req.recipe.tail_frames(pcm.rate);
     (frames_after(frames, pcm.rate, shape.rate) * shape.channels as u64 * (shape.bits as u64 / 8)) + 58
 }
 
@@ -222,7 +222,7 @@ pub fn plan(
     }
     let shape = shape_for(req.kind, pcm.rate, pcm.channels, bits);
     let q = req.quality.unwrap_or(Quality::Hi);
-    let frames = req.recipe.frames() + req.recipe.tail_frames(pcm.rate);
+    let frames = req.recipe.out_frames() + req.recipe.tail_frames(pcm.rate);
     let seconds = frames as f64 / pcm.rate as f64;
     let size = match req.kind {
         Kind::Wav | Kind::Aiff => plain_size(pcm, req, &shape),
@@ -248,7 +248,7 @@ pub fn plan(
 fn encode_to(path: &Path, pcm: &Arc<Pcm>, req: &Request, bits: Option<u32>) -> Result<(), String> {
     let shape = shape_for(req.kind, pcm.rate, pcm.channels, bits);
     let q = req.quality.unwrap_or(Quality::Hi);
-    let frames = frames_after(req.recipe.frames() + req.recipe.tail_frames(pcm.rate), pcm.rate, shape.rate);
+    let frames = frames_after(req.recipe.out_frames() + req.recipe.tail_frames(pcm.rate), pcm.rate, shape.rate);
     let file = fs::OpenOptions::new().write(true).read(true).truncate(true).open(path).map_err(|e| e.to_string())?;
     let out: Box<dyn Out> = Box::new(BufWriter::with_capacity(1 << 20, file));
     let mut enc = Encoder::new(req.kind, out, &shape, q, frames)?;

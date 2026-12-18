@@ -8,6 +8,8 @@
 // - estimate(fmt): the new file's size in bytes, or { size, note } to say a little more after it (", 12 pictures"; in
 //   Slides); saveRows(box, fmt): the card's options; saveNote(fmt): its quiet line; money(bytes): the tool's way of
 //   writing a size (Image: 12 MB from 10 MB).
+// - passwordFor(fmt): for a format that can carry a password, the tool's { on, value, … } that the card's lock and its
+//   field show and change (password.js, passwordLock); null or nothing for one that can't.
 // - a format with export: true, or a save answering exported: true, is a copy: the window stays on the open file, the
 //   line says Saved as and the copy's name, and the tool's Rust leaves it off the recent list (it doesn't call
 //   dotany_base::saved).
@@ -38,6 +40,7 @@ import { setWindowTitle } from '../window-frame.js';
 import { os, platform, used } from '../keys.js';
 import { morph, MOVE } from './morph.js';
 import { later } from './later.js';
+import { passwordLock } from '../password.js';
 
 /** Takes from ctx: cfg, FORMAT, the window's nodes, the file's state, closePanels; calls the notices' and the menus'
  *  functions; reads and writes ctx.doc, ctx.fileName, ctx.saving, ctx.kept, ctx.failKind, ctx.noticeKind. Gives the
@@ -59,7 +62,9 @@ export function saveAs(ctx) {
   fieldIn.appendChild(dlgInput);
   const extEl = el('span', 'ext'),
     field = el('label', 'field');
-  field.append(fieldIn, extEl);
+  // a format that can carry a password: a lock at the end of the name's line, and the field it opens under it
+  const lock = passwordLock();
+  field.append(fieldIn, extEl, lock.lock);
   const fmtSeg = el('div', 'seg'),
     fmtPill = el('i', 'pl');
   fmtSeg.appendChild(fmtPill);
@@ -78,7 +83,7 @@ export function saveAs(ctx) {
   cancelBtn.id = 'saveAsCancel';
   const foot = el('div', 'dlg-foot');
   foot.append(warn, cancelBtn, confirmBtn);
-  dlg.append(field, fmtSeg, noteEl, rows, foot);
+  dlg.append(field, lock.slot, fmtSeg, noteEl, rows, foot);
   document.body.appendChild(dlg);
   inkfall(dlgInput);
   let dlgOpen = false,
@@ -266,6 +271,7 @@ export function saveAs(ctx) {
       }
     }
     placeFmtPill();
+    lock.show(cfg.passwordFor ? cfg.passwordFor(fmtKey) : null, changedFmt);
     const off = !!offWhy(fmtKey);
     confirmBtn.disabled = off;
     confirmBtn.classList.toggle('off', off);

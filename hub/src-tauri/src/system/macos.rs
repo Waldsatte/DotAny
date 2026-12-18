@@ -360,7 +360,8 @@ pub fn open_from(apps: &[PathBuf]) -> Vec<String> {
             }
             let url: Option<Retained<NSURL>> = msg_send![r, bundleURL];
             let Some(path) = url.and_then(|u| u.path()) else { continue };
-            let at = real(Path::new(&path.to_string()));
+            // a tool the system runs from its temporary copy (App Translocation) counts by the .app it was opened from
+            let at = real(&dotany_base::platform::original_path(Path::new(&path.to_string())));
             let Some(i) = wanted.iter().position(|w| *w == at) else { continue };
             let shown: Option<Retained<NSString>> = msg_send![r, localizedName];
             let name = shown

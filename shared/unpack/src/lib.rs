@@ -4,10 +4,10 @@
 //! - `codec`: gzip, bzip2, xz and zstd, around one file, a TAR or a cpio, undone in Rust;
 //! - `libarchive`: RAR, LHA, cpio and ar through libarchive's readers, built from vendor/ by build.rs (the
 //!   `libarchive` feature, on by default);
-//! - `mark`: the system's "came from the internet" mark an archive carries, given to each file written out of it.
+//! - `mark`: the system's "came from the internet" mark an archive carries, given to each file written out of it;
+//! - `pack` (the `pack` feature): writing a new archive, ZIP, 7z, TAR or TAR.GZ, from a list of entries.
 //!
-//! Everything here only reads archives. Writing ZIP, 7z and TAR is each program's own (Archive's `pack.rs`, the
-//! converter's `pack/write.rs`); RAR, LHA, cpio and ar are never written: no code for that is compiled in.
+//! RAR, LHA, cpio and ar are only read: no code for writing them is compiled in.
 
 pub mod codec;
 #[cfg(feature = "libarchive")]
@@ -17,4 +17,6 @@ mod libarchive;
 #[path = "libarchive_none.rs"]
 mod libarchive;
 pub mod mark;
+#[cfg(feature = "pack")]
+pub mod pack;
 pub mod source;

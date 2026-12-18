@@ -1,36 +1,48 @@
 // Editing spans: `spans` are the parts of the source still in the song, in frames, and every edit makes a new list, so
-// undo is just keeping the old ones. A dotany job's edit (shared/web/job.js) is the same edits, read from its args.
+// undo is just keeping the old ones. A span [x, y] with x > y plays source frames y to x backwards, from x - 1 down (a
+// reverse). A dotany job's edit (shared/web/job.js) is the same edits, read from its args.
+
+const spanLen = ([x, y]) => Math.abs(y - x);
+// frames p to q of a span, counted the way it plays
+const part = ([x, y], p, q) => (x <= y ? [x + p, x + q] : [x - p, x - q]);
 
 /** The spans without frames a to z of the song as it now plays (a cut). */
 export function cutSpans(list, a, z) {
   const out = [];
   let at = 0;
-  for (const [x, y] of list) {
-    const len = y - x,
+  for (const span of list) {
+    const len = spanLen(span),
       from = at,
       to = at + len;
-    if (a > from) out.push([x, x + Math.min(len, a - from)]);
-    if (z < to) out.push([x + Math.max(0, z - from), y]);
+    if (a > from) out.push(part(span, 0, Math.min(len, a - from)));
+    if (z < to) out.push(part(span, Math.max(0, z - from), len));
     at = to;
   }
-  return out.filter(([x, y]) => y > x);
+  return out.filter((span) => spanLen(span) > 0);
 }
 /** Only frames a to z of the song as it now plays (a trim to the selection). */
 export function keepSpans(list, a, z) {
   const out = [];
   let at = 0;
-  for (const [x, y] of list) {
-    const len = y - x,
+  for (const span of list) {
+    const len = spanLen(span),
       from = at,
       to = at + len;
     const p = Math.max(a, from),
       q = Math.min(z, to);
-    if (q > p) out.push([x + p - from, x + q - from]);
+    if (q > p) out.push(part(span, p - from, q - from));
     at = to;
   }
   return out;
 }
-export const lengthOf = (list) => list.reduce((n, [a, z]) => n + z - a, 0);
+/** Frames a to z of the song as it now plays, played backwards (a reverse); the rest stays as it is. */
+export function reverseSpans(list, a, z) {
+  const middle = keepSpans(list, a, z)
+    .reverse()
+    .map(([x, y]) => [y, x]);
+  return [...keepSpans(list, 0, a), ...middle, ...keepSpans(list, z, Infinity)];
+}
+export const lengthOf = (list) => list.reduce((n, span) => n + spanLen(span), 0);
 
 // the adjust panel's reverb spaces, besides off (fx.rs's Space)
 const SPACES = ['room', 'hall'];

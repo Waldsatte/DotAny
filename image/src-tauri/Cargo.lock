@@ -723,13 +723,12 @@ dependencies = [
 
 [[package]]
 name = "dotany-image"
-version = "1.3.2"
+version = "1.4.0"
 dependencies = [
  "dotany-base",
  "dotany-picture",
  "gif",
  "image",
- "jpeg-encoder",
  "libwebp-sys",
  "lz4_flex",
  "qcms",
@@ -740,7 +739,6 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tiff",
- "weezl",
  "windows-sys 0.59.0",
 ]
 
@@ -750,8 +748,13 @@ version = "0.1.0"
 dependencies = [
  "fast_image_resize",
  "flate2",
+ "gif",
+ "image",
+ "jpeg-encoder",
+ "libwebp-sys",
  "rayon",
  "serde",
+ "weezl",
 ]
 
 [[package]]

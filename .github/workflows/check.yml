@@ -70,9 +70,18 @@ jobs:
             ( cd "$dir" && npm ci --no-audit --no-fund && node scripts/build.mjs ) || failed="$failed $dir"
             echo "::endgroup::"
           done
-          # a generated file (licence notices, icons) that the build wrote differently: the committed copy is out of date
           git status --short
-          if [ -n "$failed" ]; then echo "::error::page build failed:$failed"; exit 1; fi
+          # A page build writes two files that are committed: src/notices.generated.js (the licence page) and src/icons.js.
+          # A build on any system writes them byte for byte the same: the licence texts are read in a fixed order and with
+          # \n line endings, the crate list comes from each program's Cargo.lock, the packages from package-lock.json, and
+          # .gitattributes keeps every file as written. So one that differs here was not rebuilt after a change.
+          stale=$(git status --porcelain -- ':(glob)**/src/notices.generated.js' ':(glob)**/src/icons.js' | cut -c4- | tr '\n' ' ')
+          if [ -n "$stale" ]; then
+            git --no-pager diff --stat -- ':(glob)**/src/notices.generated.js' ':(glob)**/src/icons.js'
+            echo "::error::generated files out of date (run node scripts/build.mjs in the program's folder and commit them): $stale"
+          fi
+          if [ -n "$failed" ]; then echo "::error::page build failed:$failed"; fi
+          if [ -n "$failed$stale" ]; then exit 1; fi
 
       # The version is pinned: another version may lay out the same code differently.
       - name: Layout (JavaScript)

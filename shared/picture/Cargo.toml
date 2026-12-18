@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "Shared image format detection, pixel operations, metadata handling, and PCX/ILBM decoders for DotAny Image and DotAny Hub"
+description = "Shared image format detection, pixel operations, metadata handling, PCX/ILBM decoders and format writers for DotAny Image and DotAny Hub"
 
 [lib]
 name = "dotany_picture"
@@ -16,3 +16,15 @@ flate2 = "1"
 # ops.rs: resizing, and the pixel loops spread over every core
 fast_image_resize = { version = "6", default-features = false, features = ["std"] }
 rayon = "1"
+
+# encode.rs, the writers, only for a program that writes pictures: JPG, PNG, WebP (still and moving), BMP, ICO and TIFF
+# with `encode`, and moving GIF with `encode-gif` as well. The image crate is asked only for the codecs written here.
+image = { version = "0.25", default-features = false, features = ["png", "bmp", "ico"], optional = true }
+jpeg-encoder = { version = "0.7", default-features = false, features = ["simd", "std"], optional = true }
+libwebp-sys = { version = "0.14", default-features = false, features = ["std", "parallel"], optional = true }
+weezl = { version = "0.1", optional = true }
+gif = { version = "0.14", default-features = false, features = ["std", "color_quant"], optional = true }
+
+[features]
+encode = ["dep:image", "dep:jpeg-encoder", "dep:libwebp-sys", "dep:weezl"]
+encode-gif = ["encode", "dep:gif"]

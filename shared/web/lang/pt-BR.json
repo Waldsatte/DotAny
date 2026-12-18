@@ -125,5 +125,12 @@
   "在资源管理器中显示": "Mostrar no Explorador de Arquivos",
   "在访达中显示": "Mostrar no Finder",
   "在浏览器中打开此链接？": "Abrir este link no navegador?",
-  "打开::链接": "Abrir"
+  "打开::链接": "Abrir",
+  "密码::打开有密码的文件": "Senha",
+  "解锁::打开有密码的文件": "Desbloquear",
+  "密码不正确，请重新输入。::打开有密码的文件": "Senha incorreta. Tentar novamente.",
+  "设置密码::另存为": "Definir senha",
+  "输入密码::另存为": "Digitar senha",
+  "显示密码::另存为": "Mostrar senha",
+  "密码::另存为": "Senha"
 }

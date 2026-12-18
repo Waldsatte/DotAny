@@ -40,7 +40,9 @@ Run `dotany --help` for the command summary, or `dotany <command> --help` for fu
   DOI is not found in local Zotero (sending only the DOI). When DotAny's Offline Mode (`dotany-offline` in shared
   `settings.json`) is enabled, all external requests are disabled: typesetting uses cached packages only and `cite`
   queries local Zotero only.
-- **Passwords** are used only when explicitly passed via `--password`.
+- **Passwords** are used only when explicitly passed via `--password`. A password-protected Word, Excel, or
+  PowerPoint file is read from a decrypted copy in a temporary folder; `edit` writes the result encrypted again with
+  the same password.
 
 ## Output Format & Exit Codes
 

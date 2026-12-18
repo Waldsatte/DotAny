@@ -241,5 +241,8 @@
   "无底纹": "No Shading",
   "浅灰": "Light Gray",
   "文档包含嵌入对象（如 ChemDraw 结构式），无法编辑，保存时将原样保留。": "This document contains embedded objects (such as ChemDraw structures). They can't be edited and will be preserved on save.",
-  "文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。": "This document contains ChemDraw structures. Double-click one to edit in DotAny Molecule."
+  "文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。": "This document contains ChemDraw structures. Double-click one to edit in DotAny Molecule.",
+  "此文档受密码保护": "Password Protected",
+  "此文档的加密方式暂不支持。": "This document's encryption isn't supported.",
+  "文件加密": "File Encryption"
 }

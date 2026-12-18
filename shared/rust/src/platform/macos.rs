@@ -1725,6 +1725,60 @@ fn bundle_of(exe: &Path) -> Option<&Path> {
     bundle.extension().is_some_and(|e| e == "app").then_some(bundle)
 }
 
+#[link(name = "Security", kind = "framework")]
+extern "C" {
+    // SecTranslocate.h (macOS 10.12+). Both take and give CFURLRef; the second follows the Create rule.
+    fn SecTranslocateIsTranslocatedURL(
+        path: *const std::ffi::c_void,
+        translocated: *mut bool,
+        error: *mut *const std::ffi::c_void,
+    ) -> u8;
+    fn SecTranslocateCreateOriginalPathForURL(
+        translocated: *const std::ffi::c_void,
+        error: *mut *const std::ffi::c_void,
+    ) -> *const std::ffi::c_void;
+}
+
+/// Whether a path lies in the system's App Translocation area: worth asking the system about (`original_path`).
+fn may_be_translocated(path: &Path) -> bool {
+    path.components().any(|c| c.as_os_str() == "AppTranslocation")
+}
+
+/// Where `path` (an `.app`, or something inside one) really is. Gatekeeper runs a quarantined app that the person did not
+/// move by itself in the Finder (App Translocation) from a read-only copy at a random path, holding that one `.app`
+/// alone. An app inside a folder copied from a disk image is such an app, and so is every DotAny program installed from
+/// `DotAny.dmg` (a folder of `.app`s). Seen from there, the program's siblings are missing and its folder can't be
+/// written; the place it was opened from has both. Any other path comes back as it is.
+pub fn original_path(path: &Path) -> PathBuf {
+    if !may_be_translocated(path) {
+        return path.to_path_buf();
+    }
+    use objc2::rc::Retained;
+    use objc2_foundation::{NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    let cf = Retained::as_ptr(&url).cast::<std::ffi::c_void>();
+    let mut moved = false;
+    // SAFETY: NSURL is toll-free bridged with CFURLRef and lives across both calls; errors are optional (null). The
+    // URL the second call creates is ours to release, which `Retained` does.
+    unsafe {
+        if SecTranslocateIsTranslocatedURL(cf, &mut moved, std::ptr::null_mut()) == 0 || !moved {
+            return path.to_path_buf();
+        }
+        let original = SecTranslocateCreateOriginalPathForURL(cf, std::ptr::null_mut());
+        if original.is_null() {
+            return path.to_path_buf();
+        }
+        let original: Option<Retained<NSURL>> = Retained::from_raw(original.cast_mut().cast::<NSURL>());
+        original.and_then(|u| u.path()).map(|p| PathBuf::from(p.to_string())).unwrap_or_else(|| path.to_path_buf())
+    }
+}
+
+/// The `.app` this program runs in, where it really is (`original_path`); none for a program run from a build folder.
+pub fn own_bundle() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    bundle_of(&exe).map(original_path)
+}
+
 /// A program running from its `.app` shows the bundle's own icon in the Dock, which macOS draws as it draws every other
 /// program's (`Contents/Resources`, from `src-tauri/icons/icon.icns`). Tauri's development builds set the Dock icon from
 /// the program's embedded icon as they start (`RunEvent::Ready`); this gives the Dock back to the bundle. A bare build,
@@ -1738,10 +1792,11 @@ pub fn use_bundle_icon() {
 }
 
 /// Another DotAny tool, if it is installed beside this one: its `.app` in the same folder (DotAny as installed), or its
-/// program in the same folder (a build).
+/// program in the same folder (a build). The folder is the one the `.app` was opened from, also when the system runs it
+/// from elsewhere (`own_bundle`).
 pub fn sibling_tool(name: &str) -> Option<PathBuf> {
     let me = std::env::current_exe().ok()?;
-    if let Some(dir) = bundle_of(&me).and_then(Path::parent) {
+    if let Some(dir) = own_bundle().as_deref().and_then(Path::parent) {
         return std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
             p.extension().is_some_and(|e| e == "app") && p.join("Contents").join("MacOS").join(name).is_file()
         });
@@ -1891,6 +1946,29 @@ pub fn normal_place(_window: &WebviewWindow) -> Option<(tauri::PhysicalPosition<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_outside_app_translocation_is_where_it_is() {
+        for p in ["/Applications/DotAny/DotAny.app", "/Volumes/a/AppTranslocationNotes/DotAny.app", "/tmp/x"] {
+            assert_eq!(original_path(Path::new(p)), PathBuf::from(p));
+        }
+        // a path that only looks translocated is asked about, and the system says it isn't
+        let fake = "/private/var/folders/xx/T/AppTranslocation/0000/d/DotAny.app";
+        assert!(may_be_translocated(Path::new(fake)));
+        assert_eq!(original_path(Path::new(fake)), PathBuf::from(fake));
+    }
+
+    /// Needs a translocated app running: `DOTANY_TEST_TRANSLOCATED` is the `.app` path its process runs from, and
+    /// `DOTANY_TEST_ORIGINAL` the `.app` that was opened. Run by hand with `--ignored`.
+    #[test]
+    #[ignore]
+    fn a_translocated_app_is_found_where_it_was_opened() {
+        let moved = std::env::var("DOTANY_TEST_TRANSLOCATED").expect("DOTANY_TEST_TRANSLOCATED");
+        let opened = std::env::var("DOTANY_TEST_ORIGINAL").expect("DOTANY_TEST_ORIGINAL");
+        assert_eq!(original_path(Path::new(&moved)), PathBuf::from(opened.trim_end_matches('/')));
+        let inside = Path::new(&moved).join("Contents").join("MacOS");
+        assert_eq!(original_path(&inside), Path::new(opened.trim_end_matches('/')).join("Contents").join("MacOS"));
+    }
 
     #[test]
     fn a_name_is_the_same_in_either_unicode_form_and_either_case() {

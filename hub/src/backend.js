@@ -44,3 +44,9 @@ export const toTray = () => invoke('hub_to_tray');
 /** Once per version, while an update is ready: the system's notification, in these words. */
 export const updateNotify = (title, body) => invoke('update_notify', { title, body });
 export const autoDownload = (on) => (on == null ? invoke('auto_download_get') : invoke('auto_download_set', { on }));
+// Notices (src-tauri/src/notice.rs): the list as kept, with what this person did (fetched again in the background when
+// `fetch`; that list comes as the 'notices' event); an emoji pressed or taken back, an option picked, the newest seen
+export const notices = (fetch) => invoke('notice_list', { fetch });
+export const noticeReact = (id, emoji, on) => invoke('notice_react', { id, emoji, on });
+export const noticeVote = (id, option) => invoke('notice_vote', { id, option });
+export const noticeSeen = (id) => invoke('notice_seen', { id });

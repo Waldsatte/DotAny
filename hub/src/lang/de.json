@@ -111,6 +111,7 @@
   "正在下载 {pct}%": "Wird heruntergeladen: {pct} %",
   "正在安装…": "Wird installiert…",
   "校验失败，下载的文件已删除。": "Überprüfung fehlgeschlagen. Der Download wurde gelöscht.",
+  "DotAny 所在文件夹缺少写入权限，无法完成更新。": "Keine Schreibberechtigung für den DotAny-Ordner. Die Aktualisierung konnte nicht abgeschlossen werden.",
   "网络不可用，未能连接 GitHub。": "Netzwerk nicht verfügbar. GitHub ist nicht erreichbar.",
   "未能读取更新信息。": "Updateinformationen konnten nicht gelesen werden.",
   "图{n}": "Abbildung {n}",
@@ -128,5 +129,14 @@
   "网络": "Netzwerk",
   "内网模式": "Offlinemodus",
   "DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。": "DotAny und alle Tools verbinden sich nicht mit dem Internet; Updatesuche, Feedback und andere Onlinefunktionen sind deaktiviert.",
-  "内网模式已开启；联网功能不可用。": "Offlinemodus ist aktiv; Onlinefunktionen sind nicht verfügbar."
+  "内网模式已开启；联网功能不可用。": "Offlinemodus ist aktiv; Onlinefunktionen sind nicht verfügbar.",
+  "公告板": "Pinnwand",
+  "添加表情": "Reaktion hinzufügen",
+  "投票后可以看到结果": "Ergebnisse siehst du nach deiner Stimme",
+  "还剩 {n} 天": "{n, plural, one {Noch # Tag} other {Noch # Tage}}",
+  "{n} 人参与": "{n, plural, one {# Stimme} other {# Stimmen}}",
+  "可以随时改投": "Du kannst deine Stimme ändern",
+  "投票已结束": "Die Abstimmung ist beendet",
+  "这条公告已删除。": "Dieser Hinweis wurde entfernt.",
+  "还没有公告。": "Noch keine Hinweise."
 }

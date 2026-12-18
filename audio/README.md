@@ -29,12 +29,14 @@ vendored codec enters the build.
 
 ## Features
 
-- **Waveform & non-destructive cuts**: View full or zoomed waveforms, select ranges, trim to selection or delete range,
-  with 60-step undo/redo.
+- **Waveform & non-destructive cuts**: View full or zoomed waveforms, select ranges, trim to selection, delete or
+  reverse a range (or reverse the whole track), with 60-step undo/redo.
 - **Playback & folder navigation**: Play/pause, seek ±5 s with arrow keys, step to previous/next audio file in the
-  folder, and auto-advance alphabetically through the folder when a track finishes.
-- **Audio processing**: Gain (±12 dB), ITU-R BS.1770 loudness normalization, fade-in/fade-out (up to 10 s each), and
-  room/hall reverb with adjustable wet mix. Playback and export share the exact same DSP pipeline.
+  folder, and auto-advance alphabetically through the folder when a track finishes. Listening volume and mute (↑/↓, M)
+  and listening speed (0.5×–2×, pitch kept) affect the speakers only, never the saved file; the volume is remembered.
+- **Audio processing**: Gain (±12 dB), ITU-R BS.1770 loudness normalization, speed change with pitch kept (0.5×–2×),
+  fade-in/fade-out (up to 10 s each), and room/hall reverb with adjustable wet mix. Playback and export share the exact
+  same DSP pipeline.
 - **Metadata & export**: Edit title, artist, album, and cover art (JPEG or PNG); choose output format and bitrate
   (MP3/Vorbis). The Save As dialog previews the exact export behavior and estimated file size before writing.
 
@@ -70,7 +72,8 @@ localization directories are built by `shared/scripts/mac-release.mjs` and `shar
 
 - `dotany-sound` (`../shared/sound`, shared with Hub's batch converter): `formats.rs` (magic-byte sniffing and
   rejections), `oldsound.rs` (AU/VOC/G.711), `module.rs` (tracker modules via vendored libopenmpt in
-  `shared/sound/vendor/`), `encode.rs`, `rate.rs` (resampling), and `tags.rs` (metadata and cover art). Re-exported by
+  `shared/sound/vendor/`), `encode.rs`, `rate.rs` (resampling), `stretch.rs` (WSOLA time-stretching with pitch kept), and `tags.rs` (metadata and
+  cover art). Re-exported by
   `src-tauri/src/lib.rs` as `crate::formats`, etc.
 - `dotany-sound-encode` (`../shared/sound-encode`, shared with Recorder): `flac.rs` and `lame.rs` bindings, with
   vendored LAME and libFLAC C sources under `vendor/`.
@@ -91,14 +94,17 @@ localization directories are built by `shared/scripts/mac-release.mjs` and `shar
 - **Immutable decoded store**: Input files decode once to 32-bit float PCM. Up to 512 MB stay in RAM; larger tracks
   spill to a memory-mapped temp file under the app data directory, deleted on close (and swept on next launch after an
   unclean exit). The source file is never re-read except for byte-copy saves.
-- **Recipe-based editing**: The frontend holds an edit recipe (active spans, gain, normalization, fades, reverb). Cuts
-  simply update span ranges, making trims instantaneous regardless of track length and undo/redo trivial. Dirty state
+- **Recipe-based editing**: The frontend holds an edit recipe (active spans, gain, normalization, speed, fades,
+  reverb). Cuts simply update span ranges, and a reversed range is a span written backwards (start > end), making trims
+  and reversals instantaneous regardless of track length and undo/redo trivial. Speed is applied right after the spans,
+  so fades and reverb are timed on the result. Dirty state
   compares the recipe against disk state, so undoing back clears the unsaved indicator.
 - **Unified DSP & peak rendering**: `fx.rs` drives both speaker playback and file export. Rust computes multi-scale
   waveform peak summaries (at 256, 4096, and 65536 frames); gain and fades apply client-side on the peaks so dragging
   sliders requires zero backend round-trips.
-- **Playback engine**: A worker thread reads the store, runs `fx.rs`, resamples to the output device rate, and maintains
-  a 60 ms ring buffer feeding the `cpal` audio callback. Seeks ramp over 128 samples to prevent clicks. The device
+- **Playback engine**: A worker thread reads the store, runs `fx.rs`, applies the listening speed (the same WSOLA
+  stretch), resamples to the output device rate, and maintains a 60 ms ring buffer feeding the `cpal` audio callback,
+  which applies the listening volume with a short ramp. Seeks ramp over 128 samples to prevent clicks. The device
   closes after 3 s of silence so subsequent playback picks up any default-device change; if an active device disconnects
   mid-playback, playback seamlessly migrates to the new default device.
 - **Click-free cuts**: Internal splice boundaries cross-fade over 2.5 ms; all audio outside those edges is sample-exact.

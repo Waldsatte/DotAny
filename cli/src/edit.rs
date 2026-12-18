@@ -394,9 +394,13 @@ pub fn one(file: &Path, call: &Call) -> Result<Answer, Fail> {
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "edited".into());
     let work = Work::beside(file)?;
     let made = work.dir.join(&name);
+    // a Word, Excel or PowerPoint file with a password: the package inside it is edited, then locked again
+    let opened = crate::locked::open(file, call, &work)?;
+    let job_file = opened.as_ref().map_or(file, |o| o.file.as_path());
+    let by_job = |tool, ask| by_job(tool, job_file, ask, &work, &name).map_err(crate::locked::of(file));
     let value = match k {
-        Kind::Pdf => by_job(PDF, file, ask, &work, &name)?,
-        Kind::Words if kind::ext(file) == "docx" => by_job(TEXT, file, ask, &work, &name)?,
+        Kind::Pdf => by_job(PDF, ask)?,
+        Kind::Words if kind::ext(file) == "docx" => by_job(TEXT, ask)?,
         Kind::Words if matches!(kind::ext(file).as_str(), "doc" | "rtf" | "odt") => {
             return Err(Fail::at(
                 file,
@@ -410,8 +414,8 @@ pub fn one(file: &Path, call: &Call) -> Result<Answer, Fail> {
         Kind::Words | Kind::Plain | Kind::Paper => {
             return Err(Fail::at(file, What::NotFor("This is a plain text file; edit it directly.".into())));
         }
-        Kind::Sheets => by_job(SHEETS, file, ask, &work, &name)?,
-        Kind::Slides => by_job(SLIDES, file, ask, &work, &name)?,
+        Kind::Sheets => by_job(SHEETS, ask)?,
+        Kind::Slides => by_job(SLIDES, ask)?,
         Kind::Picture => picture::edit(file, &Value::Object(ask), &made)?,
         Kind::Sound => sound::edit(file, &Value::Object(ask), &made)?,
         Kind::Video => video::edit(file, &Value::Object(ask), &made)?,
@@ -443,6 +447,9 @@ pub fn one(file: &Path, call: &Call) -> Result<Answer, Fail> {
     }
     if !made.is_file() {
         return Err(Fail::at(file, What::Failed("the edited file went missing".into())));
+    }
+    if let Some(o) = &opened {
+        crate::locked::lock_again(&made, o, file)?;
     }
     place::replace_original(file, &made)?;
     drop(work);

@@ -57,6 +57,16 @@ export function rustPackages(cwd) {
   }));
 }
 
+/**
+ * The order to read a folder's files in, the same on every system: by name in upper case, which is how Windows (NTFS)
+ * lists a folder, then as written. A folder listing on Linux comes in no set order, and a package's licence texts are
+ * printed in the order its files are read, so without this a build on Linux would write a different file.
+ */
+export const byName = (a, b) => {
+  const [x, y] = [a.toUpperCase(), b.toUpperCase()];
+  return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0;
+};
+
 /** A notice for every system ({ text }), or the two systems' own when they differ (an empty one is left out). */
 export function either(make) {
   const [win, mac] = Object.keys(SYSTEMS).map(make);

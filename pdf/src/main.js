@@ -33,6 +33,15 @@ import {
   treeOf,
   destAt,
   destY,
+  hasKids,
+  shownOf,
+  ancestorsOf,
+  revealed,
+  shutIn,
+  shownFor,
+  placeAfter,
+  withOpen,
+  shutFrom,
 } from './bookmarks.js';
 import {
   pageEdit,
@@ -113,6 +122,9 @@ const ALL = {
   print: true,
   print_hq: true,
   writable: true,
+  permissions_password: true,
+  locked: false,
+  limited: false,
 };
 let rights = ALL;
 // a file that has been read but not yet shown: the shell shows it once Rust has adopted the file
@@ -168,6 +180,7 @@ const shell = createShell({
   },
   estimate: (fmt) => estimateFor(fmt),
   saveRows: (box, fmt, again) => drawRows(box, fmt, again),
+  passwordFor: (fmt) => lockFor(fmt),
   saveNote: (fmt) => noteFor(fmt),
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r, fmt) => afterSave(r, fmt),
@@ -2897,6 +2910,7 @@ function restore(s) {
   else change();
   if (s.book !== outline) {
     outline = s.book;
+    bmShut = shutIn(outline, bmShut);
     drawToc();
   } else syncBookRows();
   syncHist();
@@ -3838,6 +3852,11 @@ new MutationObserver(() => {
 // Archive's rows'; Tab and Shift+Tab move the picked rows a level in or out while the list has the focus. Bookmarks are
 // part of the file, so they change only where the file allows assembling it (ISO 32000-1, table 22, bit 11), and every
 // change goes on the undo list. A save sends them only when they differ from the file's own (planOf).
+// An entry with entries under it folds them away and back with the fold mark of Text's code folding (a chevron that
+// turns down when open), or with Left and Right while the list has the focus. The file says which start folded (a
+// negative /Count); after that, folding is only how the list is looked at (`bmShut`, the ids folded): no change to the
+// file, and a save writes it, as each entry's /Count sign, only along with bookmarks that were edited. The entry for the
+// page being read opens what it is under whenever the page changes or a search jumps.
 let tocRows = [],
   tocPill = null,
   tocList = null,
@@ -3846,6 +3865,8 @@ let tocRows = [],
   bmRename = null,
   bmDrag = null,
   bmSerial = 0,
+  bmShut = new Set(),
+  bmSeenAt = -1,
   outlineWas = '';
 const canBook = () => opened && rights.assemble;
 // where a bookmark leads, in the pages as they are now: [page index, how far down]; null for a page that's gone
@@ -3890,14 +3911,27 @@ function drawToc() {
     list_.setAttribute('aria-multiselectable', 'true');
   }
   bmPicked = new Set([...bmPicked].filter((id) => outline.some((e) => e.id === id)));
+  bmShut = shutIn(outline, bmShut);
+  // a list with levels keeps room for the fold mark on every row, so the titles of one level line up
+  const nested = outline.some((e) => e.depth > 0),
+    shown = shownOf(outline, bmShut);
   const rows = marks
-    ? outline
+    ? outline.filter((_, i) => shown[i])
     : pages.map((_, i) => ({ title: T('第 {n} 页', { n: i + 1 }), key: pages[i], depth: 0 }));
   tocRows = rows.map((t) => {
     const b = el('button', 'toc-row');
     b.type = 'button';
     b.style.paddingLeft = 12 + (t.depth || 0) * 14 + 'px';
-    b.textContent = t.title;
+    if (marks && nested) {
+      const kids = hasKids(outline, outline.indexOf(t)),
+        fold = el('span', 'toc-fold' + (kids ? '' : ' none') + (kids && !bmShut.has(t.id) ? ' open' : ''));
+      fold.setAttribute('aria-hidden', 'true');
+      if (kids) {
+        fold.innerHTML = icon('next');
+        b.setAttribute('aria-expanded', String(!bmShut.has(t.id)));
+      }
+      b.append(fold, el('span', 'toc-t', t.title));
+    } else b.textContent = t.title;
     if (marks) {
       // the list takes the focus and the keys, not each row
       b.tabIndex = -1;
@@ -3911,6 +3945,11 @@ function drawToc() {
     b.addEventListener('click', (e) => {
       sound();
       if (!marks) return goTo(t);
+      // the fold mark folds and unfolds, and goes nowhere
+      if (e.target.closest && e.target.closest('.toc-fold:not(.none)')) {
+        list_.focus({ preventScroll: true });
+        return setFold(b.__t.id, !bmShut.has(b.__t.id));
+      }
       pickRow(t, e);
       list_.focus({ preventScroll: true });
       if (!e.shiftKey && !modKey(e)) goTo(t);
@@ -3942,7 +3981,7 @@ function paintPicks() {
   markToc();
 }
 function pickRow(t, e) {
-  const ids = outline.map((x) => x.id);
+  const ids = shownEntries().map((x) => x.id);
   if (e && e.shiftKey && bmAnchor != null && ids.includes(bmAnchor)) {
     const a = ids.indexOf(bmAnchor),
       b = ids.indexOf(t.id);
@@ -3966,11 +4005,30 @@ function letGoRows() {
     if (b.__t.id != null) b.setAttribute('aria-selected', 'false');
   });
 }
+// the entry for the page being read: the last one, in list order, that leads to it or to a page before it; -1 for none
+function curEntry() {
+  let at = -1;
+  outline.forEach((e, i) => {
+    const k = pages.indexOf(e.key);
+    if (k >= 0 && k <= nowAt) at = i;
+  });
+  return at;
+}
 function markToc() {
   if (!tocRows.length) return;
+  // a new page: its entry shows, what it is under opened (drawn again, which marks it)
+  if (outline.length && nowAt !== bmSeenAt && !bmDrag && !bmRename) {
+    bmSeenAt = nowAt;
+    const cur = curEntry();
+    if (cur >= 0 && revealRows(new Set([outline[cur].id]))) return;
+  }
   let on = null;
   if (bmPicked.size === 1) on = tocRows.find((b) => bmPicked.has(b.__t.id)) || null;
-  else if (!bmPicked.size)
+  else if (!bmPicked.size && outline.length) {
+    // an entry folded away is stood for by the entry it is folded under
+    const i = shownFor(outline, bmShut, curEntry());
+    on = i >= 0 ? rowOf(outline[i].id) || null : null;
+  } else if (!bmPicked.size)
     for (const b of tocRows) {
       const i = pages.indexOf(b.__t.key);
       if (i >= 0 && i <= nowAt) on = b;
@@ -4010,13 +4068,64 @@ function glideRows(was, skip) {
 /** The bookmarks changed: drawn again (each row gliding to its new place), and a step on the undo list. */
 function setOutline(next, skip) {
   if (outlineKey(next) === outlineKey(outline)) return false;
-  const was = rowsNow();
+  const was = rowsNow(),
+    before = new Set(tocRows.map((b) => b.__t.id));
   outline = next;
+  // what is picked shows: an entry indented under a folded one opens it
+  bmShut = revealed(outline, shutIn(outline, bmShut), bmPicked);
   drawToc();
   glideRows(was, skip);
+  fadeInRows(before, skip);
   commit();
   return true;
 }
+// rows that weren't there a moment ago (unfolded, or out from under a deleted entry) fade in where they are
+function fadeInRows(before, skip) {
+  if (reduce) return;
+  for (const b of tocRows)
+    if (b.__t.id !== skip && !before.has(b.__t.id)) b.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
+}
+/** Entry `id`'s children folded away (`shut`) or shown again: the rows below glide to their new places, the chevron
+ *  turns, and a picked row that folds away hands the pick to the entry it folds under. */
+function setFold(id, shut) {
+  const i = outline.findIndex((e) => e.id === id);
+  if (i < 0 || !hasKids(outline, i) || bmShut.has(id) === shut) return;
+  const was = rowsNow(),
+    before = new Set(tocRows.map((b) => b.__t.id));
+  bmShut = new Set(bmShut);
+  if (shut) {
+    bmShut.add(id);
+    const under = new Set(outline.slice(i + 1, subtreeEnd(outline, i)).map((e) => e.id));
+    if ([...bmPicked].some((x) => under.has(x))) {
+      bmPicked = new Set([...bmPicked].filter((x) => !under.has(x)));
+      bmPicked.add(id);
+      bmAnchor = id;
+    }
+  } else bmShut.delete(id);
+  drawToc();
+  glideRows(was);
+  fadeInRows(before);
+  const mark = rowOf(id) && rowOf(id).querySelector('.toc-fold');
+  if (mark && !reduce)
+    mark.animate([{ transform: shut ? 'rotate(90deg)' : 'none' }, { transform: shut ? 'none' : 'rotate(90deg)' }], MOVE);
+}
+/** The entries `ids` shown, what they are under opened; false when they all showed already. */
+function revealRows(ids) {
+  const next = revealed(outline, bmShut, ids);
+  if (next === bmShut) return false;
+  const was = rowsNow(),
+    before = new Set(tocRows.map((b) => b.__t.id));
+  bmShut = next;
+  drawToc();
+  glideRows(was);
+  fadeInRows(before);
+  return true;
+}
+// the entries shown, in list order: what Shift-picking, the arrows and Select All go through
+const shownEntries = () => {
+  const s = shownOf(outline, bmShut);
+  return outline.filter((_, i) => s[i]);
+};
 // the picked rows a level in (Tab) or out (Shift+Tab)
 const shifted = (out) => (out ? outdent : indent)(outline, bmPicked);
 function shiftPicked(out) {
@@ -4028,8 +4137,13 @@ function deleteBookmarks() {
   const ids = outline.map((e) => e.id),
     first = Math.min(...[...bmPicked].map((id) => ids.indexOf(id))),
     next = removeAll(outline, bmPicked);
-  // the row that takes the first one's place is picked, so Delete can go on
-  const then = next[Math.min(first, next.length - 1)];
+  // the row that takes the first one's place is picked, so Delete can go on: the first shown one from there, else the
+  // last shown before it
+  const shown = shownOf(next, shutIn(next, bmShut));
+  let at = Math.min(first, next.length - 1);
+  while (at < next.length - 1 && !shown[at]) at++;
+  while (at > 0 && !shown[at]) at--;
+  const then = next[at];
   bmPicked = then ? new Set([then.id]) : new Set();
   bmAnchor = then ? then.id : null;
   if (!next.length) bmPicked = new Set();
@@ -4087,6 +4201,8 @@ function startRename(id) {
     wrap = el('span', 'fi toc-name'),
     input = document.createElement('input');
   box.style.paddingLeft = b.style.paddingLeft;
+  const fold = b.querySelector('.toc-fold');
+  if (fold) box.appendChild(fold.cloneNode(true));
   input.type = 'text';
   input.id = 'tocRename';
   input.value = t.title;
@@ -4122,20 +4238,54 @@ function startRename(id) {
   input.focus();
   input.select();
 }
-// the keys while the list has the focus: Tab and Shift+Tab, Delete, F2 to rename, Enter to go there, the arrows to move
+// the keys while the list has the focus: Tab and Shift+Tab, Delete, F2 to rename, Enter to go there, Up and Down to
+// move, Right to unfold (or, unfolded, to go to the first entry under it), Left to fold (or to go to the entry above)
 function tocKeys(e) {
   if (!outline.length || bmRename || e.target !== tocList) return;
   const k = e.key,
-    ids = outline.map((x) => x.id),
+    rows = shownEntries(),
+    ids = rows.map((x) => x.id),
     one = bmAnchor != null && bmPicked.has(bmAnchor) ? bmAnchor : [...bmPicked][0];
+  const stepTo = (to) => {
+    pickRow(to);
+    goTo(to);
+    const r = rowOf(to.id);
+    if (r) r.scrollIntoView({ block: 'nearest' });
+  };
   let done = true;
   if (k === 'Tab' && bmPicked.size && canBook()) shiftPicked(e.shiftKey);
   else if ((k === 'Delete' || k === 'Backspace') && bmPicked.size && canBook()) deleteBookmarks();
   else if (k === 'F2' && bmPicked.size === 1 && canBook()) startRename(one);
   else if (k === 'Enter' && one != null) goTo(outline.find((x) => x.id === one));
-  else if ((k === 'ArrowDown' || k === 'ArrowUp') && !modKey(e)) {
+  else if (k === '*' && one != null) {
+    // * opens every entry beside this one, as a tree does (WAI-ARIA tree view)
+    const i = outline.findIndex((x) => x.id === one),
+      up = ancestorsOf(outline, i)[0],
+      d = outline[i].depth,
+      from = up == null ? 0 : outline.findIndex((x) => x.id === up) + 1,
+      to = up == null ? outline.length : subtreeEnd(outline, from - 1),
+      sibs = outline.slice(from, to).filter((x) => x.depth === d);
+    const was = rowsNow(),
+      before = new Set(tocRows.map((b) => b.__t.id));
+    bmShut = new Set([...bmShut].filter((id) => !sibs.some((x) => x.id === id)));
+    drawToc();
+    glideRows(was);
+    fadeInRows(before);
+  } else if ((k === 'ArrowRight' || k === 'ArrowLeft') && one != null && !modKey(e) && !e.shiftKey && !e.altKey) {
+    const i = outline.findIndex((x) => x.id === one),
+      kids = i >= 0 && hasKids(outline, i),
+      shut = bmShut.has(one);
+    if (k === 'ArrowRight') {
+      if (kids && shut) setFold(one, false);
+      else if (kids) stepTo(outline[i + 1]);
+    } else if (kids && !shut) setFold(one, true);
+    else {
+      const up = i >= 0 ? ancestorsOf(outline, i)[0] : null;
+      if (up != null) stepTo(outline.find((x) => x.id === up));
+    }
+  } else if ((k === 'ArrowDown' || k === 'ArrowUp') && !modKey(e)) {
     const at = one == null ? (k === 'ArrowDown' ? -1 : ids.length) : ids.indexOf(one),
-      to = outline[clamp(at + (k === 'ArrowDown' ? 1 : -1), 0, ids.length - 1)];
+      to = rows[clamp(at + (k === 'ArrowDown' ? 1 : -1), 0, ids.length - 1)];
     if (e.shiftKey && bmAnchor != null) {
       const a = ids.indexOf(bmAnchor),
         b = ids.indexOf(to.id);
@@ -4254,18 +4404,21 @@ function moveRowDrag(d) {
     const r = b.getBoundingClientRect();
     if (r.top + r.height / 2 < p.y) at = k + 1;
   });
-  const next = moveTo(d.before, bmPicked, at);
+  // `at` counts rows shown; a folded entry's hidden children go with it, so the place is after them
+  const others = d.before.filter((x) => !d.group.has(x.id)),
+    next = moveTo(d.before, bmPicked, placeAfter(others, bmShut, at), bmShut);
   if (outlineKey(next) !== outlineKey(d.now)) {
     const was = rowsNow();
     d.now = next;
-    // the same rows, in the new order and at the new levels
+    // the same rows, in the new order and at the new levels (a folded entry's children have none)
     for (const t of next) {
       const b = rowOf(t.id);
+      if (!b) continue;
       b.__t = t;
       b.style.paddingLeft = 12 + t.depth * 14 + 'px';
       tocList.appendChild(b);
     }
-    tocRows = next.map((t) => rowOf(t.id));
+    tocRows = next.map((t) => rowOf(t.id)).filter(Boolean);
     glideRows(was, d.id);
     markToc();
   }
@@ -4356,7 +4509,8 @@ async function readOutline(doc) {
             dest: pg ? dest : null,
             y: pg ? destY(dest, pg.vt, pg.h) : 0,
             url,
-            open: it.count > 0,
+            // a negative /Count lists it closed; without one, or positive, it is open
+            open: !(it.count < 0),
             color: c && c.some((v) => v > 0) ? c : null,
             style: (it.italic ? 1 : 0) | (it.bold ? 2 : 0),
           });
@@ -4510,6 +4664,9 @@ function showHit() {
   findBox.classList.toggle('none', !!q && !findHits.length);
   const h = findHits[findAt];
   if (!h) return;
+  // a jump to a match shows its bookmark, even on the page already shown
+  bmSeenAt = -1;
+  markToc();
   const r = h.pg.el.getBoundingClientRect(),
     y = h.rects[0] ? h.rects[0][1] * zFor(h.pg) : 0,
     top = stage.getBoundingClientRect().top,
@@ -4825,6 +4982,52 @@ function drawRows(rows, fmt, again) {
   box.append(el('span', 'side-label dyn', T('文件大小')), chips);
   rows.appendChild(box);
 }
+// ---------- the open password a save writes: the card's lock ----------
+// What the file has (`lockWas`) and what a save writes (`lockNow`): on, with the password typed. A file opened with its
+// permissions password may have an open password nobody typed here: its field starts empty, and left empty keeps it. A file
+// that limits what can be done takes its permissions password first (the lock asks for it), and keeps its limits.
+let lockWas = { on: false, value: '' },
+  lockNow = { ...lockWas };
+function lockFrom(r, typed) {
+  lockWas = { on: !!r.locked, value: r.locked && !r.permissions_password ? typed || '' : '' };
+  lockNow = { ...lockWas };
+}
+const canLock = () => !(rights.encrypted && rights.limited && !rights.permissions_password);
+// what the plan asks of the password: null to keep the file's own, '' for none, or the new one
+function lockPlan() {
+  const { on, value } = lockNow;
+  if (!on) return lockWas.on ? { password: '' } : null;
+  if (!value || (lockWas.on && value === lockWas.value)) return null;
+  return { password: value };
+}
+// what the card's lock shows for a format: a PDF this window can write, and the file's own password as it stands
+function lockFor(fmt) {
+  if (fmt !== 'pdf' || captureOut || !rights.writable) return null;
+  // a file that limits what can be done: its permissions password first, then the lock is the file's
+  if (!canLock()) return { on: false, value: '', held: () => (askPermissions(), true) };
+  lockNow.placeholder = lockWas.on && !lockWas.value ? T('输入新密码') : '';
+  return lockNow;
+}
+// the permissions password, asked in the password box over a closed card; the card opens again once it is answered
+async function askPermissions() {
+  const extract = !!saveScope;
+  shell.closeSaveAs();
+  let wrong = false;
+  for (;;) {
+    const pw = await askPassword('', wrong, 'permissions');
+    if (pw == null) break;
+    const r = pw ? await own.permissionsPassword(pw).catch(() => null) : null;
+    if (r) {
+      rights = { ...ALL, ...r };
+      syncRights();
+      break;
+    }
+    wrong = true;
+  }
+  if (!opened) return;
+  if (extract && pickedPages.size) openExtract();
+  else shell.openSaveAs(document.getElementById('saveAs'));
+}
 const redactedIn = (list_) => list_.some((p) => p.marks.some((x) => x.t === 'redact'));
 function noteFor(fmt) {
   const list_ = saveScope || pages;
@@ -4980,9 +5183,13 @@ async function planOf(list_) {
     const at = k.indexOf('|');
     return { src: +k.slice(0, at), name: k.slice(at + 1), value: v };
   });
-  const plan = { pages: out, fields, size: sizeKey };
+  const plan = { pages: out, fields, size: sizeKey },
+    lock = lockPlan();
+  if (lock) plan.lock = lock;
   // the bookmarks, only when they were changed: otherwise the file's own stay as they are
-  if (outlineKey(outline) !== outlineWas) plan.outline = treeOf(outline, (e) => list_.indexOf(e.key));
+  // each entry open or closed as the list shows it
+  if (outlineKey(outline) !== outlineWas)
+    plan.outline = treeOf(withOpen(outline, bmShut), (e) => list_.indexOf(e.key));
   await fontsReady(plan);
   return plan;
 }
@@ -5583,6 +5790,7 @@ async function hold(p) {
   password = p.password;
   void password;
   rights = { ...ALL, ...(p.r.rights || {}) };
+  lockFrom(rights, p.password);
   pages = p.sizes.map((s) => makePage({ doc: p.doc, n: s.n, sid: 0 }, s.w, s.h, s.vt));
   fileName = p.r.name;
   fileSize = p.r.size;
@@ -5601,6 +5809,7 @@ async function hold(p) {
   outlineWas = outlineKey(outline);
   bmPicked = new Set();
   bmAnchor = null;
+  bmShut = shutFrom(outline);
   syncCount();
   zoom = fitZ();
   fitted = true;
@@ -5608,6 +5817,8 @@ async function hold(p) {
   pages.forEach(drawMarks);
   const back = +(store.get(posKey()) || 0);
   nowAt = clamp(back, 0, pages.length - 1);
+  // the file opens with its bookmarks folded as it lists them; the page it opens at doesn't unfold them
+  bmSeenAt = nowAt;
   stage.scrollTop = nowAt ? pages[nowAt].el.offsetTop - topGap() : 0;
   stage.scrollLeft = 0;
   history = [snap()];
@@ -5644,7 +5855,10 @@ function goEmpty() {
   outline = [];
   outlineWas = '';
   bmPicked = new Set();
+  bmShut = new Set();
+  bmSeenAt = -1;
   rights = ALL;
+  lockFrom(ALL, '');
   values = {};
   hideRights();
   history = [];
@@ -5679,12 +5893,18 @@ pwRow.append(el('i', 'ask-gap'), pwCancel, pwOk);
 pwBox.append(pwTitle, pwField, pwNote, pwRow);
 pwWrap.appendChild(pwBox);
 shell.translates(pwWrap);
-let pwAnswer = null;
-function askPassword(name, wrong) {
+let pwAnswer = null,
+  pwKind = 'open';
+// the box asks for the password that opens the file, or ('permissions') the one that lifts its limits
+function pwWords() {
+  pwTitle.textContent = T(pwKind === 'permissions' ? '输入权限密码' : '此 PDF 受密码保护');
+  pwIn.placeholder = T(pwKind === 'permissions' ? '权限密码' : '密码');
+}
+function askPassword(name, wrong, kind = 'open') {
   return new Promise((ok) => {
     pwAnswer = ok;
-    pwTitle.textContent = T('此 PDF 受密码保护');
-    pwIn.placeholder = T('访问密码');
+    pwKind = kind;
+    pwWords();
     pwNote.textContent = wrong ? T('密码不正确，请重新输入。') : '';
     pwNote.classList.toggle('bad', wrong);
     // in the page only while it asks, so it is never mistaken for the family's own question box
@@ -5896,10 +6116,7 @@ shell.onLang(() => {
     syncPicked();
     renderPanel();
   }
-  if (pwWrap.classList.contains('on')) {
-    pwTitle.textContent = T('此 PDF 受密码保护');
-    pwIn.placeholder = T('访问密码');
-  }
+  if (pwWrap.classList.contains('on')) pwWords();
   requestAnimationFrame(syncSeg);
 });
 

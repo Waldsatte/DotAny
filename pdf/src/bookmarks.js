@@ -27,6 +27,89 @@ export function subtreeEnd(list, i) {
   return j;
 }
 
+// ---------- folding: an entry's children shown or folded away. It is how the list is looked at, not part of the
+// bookmarks: a Set of the ids folded (`shut`) beside the list, which a save writes only with bookmarks that were
+// edited, as each entry's /Count sign (withOpen). ----------
+
+/** Whether entry `i` has entries under it. */
+export const hasKids = (list, i) => i + 1 < list.length && list[i + 1].depth > list[i].depth;
+
+/** Which entries show, one boolean per entry: those with no folded entry (in `shut`) above them. */
+export function shownOf(list, shut) {
+  // entries deeper than this are under a folded one
+  let under = Infinity;
+  return list.map((e, i) => {
+    if (e.depth > under) return false;
+    under = shut.has(e.id) && hasKids(list, i) ? e.depth : Infinity;
+    return true;
+  });
+}
+
+/** The ids of the entries entry `i` is under, the nearest first. */
+export function ancestorsOf(list, i) {
+  const out = [];
+  let d = list[i] ? list[i].depth : 0;
+  for (let k = i - 1; k >= 0 && d > 0; k--)
+    if (list[k].depth < d) {
+      out.push(list[k].id);
+      d = list[k].depth;
+    }
+  return out;
+}
+
+/** The folded entries as they are once the entries `ids` show: what they are under is opened. The same Set when
+ *  nothing had to open. */
+export function revealed(list, shut, ids) {
+  if (!shut.size) return shut;
+  const open = new Set();
+  list.forEach((e, i) => {
+    if (ids.has(e.id)) for (const a of ancestorsOf(list, i)) if (shut.has(a)) open.add(a);
+  });
+  if (!open.size) return shut;
+  return new Set([...shut].filter((id) => !open.has(id)));
+}
+
+/** The folded entries kept to those still in the list that still have children. */
+export function shutIn(list, shut) {
+  if (!shut.size) return shut;
+  const keep = new Set();
+  list.forEach((e, i) => {
+    if (shut.has(e.id) && hasKids(list, i)) keep.add(e.id);
+  });
+  return keep.size === shut.size ? shut : keep;
+}
+
+/** The entry shown in place of entry `i`: itself when it shows, otherwise the folded entry it is hidden under. */
+export function shownFor(list, shut, i) {
+  if (i < 0 || i >= list.length) return -1;
+  const shown = shownOf(list, shut);
+  while (i > 0 && !shown[i]) i--;
+  return i;
+}
+
+/** Where in the list a place after the `n`th entry shown (0: before them all) is: right after that entry, or after all
+ *  that is under it when it is folded. */
+export function placeAfter(list, shut, n) {
+  if (n <= 0) return 0;
+  const shown = shownOf(list, shut);
+  let seen = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (!shown[i]) continue;
+    if (++seen === n) return shut.has(list[i].id) ? subtreeEnd(list, i) : i + 1;
+  }
+  return list.length;
+}
+
+/** The list with each entry's `open` as it is shown: a folded entry closed, every other open. */
+export const withOpen = (list, shut) =>
+  list.map((e) => {
+    const open = !shut.has(e.id);
+    return e.open === open ? e : { ...e, open };
+  });
+
+/** The entries a file starts with folded: those with children that the file lists closed (a negative /Count). */
+export const shutFrom = (list) => new Set(list.filter((e, i) => !e.open && hasKids(list, i)).map((e) => e.id));
+
 /** The entries picked (a Set of ids) that aren't under another picked entry, as indices in list order: what moves,
  *  indents or outdents, each taking the entries under it along. */
 export function headsOf(list, picked) {
@@ -75,17 +158,25 @@ export function outdent(list, picked) {
 }
 
 /** The depth an entry put in at index `at` takes: the level of the entry before it, or one deeper when the entry after
- *  it is that entry's first child (it joins those children). 0 at the very top. */
-export function depthAt(list, at) {
+ *  it is that entry's first child (it joins those children). 0 at the very top. With `shut` (folded entries, see
+ *  shownOf), the entry before it is the one shown there: a place after a folded entry's hidden children is beside that
+ *  entry, not among them. */
+export function depthAt(list, at, shut) {
   if (at <= 0) return 0;
-  const above = list[at - 1].depth,
+  let k = at - 1;
+  if (shut && shut.size) {
+    const shown = shownOf(list, shut);
+    while (k > 0 && !shown[k]) k--;
+  }
+  const above = list[k].depth,
     below = at < list.length ? list[at].depth : -1;
   return below > above ? below : above;
 }
 
 /** The picked entries and those under them, moved to index `at` of the list the others make (0 is before all of
- *  them). Each moved group keeps its own shape, its first entry at the level depthAt gives that place. */
-export function moveTo(list, picked, at) {
+ *  them). Each moved group keeps its own shape, its first entry at the level depthAt gives that place (`shut` as
+ *  there). */
+export function moveTo(list, picked, at, shut) {
   const heads = headsOf(list, picked),
     moving = [],
     groups = [];
@@ -97,7 +188,7 @@ export function moveTo(list, picked, at) {
   const gone = new Set(moving.map((e) => e.id)),
     rest = list.filter((e) => !gone.has(e.id));
   at = Math.max(0, Math.min(at, rest.length));
-  const d = depthAt(rest, at),
+  const d = depthAt(rest, at, shut),
     placed = [];
   for (const g of groups) {
     const by = d - g[0].depth;

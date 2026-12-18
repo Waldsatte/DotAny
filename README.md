@@ -221,4 +221,4 @@ vulnerability reporting or contact@dotany.app.
 
 ## License
 
-[MIT](LICENSE), except DotAny Books (`books/`), which is [GPL-3.0-or-later](books/LICENSE) due to DjVu.js. Bundled fonts and third-party code keep their own licenses; see [LICENSE](LICENSE) for details.
+[MIT](LICENSE), except DotAny Books (`books/`), which is [GPL-3.0-or-later](books/LICENSE) due to DjVu.js. Bundled fonts and third-party code keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

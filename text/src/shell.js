@@ -30,6 +30,7 @@ export const shell = createShell({
     ['Unscii', '字符画字体', 'Public Domain', 'font'],
     ['ProseMirror', '编辑器内核', 'MIT', 'core'],
     ['CodeMirror', '代码编辑内核', 'MIT', 'core'],
+    ['RustCrypto', '文件加密', 'MIT / Apache-2.0', 'core'],
   ],
   count: true,
   print: () => app.printFile(),
@@ -38,7 +39,12 @@ export const shell = createShell({
   openApart: (paths) => paths.forEach((p) => newWindow(null, p)),
   formats: FORMAT,
   formatsFor: () => app.formatsFor(),
-  formatOf: () => app.formatsFor()[0],
+  // each time the card opens: its lock as the open file has it
+  formatOf: () => {
+    app.resetPass();
+    return app.formatsFor()[0];
+  },
+  passwordFor: (key) => app.passwordFor(key),
   saveNote: (k) => FORMAT[k].note,
   noteAtFoot: true,
   askFirst: true,
@@ -52,6 +58,7 @@ export const shell = createShell({
   newFile: { label: '新建文档', menuLabel: '新建…', groups: NEW_GROUPS, create: (f) => app.createFormat(f) },
   // Text decides on opening, from what's in the file
   canOpen: () => 'ok',
+  cantOpen: { locked: '此文档的加密方式暂不支持。' },
   open: (path) => app.openForShell(path),
   clear: () => app.clearForShell(),
   canRename: () => app.canRename(),

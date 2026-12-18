@@ -10,6 +10,7 @@
   "下一曲": "Nächster Titel",
   "全局波形": "Gesamte Wellenform",
   "音量增益": "Verstärkung",
+  "音频变速": "Tempo",
   "响度均衡": "Lautheit normalisieren",
   "淡入": "Einblenden",
   "淡出": "Ausblenden",
@@ -18,6 +19,7 @@
   "室内": "Raum",
   "音乐厅": "Konzertsaal",
   "重置全部参数": "Alle zurücksetzen",
+  "倒放": "Rückwärts",
   "曲目名称": "Titel",
   "艺术家": "Interpret",
   "专辑": "Album",
@@ -32,6 +34,7 @@
   "试听选区": "Auswahl anhören",
   "仅保留选区": "Auf Auswahl zuschneiden",
   "删除选区": "Auswahl löschen",
+  "倒放选区": "Auswahl rückwärts",
   "拖拽音频至此": "Audiodatei hierher ziehen",
   "触发按钮操作时播放提示音，音频播放期间自动静默。": "Beim Klicken auf Schaltflächen einen Ton wiedergeben. Während der Audiowiedergabe bleibt es automatisch still.",
   "音频": "Audio",
@@ -57,5 +60,11 @@
   "当前 Windows 系统缺少 M4A 解码组件，请在系统「可选功能」中安装「媒体功能包」。": "In diesem Windows fehlt der M4A-Decoder. Abhilfe: Unter „Optionale Features“ das „Media Feature Pack“ installieren.",
   "{s} 秒": "{s} s",
   "关闭::混响": "Aus",
-  "{n} 声道": "{n, plural, one {# Kanal} other {# Kanäle}}"
+  "{n} 声道": "{n, plural, one {# Kanal} other {# Kanäle}}",
+  "音量": "Lautstärke",
+  "静音": "Stummschalten",
+  "取消静音": "Stummschaltung aufheben",
+  "播放速度": "Wiedergabegeschwindigkeit",
+  "倍速": "Geschwindigkeit",
+  "{rate} 倍": "{rate}×"
 }

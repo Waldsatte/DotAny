@@ -1,13 +1,21 @@
 // This tool's own commands. The family's are in @dotany/web/backend.js.
 import { invoke } from '@dotany/web/backend.js';
 
-/** The presentation's bytes, whole, as an ArrayBuffer. Rejects with 'missing', 'refused' or 'damaged'. */
-export const readDeck = (path) => invoke('read_deck', { path });
+/** The presentation's bytes, whole, as an ArrayBuffer. Rejects with 'missing', 'refused' or 'damaged'; one with a
+ *  password is opened with `password`, or rejects with 'password' (none given), 'wrong' or 'encrypted' (some other way). */
+export const readDeck = (path, password) => invoke('read_deck', { path, password });
 /** The page has read it: now it's the open file, watched and on the recent list. */
 export const adoptDeck = (path) => invoke('adopt_deck', { path });
-/** Bytes the page made, written whole. A PDF or a picture (`exported`) doesn't go on the recent list. */
-export const saveBytes = (path, bytes, exported) =>
-  invoke('save_bytes', bytes, { headers: { path: encodeURIComponent(path), export: exported ? '1' : '0' } });
+/** Bytes the page made, written whole. A PDF or a picture (`exported`) doesn't go on the recent list. A presentation
+ *  with a `password` is written encrypted with it. */
+export const saveBytes = (path, bytes, exported, password) =>
+  invoke('save_bytes', bytes, {
+    headers: {
+      path: encodeURIComponent(path),
+      export: exported ? '1' : '0',
+      ...(password ? { password: encodeURIComponent(password) } : {}),
+    },
+  });
 /** The page's print layout, printed by WebView2 to a PDF of sheets `width` × `height` inches, written to `path`. */
 export const printPdf = (path, width, height) => invoke('print_pdf', { path, width, height });
 /** The Mac: the print layout's slides (`width` × `height` inches) as PNGs `pixels` wide, one to each of `paths`. Answers

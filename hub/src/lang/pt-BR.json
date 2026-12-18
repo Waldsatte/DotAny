@@ -111,6 +111,7 @@
   "正在下载 {pct}%": "Baixando {pct}%",
   "正在安装…": "Instalando…",
   "校验失败，下载的文件已删除。": "Falha na verificação. O download foi excluído.",
+  "DotAny 所在文件夹缺少写入权限，无法完成更新。": "Sem permissão de gravação na pasta do DotAny; não foi possível concluir a atualização.",
   "网络不可用，未能连接 GitHub。": "Rede indisponível. Não foi possível conectar ao GitHub.",
   "未能读取更新信息。": "Não foi possível ler as informações de atualização.",
   "图{n}": "Figura {n}",
@@ -128,5 +129,14 @@
   "网络": "Rede",
   "内网模式": "Modo offline",
   "DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。": "O DotAny e todas as ferramentas não se conectam à internet; verificar atualizações, enviar feedback e outros recursos online ficam desativados.",
-  "内网模式已开启；联网功能不可用。": "Modo offline ativado; os recursos online estão indisponíveis."
+  "内网模式已开启；联网功能不可用。": "Modo offline ativado; os recursos online estão indisponíveis.",
+  "公告板": "Avisos",
+  "添加表情": "Adicionar reação",
+  "投票后可以看到结果": "Os resultados aparecem depois que você vota",
+  "还剩 {n} 天": "{n, plural, one {Falta # dia} other {Faltam # dias}}",
+  "{n} 人参与": "{n, plural, one {# voto} other {# votos}}",
+  "可以随时改投": "Você pode mudar seu voto",
+  "投票已结束": "A votação foi encerrada",
+  "这条公告已删除。": "Este aviso foi removido.",
+  "还没有公告。": "Ainda não há avisos."
 }

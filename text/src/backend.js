@@ -6,7 +6,8 @@ export * from '@dotany/web/backend.js';
 
 export const windowLabel = window.__TAURI_INTERNALS__.metadata.currentWindow.label;
 
-export const openPath = (path) => invoke('open_path', { path });
+// a Word file with a password answers { status: 'password', wrong } until it is given the right one
+export const openPath = (path, password) => invoke('open_path', { path, password });
 /** The window's file renamed where it is (its whole name): answers the new path; rejects with 'exists' or 'refused'. */
 export const renameDocument = (name) => invoke('rename_document', { name });
 export const pickOpen = () => invoke('pick_open');
@@ -15,7 +16,8 @@ export const newWordDocument = () => invoke('new_word_document');
 export const commentAuthor = () => invoke('comment_author');
 export const saveWord = (blocks, comments, margins = {}) =>
   invoke('save_word', { blocks, comments, header: margins.header ?? null, footer: margins.footer ?? null });
-export const saveWordAs = (path, blocks, overwrite, comments, margins = {}) =>
+// password: the document is written encrypted with it and keeps it from then on (null: as it is)
+export const saveWordAs = (path, blocks, overwrite, comments, margins = {}, password = null) =>
   invoke('save_word_as', {
     path,
     blocks,
@@ -23,6 +25,7 @@ export const saveWordAs = (path, blocks, overwrite, comments, margins = {}) =>
     overwrite,
     header: margins.header ?? null,
     footer: margins.footer ?? null,
+    password,
   });
 export const exportWord = (path, blocks, overwrite, base) => invoke('export_word', { path, blocks, overwrite, base });
 export const saveConvertedAs = (path, overwrite) => invoke('save_converted_as', { path, overwrite });

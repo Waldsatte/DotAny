@@ -32,6 +32,14 @@ the original format. Not supported: KFX, AZW/AZW4, CBR/CBA, password-protected C
   navigation.
 - **Typography & layout**: Serif/sans toggle, 5 font sizes, 3 line heights, 3 reading widths, and fit-page/fit-width for
   comics and DjVu scans. Changing layout preserves your current reading position.
+- **Vertical text & right-to-left reading**: Chinese and Japanese books whose style sheets set `writing-mode:
+  vertical-rl` (also `-epub-`/`-webkit-` spellings, the KF8 EXTH writing mode, or a spine with
+  `page-progression-direction="rtl"`) are set vertically, with columns and page turns running right to left (keys,
+  clicks, wheel, swipes, and the scrubber all follow). Ruby, tate-chu-yoko (`text-combine-upright`, and one- or
+  two-digit numbers when the book marks none), upright text, and emphasis marks are kept. A per-book switch sets a CJK
+  book across or down. Comics and scans can turn right to left (on by default when `ComicInfo.xml` says
+  `<Manga>YesAndRightToLeft</Manga>`) and can show two pages side by side (cover alone; wide pictures alone; the first
+  page on the right when reading right to left). Both choices are remembered with the book's position.
 - **Navigation & tools**: Table of contents, inline footnote popups, full-book search (`Ctrl+F`) with Unicode folding
   and CSS Custom Highlight API highlights (or text-layer bounding boxes on DjVu), go-to-page (`Ctrl+G`), scrubber bar,
   bookmarks (`Ctrl+D`), and automatic position memory for the last 300 books (keyed by filename and size so moved files
@@ -55,11 +63,14 @@ icons into `dist/` unless `DOTANY_NO_FONTS=1`) and produces `dotany-books.exe` i
 - **Rust backend (`src-tauri/src/`)**:
   - `app.rs`: `TOOL` metadata, per-window book state, magic-byte validation (`judge`), and DRM rejection before content
     reaches the WebView.
-  - `comics.rs`: unpacks `.cbt` (TAR) and `.cb7` (7z) into uncompressed in-memory ZIP streams for the frontend.
+  - `comics.rs`: unpacks `.cbt` (TAR) and `.cb7` (7z) into uncompressed in-memory ZIP streams for the frontend, with
+    the archive's `ComicInfo.xml` (up to 1 MB) passed along.
 - **Shared crate**: `dotany-base` (`../shared/rust`).
 - **Frontend (`src/`)**:
   - `main.js`: reader shell, pagination/scroll engine, TOC, typography panel, search UI, page numbering, and bookmarks.
   - `readers.js`: HTML sanitizer and parsers (`readEpub`, `readFb2`, `readMobi`, `readTxt`, `readCbz`, `readDjvu`).
+  - `direction.js`: writing direction and page order: CSS `writing-mode` and mark rules, the OPF spine's direction,
+    `ComicInfo.xml`, picture sizes from header bytes, two-page spreads, and automatic tate-chu-yoko.
   - `kindle.js`: PalmDB, MOBI/EXTH, PalmDOC, HUFF/CDIC, INDX, and KF8 skeleton/fragment reassembly.
   - `find.js`: Unicode-folded incremental chapter search and highlight ranges.
   - `backend.js`, `lang/`, `styles.css`.

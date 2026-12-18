@@ -4,6 +4,7 @@
 // 'start' for what comes before the first chapter).
 import { unzipSync, strFromU8 } from 'fflate';
 import { Palm, header, kf8At, readKf8, readMobi6 } from './kindle.js';
+import { lookOf, declarations, markOf, writingValue, spineDirection, comicRtl, pictureSize } from './direction.js';
 
 // Every hexadecimal number here with a capital letter in it is marked prettier-ignore, so Prettier leaves it as it is
 // written. Prettier would write it in small letters: the same number, but esbuild picks the minifier's short names by
@@ -65,6 +66,8 @@ const KEEP = new Set(
     ' '
   )
 );
+// where a mark of the book's own (set across, upright, emphasis) is looked for
+const INLINE = new Set('span em i b strong u s sub sup small cite code'.split(' '));
 const DROP = new Set(
   'script style link meta iframe object embed audio video svg math form input button nav head title'.split(' ')
 );
@@ -99,7 +102,9 @@ function clean(node, ctx) {
       continue;
     }
     const id = n.getAttribute('id');
-    const attr = id ? ` id="${esc(id)}"` : '';
+    // characters the book's style marks for vertical setting (direction.js markOf): kept as a class
+    const mark = ctx.mark && INLINE.has(tag) ? ctx.mark(n) : '';
+    const attr = (id ? ` id="${esc(id)}"` : '') + (mark ? ` class="${mark}"` : '');
     if (tag === 'a') {
       const note = ctx.note && ctx.note(n);
       out.push(
@@ -161,7 +166,8 @@ export async function readEpub(buf) {
   const opfPath = parseXml(strFromU8(zip['META-INF/container.xml']))
     .querySelector('rootfile')
     .getAttribute('full-path');
-  const opf = parseXml(strFromU8(zip[opfPath]));
+  const opfText = strFromU8(zip[opfPath]),
+    opf = parseXml(opfText);
   const items = new Map([...opf.querySelectorAll('manifest > item')].map((i) => [i.getAttribute('id'), i]));
   const text = (sel) => (opf.getElementsByTagName(sel)[0] || {}).textContent;
   const spine = [...opf.querySelectorAll('spine > itemref')].map((r) =>
@@ -202,18 +208,33 @@ export async function readEpub(buf) {
       b = zip[p];
     return b ? imageUrl(b, MIME[p.split('.').pop().toLowerCase()]) : null;
   };
-  return textBook(docs, toc, picture, {
-    title: text('dc:title') || '',
-    author: text('dc:creator') || '',
-    // the book's own language tag (en, zh-CN, …), when its package says it
-    language: (text('dc:language') || '').trim(),
-  });
+  // its style sheets are read for the direction of its text, never applied
+  const css = [...items.values()]
+    .filter((i) => i.getAttribute('media-type') === 'text/css')
+    .map((i) => zip[resolve(opfPath, i.getAttribute('href') || '')])
+    .filter(Boolean)
+    .map((b) => strFromU8(b));
+  return textBook(
+    docs,
+    toc,
+    picture,
+    {
+      title: text('dc:title') || '',
+      author: text('dc:creator') || '',
+      // the book's own language tag (en, zh-CN, …), when its package says it
+      language: (text('dc:language') || '').trim(),
+    },
+    { css, rtl: spineDirection(opfText) === 'rtl' }
+  );
 }
 
 // A book of XHTML files in reading order (EPUB's spine, KF8's parts): `docs` is [path, document] pairs, `toc` its
 // contents as { path, title, depth }, and `picture(path, node)` a picture's address. The notes are taken out to be shown
 // where they are called, and a file with nothing to read in it is left out.
-function textBook(docs, toc, picture, meta) {
+// `style` is what the book says about its direction: `css`, its style sheets' text; `rtl`, pages that turn right to left;
+// `vertical`, set when the book's metadata says it outright (Kindle's).
+function textBook(docs, toc, picture, meta, style = {}) {
+  const way = directionOf(docs, style);
   const titles = new Map();
   for (const t of toc) if (!titles.has(t.path)) titles.set(t.path, t.title);
   // footnotes: read every target first so a click can show it where you are
@@ -245,7 +266,7 @@ function textBook(docs, toc, picture, meta) {
   const chapters = docs
     .map(([path, doc]) => {
       const image = (n) => picture(path, n);
-      const html = clean(doc.body, { image, note: (a) => a.getAttribute('data-note-key') });
+      const html = clean(doc.body, { image, note: (a) => a.getAttribute('data-note-key'), mark: way.mark });
       const head = doc.querySelector('h1, h2, h3');
       return { path, title: titles.get(path) || (head && head.textContent.trim()) || '', html, len: plainLen(html) };
     })
@@ -260,6 +281,57 @@ function textBook(docs, toc, picture, meta) {
     chapters,
     toc: list.length ? list : chapters.map((c, i) => ({ title: c.title, ch: i, depth: 0 })),
     notes,
+    // vertical: most of its text is set vertically; rtl: its pages turn right to left; marked: it marks its own
+    // numbers set across (so none are added)
+    way: { vertical: way.vertical, rtl: !!style.rtl, marked: way.marked() },
+  };
+}
+
+// ---------- which way the text runs: the book's own style, as it falls on each file's outer elements ----------
+const matchesAny = (n, list) => {
+  let hit = '';
+  for (const r of list)
+    try {
+      if (n.matches(r.selector)) hit = r.way || r.mark;
+    } catch {
+      /* a selector the window doesn't know matches nothing */
+    }
+  return hit;
+};
+function directionOf(docs, style) {
+  const look = lookOf(
+    (style.css || [])
+      .concat(docs.flatMap(([, d]) => [...d.querySelectorAll('style')].map((s) => s.textContent)))
+      .join('\n')
+  );
+  // a file is vertical when its html, its body, or a lone wrapper inside it says so; the innermost that says wins
+  let v = 0,
+    all = 0;
+  for (const [, doc] of docs) {
+    const chain = [doc.documentElement, doc.body];
+    for (let e = doc.body; e && e.children.length === 1 && chain.length < 5; ) chain.push((e = e.children[0]));
+    let way = '';
+    for (const e of chain) {
+      if (!e) continue;
+      const own = writingValue(
+        Object.entries(declarations(e.getAttribute('style'))).find(([k]) => /writing-mode$/.test(k))?.[1] || ''
+      );
+      way = own || matchesAny(e, look.writing) || way;
+    }
+    const len = ((doc.body && doc.body.textContent) || '').replace(/\s/g, '').length + 1;
+    all += len;
+    if (way === 'v') v += len;
+  }
+  let marked = false;
+  return {
+    vertical: style.vertical ?? v * 2 > all,
+    marked: () => marked,
+    mark: (n) => {
+      const own = n.hasAttribute('style') ? markOf(declarations(n.getAttribute('style'))) : '';
+      const m = own || (look.marks.length ? matchesAny(n, look.marks) : '');
+      if (m === 'tcy') marked = true;
+      return m;
+    },
   };
 }
 
@@ -508,7 +580,18 @@ function kf8Book(k) {
   const toc = k.toc
     .filter((t) => t.part >= 0)
     .map((t) => ({ path: k.parts[t.part].name, title: t.title, depth: t.depth }));
-  return textBook(docs, toc, picture, { title: k.title, author: k.author, language: k.language });
+  // EXTH 525 and 527, when the book has them, say its writing mode and page direction outright
+  return textBook(
+    docs,
+    toc,
+    picture,
+    { title: k.title, author: k.author, language: k.language },
+    {
+      css: k.flows.filter((f) => f.type === 'css').map((f) => f.text),
+      vertical: k.writing ? writingValue(k.writing) === 'v' : undefined,
+      rtl: k.direction === 'rtl' || (!k.direction && writingValue(k.writing || '') === 'v'),
+    }
+  );
 }
 
 // ---------- comics: a zip of pictures, in the order a person would count them ----------
@@ -518,12 +601,15 @@ export function readCbz(buf, name) {
     .filter((k) => /\.(jpe?g|png|webp|gif|bmp)$/i.test(k) && !/(^|\/)(__MACOSX|\.)/.test(k))
     .sort(natural);
   if (!names.length) throw new Error('no pictures');
+  // ComicInfo.xml, the comic's own description, may say it reads right to left (a manga)
+  const info = Object.keys(z).find((k) => /(^|\/)comicinfo\.xml$/i.test(k));
   return {
     type: 'pages',
     kind: 'cbz',
     title: name.replace(/\.[^.]+$/, ''),
     author: '',
-    pages: names.map((k) => ({ url: imageUrl(z[k], MIME[k.split('.').pop().toLowerCase()]) })),
+    pages: names.map((k) => ({ url: imageUrl(z[k], MIME[k.split('.').pop().toLowerCase()]), size: pictureSize(z[k]) })),
+    way: { rtl: !!info && comicRtl(strFromU8(z[info])) },
   };
 }
 

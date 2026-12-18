@@ -89,6 +89,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
+name = "base64"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -396,10 +402,11 @@ dependencies = [
 
 [[package]]
 name = "dotany-cli"
-version = "1.3.3"
+version = "1.4.0"
 dependencies = [
  "dotany-academic-engine",
  "dotany-convert",
+ "dotany-office-lock",
  "dotany-unpack",
  "image",
  "lofty",
@@ -427,7 +434,6 @@ dependencies = [
  "gif",
  "gltf",
  "image",
- "jpeg-encoder",
  "libc",
  "libwebp-sys",
  "lofty",
@@ -441,10 +447,24 @@ dependencies = [
  "symphonia",
  "tar",
  "tiff",
- "weezl",
  "windows",
  "windows-sys 0.59.0",
  "zip",
+]
+
+[[package]]
+name = "dotany-office-lock"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64",
+ "cbc",
+ "cfb",
+ "getrandom",
+ "hmac",
+ "quick-xml 0.42.0",
+ "sha1",
+ "sha2",
 ]
 
 [[package]]
@@ -453,8 +473,12 @@ version = "0.1.0"
 dependencies = [
  "fast_image_resize",
  "flate2",
+ "image",
+ "jpeg-encoder",
+ "libwebp-sys",
  "rayon",
  "serde",
+ "weezl",
 ]
 
 [[package]]

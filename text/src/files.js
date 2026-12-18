@@ -27,6 +27,7 @@ import {
   scroller,
 } from './shell.js';
 import { modKey } from '@dotany/web/keys.js';
+import { openWithPassword } from '@dotany/web/password.js';
 
 // a window keeps one document: this is what it knows about it
 export const cur = {
@@ -45,6 +46,8 @@ export const cur = {
   large: false,
   lang: null,
   sources: null,
+  // a Word file's password (null: none); a save over it keeps it, Save As can change it
+  password: null,
 };
 const DOC_KINDS = ['doc', 'md', 'txt'];
 const isArticle = () => DOC_KINDS.includes(cur.kind);
@@ -585,12 +588,22 @@ async function present(r) {
 }
 // opening goes through the family's (shell.js): the recent list, the menu, the open dialog, a drop and the command line
 // all come here, and a file that can't open is said in the family's toast
-const CANT = { binary: 'refused', damaged: 'damaged', missing: 'missing', failed: 'missing' };
+// a Word file with a password asks for it (a job takes the command's); cancelled, nothing opens and nothing is said
+const CANT = {
+  binary: 'refused',
+  damaged: 'damaged',
+  missing: 'missing',
+  failed: 'missing',
+  encrypted: 'locked',
+  password: 'password',
+  abandoned: 'abandoned',
+};
 app.openForShell = async (path) => {
-  const r = await be.openPath(path);
+  const r = await openWithPassword((password) => be.openPath(path, password), '此文档受密码保护');
   if (r.status === 'text' || r.status === 'long' || r.status === 'docx' || r.status === 'art') {
     sound();
     await present(r);
+    cur.password = r.status === 'docx' ? r.password : null;
     return { status: 'ok', path: cur.path, name: cur.name, dir: cur.dir };
   }
   if (r.status === 'missing') be.forgetRecent(path);
@@ -601,6 +614,7 @@ export const openRequest = (path) => shell.openRequest(path);
 
 // ---------- new: in this window when it is empty, otherwise in a new window ----------
 export async function createInHere(f) {
+  cur.password = null;
   if (f.kind === 'doc') {
     const o = await be.newWordDocument();
     presentWord({ ...o, name: T('未命名') + f.ext });
@@ -662,7 +676,16 @@ app.createFormat = createFormat;
 // leaving the file: the family's empty window, after Text has put its own parts away
 app.clearForShell = () => {
   resetChrome();
-  Object.assign(cur, { path: null, name: '', dir: null, long: false, large: false, sources: null, readOnly: false });
+  Object.assign(cur, {
+    path: null,
+    name: '',
+    dir: null,
+    long: false,
+    large: false,
+    sources: null,
+    readOnly: false,
+    password: null,
+  });
   app.setKind('');
   root.classList.remove(
     'code',

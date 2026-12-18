@@ -125,5 +125,12 @@
   "在资源管理器中显示": "Afficher dans l’Explorateur de fichiers",
   "在访达中显示": "Afficher dans le Finder",
   "在浏览器中打开此链接？": "Ouvrir ce lien dans le navigateur ?",
-  "打开::链接": "Ouvrir"
+  "打开::链接": "Ouvrir",
+  "密码::打开有密码的文件": "Mot de passe",
+  "解锁::打开有密码的文件": "Déverrouiller",
+  "密码不正确，请重新输入。::打开有密码的文件": "Mot de passe incorrect. Réessayer.",
+  "设置密码::另存为": "Définir un mot de passe",
+  "输入密码::另存为": "Entrer le mot de passe",
+  "显示密码::另存为": "Afficher le mot de passe",
+  "密码::另存为": "Mot de passe"
 }

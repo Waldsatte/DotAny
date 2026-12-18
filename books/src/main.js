@@ -27,6 +27,7 @@ import {
 import { foldQuery, foldChapter, foldWords, matches, rangeOf, boxesOf } from './find.js';
 import { JobError, pagesOf } from '@dotany/web/job.js';
 import { infoOf, readOf } from './job.js';
+import { spreads, setAcross } from './direction.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
 import en from './lang/en.json';
@@ -63,6 +64,10 @@ let book = null,
   pageAt = 0,
   pages = 1,
   stepPx = 0;
+// which way the open book reads: `vertical`, a text set in columns from top to bottom, read right to left (its pages
+// follow one another downwards, see measure); `rtl`, pages that turn right to left, which a vertical text always does
+let vertical = false,
+  rtl = false;
 
 const shell = createShell({
   fullScreen: true,
@@ -171,8 +176,12 @@ const prefs = {
   width: 34,
   mode: 'page',
   fit: 'page',
+  // comics and scans: one page at a time ('1') or two side by side ('2')
+  spread: '1',
   ...readJson('dotany-books', {}),
 };
+// a vertical text is only ever read a page at a time
+const paged = () => vertical || prefs.mode === 'page';
 // comfortable settings are steps you can land on; the middle one is where a book starts
 const STEPS = { size: [15, 17, 19, 22, 25], lh: [1.6, 1.85, 2.1], width: [28, 34, 40] };
 for (const k in STEPS) prefs[k] = STEPS[k].reduce((b, x) => (Math.abs(x - prefs[k]) < Math.abs(b - prefs[k]) ? x : b));
@@ -193,8 +202,8 @@ function percent() {
   if (book.type === 'pages') return (chAt + 1) / book.pages.length;
   let before = 0;
   for (let i = 0; i < chAt; i++) before += book.chapters[i].len;
-  if (prefs.mode === 'page' && chAt === book.chapters.length - 1 && pageAt === pages - 1) return 1;
-  const inner = prefs.mode === 'page' ? pageAt / pages : scrollShare();
+  if (paged() && chAt === book.chapters.length - 1 && pageAt === pages - 1) return 1;
+  const inner = paged() ? pageAt / pages : scrollShare();
   return clamp((before + book.chapters[chAt].len * inner) / total(), 0, 1);
 }
 function syncFoot() {
@@ -213,13 +222,14 @@ let rememberTimer = 0;
 function remember() {
   if (!book || JOB) return;
   const anchor =
-    book.type === 'text' && prefs.mode === 'page' && pages > 1
+    book.type === 'text' && paged() && pages > 1
       ? pageAt / (pages - 1)
       : book.type === 'text'
         ? scrollShare()
         : 0;
   delete progress[book.key];
-  progress[book.key] = { ch: chAt, at: anchor, pct: Math.round(percent() * 100) };
+  // with the direction chosen for this book, when it was chosen (v: vertical text, r: pages right to left)
+  progress[book.key] = { ch: chAt, at: anchor, pct: Math.round(percent() * 100), ...book.chose };
   const keys = Object.keys(progress);
   if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete progress[k]);
   // the disk hears about it once the reading settles
@@ -232,8 +242,10 @@ function applyType() {
   root.style.setProperty('--read-size', prefs.size + 'px');
   root.style.setProperty('--read-lh', prefs.lh);
   root.classList.toggle('sans', prefs.font === 'sans');
-  root.classList.toggle('scrolling', prefs.mode === 'scroll');
+  root.classList.toggle('scrolling', !paged());
   root.classList.toggle('fit-width', prefs.fit === 'width');
+  root.classList.toggle('vertical', vertical);
+  root.classList.toggle('rtl', rtl);
 }
 const GAP = 72;
 function measure() {
@@ -241,9 +253,13 @@ function measure() {
   const W = reader.clientWidth,
     H = reader.clientHeight,
     side = Math.max(24, Math.min(96, W * 0.07));
+  if (vertical) {
+    measureVertical(W, H, side);
+    return;
+  }
   const em = book.latin ? prefs.size * 0.5 : prefs.size;
   const col = Math.floor(Math.min(em * (book.latin ? prefs.width * 2 : prefs.width), W - side * 2));
-  const two = prefs.mode === 'page' && W >= col * 2 + GAP + side * 2 + 40;
+  const two = paged() && W >= col * 2 + GAP + side * 2 + 40;
   const width = two ? col * 2 + GAP : col;
   const top = 76,
     bottom = 68,
@@ -252,7 +268,7 @@ function measure() {
   root.style.setProperty('--page-h', height + 'px');
   root.style.setProperty('--book-w', width + 'px');
   clip.style.width = width + 'px';
-  if (prefs.mode === 'page') {
+  if (paged()) {
     clip.style.height = height + 'px';
     clip.style.marginTop = top + 'px';
     page.style.width = width + 'px';
@@ -278,33 +294,69 @@ function measure() {
     pages = 1;
   }
 }
-function place() {
-  page.style.transform = prefs.mode === 'page' ? `translateX(${-pageAt * stepPx}px)` : '';
+// A vertical text: a line runs from top to bottom, as long as the text width allows (in characters) and the window
+// holds, and the lines go from right to left across a page about as wide as two horizontal pages. The page is the
+// multicolumn box set vertically, so its columns (one per page) follow each other downwards: turning moves it up.
+function measureVertical(W, H, side) {
+  const top = 76,
+    bottom = 68,
+    room = Math.max(200, H - top - bottom);
+  const col = Math.floor(Math.min(prefs.size * prefs.width, room));
+  const width = Math.max(120, Math.floor(Math.min(W - side * 2, col * 2 + GAP)));
+  root.style.setProperty('--col', col + 'px');
+  // what a picture may take across the page, as --page-h is the height it may take in a horizontal one
+  root.style.setProperty('--page-h', width + 'px');
+  root.style.setProperty('--book-w', width + 'px');
+  clip.style.width = width + 'px';
+  clip.style.height = col + 'px';
+  clip.style.marginTop = top + Math.floor((room - col) / 2) + 'px';
+  page.style.width = width + 'px';
+  page.style.height = col + 'px';
+  stepPx = col + GAP;
+  pages = Math.max(1, Math.ceil((page.scrollHeight + GAP - 1) / stepPx));
 }
+function place() {
+  page.style.transform = !paged() ? '' : vertical ? `translateY(${-pageAt * stepPx}px)` : `translateX(${-pageAt * stepPx}px)`;
+}
+// how far into the chapter's pages a box on screen is: across for horizontal pages, down for vertical ones
+const along = (r) => {
+  const p = page.getBoundingClientRect();
+  return vertical ? r.top - p.top : r.left - p.left;
+};
+const pageAlong = (r) => clamp(Math.floor((along(r) + 4) / stepPx), 0, pages - 1);
 // pages are a stack of sheets: going forward lays the next one on top, going back draws the top one away.
 // the screen never goes blank
 let turning = null;
-function endTurn() {
+// turns asked for while a sheet is still moving wait for it to land instead of cutting it short (a cut-off sheet jumps
+// into place, which reads as a stutter); the sign is the way, the size how many, and the waiting ones go faster
+let queued = 0,
+  quick = false;
+// `keep` leaves the waiting turns waiting: only turning on does that, anything else that moves the reader drops them
+function endTurn(keep = false) {
+  if (!keep) queued = 0;
   if (turning) turning();
 }
 function sweep(d, target, ghost, change) {
-  endTurn();
+  endTurn(true);
   if (reduce) {
     change();
     return;
   }
   const G = ghost();
   change();
+  // right to left, the next sheet comes from the left and the shadow that covers the old one trails to its left
   const sheet = d > 0 ? target : G,
-    win = reader.getBoundingClientRect();
-  sheet.style.setProperty('--s', 1);
-  sheet.style.setProperty('--ext', sheet.getBoundingClientRect().left - win.left + 'px');
+    win = reader.getBoundingClientRect(),
+    box = sheet.getBoundingClientRect();
+  sheet.style.setProperty('--s', rtl ? -1 : 1);
+  sheet.style.setProperty('--ext', (rtl ? win.right - box.right : box.left - win.left) + 'px');
   sheet.classList.add('turn-cover');
-  const away = win.width + 'px 0',
+  const away = (rtl ? -win.width : win.width) + 'px 0',
     a = sheet.animate(
       d > 0 ? [{ translate: away }, { translate: '0 0' }] : [{ translate: '0 0' }, { translate: away }],
-      { duration: 420, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'both' }
+      { duration: quick ? 240 : 420, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'both' }
     );
+  quick = false;
   turning = () => {
     turning = null;
     a.cancel();
@@ -316,6 +368,12 @@ function sweep(d, target, ghost, change) {
   };
   a.onfinish = () => {
     if (turning) turning();
+    if (queued) {
+      const w = Math.sign(queued);
+      queued -= w;
+      quick = true;
+      turn(w);
+    }
   };
 }
 // a still copy of the page as it stands, in exactly the same place
@@ -345,10 +403,14 @@ function plateGhost() {
   return g;
 }
 function glide(change, d = 1) {
-  if (prefs.mode === 'page') sweep(d, clip, textGhost, change);
+  if (paged()) sweep(d, clip, textGhost, change);
   else change();
 }
-const chapterHtml = (i) => `<section class="ch" data-ch="${i}">${book.chapters[i].html}</section>`;
+// set vertically, a book that doesn't mark its own short numbers gets them set across (direction.js setAcross)
+const chapterHtml = (i) =>
+  `<section class="ch" data-ch="${i}">${
+    vertical && !book.way.marked ? setAcross(book.chapters[i].html) : book.chapters[i].html
+  }</section>`;
 function showChapter(i, where = 0, fade = true) {
   chAt = clamp(i, 0, book.chapters.length - 1);
   page.innerHTML = chapterHtml(chAt);
@@ -357,7 +419,7 @@ function showChapter(i, where = 0, fade = true) {
     if (!im.complete) im.addEventListener('load', relayout, { once: true });
   });
   measure();
-  if (prefs.mode === 'page') {
+  if (paged()) {
     pageAt = where === 'end' ? pages - 1 : clamp(Math.round(where * (pages - 1)), 0, pages - 1);
     place();
   } else {
@@ -370,15 +432,21 @@ function showChapter(i, where = 0, fade = true) {
   syncFoot();
   remember();
 }
-function turn(d) {
+// `held`: a key held down or a wheel that keeps turning asks again on its own, so it doesn't wait in line
+function turn(d, held = false) {
   if (!book) return;
   closeNote();
-  endTurn();
-  if (book.type === 'pages') {
-    if (chAt + d >= 0 && chAt + d < book.pages.length) showPlate(chAt + d);
+  if (turning && !reduce) {
+    if (!held) queued = Math.sign(queued) === -d ? d : clamp(queued + d, -3, 3);
     return;
   }
-  if (prefs.mode === 'scroll') {
+  endTurn(true);
+  if (book.type === 'pages') {
+    const k = viewAt[chAt] + d;
+    if (k >= 0 && k < views.length) showPlate(views[k][0], false, true);
+    return;
+  }
+  if (!paged()) {
     reader.scrollBy({ top: d * (reader.clientHeight - 96), behavior: reduce ? 'auto' : 'smooth' });
     return;
   }
@@ -419,7 +487,7 @@ function scrollShare() {
 reader.addEventListener(
   'scroll',
   () => {
-    if (!book || book.type !== 'text' || prefs.mode !== 'scroll') return;
+    if (!book || book.type !== 'text' || paged()) return;
     const last = page.lastElementChild;
     if (
       last
@@ -449,15 +517,16 @@ reader.addEventListener(
 // any change of layout keeps you on the sentence you were reading
 function firstVisible() {
   const nodes = page.querySelectorAll('p, h1, h2, h3, li, blockquote, img, td');
-  if (prefs.mode !== 'page') {
+  if (!paged()) {
     const top = reader.getBoundingClientRect().top + 70;
     for (const n of nodes) if (n.getBoundingClientRect().bottom > top) return n;
     return null;
   }
-  const left = clip.getBoundingClientRect().left;
+  // the first block that starts on this page or after it; a vertical text's pages follow downwards
+  const c = clip.getBoundingClientRect();
   for (const n of nodes) {
     const r = n.getClientRects()[0];
-    if (r && r.left >= left - 2 && r.right > left) return n;
+    if (r && (vertical ? r.top >= c.top - 2 && r.bottom > c.top : r.left >= c.left - 2 && r.right > c.left)) return n;
   }
   return null;
 }
@@ -466,14 +535,12 @@ function holdPlace() {
   if (!book || book.type !== 'text') return () => {};
   const n = firstVisible(),
     share = pages > 1 ? pageAt / (pages - 1) : 0,
-    top = n && prefs.mode !== 'page' ? n.getBoundingClientRect().top : 0;
+    top = n && !paged() ? n.getBoundingClientRect().top : 0;
   return () => {
     measure();
-    if (prefs.mode === 'page') {
+    if (paged()) {
       const r = n && n.getClientRects()[0];
-      pageAt = r
-        ? clamp(Math.floor((r.left - page.getBoundingClientRect().left + 4) / stepPx), 0, pages - 1)
-        : clamp(Math.round(share * (pages - 1)), 0, pages - 1);
+      pageAt = r ? pageAlong(r) : clamp(Math.round(share * (pages - 1)), 0, pages - 1);
       place();
     } else if (n) reader.scrollTop += n.getBoundingClientRect().top - top;
     syncFoot();
@@ -484,7 +551,7 @@ function relayout() {
   holdPlace()();
 }
 // size, width and typeface rebreak the lines, so the new layout arrives the same way a new page does:
-// growing comes in from the right, shrinking from the left
+// growing comes in as the next page would, shrinking as the one before
 function retype(d) {
   const change = () => {
     const back = holdPlace();
@@ -516,7 +583,7 @@ function setLh(v) {
   const follow = () => {
     if (until !== lhEnd) return;
     if (performance.now() < until) {
-      if (prefs.mode !== 'page') back();
+      if (!paged()) back();
       requestAnimationFrame(follow);
       return;
     }
@@ -554,47 +621,75 @@ const asElement = async (p) => {
   return node;
 };
 const plateNode = () => plate.firstElementChild;
+// the pages on screen: one, or two side by side (direction.js spreads), each by its number from 0
+let views = [],
+  viewAt = [];
+function layoutViews() {
+  views = spreads(
+    book.pages.map((p) => p.size || null),
+    prefs.spread === '2'
+  );
+  viewAt = [];
+  views.forEach((v, k) => v.forEach((i) => (viewAt[i] = k)));
+}
+const viewOf = (i) => views[viewAt[i]] || [i];
+// the picture of page i on screen
+const pageNode = (i) => {
+  const n = plateNode();
+  return !n ? null : n.classList.contains('spread') ? n.querySelector(`:scope > [data-page="${i}"]`) : n;
+};
 function fitPlate() {
   const n = plateNode();
   if (!n || n.classList.contains('plate-hits')) return;
-  const nw = n.naturalWidth || n.width,
-    nh = n.naturalHeight || n.height,
+  // two pages are brought to one height and fitted together, as one picture would be
+  const parts = n.classList.contains('spread') ? [...n.children] : [n],
+    dims = parts.map((p) => [p.naturalWidth || p.width || 1, p.naturalHeight || p.height || 1]),
+    ratio = dims.reduce((a, [w, h]) => a + w / h, 0),
+    tallest = Math.max(...dims.map((d) => d[1])),
     W = reader.clientWidth - 48,
     H = reader.clientHeight - 88;
-  const z = prefs.fit === 'width' ? Math.min(W, Math.max(nw, 1100)) / nw : Math.min(W / nw, H / nh);
-  n.style.width = Math.round(nw * z) + 'px';
-  n.style.height = Math.round(nh * z) + 'px';
+  const h = prefs.fit === 'width' ? Math.min(W, Math.max(ratio * tallest, 1100)) / ratio : Math.min(W / ratio, H);
+  parts.forEach((p, k) => {
+    p.style.width = Math.round((h * dims[k][0]) / dims[k][1]) + 'px';
+    p.style.height = Math.round(h) + 'px';
+  });
   paintPlate(false);
 }
-async function showPlate(i) {
+// `quiet` puts the pages in place without a turn (a new layout of the same place); `keep` is for turning on (endTurn)
+async function showPlate(i, quiet = false, keep = false) {
   const token = ++plateToken;
-  chAt = clamp(i, 0, book.pages.length - 1);
+  const view = viewOf(clamp(i, 0, book.pages.length - 1));
+  chAt = view[0];
   syncFoot();
   remember();
-  let node;
   // a page that can't be drawn is a blank sheet, not a stopped reader
-  try {
-    node = await asElement(book.pages[chAt]);
-  } catch {
-    node = el('canvas');
-  }
+  const nodes = await Promise.all(view.map((k) => asElement(book.pages[k]).catch(() => el('canvas'))));
   if (token !== plateToken || !book) return;
+  nodes.forEach((n, k) => (n.dataset.page = view[k]));
+  let node = nodes[0];
+  if (nodes.length > 1) {
+    // an open book: right to left, the first of the two is on the right
+    node = el('div', 'spread');
+    node.append(...(rtl ? nodes.slice().reverse() : nodes));
+  }
+  node.dataset.view = view.join(',');
   const swap = () => {
     plate.replaceChildren(node);
     fitPlate();
     reader.scrollTop = 0;
     paintPlate(true);
   };
-  endTurn();
-  if (plate.firstElementChild && plate.firstElementChild !== node)
-    sweep(chAt >= plateWas ? 1 : -1, plate, plateGhost, swap);
+  endTurn(keep);
+  const was = plate.firstElementChild;
+  if (!quiet && was && was.dataset.view !== node.dataset.view) sweep(chAt >= plateWas ? 1 : -1, plate, plateGhost, swap);
   else swap();
   plateWas = chAt;
-  // the next page should already be there when you reach it
-  if (chAt + 1 < book.pages.length) asElement(book.pages[chAt + 1]).catch(() => {});
-  if (plateCache.size > 8)
-    [...plateCache.keys()].slice(0, plateCache.size - 8).forEach((k) => {
-      if (k !== book.pages[chAt]) plateCache.delete(k);
+  // the next pages should already be there when you reach them
+  const next = views[viewAt[chAt] + 1] || [];
+  next.forEach((k) => asElement(book.pages[k]).catch(() => {}));
+  if (plateCache.size > 10)
+    [...plateCache.keys()].slice(0, plateCache.size - 10).forEach((k) => {
+      if (!view.some((v) => book.pages[v] === k)) plateCache.delete(k);
     });
 }
 
@@ -708,14 +803,32 @@ function showBook(b, r) {
       .join('')
       .replace(/<[^>]+>/g, '')
       .slice(0, 4000);
-    b.latin = (sample.match(/[㐀-鿿]/g) || []).length < sample.length * 0.15;
+    // kana count with the ideographs: Japanese is written with both
+    b.latin = (sample.match(/[぀-ヿ㐀-鿿]/g) || []).length < sample.length * 0.15;
+    b.kana = (sample.match(/[぀-ヿ]/g) || []).length > sample.length * 0.05;
   }
   root.classList.toggle('latin', !!b.latin);
-  // the book's own language, for hyphens and line breaks; the window keeps its own
-  page.lang = b.latin ? 'en' : 'zh-CN';
+  // the book's own language, for hyphens and line breaks (and Japanese or Chinese rules for them); the window keeps
+  // its own
+  const lang = (b.language || '').trim();
+  page.lang = b.latin ? 'en' : /^(ja|zh)\b/i.test(lang) ? lang : b.kana ? 'ja' : 'zh-CN';
   page.innerHTML = '';
   plate.replaceChildren();
   const seen = progress[b.key];
+  // which way it reads: as the book says (readers.js `way`), unless another way was chosen for it. A Chinese or
+  // Japanese text is vertical when its style or its page direction says so, and can be read either way
+  const way = (b.way = b.way || {});
+  b.chose = {};
+  if (seen && seen.v != null) b.chose.v = seen.v ? 1 : 0;
+  if (seen && seen.r != null) b.chose.r = seen.r ? 1 : 0;
+  if (b.type === 'text') {
+    vertical = !b.latin && (b.chose.v != null ? !!b.chose.v : !!(way.vertical || way.rtl));
+    rtl = vertical;
+  } else {
+    vertical = false;
+    rtl = b.chose.r != null ? !!b.chose.r : !!way.rtl;
+    layoutViews();
+  }
   tab = 'toc';
   pinned = 0;
   closeGoto();
@@ -742,7 +855,10 @@ function closeBook() {
   pending = null;
   plateCache = new Map();
   plateToken++;
-  root.classList.remove('book-pages', 'latin');
+  vertical = rtl = false;
+  views = [];
+  viewAt = [];
+  root.classList.remove('book-pages', 'latin', 'vertical', 'rtl');
   page.innerHTML = '';
   plate.replaceChildren();
   footL.textContent = '';
@@ -821,9 +937,10 @@ reader.addEventListener('click', (e) => {
     return;
   }
   if (String(getSelection()).length || (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6)) return;
+  // right to left, the left side goes on and the right side back
   const x = e.clientX / reader.clientWidth;
-  if (x < 0.3 && (prefs.mode === 'page' || book.type === 'pages')) turn(-1);
-  else if (x > 0.7 && (prefs.mode === 'page' || book.type === 'pages')) turn(1);
+  if (x < 0.3 && (paged() || book.type === 'pages')) turn(rtl ? 1 : -1);
+  else if (x > 0.7 && (paged() || book.type === 'pages')) turn(rtl ? -1 : 1);
   else if (findOn()) showChrome(0);
   else if (root.classList.contains('chrome-on')) {
     clearTimeout(hideTimer);
@@ -839,18 +956,18 @@ reader.addEventListener(
   (e) => {
     if (!book) return;
     if (book.type === 'pages' && prefs.fit === 'width') return;
-    if (book.type === 'text' && prefs.mode === 'scroll') return;
+    if (book.type === 'text' && !paged()) return;
     e.preventDefault();
     // the Mac's trackpad: one page per swipe, however long its momentum lasts (gestures.js); a mouse's wheel as below
     if (fromTrackpad && fromTrackpad(e) === 'trackpad') {
-      const d = swipe(e.deltaX, e.deltaY, e.timeStamp);
+      const d = swipe(rtl ? -e.deltaX : e.deltaX, e.deltaY, e.timeStamp);
       if (d) turn(d);
       return;
     }
     const now = performance.now();
     if (now - wheelAt < 280 || Math.abs(e.deltaY) + Math.abs(e.deltaX) < 8) return;
     wheelAt = now;
-    turn(Math.sign(e.deltaY || e.deltaX));
+    turn(e.deltaY ? Math.sign(e.deltaY) : Math.sign(e.deltaX) * (rtl ? -1 : 1), true);
   },
   { passive: false }
 );
@@ -894,18 +1011,23 @@ function keys(e) {
   if (edge) {
     e.preventDefault();
     toEdge(edge === 'end');
-  } else if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) {
+  } else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    // the arrow points the way the page goes: right to left, ← is the next page
     e.preventDefault();
-    turn(e.shiftKey && k === ' ' ? -1 : 1);
-  } else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) {
+    turn((k === 'ArrowRight') !== rtl ? 1 : -1, e.repeat);
+  } else if (['ArrowDown', 'PageDown', ' '].includes(k)) {
     e.preventDefault();
-    turn(-1);
+    turn(e.shiftKey && k === ' ' ? -1 : 1, e.repeat);
+  } else if (['ArrowUp', 'PageUp'].includes(k)) {
+    e.preventDefault();
+    turn(-1, e.repeat);
   } else if (k === 'Home' || k === 'End') {
     e.preventDefault();
     toEdge(k === 'End');
   }
 }
 function toEdge(end) {
+  endTurn();
   if (book.type === 'pages') showPlate(end ? book.pages.length - 1 : 0);
   else if (end) showChapter(book.chapters.length - 1, 'end');
   else showChapter(0, 0);
@@ -957,7 +1079,7 @@ function drawToc() {
     b.addEventListener('click', () => {
       sound();
       if (book.type === 'pages') showPlate(t.ch);
-      else if (prefs.mode === 'page') glide(() => showChapter(t.ch, 0, false), t.ch < chAt ? -1 : 1);
+      else if (paged()) glide(() => showChapter(t.ch, 0, false), t.ch < chAt ? -1 : 1);
       else showChapter(t.ch, 0);
       if (innerWidth < 720) shell.closeAll();
     });
@@ -1024,6 +1146,38 @@ function drawType() {
           applyType();
           fitPlate();
         }
+      ),
+      choice(
+        'spreadChips',
+        '页面布局',
+        [
+          ['1', '单页'],
+          ['2', '双页'],
+        ],
+        () => prefs.spread,
+        (v) => {
+          if (v === prefs.spread) return;
+          prefs.spread = v;
+          layoutViews();
+          showPlate(chAt, true);
+        }
+      ),
+      // kept with this book (remember), as where it was left is
+      choice(
+        'turnChips',
+        '阅读方向',
+        [
+          ['ltr', '从左往右'],
+          ['rtl', '从右往左'],
+        ],
+        () => (rtl ? 'rtl' : 'ltr'),
+        (v) => {
+          if ((v === 'rtl') === rtl) return;
+          rtl = v === 'rtl';
+          book.chose.r = rtl ? 1 : 0;
+          applyType();
+          showPlate(chAt, true);
+        }
       )
     );
   } else {
@@ -1069,6 +1223,21 @@ function drawType() {
           if (+v !== prefs.width) setWidth(+v);
         }
       ),
+      // a Chinese or Japanese text can be set either way; kept with this book (remember), as where it was left is
+      ...(book.latin
+        ? []
+        : [
+            choice(
+              'wayChips',
+              '文字方向',
+              [
+                ['h', '横排'],
+                ['v', '竖排'],
+              ],
+              () => (vertical ? 'v' : 'h'),
+              (v) => setVertical(v === 'v')
+            ),
+          ]),
       choice(
         'modeChips',
         '阅览模式',
@@ -1076,7 +1245,7 @@ function drawType() {
           ['page', '翻页模式'],
           ['scroll', '连续滚动'],
         ],
-        () => prefs.mode,
+        () => (paged() ? 'page' : 'scroll'),
         (v) => {
           if (v === prefs.mode) return;
           const at = share();
@@ -1087,7 +1256,26 @@ function drawType() {
         }
       )
     );
+    syncMode();
   }
+}
+// a vertical text is read a page at a time: scrolling can't be chosen for it (the family's button that can't be pressed)
+function syncMode() {
+  const row = document.getElementById('modeChips');
+  if (!row) return;
+  row.querySelector('[data-v="scroll"]').disabled = vertical;
+  row.sync();
+}
+function setVertical(on) {
+  if (on === vertical || !book || book.type !== 'text') return;
+  closeNote();
+  const at = share();
+  vertical = rtl = on;
+  book.chose.v = on ? 1 : 0;
+  applyType();
+  reader.scrollTop = 0;
+  placeAt(chAt, at, true);
+  syncMode();
 }
 // the family's panel button opens and closes it; the top stays while a panel is open, and the contents find their pill
 for (const [p, b] of [
@@ -1250,34 +1438,37 @@ new MutationObserver(() => {
   if (findOn()) paintHits();
 }).observe(page, { childList: true });
 // on a scan the marks are boxes over the words of its text layer, as PDF draws them
+// (each page on screen gets its own layer: two side by side have two)
 function paintPlate(reveal) {
-  const old = plate.querySelector(':scope > .plate-hits');
-  if (old) old.remove();
-  const n = plateNode(),
-    p = book && book.type === 'pages' ? index[chAt] : null,
-    list = found[chAt];
-  if (!findOn() || !q || !n || !p || !p.zones || !list) return;
-  const layer = el('div', 'plate-hits');
-  Object.assign(layer.style, {
-    left: n.offsetLeft + 'px',
-    top: n.offsetTop + 'px',
-    width: n.offsetWidth + 'px',
-    height: n.offsetHeight + 'px',
-  });
-  list.forEach((s, k) =>
-    boxesOf(p, s, q.length, p.h).forEach(([x, y, w, h]) => {
-      const b = el('i', at && at.i === chAt && at.k === k ? 'p-hit cur' : 'p-hit');
-      Object.assign(b.style, {
-        left: (x / p.w) * 100 + '%',
-        top: (y / p.h) * 100 + '%',
-        width: (w / p.w) * 100 + '%',
-        height: (h / p.h) * 100 + '%',
-      });
-      layer.appendChild(b);
-    })
-  );
-  plate.appendChild(layer);
-  const c = reveal && layer.querySelector('.cur');
+  plate.querySelectorAll(':scope > .plate-hits').forEach((l) => l.remove());
+  if (!findOn() || !q || !book || book.type !== 'pages') return;
+  for (const i of viewOf(chAt)) {
+    const n = pageNode(i),
+      p = index[i],
+      list = found[i];
+    if (!n || !p || !p.zones || !list) continue;
+    const layer = el('div', 'plate-hits');
+    Object.assign(layer.style, {
+      left: n.offsetLeft + 'px',
+      top: n.offsetTop + 'px',
+      width: n.offsetWidth + 'px',
+      height: n.offsetHeight + 'px',
+    });
+    list.forEach((s, k) =>
+      boxesOf(p, s, q.length, p.h).forEach(([x, y, w, h]) => {
+        const b = el('i', at && at.i === i && at.k === k ? 'p-hit cur' : 'p-hit');
+        Object.assign(b.style, {
+          left: (x / p.w) * 100 + '%',
+          top: (y / p.h) * 100 + '%',
+          width: (w / p.w) * 100 + '%',
+          height: (h / p.h) * 100 + '%',
+        });
+        layer.appendChild(b);
+      })
+    );
+    plate.appendChild(layer);
+  }
+  const c = reveal && plate.querySelector(':scope > .plate-hits .cur');
   if (c) {
     const r = c.getBoundingClientRect(),
       box = reader.getBoundingClientRect();
@@ -1289,27 +1480,27 @@ function paintPlate(reveal) {
 // ---------- going to a match: its page, in either reading mode; where you are is where you stay ----------
 const pageOfRange = (r) => {
   const c = r.getClientRects()[0] || r.getBoundingClientRect();
-  return clamp(Math.floor((c.left - page.getBoundingClientRect().left + 4) / stepPx), 0, pages - 1);
+  return pageAlong(c);
 };
 // a match from where you're reading on, not from the start of the book
 function fromHere(i, k) {
+  if (book.type === 'pages') return viewAt[i] >= viewAt[chAt];
   if (i !== chAt) return i > chAt;
-  if (book.type === 'pages') return true;
   const r = hitRange(i, k);
   if (!r) return true;
-  if (prefs.mode === 'page') return pageOfRange(r) >= pageAt;
+  if (paged()) return pageOfRange(r) >= pageAt;
   return r.getBoundingClientRect().bottom > reader.getBoundingClientRect().top + 70;
 }
 function showHit() {
   syncCount();
   if (!at || !book) return;
   if (book.type === 'pages') {
-    if (at.i !== chAt) showPlate(at.i);
+    if (viewAt[at.i] !== viewAt[chAt]) showPlate(at.i);
     else paintPlate(true);
     return;
   }
   const { i, k } = at;
-  if (prefs.mode === 'page') {
+  if (paged()) {
     const onto = () => {
       const r = hitRange(i, k);
       if (r) {
@@ -1401,7 +1592,7 @@ async function runFind() {
         continue;
       }
     }
-    if (book.type === 'text' ? sectionOf(i) : i === chAt) {
+    if (book.type === 'text' ? sectionOf(i) : viewAt[i] === viewAt[chAt]) {
       paintHits();
       paintPlate(false);
     }
@@ -1537,10 +1728,11 @@ function onScreen() {
   const len = Math.max(1, sec.textContent.length),
     r = sec.getBoundingClientRect();
   let a, z;
-  if (prefs.mode === 'page') {
+  if (paged()) {
+    // the corner a page starts in, and the one it ends in: top right and bottom left for a vertical text
     const c = clip.getBoundingClientRect();
-    a = offsetAt(sec, c.left + 2, c.top + 2);
-    z = offsetAt(sec, c.right - 2, c.bottom - 2);
+    a = vertical ? offsetAt(sec, c.right - 2, c.top + 2) : offsetAt(sec, c.left + 2, c.top + 2);
+    z = vertical ? offsetAt(sec, c.left + 2, c.bottom - 2) : offsetAt(sec, c.right - 2, c.bottom - 2);
     if (a == null) a = (pageAt / pages) * len;
     if (z == null) z = pageAt === pages - 1 ? len : ((pageAt + 1) / pages) * len;
   } else {
@@ -1606,12 +1798,13 @@ function placeOf(p) {
 // a place in the book, in either reading mode: the screen with that share of the chapter on it. Pages turn over to it;
 // scrolling lays it out, a little below the top
 function goTo(ch, at, back) {
+  endTurn();
   if (book.type === 'pages') {
     showPlate(ch);
     return;
   }
   closeNote();
-  if (prefs.mode === 'page') glide(() => placeAt(ch, at), back ? -1 : 1);
+  if (paged()) glide(() => placeAt(ch, at), back ? -1 : 1);
   else placeAt(ch, at);
 }
 // the chapter laid out with that share of its words at the top of the screen
@@ -1619,10 +1812,8 @@ function placeAt(ch, at, fade = false) {
   showChapter(ch, 0, fade);
   const sec = secOf(ch),
     c = sec && at > 0 ? rectAt(sec, at) : null;
-  if (prefs.mode === 'page') {
-    pageAt = c
-      ? clamp(Math.floor((c.left - page.getBoundingClientRect().left + 4) / stepPx), 0, pages - 1)
-      : clamp(Math.floor(at * pages + 1e-6), 0, pages - 1);
+  if (paged()) {
+    pageAt = c ? pageAlong(c) : clamp(Math.floor(at * pages + 1e-6), 0, pages - 1);
     place();
   } else if (sec)
     reader.scrollTop +=
@@ -1673,14 +1864,17 @@ markBtn.addEventListener('click', () => toggleMark());
 clock.addEventListener('click', () => {
   if (!closeGoto()) openGoto();
 });
+// right to left, the line runs from the first page on the right to the last on the left
+const barAt = (f) => (rtl ? 1 - f : f) * 100 + '%';
 const barPage = (x) => {
-  const r = bar.getBoundingClientRect();
-  return clamp(Math.round(((x - r.left) / r.width) * (allPages() - 1)) + 1, 1, allPages());
+  const r = bar.getBoundingClientRect(),
+    f = clamp((x - r.left) / r.width, 0, 1);
+  return clamp(Math.round((rtl ? 1 - f : f) * (allPages() - 1)) + 1, 1, allPages());
 };
 function barTipAt(p) {
   const { ch } = placeOf(p);
   barTip.textContent = (book.type === 'pages' ? '' : chapterTitle(ch) + ' · ') + p + ' / ' + allPages();
-  barTip.style.left = ((p - 1) / Math.max(1, allPages() - 1)) * 100 + '%';
+  barTip.style.left = barAt((p - 1) / Math.max(1, allPages() - 1));
 }
 let barDrag = false;
 bar.addEventListener('pointermove', (e) => {
@@ -1707,11 +1901,12 @@ bar.addEventListener('pointercancel', () => {
 function syncBar() {
   const n = allPages(),
     f = (nowPage() - 1) / Math.max(1, n - 1);
+  barFill.style.left = rtl ? barAt(f) : '0';
   barFill.style.width = f * 100 + '%';
-  barNow.style.left = f * 100 + '%';
+  barNow.style.left = barAt(f);
   const key =
     n
-    + ':'
+    + (rtl ? ':rtl:' : ':')
     + marksOf()
       .map((m) => m.page)
       .join(',');
@@ -1723,12 +1918,12 @@ function syncBar() {
       .starts.slice(1)
       .forEach((s) => {
         const t = el('i', 'bar-ch');
-        t.style.left = (s / Math.max(1, n - 1)) * 100 + '%';
+        t.style.left = barAt(s / Math.max(1, n - 1));
         barTicks.appendChild(t);
       });
   marksOf().forEach((m) => {
     const t = el('i', 'bar-mark');
-    t.style.left = ((m.page - 1) / Math.max(1, n - 1)) * 100 + '%';
+    t.style.left = barAt((m.page - 1) / Math.max(1, n - 1));
     barTicks.appendChild(t);
   });
 }
@@ -1747,8 +1942,11 @@ function syncNav() {
   const p = nowPage(),
     n = allPages(),
     here = !!markHere();
-  footR.replaceChildren(pageText(p, n));
-  clock.replaceChildren(pageText(p, n));
+  // two pages side by side are both named
+  const two = book.type === 'pages' ? viewOf(chAt) : [],
+    label = two.length > 1 ? `${two[0] + 1}–${two[1] + 1}` : p;
+  footR.replaceChildren(pageText(label, n));
+  clock.replaceChildren(pageText(label, n));
   root.classList.toggle('marked', here);
   markBtn.setAttribute('aria-pressed', String(here));
   markBtn.setAttribute('aria-label', T(here ? '移除书签' : '添加书签'));
@@ -2013,6 +2211,19 @@ shell.test.books = {
   prefs,
   turn,
   percent,
+  // which way it reads, and the pages shown together
+  way: {
+    get vertical() {
+      return vertical;
+    },
+    get rtl() {
+      return rtl;
+    },
+    get views() {
+      return views;
+    },
+    setVertical,
+  },
   get progress() {
     return progress;
   },

@@ -15,9 +15,28 @@ export const player = {
   onnodevice: null,
   anchor: 0,
   anchorAt: 0,
+  // the listening speed: the line moves this many seconds of the song a second
+  speed: 1,
   time() {
     if (!this.playing) return this.offset;
-    return Math.min(this.anchor + (performance.now() - this.anchorAt) / 1000, this.until ?? this.total());
+    return Math.min(
+      this.anchor + ((performance.now() - this.anchorAt) / 1000) * this.speed,
+      this.until ?? this.total()
+    );
+  },
+  // the line carries on from where it is, at the new speed; Rust does the same with the sound
+  setSpeed(v) {
+    if (v === this.speed) return;
+    if (this.playing) {
+      this.anchor = this.time();
+      this.anchorAt = performance.now();
+    }
+    this.speed = v;
+    be.playerSpeed(v);
+  },
+  // how loud the speakers are, 0 to 1; the song and what is saved stay as they are
+  setVolume(v) {
+    be.playerVolume(v);
   },
   play(from = this.offset, until = null) {
     const total = this.total();
