@@ -25,7 +25,10 @@ body:
         - Archive
         - Books
         - 3D
+        - Molecule
+        - Academic
         - Recorder
+        - CLI / MCP (`dotany`)
         - New tool / Other
     validations:
       required: true

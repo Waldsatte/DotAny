@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "Archives as DotAny Archive reads them, for Archive and the hub's converter"
+description = "Shared streaming archive reader (ZIP, 7z, TAR, RAR, LHA, cpio, ar, DEB, RPM) for DotAny Archive, DotAny Hub, and the dotany CLI"
 
 [lib]
 name = "dotany_unpack"

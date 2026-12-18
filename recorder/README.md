@@ -2,132 +2,113 @@
 
 > Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
-DotAny Recorder records from the microphone, pauses, marks moments, and keeps what it hears on disk as it goes, so a
-crash loses almost nothing. It plays a take back, saves a copy as WAV, FLAC or MP3, and hands a take to DotAny Audio for
-editing. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript, built with esbuild) and a
-Rust program in `src-tauri/`. It runs on Windows (on Microsoft Edge WebView2) and on Macs with Apple silicon.
+DotAny Recorder captures microphone audio with pause/resume and timestamp markers, streaming samples continuously to
+disk so crashes lose almost nothing. It plays recordings back, exports copies as WAV, FLAC, or MP3, and can hand off
+any take to DotAny Audio for editing. It is a [Tauri 2](https://tauri.app) app with a plain JavaScript frontend in
+`src/` (bundled with esbuild) and a Rust backend in `src-tauri/` for Windows (WebView2) and Apple silicon macOS.
 
-## What it records, opens and saves
+## Supported Formats
 
-| Format | Records | Opens | Can be saved as |
-|---|---|---|---|
-| WAV, 16-bit PCM, one or two channels, 8 to 192 kHz | yes: one channel, at the microphone's rate | yes, and no other kind of WAV | WAV, FLAC, MP3 |
+| Format | Records | Opens | Saves As |
+| :--- | :--- | :--- | :--- |
+| WAV (16-bit PCM, mono/stereo, 8–192 kHz) | Yes (mono, device sample rate) | Yes (16-bit PCM WAV only) | WAV, FLAC, MP3 |
 
-A file is what its first bytes say, not what its name says: a WAV of any other kind (8-bit, 24-bit, float) is refused
-and left exactly as it is. A WAV from outside the recordings folder opens and plays like a take, but it is not in the
-list and has no marks.
+Format detection inspects magic bytes rather than extensions: non-16-bit PCM WAV files (8-bit, 24-bit, float) are
+rejected untouched. External 16-bit WAV files outside the recordings folder open and play normally, without appearing
+in the takes list or storing markers.
 
-- WAV: 16 bits a sample, as recorded; refused above 4 GB, which is as much as the format can say.
-- FLAC: 16 bits, lossless.
-- MP3: 128, 192 or 320 kbit/s (the Save As card's Standard, High and Maximum), constant bit rate, at one of the MPEG rates, 8000
-  to 48000 Hz. A take at any other rate is refused as MP3 before anything is written; the program asks a device set
-  above 48 kHz for 48 kHz in the first place.
+- **WAV**: 16-bit PCM at the recorded sample rate; exports exceeding the 4 GB 32-bit WAV limit are rejected before
+  writing.
+- **FLAC**: 16-bit lossless compression.
+- **MP3**: Constant bitrate at 128, 192, or 320 kbps (`Standard`, `High`, `Maximum` in the Save As dialog) for standard
+  MPEG sample rates (8000–48000 Hz). Takes outside valid MP3 rates are rejected upfront; Recorder requests 48 kHz from
+  capture devices configured above 48 kHz.
 
-## What you can do
+## Features
 
-Choose the microphone (the system's default, or one by name), record, pause and resume, put a mark on the moment, and
-stop. Every take is listed at the right, newest first; opening one draws its sound as a line you can click or drag to
-move along, and plays it. Marks can be added while listening, too. Save As copies a take out as WAV, FLAC or MP3 and
-renames the take in the list to the name it was saved under. A take can be opened in DotAny Audio from its row when
-that program is installed beside this one, and deleted (one, or all of them, after the program asks). Space starts,
-pauses, resumes and plays; `R` records or stops; `M` marks.
+Select the system default or any specific microphone, record, pause/resume, drop markers during recording or playback,
+and stop. Takes appear in the right-hand sidebar newest first; selecting a take draws its interactive waveform for
+scrubbing and playback. Save As exports to WAV, FLAC, or MP3 and updates the take's display name. Any take can open in
+DotAny Audio (when installed alongside Recorder) or be deleted individually or in bulk with confirmation. Keyboard
+shortcuts: `Space` (start/pause/resume/play), `R` (record/stop), `M` (add marker).
 
 ## Building
 
-From this folder, with Node.js and Rust stable (on Windows, the MSVC toolchain):
+From this directory, with Node.js and stable Rust (MSVC toolchain on Windows):
 
 ```powershell
 npm ci
 npx tauri build --no-bundle
 ```
 
-This builds the page (`node scripts/build.mjs`, which writes `dist/`) and then the program, `dotany-recorder.exe` in
-`release/` under Cargo's target folder (`CARGO_TARGET_DIR` if set, otherwise `src-tauri/target`). The page build is the
-family's, `shared/scripts/build.mjs`; it also writes `src/icons.js` from `lucide-static`, and adds the licence texts of
-LAME and libFLAC, read from `shared/sound-encode/vendor`, to the notices the program shows. The build of
-`dotany-sound-encode` compiles libFLAC into the program and leaves LAME beside it as `libmp3lame.dll`. Both files ship.
-`src/notices.generated.js`, the notices themselves, is written by `shared/scripts/notices.mjs`. The Mac's application
-and its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mjs` and `shared/scripts/mac-plist.mjs`.
+This builds the frontend via `node scripts/build.mjs` (using `shared/scripts/build.mjs`, generating `dist/`,
+`src/icons.js` from `lucide-static`, and `src/notices.generated.js` via `shared/scripts/notices.mjs` with LAME and
+libFLAC license texts pulled from `shared/sound-encode/vendor`), then compiles `dotany-recorder.exe` into
+`<CARGO_TARGET_DIR>/release/` (default `src-tauri/target/release/`). `dotany-sound-encode` links libFLAC statically
+and builds `libmp3lame.dll` beside the executable; both binaries ship together. macOS `.app` bundles, `Info.plist`,
+and `lproj/` localization directories are built by `shared/scripts/mac-release.mjs` and `shared/scripts/mac-plist.mjs`.
 
-## Where things are
+## Project Structure
 
-**The program** (`src-tauri/src/`):
+**Rust backend** (`src-tauri/src/`):
 
-- `app.rs`: what makes Recorder itself (`TOOL`), the take open in each window, the one recording in progress, and the
-  commands the page calls.
-- `capture.rs`: the microphone, the ring and the thread that writes the take as it is recorded. `takes.rs`: the
-  recordings folder, a take's JSON, the list, recovery and deleting. `wav.rs`: the WAV header, reading, repairing and
-  the peaks the page draws. `encode.rs`: a take written as WAV, FLAC or MP3. `stream.rs`: a file served to the page's
-  `<audio>` in stretches of at most 8 MB. `mic_mac.rs` (the Mac only): the system's question about the microphone.
+- `app.rs`: Tool definition (`TOOL`), per-window open take, active recording state, and Tauri IPC commands.
+- `capture.rs`: Microphone capture, lock-free ring buffer, and disk writer thread. `takes.rs`: Recordings folder,
+  sidecar JSON metadata, listing, crash recovery, and deletion. `wav.rs`: WAV header serialization, parsing, repair,
+  and waveform peak extraction. `encode.rs`: WAV, FLAC, and MP3 export. `stream.rs`: Range streaming over the custom
+  `take:` protocol (≤ 8 MB chunks). `mic_mac.rs` (macOS only): Microphone permission request flow.
 
-**Shared with the rest of DotAny:**
+**Shared crates**:
 
-- `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent files, fonts, and the platform layer,
-  including starting a sibling program (`sibling_tool`, used for DotAny Audio).
-- `dotany-sound-encode` (`../shared/sound-encode`), which Audio uses too: `flac.rs` and `lame.rs`, the doors to libFLAC
-  1.5.0 (compiled in) and LAME 3.100 (a separate library), with the C sources in its `vendor/`.
+- `dotany-base` (`../shared/rust`): Window chrome, atomic saves, settings, recent files, fonts, and OS abstractions
+  (including `sibling_tool` for launching DotAny Audio).
+- `dotany-sound-encode` (`../shared/sound-encode`, shared with Audio): `flac.rs` and `lame.rs` wrappers over vendored
+  libFLAC 1.5.0 (statically linked) and LAME 3.100 (dynamically loaded library) under `vendor/`.
 
-**The page** (`src/`):
+**Frontend** (`src/`):
 
-- `main.js`: the window, the line of sound, the dock and the list of takes. `backend.js`: the calls to the Rust side.
-  `lang/`: Recorder's words in each language, added to the family's.
-- From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings and the Save As card, keys, sound,
-  and the family's words and licences. `shared/web/family.css` comes first in the built stylesheet; `src/styles.css`
-  only adds to it.
+- `main.js`: Window layout, waveform canvas, transport dock, and takes list. `backend.js`: Rust IPC wrappers. `lang/`:
+  Tool-specific translations.
+- Shared UI from `shared/web` (`@dotany/web/...`): Window chrome, menus, settings, Save As dialog, shortcuts, audio
+  feedback, shared translations, and license notices. `shared/web/family.css` loads before `src/styles.css`.
 
-## How it works
+## Architecture
 
-**A take is a file from its first moment.** One WAV per take in the recordings folder, `Music\DotAny Recorder` (with
-`DOTANY_RECORDER_DATA` set, `<data>\takes`), 16-bit and mono, at the microphone's rate. Beside it is a JSON with the
-take's name, when it began, its marks, and whether it is still being recorded. Both exist before the first sample does.
-The channels of the microphone are averaged into one, so a voice is whole whichever side it came in on.
+- **Disk-backed from sample zero**: Every take creates a mono 16-bit WAV file immediately in `Music\DotAny Recorder`
+  (or `<data>\takes` when `DOTANY_RECORDER_DATA` is set) alongside a JSON sidecar storing display name, start time,
+  markers, and recording state. Multi-channel microphones downmix by averaging channels so voices remain centered.
+- **Continuous crash-safe flushing**: The audio callback pushes samples into a 2-second lock-free `rtrb` ring buffer. A
+  writer thread drains the ring roughly every 10 ms directly to disk, syncing and updating the WAV length header once
+  per second. Every ~50 ms (20 Hz), the same thread sends peak bars (1/15 s buckets), input level, and elapsed duration
+  to the UI.
+- **Playback**: `<audio>` streams only the window's open take over the custom `take:` protocol in range chunks, while
+  the waveform renders from peaks computed by Rust on open.
+- **Atomic export**: Save As reads the WAV in blocks and writes the chosen format through `atomic_produce` (temp file in
+  the target folder, flushed and atomically swapped), prompting before overwriting existing files.
 
-**Recording.** The microphone's callback pushes its samples into a ring (`rtrb`) with room for two seconds. A writing
-thread empties the ring about every 10 ms into the file, straight through to the system, so what was heard is on disk
-within a few hundredths of a second. Once a second it also syncs the file and rewrites its header with the length so
-far. The same thread tells the page, about twenty times a second, the bars of the line (one bar for each fifteenth of a
-second, the loudest sample in it), the level and how far along the take is.
+## Safety & Reliability
 
-**Listening.** The page's `<audio>` plays the take from the program's own `take:` address, which serves the take open in
-the window that asked and nothing else, a stretch at a time. The line is drawn from the peaks Rust computes when the
-take opens.
+- **Automatic crash recovery**: On initial scan, any take whose JSON still indicates an active recording is repaired via
+  `wav::repair` (recalculating header sizes from actual file length and truncating any odd trailing byte) and flagged as
+  recovered. Only Recorder's own 16-bit PCM headers are ever repaired; files currently locked by another running
+  instance are skipped. Closing the window or quitting gracefully finalizes any active recording.
+- **Explicit error reporting**: Disk write failures halt the take immediately and mark it incomplete without counting
+  failed writes. If disk I/O stalls past the 2-second ring buffer, dropped sample counts are tracked and reported on the
+  incomplete take. Microphone disconnects finalize and preserve all audio recorded up to that moment.
+- **Single-recording lock**: Only one recording runs at a time globally, controlled by the window that started it. On
+  Windows, active WAV files open with `FILE_SHARE_READ` only so no other process or window can write to them.
+- **Safe deletion**: Deletion is restricted to the recordings folder and refuses to delete an active recording. The WAV
+  deletes before its JSON sidecar so a file locked by another process remains visible in the UI rather than turning into
+  an orphaned file.
+- **Sanitized filenames**: On-disk filenames derive from take names with filesystem-safe escaping and numeric
+  deduplication, decoupled from the user-visible display name.
 
-**Saving.** Save As reads the take in blocks and writes the new file in the chosen format through `atomic_produce`: a
-temporary file in the same folder, flushed, then swapped in, so a failed save leaves the old file whole. The system's
-save dialog asks before replacing a file.
+## Platform Notes
 
-## What it is careful about
-
-**A crash.** A take whose JSON still says "recording" when the list is first read is repaired (`wav::repair`: the header
-is set from the file's real length, a half sample at the end cut off) and listed as recovered. Only a header Recorder
-itself writes (16-bit PCM) is touched; any other WAV is left alone. A take still held shut by another window of the
-program is left to that window. Closing the window while recording finishes the take on the way out, and so does
-quitting the program.
-
-**Nothing is hidden.** If the disk stops taking writes, the take ends there and says it is incomplete. If the disk falls
-more than two seconds behind and the ring fills, the samples that did not fit are counted, the take goes on, and it is
-marked incomplete with the count. If the microphone goes away, what was recorded is kept and the take ends. A write
-that failed is never counted as written.
-
-**One recording at a time.** There is one microphone, so one recording for the whole program, made by the window that
-started it. On Windows the take is opened with `FILE_SHARE_READ` only, so no other program, and no second Recorder, can
-write to it while it records.
-
-**Deleting.** Only takes in the recordings folder are ever deleted, never the one being recorded. The sound goes first,
-and its JSON only once the sound is gone: a WAV another program is holding stays listed, with its JSON, so it can be
-deleted later instead of becoming a file nobody lists.
-
-**File names.** A take's file is named after its name, made safe for the file system and numbered when the name is
-taken; the name it is listed by can differ from its file's.
-
-## Windows and the Mac
-
-- **Windows.** Each take opens in a program of its own, with one window. The window has no system title bar: the page
-  draws the top bar and its buttons. `windows-app-manifest.xml` declares Windows 10 and 11 support, which Windows
-  requires before it shows the snap layouts over the maximise button. The microphone is read through `cpal`.
-- **The Mac.** One program shows each take in a window of its own, but there is still one recording at a time: only the
-  window that started it pauses, marks or stops it, and another window meanwhile lists, plays, marks, saves and deletes
-  finished takes. The first recording shows the system's question about the microphone (`mic_mac.rs`, with the reason in
-  `NSMicrophoneUsageDescription` in `Info.plist`) and waits for the answer; on a no, the take does not start, because
-  the microphone would only give silence. LAME is `libmp3lame.dylib`, beside the program or in the application's
-  `Contents/Frameworks`. On the Mac another program holding a take never stops it being deleted.
+- **Windows**: Runs one process per window with a custom title bar (`windows-app-manifest.xml` enables Windows 10/11
+  Snap Layouts). Audio capture uses `cpal`.
+- **macOS**: Runs as a single multi-window process with a single global recording lock (only the originating window can
+  pause, mark, or stop the active recording, while other windows browse, play, export, or delete finished takes). First
+  recording triggers the native microphone permission dialog (`mic_mac.rs` with `NSMicrophoneUsageDescription` in
+  `Info.plist`) and aborts if denied rather than recording silence. LAME loads from `libmp3lame.dylib` beside the binary
+  or in `Contents/Frameworks`. Open file handles on macOS do not block take deletion.

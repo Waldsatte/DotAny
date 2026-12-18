@@ -1,100 +1,95 @@
 # dotany
 
-`dotany` reads, renders, converts, and edits files using DotAny's engines. Scripts and harnesses use it as a CLI,
-and MCP clients use it as an MCP server. It is a single program without a window. On Windows it is installed as
-`bin\dotany.exe` in the DotAny folder, and that folder is on the user's `PATH`. On macOS it is
-`DotAny.app/Contents/Helpers/dotany`.
+`dotany` is the headless CLI and stdio MCP server for the DotAny suite. It reads, renders, converts, and edits files
+using DotAny's engines without opening an application window. On Windows it is installed to `bin\dotany.exe` inside the
+DotAny installation folder (added to the user's `PATH`); on macOS it lives at `DotAny.app/Contents/Helpers/dotany`.
 
 ```text
-dotany read report.docx                     the report as Markdown, including comments and tracked changes
-dotany read paper.pdf --pages 1-3           text from the first three pages
-dotany info photo.jpg                       dimensions, format, and EXIF metadata as JSON
-dotany look slides.pptx --pages 2           the second slide as a PNG image; prints its path
-dotany convert notes.md --to pdf            notes.pdf alongside notes.md
-dotany convert scan.pdf --delete-pages 2,5  a copy of scan.pdf without pages 2 and 5
-dotany merge cover.pdf body.pdf             one merged PDF, beside the first
+dotany read report.docx                     extract Markdown, including comments and tracked changes
+dotany read paper.pdf --pages 1-3           extract text from pages 1 to 3
+dotany info photo.jpg                       print dimensions, format, and EXIF metadata as JSON
+dotany look slides.pptx --pages 2           render slide 2 as PNG and print its path
+dotany convert notes.md --to pdf            save notes.pdf alongside notes.md
+dotany convert scan.pdf --delete-pages 2,5  save a copy of scan.pdf without pages 2 and 5
+dotany merge cover.pdf body.pdf             merge PDFs into a new file beside cover.pdf
 dotany edit contract.pdf --find Alice --replace Bob
-                                            every Alice in the PDF becomes Bob, in place
-dotany edit budget.xlsx --set B3=1200       one cell changed; styles and charts stay
-dotany extract photos.zip                   a new folder beside the archive
-dotany compress a.docx b.xlsx --to zip      one archive, beside the first file
-dotany cite 10.1038/nature14539             BibTeX from the local Zotero library
-dotany mcp                                  an MCP server over stdio
+                                            replace every "Alice" with "Bob" in place
+dotany edit budget.xlsx --set B3=1200       update cell B3 while preserving styles and charts
+dotany extract photos.zip                   extract into a new folder beside photos.zip
+dotany compress a.docx b.xlsx --to zip      create an archive beside a.docx
+dotany cite 10.1038/nature14539             fetch BibTeX from local Zotero or doi.org
+dotany mcp                                  start the MCP server over stdio
 ```
 
-`dotany --help` lists every command, and `dotany <command> --help` explains one command with examples.
+Run `dotany --help` for the command summary, or `dotany <command> --help` for full options and examples.
 
 ## Behavior
 
-- `edit` changes the file itself and saves it in its own format, the way the file's own tool saves an edit. The tool
-  writes the edited file into a hidden folder beside the original; the original then goes to the Recycle Bin (the
-  Trash on macOS) and the edited file takes its name. On a drive whose Recycle Bin wouldn't keep the file (a network
-  share, a bin set to delete at once, a file larger than the bin allows), nothing is changed. Nothing is saved when
-  nothing would change, and text that wasn't found is reported. Formats DotAny only reads (.doc, .rtf, .odt, .xls,
-  .pptm, AVI…) have to be converted first.
-- Every other command leaves the original as it is. Its output is a new file beside the original, named after it.
-  When that name is taken, the next free one is used (`report (2).pdf`), the same way the hub's converter does.
-  Existing files are never overwritten.
-- Only the files specified are read. There is no command to list a folder or search a disk.
-- Everything runs on this computer. The network is used only where DotAny Academic uses it: typesetting with Academic's
-  own engine fetches a LaTeX package that isn't cached yet (a TeX distribution installed on the computer, which
-  `typeset` uses as Academic does, never fetches anything), and `cite` looks a DOI up at doi.org when Zotero doesn't
-  have it or isn't open (only the DOI is sent). With DotAny's offline mode on (`dotany-offline` in the family's shared
-  `settings.json`), neither happens: `typeset` uses only packages already on the computer and `cite` asks Zotero alone.
-- A password is used only when one is given with `--password`.
+- **`edit` modifies files in place** and saves them in their original format using the same engine as the corresponding
+  GUI tool. The edited output is written into a hidden staging directory beside the source file; the original is then
+  moved to the Recycle Bin (Trash on macOS) and replaced by the new file. On volumes without a Recycle Bin/Trash (such
+  as network shares, bins set to delete immediately, or files exceeding the bin size limit), nothing is modified. No
+  file is written when there are no changes, and unmatched search strings are reported. Read-only legacy formats
+  (`.doc`, `.rtf`, `.odt`, `.xls`, `.pptm`, `.avi`, etc.) must be converted first.
+- **All other commands are non-destructive.** Outputs are created as new files alongside the originals using the next
+  available filename (for example, `report (2).pdf`); existing files are never overwritten.
+- **Explicit file paths only.** Only the specified files are read; there is no directory listing or disk search command.
+- **Local execution & network boundaries.** All commands run locally except two optional academic workflows:
+  typesetting with Academic's built-in engine fetches uncached LaTeX packages on demand (local TeX installations never
+  access the network; Typst fetches external `@preview` packages unless cached), and `cite` queries `doi.org` when a
+  DOI is not found in local Zotero (sending only the DOI). When DotAny's Offline Mode (`dotany-offline` in shared
+  `settings.json`) is enabled, all external requests are disabled: typesetting uses cached packages only and `cite`
+  queries local Zotero only.
+- **Passwords** are used only when explicitly passed via `--password`.
 
-## Output
+## Output Format & Exit Codes
 
-- Text is Markdown, data is JSON, and images are PNG. The same file and the same command always give the same output.
-- `look` saves its images in `%TEMP%\DotAny\look\<file>-<hash>` (on macOS, `$TMPDIR/DotAny/look/…`) and prints one
-  path per line. Over MCP the images are also returned as image content.
-- Long files come a part at a time, and the output ends with a line saying how to get the next part:
-  - PDFs and slides by `--pages` (20 at a time);
-  - books by `--chapters` (3);
-  - Word and plain text by `--part` (about 60,000 characters);
-  - workbooks by `--rows` (500 per sheet).
-- An .xlsm becomes an .xlsx through DotAny Sheets' own Save As, which keeps styles, charts and pivot tables and
-  leaves out the macros. Other workbooks are converted cell by cell, as the hub's converter does.
-- In a workbook, a formula cell is `{"formula": "=SUM(A1:A3)", "value": 6}`. XLSB files store no formulas a reader can
-  rely on, so they give values only. So do some cells of old XLS files. The output says when this is the case.
-- Errors go to standard error as `dotany: <file>: <what happened and what to do>`.
+- Text output is Markdown, structured metadata and tables are JSON, and rendered views are PNG. Repeated runs on the
+  same input are deterministic.
+- `look` writes rendered PNGs to `%TEMP%\DotAny\look\<file>-<hash>` (macOS: `$TMPDIR/DotAny/look/...`) and prints one
+  path per line. Over MCP, rendered PNGs are also returned as inline image content.
+- Long inputs are paginated with a trailing continuation hint:
+  - PDFs and presentations: `--pages` (20 per batch)
+  - Books: `--chapters` (3 per batch)
+  - Word and plain text: `--part` (~60,000 characters)
+  - Spreadsheets: `--rows` (500 per sheet)
+- Converting `.xlsm` to `.xlsx` uses DotAny Sheets' Save As path, preserving styles, charts, and pivot tables while
+  stripping macros. Other legacy workbooks convert cell by cell through `dotany-convert`.
+- Formula cells serialize as `{"formula": "=SUM(A1:A3)", "value": 6}`. `.xlsb` files and certain legacy `.xls` cells
+  cannot expose reliable formulas and return cached values only (noted in the output).
+- Errors are written to stderr as `dotany: <file>: <reason and next step>`.
 - Exit codes:
-  - 0: everything was done;
-  - 1: at least one file couldn't be done (the others still were);
-  - 2: the command itself was wrong.
+  - `0`: all inputs succeeded
+  - `1`: at least one input failed (other inputs were still processed)
+  - `2`: invalid CLI usage or arguments
 
-## How it works
+## Architecture
 
-The table of commands lives in `src/spec.rs`. It holds every name, parameter, description and example. The parser
-(`src/args.rs`), `--help` (`src/help.rs`) and the MCP tool list (`src/mcp.rs`) are all built from it, so nothing is
-written twice. `src/verbs.rs` sends each command to the kind of file it got (`src/kind.rs`, by extension) and to the
-module for that kind in `src/fam/`.
+Command definitions live in a single source of truth in `src/spec.rs` (names, flags, descriptions, and examples). The
+argument parser (`src/args.rs`), `--help` formatter (`src/help.rs`), and MCP tool schema (`src/mcp.rs`) are all derived
+from it. `src/verbs.rs` routes each command by file extension (`src/kind.rs`) to the handler module under `src/fam/`.
 
-The work itself is always the tools' own:
+Work delegates directly to DotAny's engines:
 
-- **Work that has no window** runs in this program, through the crates the tools are built from:
-  - `shared/convert`, the hub's converter: Word, Markdown and text reading and conversion, pictures, sheets, sound
-    formats, 3D formats;
-  - `shared/unpack`: archive listings and single entries;
-  - `academic/engine`: typesetting and the Zotero library;
-  - DotAny Video's own MP4 and Matroska readers and writers (built in from `video/src-tauri/src`): a video's tracks
-    and subtitles, and `edit`'s lossless cuts at keyframes, title and cover, which copy the samples unread; Media Foundation (Windows) and AVFoundation (macOS) for what only decoding tells, and frames, decoded
-    by the system only.
-- **Work that lives in a tool's page** runs in the tool itself, started on a job (`src/job.rs`). Examples are PDF
-  pages and edits, slides and their edits, Word and workbook edits, picture edits, books, 3D views, molecules, audio edits, and
-  packing archives. The tool runs as
-  `dotany-<tool> --dotany-job=<job.json>`: its window is never shown, it adds nothing to recent files, and a watchdog
-  ends it if it runs too long. It does what `job.json` asks and writes `result.json` and its files into a temporary
-  folder. This program then reads that folder and keeps what it asked for. The job file's format is
-  `shared/rust/src/jobfile.rs`, and the page side is `shared/web/job.js`.
+- **In-process Rust engines** (no GUI required):
+  - `shared/convert`: Word, Markdown, and text reading/conversion, images, spreadsheets, audio formats, and 3D models
+  - `shared/unpack`: archive listing and single-entry extraction
+  - `academic/engine`: LaTeX/Typst typesetting and local Zotero API lookup
+  - DotAny Video's MP4 and Matroska container modules (compiled from `video/src-tauri/src`): track/subtitle inspection,
+    lossless keyframe trimming, and title/cover editing, plus OS frame decoding via Media Foundation (Windows) and
+    AVFoundation (macOS)
+- **Headless GUI jobs** (`src/job.rs`) for capabilities implemented in a tool's frontend (PDF rendering/editing, Slides,
+  Word/Sheets editing, image annotations, Books, 3D rendering, Molecule, audio editing, and archive packing). The CLI
+  launches `dotany-<tool> --dotany-job=<job.json>` with no visible window, no recent-file entries, and a watchdog
+  timeout. The tool writes `result.json` and output files to a temporary directory according to
+  `shared/rust/src/jobfile.rs` and `shared/web/job.js`.
 
-The tools are found next to this program, in the folder above it, or in the DotAny folder of `.app`s on macOS.
-`DOTANY_TOOLS` names another folder, which is useful when running from a build.
+Tool binaries are resolved beside `dotany`, in its parent directory, or in the sibling `.app` bundles on macOS. Set
+`DOTANY_TOOLS` to override the lookup directory during development.
 
-`src/edit.rs` turns `edit`'s options into one set of changes, the same keys whichever tool makes them, and reports what
-the tool changed and what it didn't find. `src/place.rs` places what is made beside the original, and for `edit` puts
-the original in the Recycle Bin before the edited file takes its place. It writes into a hidden temporary file beside it first, then
-gives the result its name, so a half-made file never shows under a real name.
+`src/edit.rs` normalizes `edit` flags across file types and summarizes applied changes and unmatched terms.
+`src/place.rs` manages non-destructive output naming and safe in-place replacement (writing to a hidden temp file first
+and moving the original to the Recycle Bin/Trash before renaming).
 
 ## Building
 
@@ -104,14 +99,23 @@ cargo test --manifest-path cli/Cargo.toml
 cargo build --release --manifest-path cli/Cargo.toml
 ```
 
-Release builds come from `.github/scripts/build-programs.sh` (Windows; the installer's payload takes
-`cargo-target-cli/release/dotany.exe`) and from `shared/scripts/mac-release.mjs` (macOS, inside DotAny.app). The
-program needs `libmp3lame.dll` beside it to write MP3. The installer puts a copy in `bin`.
+Release binaries are built by `.github/scripts/build-programs.sh` on Windows (packaged from
+`cargo-target-cli/release/dotany.exe`) and `shared/scripts/mac-release.mjs` on macOS (bundled inside `DotAny.app`).
+Writing MP3 files requires `libmp3lame.dll` beside `dotany.exe` on Windows (placed in `bin\` by the installer).
 
-## Using it as an MCP server
+## MCP Configuration
 
-MCP clients that start servers themselves take this setting:
+Configure stdio-compatible MCP clients as follows (Windows example):
 
 ```json
-{ "mcpServers": { "dotany": { "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\DotAny\\bin\\dotany.exe", "args": ["mcp"] } } }
+{
+  "mcpServers": {
+    "dotany": {
+      "command": "C:\\Users\\<username>\\AppData\\Local\\Programs\\DotAny\\bin\\dotany.exe",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
+
+On macOS, point `command` to `/Applications/DotAny/DotAny.app/Contents/Helpers/dotany`.

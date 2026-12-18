@@ -1,216 +1,159 @@
-# DotAny Molecule — Molecular Structure Viewer (PDB, mmCIF, SDF, MOL2, XYZ, ChemDraw)
+# DotAny Molecule — Molecular Structure Viewer & 2D Sketcher (PDB, mmCIF, SDF, MOL2, XYZ, ChemDraw)
 
 > Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
-DotAny Molecule opens a molecular structure, a protein from the Protein Data Bank or a small molecule, and lets you look
-at it: draw it as a cartoon, balls and sticks, filled space or a surface, colour it, build its biological assembly,
-step through its NMR models, visit a ligand's binding site, measure distances and angles, select residues, read its
-facts, and save it in another format or as a picture. A small molecule can also be seen as chemists draw it, flat,
-and a ChemDraw file opens that way. The file is left alone until you save. It is a [Tauri 2](https://tauri.app)
-program: a page in `src/` (plain JavaScript, [three.js](https://threejs.org), [Indigo](https://github.com/epam/Indigo)
-and [OpenChemLib](https://github.com/cheminfo/openchemlib-js), built with esbuild) and a Rust program in `src-tauri/`. It runs on Windows (on Microsoft Edge WebView2) and on the Mac. The folder
-is `molecule/`, the crate `dotany-molecule` and the program `dotany-molecule.exe`.
+DotAny Molecule opens macromolecular structures (PDB, mmCIF) and small molecules (SDF, MOL, MOL2, XYZ, ChemDraw) for
+interactive 3D visualization, 2D chemical drawing, measurement, and format conversion, leaving the original file
+untouched until you save. It is a [Tauri 2](https://tauri.app) app with a plain JavaScript frontend in `src/`
+([three.js](https://threejs.org), [Indigo](https://github.com/epam/Indigo), and
+[OpenChemLib](https://github.com/cheminfo/openchemlib-js), bundled with esbuild) and a Rust backend in `src-tauri/` for
+Windows (WebView2) and Apple silicon macOS. Its source directory is `molecule/`, crate name `dotany-molecule`, and
+binary `dotany-molecule.exe`.
 
-## What it opens and saves
+## Supported Formats
 
-| Format | Extensions | Opens | Can be saved as |
-|---|---|---|---|
-| PDB | `.pdb`, `.ent`, `.pdbqt` | yes: atoms, models, helices and sheets, biological assemblies (`REMARK 350`) | PDB, mmCIF, SDF, XYZ |
-| mmCIF (PDBx) | `.cif`, `.mmcif` | yes: atoms, models, helices and sheets, biological assemblies, unit cell | PDB, mmCIF, SDF, XYZ |
-| MDL SDF, MOL | `.sdf`, `.sd`, `.mol` | yes, V2000 and V3000, with its bonds; further records of the same molecule become models | PDB, mmCIF, SDF, XYZ |
-| Tripos MOL2 | `.mol2` | yes, with its bonds | PDB, mmCIF, SDF, XYZ |
-| XYZ | `.xyz` | yes; every frame of the same atoms becomes a model | PDB, mmCIF, SDF, XYZ |
-| ChemDraw | `.cdxml`, `.cdx` | yes, as a drawing: its molecules, arrows, text and colours | CDX, CDXML, MOL, SVG, PDF, PNG, SDF; its molecule's 3D structure as PDB, mmCIF, XYZ |
+| Format | Extensions | Opens | Saves As |
+| :--- | :--- | :--- | :--- |
+| PDB | `.pdb`, `.ent`, `.pdbqt` | Yes (atoms, models, secondary structure, `REMARK 350` assemblies) | PDB, mmCIF, SDF, XYZ |
+| mmCIF (PDBx) | `.cif`, `.mmcif` | Yes (atoms, models, secondary structure, assemblies, unit cell) | PDB, mmCIF, SDF, XYZ |
+| MDL SDF / MOL | `.sdf`, `.sd`, `.mol` | Yes (V2000 & V3000 with bonds; multi-record matching structures as models) | PDB, mmCIF, SDF, XYZ |
+| Tripos MOL2 | `.mol2` | Yes (with bonds) | PDB, mmCIF, SDF, XYZ |
+| XYZ | `.xyz` | Yes (multi-frame same-atom trajectories as models) | PDB, mmCIF, SDF, XYZ |
+| ChemDraw | `.cdxml`, `.cdx` | Yes (2D drawing: molecules, arrows, text, colors) | CDX, CDXML, MOL, SVG, PDF, PNG, SDF; selected molecule 3D as PDB, mmCIF, XYZ |
 
-Each of them may also be gzipped (`1abc.cif.gz`, as the Protein Data Bank serves them); it is unpacked on reading and
-saved unpacked. SDF holds a structure of at most 999 atoms and 999 bonds, the limit of the V2000 table it is written in; above that it is
-listed but can't be chosen. A molecule with a flat drawing (a ChemDraw file, or one small molecule) offers every
-format in either view: the drawing's SVG and PDF while 3D is shown, its 3D structure while the drawing is shown (from a
-drawing of several molecules, the one picked), each saved as a copy. PNG is a picture of the view that is shown.
-What is written is what is shown: the assembly that is built and the model that is chosen.
+All formats also open gzip-compressed (e.g., `1abc.cif.gz` from RCSB PDB), decompressing on read and saving
+uncompressed. SDF export uses V2000 (capped at 999 atoms and 999 bonds; disabled when exceeded). Small-molecule and
+ChemDraw files expose both 2D and 3D export formats from either view (saving SVG/PDF from 3D, or 3D coordinates of a
+selected structure from 2D). Exports reflect the currently built biological assembly and active model.
 
-A picture of the stage can be saved as a PNG from the same card, at 1080, 2160 or 4320 pixels high, with or without a
-transparent background; it is not a structure, so it does not go on the recent list. In the flat view the picture is
-the drawing, in black: SVG and PDF at the sizes of the ACS 1996 style most chemistry journals ask for (14.4 pt bonds),
-or PNG.
+PNG snapshots export at 1080p, 2160p, or 4320p height with optional transparency (excluded from Recent Files). In 2D
+view, vector SVG and PDF export in black using the ACS 1996 journal standard (14.4 pt bond length).
 
-A CIF that describes a small-molecule crystal (a unit cell and fractional coordinates, not a model's Cartesian ones) is
-refused with a notice. Nothing is fetched from the network, and trajectories (DCD, XTC and the like) are not read.
+Small-molecule crystallographic CIF files (fractional coordinates + unit cell) are rejected with an explicit notice.
+Molecule performs zero network requests and does not read binary MD trajectories (DCD, XTC, etc.).
 
-## What you can do
+## Features
 
-Draw a structure, or change one that is open (the pen in the dock of the flat view; New starts an empty one). The dock
-holds the drawing tools: single, double and triple bonds, wedges and hashed wedges, the common elements and the rest from
-a menu, positive and negative charges, benzene and rings of three to eight atoms, reaction arrows, plus signs and
-words, and an eraser. A click with a bond tool grows a bond from an atom the way chemists draw them (a zigzag chain, the
-widest gap), a drag draws it where the pointer goes in 15° steps, and a click on a bond steps it from single to double
-to triple; a ring stands alone, hangs from the end of a chain or fuses onto a bond. Over an atom, a letter key makes it
-that element (C, N, O, S, P, F, I, H, L for Cl, B for Br) and + or − charges it; over a bond, 1, 2 or 3 sets its order.
-Select, move and delete, undo and redo, and tidy the drawing up. Hydrogens are written where a chemist writes them (HO–,
-NH₂); the info panel gives each structure's formula, molecular weight, exact mass and composition as it is drawn. Done
-draws it as the file will hold it and gives it a 3D shape. The drawing is saved as ChemDraw's CDX or CDXML (which
-ChemDraw opens and edits), as a molfile, or as a picture.
-
-A drawing can also come from another program to be edited and go back to it: DotAny Text sends a ChemDraw structure of
-a Word document here (see "Handing a drawing back" below).
-
-Print the view, or copy it as a picture from the file menu (a 2D drawing as its line art on white). Turn the structure
-with the left button, move it with the middle or right button, and zoom with the wheel towards the pointer; double-click an atom to bring its group into view, or empty space to see the whole structure. Draw it as a
-cartoon (proteins and nucleic acids), balls and sticks, filled space or a surface, and colour it by element, chain,
-secondary structure, a rainbow along each chain or B-factor. A file with several models (NMR) gets a slider to step
-through them.
-
-Measure (`M`): click two atoms for their distance, three for an angle, four for a dihedral (signed as IUPAC defines it);
-a fifth click starts again. `Esc` stops measuring.
-
-The structure panel lists what the file is made of: its chains, ligands, ions, water and hydrogens. A row can be
-focused or hidden, and a ligand's binding site shown: the ligand and every residue within 5 Å of it, with its hydrogen
-bonds drawn; asking again moves to the next copy of the same ligand. Above the list, a structure with biological
-assemblies can be shown as the file's asymmetric unit or as any assembly. Below it, the backbone alone can be shown,
-and depth cueing fades what is far into the background. The selection takes a chain, a range of residues or the
-residues within a distance of what is selected (Shift-click adds an atom's residue), and marks them, shows only them or
-hides them.
-
-The flat view (`2D` in the dock) is offered for a ChemDraw file and for an SDF or MOL file of one small molecule. A
-ChemDraw file opens in it, drawn as it was drawn; an SDF or MOL file with depth is laid out flat, with hydrogens folded
-into their atoms' labels. Its lines follow the theme. Drag to move the drawing, scroll to zoom, double-click to fit it.
-A ChemDraw file of one molecule can be turned to `3D`, where it gets a 3D shape built from the drawing the first time
-it is shown. In a reaction or
-a page of several molecules, a click picks one molecule, which is drawn again over the page in the accent colour and
-shown alone in `3D`; a click on empty paper or `Esc` lets it go. An SDF or MOL file drawn flat (every z zero) opens in 3D with a shape built the
-same way.
-
-The facts panel shows the format, title, what is shown, the experimental method and resolution, atoms, residues,
-chains, helices and strands, ligands, waters, records, models, the bounding box, the unit cell and space group, the
-formula, molecular weight and exact (monoisotopic) mass for a small molecule (in a drawing of several, for the one
-picked), the number of molecules in a drawing, and the file size.
+- **2D chemical structure editor**: Click the pen button in 2D view (or `New` for a blank canvas) to sketch or edit
+  structures with single/double/triple/wedge/hashed-wedge bonds, elements, formal charges, benzene and 3–8-membered
+  rings, reaction arrows, plus signs, text labels, and an eraser. Click to grow zigzag chains along the widest angle,
+  drag in 15° increments, click bonds to cycle bond order, or hover and press hotkeys (`C`, `N`, `O`, `S`, `P`, `F`,
+  `I`, `H`, `L` for Cl, `B` for Br, `+`/`-` for charge, `1`/`2`/`3` for bond order). Includes selection, move, delete,
+  undo/redo, layout cleanup, automatic implicit hydrogens (`HO–`, `NH₂`), live formula/MW/exact-mass/composition
+  readout, 3D conformer generation, and export to CDX, CDXML, MOL, or images.
+- **Round-trip editing with DotAny Text**: DotAny Text can send embedded ChemDraw objects from Word documents directly
+  to Molecule for editing and receive the updated structure back (see **Document hand-off** below).
+- **3D visualization & navigation**: Orbit with left mouse button, pan with middle/right button, zoom toward cursor,
+  double-click an atom to focus its group (or empty space to reset). Render as Cartoon (proteins/nucleic acids), Ball &
+  Stick, Spacefill, or Molecular Surface; color by Element, Chain, Secondary Structure, Rainbow, or B-factor. Multi-
+  model NMR files display a model slider. Print or copy the active view as an image from the File menu.
+- **Measurement (`M`)**: Click 2 atoms for distance, 3 for bond angle, or 4 for IUPAC signed dihedral angle (a 5th
+  click resets; `Esc` exits).
+- **Structure, binding sites & selection**: Browse chains, ligands, ions, water, and hydrogens; focus or hide groups;
+  inspect any ligand's binding site (all residues within 5 Å plus hydrogen bonds, cycling across copies on repeat
+  clicks); toggle asymmetric unit vs. biological assemblies, backbone-only mode, and depth cueing; select by chain,
+  residue range, or spatial proximity (`Shift`-click adds residues) to highlight, isolate, or hide.
+- **2D / 3D switching**: Available for ChemDraw files and single-molecule SDF/MOL files. ChemDraw opens in 2D (pan,
+  zoom, double-click to fit, click individual molecules in reactions/pages to highlight and view in 3D, `Esc` to
+  deselect); 3D SDF/MOL files project cleanly to 2D with folded hydrogens, while flat 2D SDF/MOL files auto-generate 3D
+  conformers on open.
+- **Info panel**: Displays format, title, active assembly/model, experimental method and resolution, atom/residue/
+  chain/helix/strand/ligand/water/record/model counts, bounding box, unit cell and space group, and (for small
+  molecules) formula, molecular weight, exact monoisotopic mass, molecule count, and file size.
 
 ## Building
 
-From this folder, with Node.js and Rust stable (on Windows, the MSVC toolchain):
+From this directory, with Node.js and stable Rust (MSVC toolchain on Windows):
 
 ```powershell
 npm ci
 npx tauri build --no-bundle
 ```
 
-This builds the page (`node scripts/build.mjs`, which writes `dist/` and copies Indigo's WebAssembly and OpenChemLib's
-tables into `dist/chem/`) and then the program, `dotany-molecule.exe` in
-`release/` under Cargo's target folder (`CARGO_TARGET_DIR` if set, otherwise `src-tauri/target`). The page build is the
-family's, `shared/scripts/build.mjs`. `src/icons.js` is written by the page build from `lucide-static`, and
-`src/notices.generated.js`, the licence notices the program shows, by `shared/scripts/notices.mjs`; the licences of the
-libraries compiled into Indigo's WebAssembly are kept in `licenses/indigo/` and added to them by `scripts/build.mjs`. The Mac's
-application and its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mjs` and
-`shared/scripts/mac-plist.mjs`.
+This runs `node scripts/build.mjs` (extending `shared/scripts/build.mjs` to copy Indigo WebAssembly and OpenChemLib
+tables into `dist/chem/`, append Indigo's embedded library licenses from `licenses/indigo/` to `src/notices.generated.js`
+via `shared/scripts/notices.mjs`, and generate `src/icons.js` from `lucide-static`), then compiles `dotany-molecule.exe`
+into `<CARGO_TARGET_DIR>/release/` (default `src-tauri/target/release/`). macOS `.app` bundles, `Info.plist`, and
+`lproj/` localization directories are built by `shared/scripts/mac-release.mjs` and `shared/scripts/mac-plist.mjs`.
 
-The tests are in `test/` (see `test/README.md`): `npm run test:readers`, `npm run test:chem` and `npm run test:copy`
-run in Node alone;
-`npm run test:e2e` drives the built program.
+## Project Structure
 
-## Where things are
+**Rust backend** (`src-tauri/src/app.rs`): Tool definition (`TOOL`) and Tauri IPC commands (all format parsing runs in
+the frontend):
 
-**The program** (`src-tauri/src/app.rs`): what makes Molecule itself (`TOOL`) and the three commands the page calls:
+- `read_molecule`: Returns raw file bytes (keeping `.gz` compressed for frontend unpacking), returning `missing`,
+  `refused` (non-structure extensions such as `photos.tar.gz`), or `damaged` on failure.
+- `adopt_molecule`: Registers a successfully parsed file as the window's open file (file-watched and added to Recent
+  Files).
+- `save_molecule`: Atomically writes frontend-generated output bytes, adding structure files (not image snapshots) to
+  Recent Files.
+- `hand_off` & `hand_back`: Manages embedded-structure round-trip hand-offs with sibling tools.
 
-- `read_molecule` hands the page a structure file's bytes, whole (a gzipped one as it is). It answers `missing`,
-  `refused` (a name without a structure extension, `photos.tar.gz` for example) or `damaged` when it can't.
-- `adopt_molecule` makes a file the page has read the window's open file: watched, and first in the recent list.
-- `save_molecule` writes the bytes the page made to the path it names, through an atomic write, and puts the file on
-  the recent list unless it is a picture.
-- `hand_off` and `hand_back`: a drawing another program handed over, and the files it is handed back in (below).
+**Shared crate**: `dotany-base` (`../shared/rust`) provides window chrome, atomic saves, settings, recent files, file
+watching, fonts, and OS abstractions.
 
-It reads no format: that is the page's work.
+**Frontend** (`src/`):
 
-**Shared with the rest of DotAny:** `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent files,
-the watcher that notices when another program changes the file, fonts and the platform layer.
+- `main.js`: Window controller, dock, measurement UI, Structure and Info panels, selection logic, and open/save flows.
+- `viewer.js`: three.js scene, lighting, camera controls, raycasting, representation cross-fades, and PNG rendering.
+- `molecules.js`: Unified structure parsers, bond perception, secondary-structure assignment, representation builders,
+  and PDB/mmCIF/SDF/XYZ writers.
+- `chem.js` & `chem-worker.js`: Small-molecule chemistry powered by Indigo (ChemDraw I/O, 2D layout, SVG/PDF rendering)
+  and OpenChemLib (3D conformer generation, formula/mass). Runs in a lazy-started web worker so heavy conformer
+  generation never blocks the UI.
+- `sketch/`: 2D editor — `model.js` (chemical graph operations and Ketcher JSON round-trip with Indigo), `render.js`
+  (SVG renderer), `editor.js` (pointer/keyboard tools and undo stack).
+- `backend.js`: Rust IPC wrappers. `lang/`: Tool-specific translations.
+- Shared UI from `shared/web` (`@dotany/web/...`): Window chrome, menus, settings, Save As dialog, shortcuts, gestures,
+  audio feedback, shared translations, and license notices. `shared/web/family.css` loads before `src/styles.css`.
 
-**The page** (`src/`):
+## Architecture
 
-- `main.js`: the window, the dock, the measuring marks, the structure and facts panels, the selection, opening and
-  saving.
-- `viewer.js`: the stage: the three.js scene, the soft light, the camera and its controls, hit tests, the cross-fade
-  between two drawings and the picture of the stage.
-- `molecules.js`: reading each format into one shape (atoms, models, bonds, assemblies), finding bonds, secondary
-  structure and the groups of the panel, drawing that shape in each way and colour, and writing PDB, mmCIF, SDF and
-  XYZ.
-- `chem.js`: small molecules as chemists draw them: reading ChemDraw files, laying out, folding hydrogens, drawing and
-  exporting (Indigo), the 3D shape from a flat drawing and the formula and masses (OpenChemLib). It runs in a worker,
-  `chem-worker.js`, started only for a small molecule, so a 3D shape that takes seconds never stops the window;
-  `main.js` asks it through `C`, whose calls answer with promises.
-- `sketch/`: the structure editor. `model.js` holds a drawing as atoms, bonds, arrows, plus signs and words, with the
-  edits (growing bonds, rings, charges, valences) and the round trip through Ketcher's JSON that Indigo reads and
-  writes; `render.js` draws it as SVG; `editor.js` is the pointer, the keys, the tools and undo.
-- `backend.js`: the calls to the Rust side. `lang/`: Molecule's words in each language, added to the family's.
-- From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings and the Save As card, keys,
-  gestures, sound, and the family's words and licences. `shared/web/family.css` comes first in the built stylesheet;
-  `src/styles.css` only adds to it.
+- **Document hand-off**: A calling app (such as DotAny Text) creates a dedicated temp directory containing
+  `hand-off.json` (`{"from": "<document name>"}`) alongside `结构式.cdx` (or an empty `结构式.cdxml` for a new
+  structure) and opens it in Molecule. Molecule launches in editor mode titled after the host document with a **Save to
+  Document** action, which writes `结构式-new.cdx`, `结构式-new.png` (transparent render), `结构式-new.json`
+  (`{"width", "height"}` in points at ACS 14.4 pt bond scale), and finally an empty `done` sentinel before closing.
+  `hand_back` strictly restricts writes to those exact filenames inside a validated hand-off directory.
+- **Parsing**: Gzipped files unpack with `fflate`, selecting the parser by the inner extension. All readers emit a
+  uniform representation (atoms, per-model coordinates, explicit bonds, metadata, secondary structure, cell, and
+  assemblies). `adopt_molecule` runs only after successful parsing.
+- **Bond perception**: Formats without explicit bonds (PDB, mmCIF, XYZ) infer bonds via spatial hashing in linear time
+  when atoms lie within covalent-radius sum + 0.45 Å. Inter-residue bonds restrict strictly to backbone links (`C–N`,
+  `O3'–P`) so neighboring side chains never fuse.
+- **Cartoon & surface geometry**: Secondary structure reads from file annotations when present or derives from backbone
+  φ/ψ dihedral angles with short-run smoothing; spline ribbons break cleanly at chain gaps and orient via carbonyl
+  vectors. Molecular surfaces compute Gaussian van der Waals isosurfaces via marching cubes on an adaptive grid scaled
+  to keep large proteins within a few million cells.
+- **Biological assemblies**: Constructed from mmCIF (`_pdbx_struct_assembly_gen` / `_pdbx_struct_oper_list`) or PDB
+  `REMARK 350` symmetry operators; when the first biological assembly differs from the asymmetric unit, it displays by
+  default.
+- **Rendering**: On-demand frames with smooth representation cross-fades. Depth cueing inverses tone mapping on the
+  theme background color so distant atoms blend seamlessly; measurement lines and hydrogen bonds follow theme ink.
+  three.js and readers lazy-load after window initialization.
+- **2D ChemDraw & Indigo**: Indigo parses CDX (base64) and CDXML (text) into Ketcher JSON for molfile analysis/3D/SDF
+  while rendering full multi-object drawings directly. Viewport SVGs remap black ink to the theme text color while
+  exports stay pure black. OpenChemLib builds deterministic single conformers (fixed RNG seed) and computes masses with
+  implicit hydrogens after kekulizing aromatic bonds. Multi-molecule click hit-testing aligns per-molecule Ketcher
+  highlights onto the rendered SVG via consensus line translation (with fallback glyph matching for superatoms like
+  `NaOH`; standalone text nodes are excluded). Indigo's 12 MB WebAssembly loads lazily only when a 2D/small-molecule
+  file is opened, never during protein viewing.
+- **Writing**: Saving in the original format with the original model and assembly active writes the source bytes
+  verbatim; all other exports serialize from the internal structure via atomic `save_molecule`.
 
-## How it works
+## Platform Notes
 
-**Handing a drawing back.** A program that wants a structure drawn makes a folder of its own, writes `hand-off.json`
-there (`{"from": "<the document's name>"}`) and the drawing beside it (`结构式.cdx`, or an empty `结构式.cdxml` for a new
-one), and opens that drawing here. Molecule opens it in the editor, names the window after the document and shows Save to
-Document. Save to Document writes, in this order, `结构式-new.cdx`, `结构式-new.png` (the picture, transparent) and `结构式-new.json`
-(`{"width", "height"}`: its size on paper in points, at the 14.4 pt bond of the ACS style), then an empty `done`, and
-closes the window. `hand_back` writes only those names, and only into a folder that holds a hand-off.
-
-**The page reads the structure.** `read_molecule` hands the page the file's bytes. A gzipped file is unpacked with
-fflate, and the reader is picked by the extension in front of `.gz`. Every reader answers the same shape: the atoms
-(name, element, residue, chain, B-factor, hetero or not), one array of positions per model, the bonds where the file
-gives them, and the title, method, resolution, helices, sheets, cell and assemblies where it has them. Only once the
-page has read it does it call `adopt_molecule`.
-
-**Bonds.** A file without bonds (PDB, mmCIF, XYZ) gets them from distances: two atoms are bonded when they are closer
-than their covalent radii and 0.45 Å, found through a grid so a large structure takes linear time. From one residue to
-the next only the backbone bonds (C to N, O3' to P), so side chains never fuse with their neighbours.
-
-**The cartoon.** Helices and strands are the file's when it names them; otherwise each residue's phi and psi angles
-decide, and runs too short to be a helix or a strand are smoothed away. Each chain is cut where the model has a gap,
-and the ribbon is a spline through the trace atoms, its flat side turned by the carbonyl.
-
-**The surface** is the level set of a sum of Gaussians around each atom's van der Waals radius, triangulated with
-marching cubes on a grid whose spacing grows with the structure, so a large protein stays within a few million cells.
-
-**Assemblies** are built from the file's operators (mmCIF's `_pdbx_struct_assembly_gen` and `_pdbx_struct_oper_list`,
-PDB's `REMARK 350`): each named chain is copied and moved by each operator. The file's own first assembly is shown when
-it differs from the asymmetric unit.
-
-**The stage** draws only when something has changed, and a change of drawing fades from the old one to the new.
-Depth cueing is fog whose colour is the page's background run backwards through the tone mapping, so far atoms fade
-into exactly the colour behind them. Measuring lines and hydrogen bonds are drawn in the page's text colour and follow
-the theme. three.js, the stage and the readers are loaded after the empty window is ready rather than with it.
-
-**Drawings.** Indigo reads a ChemDraw file (CDX as base64, CDXML as text) into Ketcher's JSON; the molecules in it
-become one molfile, for the facts, the 3D shape and SDF, while the drawing itself, with its arrows and text, is drawn
-again from the file. The page's SVG has its black turned into the text colour, so it follows the theme; the saved
-pictures keep it black. OpenChemLib builds the 3D shape (one conformer, the same seed every time, so a file always
-opens to the same shape) and gives the formula and masses, counting the hydrogens a drawing leaves implicit; aromatic
-bonds are written as alternating single and double bonds first, which OpenChemLib needs. To find each molecule of a
-drawing on the page, each is drawn once more from Ketcher's JSON, highlighted; that drawing may lay things out apart
-from the file's, so the highlighted lines are moved to where the same lines lie on the page (the shift most of them
-agree on), and their box is what a click hits. A label Indigo won't highlight (an abbreviation such as NaOH) is found
-by drawing that molecule spelled out and taking the page's glyphs in the same place, if there are as many as the
-label has letters; otherwise that molecule can't be picked. A word ChemDraw keeps as a node of its own comes in as a
-one-atom molecule named by the word, and is left out of the molecules. Indigo's 12 MB of WebAssembly
-is fetched the first time a drawing is read or drawn, so a protein never loads it.
-
-**Writing.** Saving in the file's own format, while the file's own model and assembly are shown, writes the original
-bytes, so nothing the readers skip is lost. Anything else is written from the shape: PDB and mmCIF with residues,
-chains and B-factors, SDF with bonds and their orders, XYZ with elements and positions alone. Bytes the page made are
-written whole by `save_molecule`, through an atomic write.
-
-## Windows and the Mac
-
-- **Windows.** Each structure opens in a program of its own, with one window. The window has no system title bar: the
-  page draws the top bar and its buttons. `windows-app-manifest.xml` declares Windows 10 and 11 support, which Windows
-  requires before it shows the snap layouts over the maximise button.
-- **The Mac.** One program shows each structure in a window of its own, each drawn by its own page. On a trackpad two
-  fingers turn the structure, `Shift` with two fingers moves it, and a pinch zooms about the fingers; a mouse keeps the
-  wheel zoom.
+- **Windows**: Runs one process per window with a custom title bar (`windows-app-manifest.xml` enables Windows 10/11
+  Snap Layouts).
+- **macOS**: Runs as a single multi-window process. Trackpad gestures support two-finger orbit, `Shift` + two-finger
+  pan, and pinch-to-zoom (mouse wheel zooms).
 
 ## Credits
 
-The structure readers started from code contributed by shurena837-afk (GitHub) in pull request #3, MIT, as did the
-cartoon's maths (phi and psi, the spline, the ribbon's sweep); both were rewritten for one shape of structure, with
-chain breaks handled. three.js (MIT) draws the stage and fflate (MIT) unpacks gzipped files. Indigo (EPAM, Apache-2.0)
-reads and draws ChemDraw files, with the libraries listed in `licenses/indigo/`; OpenChemLib (BSD-3-Clause) builds 3D
-shapes and gives formulas. Their licences are among the notices the program shows.
+The initial macromolecular readers and cartoon math (φ/ψ angles, spline interpolation, ribbon sweep) started from code
+contributed by `shurena837-afk` in pull request #3 (MIT), subsequently rewritten around a unified structure model with
+chain-break handling. Rendering uses [three.js](https://threejs.org) (MIT) and gzip decompression uses
+[fflate](https://github.com/101arrowz/fflate) (MIT). ChemDraw I/O and 2D rendering use
+[Indigo](https://github.com/epam/Indigo) (EPAM, Apache-2.0, with embedded libraries documented in `licenses/indigo/`);
+3D conformer generation and molecular properties use [OpenChemLib](https://github.com/cheminfo/openchemlib-js)
+(BSD-3-Clause). Full license texts are included in the in-app License dialog.

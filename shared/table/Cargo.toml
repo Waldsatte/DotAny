@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "Tables as DotAny Sheets reads and writes them, for Sheets and the hub's converter"
+description = "Shared spreadsheet, delimited text, and read-only SQLite I/O for DotAny Sheets and DotAny Hub"
 
 [lib]
 name = "dotany_table"
@@ -21,5 +21,5 @@ encoding_rs = "0.8"
 # entries, copies them raw and deflates the parts we write. "deflate" is also what calamine asks of zip
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # SQLite databases, read only and never written: SQLite itself is compiled in ("bundled"),
-# public domain, so a Mac build needs nothing from the system. No extension loading, no SQL from the person
+# public domain, so macOS builds need nothing from the system. No extension loading, no user-supplied SQL
 rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }

@@ -2,140 +2,121 @@
 
 > Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
-DotAny 3D opens a 3D model and lets you look at it: turn it, measure it, cut through it, play its animation, take its
-parts apart, read its facts, and save it in an open format or as a picture. The file is left alone until you save. It is
-a [Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript and [three.js](https://threejs.org), built
-with esbuild) and a Rust program in `src-tauri/`. It runs on Windows (on Microsoft Edge WebView2) and on the Mac. The
-folder is `model/`, the crate `dotany-model` and the program `dotany-model.exe`; the name people see is DotAny 3D.
+DotAny 3D inspects, measures, cross-sections, animates, and converts 3D models without modifying the original file
+until you save. It is a [Tauri 2](https://tauri.app) app with a plain JavaScript + [three.js](https://threejs.org)
+frontend in `src/` (bundled with esbuild) and a Rust backend in `src-tauri/` for Windows (WebView2) and Apple silicon
+macOS. Its source directory is `model/`, crate name `dotany-model`, and binary `dotany-model.exe` (displayed to users
+as **DotAny 3D**).
 
-## What it opens and saves
+## Supported Formats
 
-| Format | Extensions | Opens | Can be saved as |
-|---|---|---|---|
-| glTF binary, glTF | `.glb`, `.gltf` | yes, with its `.bin` files and pictures beside it | GLB, OBJ, STL |
-| Wavefront OBJ | `.obj` | yes, with its `.mtl` and pictures beside it | GLB, OBJ, STL |
-| STL | `.stl` | yes, binary or text | GLB, OBJ, STL |
-| 3MF | `.3mf` | yes, read only | STL first, also GLB, OBJ |
-| FBX | `.fbx` | yes, read only | GLB first, also OBJ, STL |
-| PLY | `.ply` | yes, read only (a mesh, or only points) | GLB first, also OBJ, STL |
-| OFF | `.off` | yes, read only | OBJ first, also GLB, STL |
-| G-code | `.gcode`, `.gco`, `.nc` | yes, read only (a path, not a solid) | GLB, OBJ |
-| MagicaVoxel | `.vox` | yes, read only (versions 150 and 200) | GLB first, also OBJ, STL |
+| Format | Extensions | Opens | Saves As |
+| :--- | :--- | :--- | :--- |
+| glTF / glTF Binary | `.glb`, `.gltf` | Yes (with companion `.bin` and textures) | GLB, OBJ, STL |
+| Wavefront OBJ | `.obj` | Yes (with companion `.mtl` and textures) | GLB, OBJ, STL |
+| STL | `.stl` | Yes (binary and ASCII) | GLB, OBJ, STL |
+| 3MF | `.3mf` | Yes (read-only) | STL (default), GLB, OBJ |
+| FBX | `.fbx` | Yes (read-only) | GLB (default), OBJ, STL |
+| PLY | `.ply` | Yes (read-only, mesh or point cloud) | GLB (default), OBJ, STL |
+| OFF | `.off` | Yes (read-only) | OBJ (default), GLB, STL |
+| G-code | `.gcode`, `.gco`, `.nc` | Yes (read-only toolpath, non-solid) | GLB, OBJ |
+| MagicaVoxel | `.vox` | Yes (read-only, v150 & v200) | GLB (default), OBJ, STL |
 
-A picture of the stage can be saved as a PNG from the same card, at 1080, 2160 or 4320 pixels high, with or without a
-transparent background; it is not a model, so it does not go on the recent list. A path or a cloud of points has no
-faces, so STL is not offered for it.
+Viewport snapshots export as PNG from the Save As dialog at 1080p, 2160p, or 4320p height with optional transparent
+background (excluded from Recent Files). Toolpaths and point clouds have no faces, so STL export is disabled for them.
 
-A glTF that requires an extension this program does not read (compressed textures such as KTX2 or Basis, for example) is
-refused with a notice, as is an FBX of a version the reader does not support. Draco and meshopt compression are read.
-Nothing is ever written compressed.
+glTF files requiring unsupported extensions (such as KTX2 or Basis compressed textures) and unsupported FBX versions are
+refused with an explicit notice. Draco and meshopt decoding are supported; exported files are always written
+uncompressed.
 
-## What you can do
+## Features
 
-Turn the model with the left button, move it with the middle or right button, and zoom with the wheel towards the
-pointer. Jump to a perspective, front, side or top view; double-click a part to bring it into view. Show it with its
-materials, as plain clay or as a wireframe. Measure (`M`): its three edges are measured, and two clicks measure the
-distance between two points, snapping to a nearby corner. Cut through it (`C`): choose an axis, slide the plane, flip its
-side. Play its animations (`Space`), scrub the time, pick a clip. Open the parts list to select, hide or isolate a part
-and to show them all again. Open the facts panel: format, bounding size, triangles, vertices, materials, textures,
-animations, file size and, for formats such as STL, OBJ and 3MF, whether it is closed and its volume. A file that does not say what
-its numbers mean can be set to millimetres, centimetres, metres or inches, and a model that stands on Z instead of Y can
-be stood up. Saving writes GLB, OBJ or STL, leaving out the hidden parts unless you switch that off. Print the view, or
-copy it as a picture from the file menu.
+- **Camera & display**: Orbit with left mouse button, pan with middle/right button, zoom toward cursor with scroll
+  wheel, snap to Perspective / Front / Side / Top views, double-click any part to focus, and switch between Textured
+  Materials, Clay, and Wireframe shading.
+- **Measurement & sectioning**: Press `M` to show bounding dimensions and measure point-to-point distance with vertex
+  snapping. Press `C` for an interactive cross-section plane (choose axis, slide offset, flip direction).
+- **Animations & hierarchy**: Play/pause (`Space`), scrub timelines, switch clips, and select, hide, or isolate
+  individual scene parts from the Parts panel.
+- **Model info & export**: Inspect format, bounding dimensions, triangle/vertex counts, materials, textures, animations,
+  file size, and (for STL/OBJ/3MF meshes) watertightness and volume. Override units (mm, cm, m, in) for unitless formats
+  and toggle Z-up / Y-up orientation. Export to GLB, OBJ, or STL (omitting hidden parts by default), print the viewport,
+  or copy a viewport image from the File menu.
 
 ## Building
 
-From this folder, with Node.js and Rust stable (on Windows, the MSVC toolchain):
+From this directory, with Node.js and stable Rust (MSVC toolchain on Windows):
 
 ```powershell
 npm ci
 npx tauri build --no-bundle
 ```
 
-This builds the page (`node scripts/build.mjs`, which writes `dist/`) and then the program, `dotany-model.exe` in
-`release/` under Cargo's target folder (`CARGO_TARGET_DIR` if set, otherwise `src-tauri/target`). The page build is the
-family's, `shared/scripts/build.mjs`, with 3D's own additions in `scripts/build.mjs`: Draco's decoder from three.js is
-packed into `src/draco-bin.js` (generated, not committed), and the licences of the libraries inside three.js are added
-to the notices. `src/icons.js` is written by the page build from `lucide-static`, and `src/notices.generated.js`, the
-licence notices the program shows, by `shared/scripts/notices.mjs`. The Mac's application and its `Info.plist` and
-`lproj/` folders are made by `shared/scripts/mac-release.mjs` and `shared/scripts/mac-plist.mjs`.
+This runs `node scripts/build.mjs` (extending `shared/scripts/build.mjs` to bundle three.js's Draco decoder into the
+generated `src/draco-bin.js`, append embedded three.js third-party licenses to `src/notices.generated.js` via
+`shared/scripts/notices.mjs`, and generate `src/icons.js` from `lucide-static`), then compiles `dotany-model.exe` into
+`<CARGO_TARGET_DIR>/release/` (default `src-tauri/target/release/`). macOS `.app` bundles, `Info.plist`, and `lproj/`
+localization directories are built by `shared/scripts/mac-release.mjs` and `shared/scripts/mac-plist.mjs`.
 
-## Where things are
+## Project Structure
 
-**The program** (`src-tauri/src/app.rs`): what makes 3D itself (`TOOL`), the commands the page calls (`read_model`,
-`adopt_model`, `have_beside`, `save_model`), and the `dotmodel` address that serves the files a model names beside
-itself. It reads no format: that is the page's work.
+**Rust backend** (`src-tauri/src/app.rs`): Tool definition (`TOOL`), IPC commands (`read_model`, `adopt_model`,
+`have_beside`, `save_model`), and the `dotmodel:` custom protocol serving companion assets from the model's directory.
+All format parsing happens in the frontend.
 
-**Shared with the rest of DotAny:** `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent files,
-the watcher that notices when another program changes the file, fonts and the platform layer.
+**Shared crate**: `dotany-base` (`../shared/rust`) provides window chrome, atomic saves, settings, recent files, file
+watching, fonts, and OS abstractions.
 
-**The page** (`src/`):
+**Frontend** (`src/`):
 
-- `main.js`: the window, the dock, the measuring marks, the section cut, the parts and facts panels, opening and saving.
-- `viewer.js`: the stage: the three.js scene, the soft light, the camera and its controls, the display modes, the
-  section plane, hit tests and the picture of the stage.
-- `models.js`: reading each format into a three.js scene, the facts about it (`statsOf`, `solidOf`, `voxSolid`), and
-  writing GLB, OBJ and STL. `draco.js`: the Draco decoder, loaded only for a model that uses it.
-- `backend.js`: the calls to the Rust side. `lang/`: 3D's words in each language, added to the family's.
-- From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings and the Save As card, keys,
-  gestures, sound, and the family's words and licences. `shared/web/family.css` comes first in the built stylesheet;
-  `src/styles.css` only adds to it.
+- `main.js`: Window controller, dock, measurement overlays, section plane UI, Parts and Info panels, open/save flow.
+- `viewer.js`: three.js scene, room environment lighting, camera controls, shading modes, clipping plane, raycasting,
+  and PNG snapshot rendering.
+- `models.js`: Format loaders, mesh/solid analysis (`statsOf`, `solidOf`, `voxSolid`), and GLB/OBJ/STL exporters.
+  `draco.js`: Lazy-loaded Draco WASM decoder.
+- `backend.js`: Rust IPC wrappers. `lang/`: Tool-specific translations.
+- Shared UI from `shared/web` (`@dotany/web/...`): Window chrome, menus, settings, Save As dialog, shortcuts, gestures,
+  audio feedback, shared translations, and license notices. `shared/web/family.css` loads before `src/styles.css`.
 
-## How it works
+## Architecture
 
-**The page reads the model.** `read_model` hands the page the file's bytes whole. The page picks the three.js loader
-for the extension (`readModel` in `models.js`) and answers a scene, its animation clips, the format's name, whether it
-stands on Z, the unit its numbers are in and whether that unit is fixed by the format. Only once the page has read it
-does it call `adopt_model`, which makes it the window's open file, watched and first in the recent list.
+- **Frontend parsing**: `read_model` returns the raw file bytes; `readModel` (`models.js`) selects the appropriate
+  three.js loader and produces a scene, animation clips, format label, up-axis, and unit metadata. `adopt_model` runs
+  only after parsing succeeds, registering the file for watching and Recent Files.
+- **Companion asset serving (`dotmodel:`)**: For glTF buffers/textures and OBJ `.mtl`/textures, the frontend checks
+  existence via `have_beside` and loads files through `dotmodel:`, strictly scoped to the open model's folder. Missing
+  buffers abort loading with the missing filename; missing textures fall back to solid color with a notice.
+- **On-demand rendering**: The viewport renders only when invalidated. Z-up models rotate inside a wrapper group so
+  source geometry stays intact. Ground plane, shadows, and camera framing compute from visible geometry only. Room
+  environment shaders precompile asynchronously (`prepare` in `viewer.js`), and three.js modules lazy-load after window
+  startup so the shell opens immediately. Toolpaths and point clouds adapt to the active theme ink color.
+- **Mesh analysis & G-code**: Vertex positions weld within 1e-6 of model extent to classify edges (1 face = open, >2
+  faces = non-manifold, neither = closed/watertight) and compute signed-tetrahedra volume (skipped above 4M triangles).
+  Voxel models analyze directly from voxel occupancy. G-code parses `G0`–`G3` (subdividing arcs), absolute/relative
+  coordinates, inch/mm units, and extrusion state — showing extrusion moves, or travel moves when no extrusion occurs.
+- **Coordinate-system & unit normalization on export**: Exporters automatically convert orientation and scale to match
+  format conventions (glTF: Y-up meters; STL: Z-up millimeters; OBJ: Y-up centimeters) so re-imported files match size
+  and orientation. Saving to the source format with no visibility changes writes the original bytes; generated exports
+  write atomically via `save_model`.
 
-**Files beside the model.** A glTF names its buffers and pictures, an OBJ its materials and a material its textures. The
-page asks which of them exist (`have_beside`) and the loaders fetch the rest from `dotmodel:`, an address the program
-serves from the folder of the window's model and from nowhere else. A missing buffer stops the open, with the name of
-the file that is needed; a missing picture is drawn as a plain colour and named in a notice.
+## Safety & Limits
 
-**The stage** draws only when something has changed. The model sits in a holder that is turned when the file stands on
-Z, so the file itself is never touched; the ground, the sun's shadow and the camera's distance are worked out from the
-model's size, which is the size of what is shown, so a hidden part does not count. The soft light is three.js's room
-environment; its shaders are compiled in the background once the window is up (`prepare` in `viewer.js`), and three.js,
-the stage and the readers are loaded after the empty window is ready rather than with it, so the first model does not
-wait for them. Lines and points (a G-code path, a scan's cloud) take the page's ink and follow the theme.
+- **Directory confinement**: Companion asset references resolve strictly within the model's folder; paths attempting
+  traversal or carrying foreign absolute paths fall back to their basename and are served only if their canonical path
+  lies inside the model directory.
+- **Decode-only compression**: Draco and meshopt decode only; Draco WASM runs inside a `blob:` worker, which is why the
+  CSP permits `wasm-unsafe-eval` and `blob:` workers while blocking all network access.
+- **Large-file safeguards**: Meshes above 1.5M triangles compute smooth vertex normals instead of creased normals. G-code
+  files exceeding 60M numeric tokens and OFF files exceeding 50M vertices/faces are refused. FBX texture loading times
+  out after 15 seconds. glTF morph targets are excluded from bounding-size calculations.
+- **Exact bounds & default units**: Bounding dimensions compute point-by-point across visible geometry rather than
+  transformed child boxes. Default units follow format conventions: meters (glTF), declared unit (3MF), millimeters
+  (G-code, STL, PLY, OFF, VOX), and centimeters (OBJ, FBX), overridable in the Info panel.
 
-**The facts.** Triangles and vertices are counted. A solid is welded by position within a millionth of its size, and
-every edge is counted: an edge in one triangle is open, in more than two is non-manifold, and a shape with neither is
-closed. Its volume is the sum of signed tetrahedra. This is skipped above four million triangles. A voxel model is
-checked from its voxels, since its mesh joins faces. G-code is read as a machine reads it: `G0` to `G3` (arcs cut into
-short pieces), absolute and relative moves, inches and millimetres, and the extruder; moves that push filament are shown,
-and the moves between them only when nothing is printed.
+## Platform Notes
 
-**Writing.** Each format expects its own frame: glTF stands Y up in metres, STL Z up in millimetres, OBJ Y up and read
-here in centimetres. A model is turned and scaled on its way out and opens again at the same size and the same way up.
-Saving a file in its own format with the same parts left out writes the original bytes. Bytes the page made are written
-whole by `save_model`, through an atomic write.
-
-## What it is careful about
-
-- **Only the model's folder.** A name a file gives for something beside it is looked for inside the model's folder. A
-  name that reaches outside it, or an absolute path from the computer it was made on, is looked for by its last part
-  only, and a file is served only if its real path is inside the folder.
-- **Decoding only.** Draco and meshopt are decoders; nothing is written compressed. Draco's decoder is packed into the
-  program and run in a worker from a `blob:`, which is why the content security policy allows `wasm-unsafe-eval` and
-  `blob:` workers and nothing from the network.
-- **Large models.** A model of more than 1.5 million triangles gets plain vertex normals instead of creased ones. A
-  G-code file past 60 million numbers, or an OFF file with more than 50 million points or faces, is refused. An FBX waits
-  at most 15 seconds for its textures. A glTF's morph targets do not count towards its size.
-- **Sizes.** A model's size is the shape itself, point by point, not the boxes of its rotated parts, and only what is
-  shown counts.
-- **Units.** A file's numbers mean what its unit says. glTF is in metres, 3MF names its unit and G-code is in
-  millimetres; an OBJ or an FBX is taken as centimetres, and an STL, PLY, OFF or VOX as millimetres (a voxel is one
-  unit), until the unit is set in the facts panel.
-
-## Windows and the Mac
-
-- **Windows.** Each model opens in a program of its own, with one window. The window has no system title bar: the page
-  draws the top bar and its buttons. `windows-app-manifest.xml` declares Windows 10 and 11 support, which Windows
-  requires before it shows the snap layouts over the maximise button. The program serves companion files from
-  `http://dotmodel.localhost/`.
-- **The Mac.** One program shows each model in a window of its own, each drawn by its own page, and each window serves
-  only its own model's folder. The address is `dotmodel://localhost/`, which the page asks Tauri for. On a trackpad two
-  fingers turn the model, `Shift` with two fingers moves it, and a pinch zooms about the fingers; a mouse keeps the wheel
-  zoom. WebKit has no `requestIdleCallback`, so the background loading waits a moment instead.
+- **Windows**: Runs one process per model window with a custom title bar (`windows-app-manifest.xml` enables Windows
+  10/11 Snap Layouts). Companion assets serve from `http://dotmodel.localhost/`.
+- **macOS**: Runs as a single multi-window process, isolating `dotmodel://localhost/` per window's open model directory.
+  Trackpad gestures support two-finger orbit, `Shift` + two-finger pan, and pinch-to-zoom (mouse wheel zooms). Because
+  WebKit lacks `requestIdleCallback`, background module loading uses a short timer fallback.

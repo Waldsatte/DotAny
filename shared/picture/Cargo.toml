@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "Pictures as DotAny Image reads them, what they carry besides pixels, and the work on pixels, for Image and the hub's converter"
+description = "Shared image format detection, pixel operations, metadata handling, and PCX/ILBM decoders for DotAny Image and DotAny Hub"
 
 [lib]
 name = "dotany_picture"

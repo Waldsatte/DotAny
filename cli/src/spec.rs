@@ -136,99 +136,89 @@ pub const OPTS: &[Opt] = &[
         name: "find",
         takes: Takes::List,
         hint: "TEXT",
-        about: "Text to change, every occurrence; each pairs with the --replace in the same place.",
+        about: "Text to replace (every occurrence); pairs by position with --replace.",
     },
     Opt {
         name: "replace",
         takes: Takes::List,
         hint: "TEXT",
-        about: "What the --find in the same place becomes; empty removes it.",
+        about: "Replacement text paired with --find; pass an empty string to delete matches.",
     },
     Opt {
         name: "redact",
         takes: Takes::List,
         hint: "TEXT",
-        about: "Text to black out in a PDF, every occurrence in any case; a page with a redaction is saved as a picture, so the words underneath are gone for good.",
+        about: "Text to permanently redact in a PDF (case-insensitive); affected pages are rasterized so underlying text is removed.",
     },
     Opt {
         name: "fill",
         takes: Takes::List,
         hint: "NAME=VALUE",
-        about: "A PDF form field and its value; a checkbox takes true or false.",
+        about: "PDF form field and value (checkboxes take true or false).",
     },
     Opt {
         name: "add-pages",
         takes: Takes::List,
         hint: "FILE",
-        about: "JPG or PNG pictures to add to a PDF as pages, in order.",
+        about: "JPG or PNG images to insert into a PDF as pages, in order.",
     },
     Opt {
         name: "after",
         takes: Takes::Number,
         hint: "N",
-        about: "The page --add-pages go after; 0 puts them first (default: at the end).",
+        about: "Page number after which --add-pages inserts images; 0 inserts at the start (default: end).",
     },
-    Opt {
-        name: "shrink",
-        takes: Takes::Text,
-        hint: "LEVEL",
-        about: "Make a PDF smaller, as Save As does: balanced, or compact for smaller still.",
-    },
+    Opt { name: "shrink", takes: Takes::Text, hint: "LEVEL", about: "Compress PDF images: balanced or compact." },
     Opt {
         name: "comment-on",
         takes: Takes::List,
         hint: "TEXT",
-        about: "Words in a Word document to comment on (the first occurrence); pairs with --comment.",
+        about: "Text in a Word document to comment on (first match); pairs by position with --comment.",
     },
-    Opt {
-        name: "comment",
-        takes: Takes::List,
-        hint: "TEXT",
-        about: "The comment for the --comment-on in the same place.",
-    },
+    Opt { name: "comment", takes: Takes::List, hint: "TEXT", about: "Comment body paired with --comment-on." },
     Opt {
         name: "append",
         takes: Takes::Text,
         hint: "MARKDOWN",
-        about: "Markdown added at the end of a Word document, in the document's own styles.",
+        about: "Markdown appended to the end of a Word document using its existing styles.",
     },
     Opt {
         name: "set",
         takes: Takes::List,
         hint: "CELL=VALUE",
-        about: "A cell and its new value, e.g. B3=42; a value starting with = is a formula.",
+        about: "Spreadsheet cell and value, e.g. B3=42; values starting with = are formulas.",
     },
     Opt {
         name: "sort",
         takes: Takes::Text,
         hint: "COLUMN",
-        about: "Sort the sheet's rows by a column, e.g. C or \"C desc\"; a header row and total rows stay where they are.",
+        about: "Sort sheet rows by column, e.g. C or \"C desc\"; header and total rows stay pinned.",
     },
     Opt {
         name: "notes",
         takes: Takes::List,
         hint: "N=TEXT",
-        about: "A slide's speaker notes, replaced, e.g. 3=Thank the team.",
+        about: "Replace speaker notes on slide N, e.g. 3=Thank the team.",
     },
     Opt {
         name: "adjust",
         takes: Takes::Text,
         hint: "NAME=N,...",
-        about: "Colour changes from -100 to 100, as Image's sliders: exposure, contrast, saturation, temperature, highlights, shadows; e.g. exposure=20,contrast=-10.",
+        about: "Image adjustments (-100 to 100): exposure, contrast, saturation, temperature, highlights, shadows; e.g. exposure=20,contrast=-10.",
     },
     Opt {
         name: "draw",
         takes: Takes::List,
         hint: "MARK",
-        about: "A mark drawn on an image, in pixels of the finished picture: \"line X,Y X,Y\", \"arrow X,Y X,Y\", \"box X,Y,W,H\", \"pen X,Y X,Y ...\", each with an optional #rrggbb and width after; or \"text X,Y words\"; or a JSON object (kind, color, width, size, bold).",
+        about: "Draw annotations in output pixels: \"line X,Y X,Y\", \"arrow X,Y X,Y\", \"box X,Y,W,H\", \"pen X,Y X,Y ...\" (optional #rrggbb and width), \"text X,Y label\", or JSON (kind, color, width, size, bold).",
     },
     Opt {
         name: "reverb",
         takes: Takes::Text,
         hint: "SPACE",
-        about: "Add reverb: room or hall, with a strength from 0 to 100 if wanted, e.g. \"hall 70\" (default 50).",
+        about: "Apply reverb: room or hall, with optional strength 0-100, e.g. \"hall 70\" (default: 50).",
     },
-    Opt { name: "cover", takes: Takes::Text, hint: "FILE", about: "A JPG or PNG picture to use as the cover." },
+    Opt { name: "cover", takes: Takes::Text, hint: "FILE", about: "JPG or PNG image to embed as cover art." },
 ];
 
 /// What `file`, `files` and `query` mean when a command doesn't say otherwise (its `notes`).
@@ -324,14 +314,14 @@ pub const VERBS: &[Verb] = &[
     Verb {
         name: "edit",
         given: Given::Files,
-        summary: "Change files in place, saving each in its own format.",
-        about: "The previous version goes to the Recycle Bin (the Trash on macOS), from where it can be put back; \
-                nothing is changed on a drive without one. Changes text in PDFs, Word documents and slide decks; \
-                redacts, fills forms, adds pages to and shrinks PDFs; comments on and adds to Word documents; sets \
-                cells and sorts sheets; sets speaker notes; rotates, crops, resizes, adjusts and marks up images; \
-                trims, fades, levels, tags and adds reverb to audio; trims videos at keyframes and changes their \
-                title and cover. Text that isn't found is reported, and nothing is saved when nothing changes. Old \
-                formats DotAny only reads (.doc, .xls, .pptm…) must be converted first.",
+        summary: "Edit files in place, saving each in its original format.",
+        about: "Moves the previous version to the Recycle Bin (Trash on macOS) before replacing the file; refuses \
+                drives without a bin. Supports PDF text replacement, redaction, form filling, page insertion, and \
+                compression; Word text replacement, comments, and Markdown append; spreadsheet cell edits and \
+                sorting; slide text and speaker notes; image rotation, cropping, resizing, color adjustments, and \
+                annotations; audio trimming, fades, normalization, tags, and reverb; and lossless video keyframe \
+                trimming, titles, and cover art. Unmatched text is reported, and unchanged files are not written. \
+                Read-only formats (.doc, .xls, .pptm, etc.) must be converted first.",
         opts: &[
             "find",
             "replace",
@@ -369,25 +359,28 @@ pub const VERBS: &[Verb] = &[
             "password",
         ],
         examples: &[
-            ("dotany edit contract.pdf --find \"Alice\" --replace \"Bob\"", "Change every Alice to Bob in the PDF."),
-            ("dotany edit id.pdf --redact \"110101199001011234\"", "Black out the ID number wherever it appears."),
+            (
+                "dotany edit contract.pdf --find \"Alice\" --replace \"Bob\"",
+                "Replace every \"Alice\" with \"Bob\" in the PDF.",
+            ),
+            (
+                "dotany edit id.pdf --redact \"110101199001011234\"",
+                "Permanently redact the ID number wherever it appears.",
+            ),
             (
                 "dotany edit budget.xlsx --set B3=1200 --set B10==SUM(B2:B9)",
-                "Set a value and a formula; styles and charts stay.",
+                "Update a cell and formula while preserving styles and charts.",
             ),
-            (
-                "dotany edit talk.mp4 --trim 0:10,2:30",
-                "Keep 0:10 to 2:30 of the video, cut at keyframes without re-encoding.",
-            ),
+            ("dotany edit talk.mp4 --trim 0:10,2:30", "Keep 0:10 to 2:30 of the video via lossless keyframe trimming."),
         ],
         tool: true,
         notes: &[
-            ("files", "Full paths of the files to change, in order; each gets the same changes."),
-            ("pages", "Pages or slides --find, --replace and --redact look in (1-based), e.g. 3, 1-5 (default: all)."),
-            ("rotate", "Rotate clockwise by 90, 180, or 270 degrees (for PDFs, the pages in --pages, or all)."),
-            ("sheet", "The sheet to change (default: the first)."),
-            ("trim", "The part of the audio or video to keep, from,to (e.g. 0:05,1:30); a video is cut at keyframes."),
-            ("title", "The title tag of an audio file or video."),
+            ("files", "Full paths of the files to edit, in order; each receives the same edits."),
+            ("pages", "1-based pages or slides targeted by --find, --replace, and --redact (default: all)."),
+            ("rotate", "Rotate clockwise by 90, 180, or 270 degrees (for PDFs, applies to --pages or all pages)."),
+            ("sheet", "Worksheet name to edit (default: first sheet)."),
+            ("trim", "Audio or video time range to keep as FROM,TO (e.g. 0:05,1:30); videos cut at keyframes."),
+            ("title", "Title tag for an audio or video file."),
         ],
     },
     Verb {
@@ -473,14 +466,14 @@ pub fn opt(name: &str) -> Option<&'static Opt> {
     OPTS.iter().find(|o| o.name == name)
 }
 
-/// What the program as a whole says it is, first in `--help` and in the MCP server's instructions.
-pub const ABOUT: &str = "Read, render, and convert files locally with DotAny.";
+/// Program summary shown at the top of `--help` and in MCP server instructions.
+pub const ABOUT: &str = "Read, render, convert, and edit files locally with DotAny.";
 
-/// The rules a person can count on, said once in `--help` and to MCP clients.
-pub const RULES: &str = "Works on the files named, on this computer. `edit` saves changes over the file itself and moves \
-                         the previous version to the Recycle Bin (the Trash on macOS); every other command writes new \
-                         files beside the originals and never overwrites a file. Only fetching a LaTeX package and \
-                         looking up a DOI at doi.org go online.";
+/// Core safety and network guarantees shown in `--help` and MCP instructions.
+pub const RULES: &str = "Operates locally on the specified files. `edit` updates files in place after moving the \
+                         previous version to the Recycle Bin (Trash on macOS); all other commands write new files \
+                         alongside the originals without overwriting. Network access occurs only for on-demand \
+                         LaTeX/Typst packages and DOI lookups at doi.org, and is disabled when Offline Mode is on.";
 
 #[cfg(test)]
 mod tests {

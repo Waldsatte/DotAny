@@ -1,12 +1,13 @@
-# Libraries inside Indigo's WebAssembly
+# Third-Party Libraries Bundled in Indigo WebAssembly
 
-`indigo-ketcher` (Apache-2.0) ships one WebAssembly file with these libraries compiled in. Their licence texts are
-kept here, as they were at Indigo's tag `indigo-1.49.0` (`third_party/` in github.com/epam/Indigo) or, where Indigo
-keeps none, at the matching upstream release. `scripts/build.mjs` puts every one of them on the program's licence page.
+`indigo-ketcher` (Apache-2.0) ships as a single WebAssembly module containing the compiled libraries listed below. Their
+license texts are archived here from Indigo tag `indigo-1.49.0` (`third_party/` in `github.com/epam/Indigo`), or from
+matching upstream releases where Indigo omits them. `scripts/build.mjs` includes every text in the in-app License
+dialog.
 
-| Library | Licence | File |
-|---|---|---|
-| cairo 1.17.4 | LGPL-2.1 or MPL-1.1; taken under MPL-1.1, unchanged, source in Indigo's `third_party/cairo` | `cairo-COPYING`, `cairo-COPYING-MPL-1.1` |
+| Library | License | File |
+| :--- | :--- | :--- |
+| cairo 1.17.4 | LGPL-2.1 or MPL-1.1 (used under MPL-1.1, unmodified; source in Indigo `third_party/cairo`) | `cairo-COPYING`, `cairo-COPYING-MPL-1.1` |
 | pixman | MIT | `pixman-COPYING` |
 | FreeType | FreeType License (FTL) | `freetype-LICENSE.TXT`, `freetype-FTL.TXT` |
 | libpng | libpng License | `libpng-LICENSE` |

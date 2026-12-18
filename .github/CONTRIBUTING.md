@@ -1,82 +1,85 @@
 # Contributing to DotAny
 
-English | [简体中文](#参与-dotany)
+English | [简体中文](#参与贡献)
 
-## What this repository has
+## Repository Scope & Merge Model
 
-Everything needed to build the programs: the code, the page builds, the fonts, the release workflow. The unit tests
-inside the source files are part of this repository and run with `cargo test`. The end-to-end tests that drive the real
-programs, and their sample files, are not part of this repository. That is why a pull request is not merged as it
-stands: the change goes through those tests first, then arrives with the next snapshot of the code, and the pull request
-is closed. This repository's history holds only those snapshots.
+This repository contains everything needed to build DotAny: application source code, frontend build scripts, fonts, and
+release workflows. Unit tests live alongside the Rust source and run with `cargo test`. End-to-end tests and their
+sample fixtures are maintained outside this repository.
 
-## Before you send a change
+Because changes go through the private end-to-end test suite before release, pull requests are generally not merged
+directly onto `main`. Accepted contributions are verified, integrated into the next release snapshot with attribution,
+and the pull request is then closed with a reference to the release. The public Git history contains release snapshots
+only.
 
-- Build what you changed, as the [README](../README.md#build-from-source) says.
-- Lay out the JavaScript you changed with Prettier 3.10.1 (`npx prettier@3.10.1 --write <files>`; settings in
-  `.prettierrc.json`) and the Rust with `cargo fmt` (settings in `rustfmt.toml`).
-- The Check workflow runs on every pull request: each program's page builds, and both layout checks pass.
-- Say what you changed and how you tried it. For a bug, attach a file that shows it, if you may share it.
+## Before Submitting a Pull Request
 
-## What is welcome, and what is not
+- Build the tools you modified following the [README](../README.md#build-from-source), and run `cargo test` where
+  applicable.
+- Format modified JavaScript with Prettier 3.10.1 (`npx prettier@3.10.1 --write <files>`, configured in
+  `.prettierrc.json`) and Rust with `cargo fmt` (configured in `rustfmt.toml`).
+- Ensure the `Check` workflow passes (frontend builds and code formatting checks).
+- Describe what changed and how you tested it. For bug fixes, attach a minimal sample file if you are able to share it.
 
-Welcome: bug fixes, a file a tool opens wrongly, a crash, a wrong translation.
+## Scope Guidelines
 
-Not taken:
+Welcome contributions:
+- Bug fixes, crashes, format compatibility fixes, and translation corrections.
 
-- A format or feature beyond what 95% of people meet and use. DotAny leaves the other 5% out on purpose.
-- A change to the look: colours, type, spacing and motion are one design for the whole family.
-- A library whose licence does not fit the code it goes into.
+Out of scope without prior discussion:
+- Niche features or obscure formats that add heavy dependencies or maintenance overhead disproportionate to their use.
+- Visual redesigns: colors, typography, spacing, and motion are shared across the entire suite.
+- Dependencies whose license is incompatible with the target module.
 
-For anything larger than a fix, or a change to words on screen, open an issue first.
+For new features, new formats, or UI copy changes, please open an issue first to align on the design.
 
-## Licence
+## License
 
-What you send is published under the licence of the files it changes: MIT ([`LICENSE`](../LICENSE)), or
+Contributions are licensed under the license of the files they modify: MIT ([`LICENSE`](../LICENSE)), or
 GPL-3.0-or-later inside `books/` ([`books/LICENSE`](../books/LICENSE)).
 
 ## Security
 
-Report a security problem privately, through GitHub's private vulnerability reporting or to contact@dotany.app, not in
-an issue.
+Report security vulnerabilities privately via GitHub's private vulnerability reporting or contact@dotany.app rather than
+opening a public issue.
 
 ---
 
-# 参与 DotAny
+# 参与贡献
 
 [English](#contributing-to-dotany) | 简体中文
 
-## 这个仓库里有什么
+## 仓库范围与合入流程
 
-编出程序所需的一切：代码、页面构建、字体、发布用的工作流。写在源码文件里的单元测试在这个仓库里，用 `cargo test` 运行。
-驱动真实程序的端到端测试和它们的样例文件不在这个仓库里。也因此拉取请求不会原样合并：改动先过那些测试，再随下一次代码
-快照进来，拉取请求随之关闭。这个仓库的历史里只有这些快照。
+本仓库包含构建 DotAny 所需的全部内容：源码、前端构建脚本、字体及发布工作流。Rust 单元测试位于源码内，可通过 `cargo test`
+运行；驱动完整应用的端到端测试及样例文件保存在仓库之外。
 
-## 提交之前
+所有改动需先通过端到端测试套件验证，因此 Pull Request 通常不会直接合并到 `main` 分支。被采纳的贡献会在验证后随下一版发布快照合入并注明致谢，随后关闭对应 PR 并附上版本链接。本仓库的公开提交历史仅保留版本快照。
 
-- 照 [README](../README.zh-CN.md#从源码构建) 把改过的部分编一遍。
-- 改过的 JavaScript 用 Prettier 3.10.1 排版（`npx prettier@3.10.1 --write <文件>`，设置在 `.prettierrc.json`），Rust
-  用 `cargo fmt`（设置在 `rustfmt.toml`）。
-- 每个拉取请求都会跑 Check 工作流：每个程序的页面能构建，两项排版检查都通过。
-- 写清楚改了什么、怎么试的。修问题时，能分享的话附上出问题的文件。
+## 提交 PR 前
 
-## 收什么，不收什么
+- 参照 [README](../README.zh-CN.md#从源码构建) 本地构建所修改的模块，并运行对应的 `cargo test`。
+- 使用 Prettier 3.10.1 格式化改动的 JavaScript 文件（`npx prettier@3.10.1 --write <文件>`，配置见 `.prettierrc.json`），使用 `cargo fmt` 格式化 Rust 代码（配置见 `rustfmt.toml`）。
+- 确认 `Check` 工作流通过（前端构建与代码格式检查）。
+- 在 PR 说明中写明改动内容与验证方式；修复文件解析或渲染问题时，如条件允许请附上最小复现样例。
 
-收：修问题、工具打不开或打错的文件、崩溃、翻译错误。
+## 贡献范围
 
-不收：
+欢迎提交：
+- Bug 修复、崩溃排查、文件格式兼容修复、翻译勘误。
 
-- 超出 95% 原则的格式和功能。剩下的 5% 是有意不做的。
-- 改样子：配色、字体、间距、动效是全家族共用的一套设计。
-- 许可证和要放进去的代码不相容的库。
+以下改动请勿直接提交 PR：
+- 引入沉重依赖或维护成本过高的冷门格式与边缘功能。
+- 界面视觉改版：全套工具共享同一套配色、字体、间距与动效规范。
+- 许可协议与目标模块不兼容的第三方库。
 
-比修问题更大的改动，或者要改界面上的文字，先开一个议题。
+如需新增功能、扩展格式或调整界面文案，请先提 Issue 沟通确认。
 
-## 许可
+## 许可协议
 
-你提交的改动按它所改文件的许可发布：MIT（[`LICENSE`](../LICENSE)），`books/` 里是 GPL-3.0-or-later
-（[`books/LICENSE`](../books/LICENSE)）。
+您提交的代码将沿用所修改文件的许可协议：主体采用 MIT（[`LICENSE`](../LICENSE)），`books/` 目录采用 GPL-3.0-or-later（[`books/LICENSE`](../books/LICENSE)）。
 
-## 安全问题
+## 安全漏洞
 
-安全问题请私下报告：用 GitHub 的私密漏洞报告，或写信到 contact@dotany.app，不要开议题。
+如发现安全问题，请通过 GitHub 私密漏洞报告或发送邮件至 contact@dotany.app 私下反馈，请勿在公开 Issue 中披露。

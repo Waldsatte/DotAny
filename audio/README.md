@@ -2,187 +2,163 @@
 
 > Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
-DotAny Audio opens a song, shows its wave, lets you cut it and adjust it (volume, evening out, fades, reverb) and edit
-its tags and cover, and saves it as MP3, FLAC, WAV, AIFF or Ogg Vorbis. It leaves the file alone until you save. It is a
-[Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript, built with esbuild) and a Rust program in
-`src-tauri/`. It runs on Windows (on Microsoft Edge WebView2) and on Macs with Apple silicon.
+DotAny Audio opens audio files, renders waveforms, performs non-destructive trimming and processing (gain, loudness
+normalization, fades, reverb), edits tags and cover art, and exports to MP3, FLAC, WAV, AIFF, or Ogg Vorbis. The
+original file stays untouched until you save. It is a [Tauri 2](https://tauri.app) app with a plain JavaScript frontend
+in `src/` (bundled with esbuild) and a Rust backend in `src-tauri/` for Windows (WebView2) and Apple silicon macOS.
 
-## What it opens and saves
+## Supported Formats
 
-A file is what its first bytes say, not what its name says.
+Format detection inspects magic bytes rather than file extensions.
 
-| Format | Opens | Can be saved as |
-|---|---|---|
-| MP3 (Layer III) | yes | MP3, FLAC, WAV, AIFF, Vorbis |
-| FLAC | yes | the same five |
-| WAV: 8, 16, 24 and 32-bit integer, 32 and 64-bit float, A-law, μ-law | yes | the same five |
-| AIFF, and AIFC holding plain samples | yes | the same five |
-| Ogg Vorbis (`.ogg`, `.oga`) | yes | the same five |
-| M4A: AAC, HE-AAC, ALAC; an MP4 file whose only tracks are such sound | yes, read by the system's decoder | a new file in one of the five |
-| Tracker modules: MOD, XM, S3M, IT | yes, played through once, read only | a new file in one of the five |
-| AU (`.au`, `.snd`) and VOC: plain samples and G.711 | yes, read only | a new file in one of the five |
+| Format | Opens | Saves As |
+| :--- | :--- | :--- |
+| MP3 (Layer III) | Yes | MP3, FLAC, WAV, AIFF, Ogg Vorbis |
+| FLAC | Yes | Same five formats |
+| WAV (8/16/24/32-bit int, 32/64-bit float, A-law, μ-law) | Yes | Same five formats |
+| AIFF, uncompressed AIFC | Yes | Same five formats |
+| Ogg Vorbis (`.ogg`, `.oga`) | Yes | Same five formats |
+| M4A (AAC, HE-AAC, ALAC; audio-only MP4) | Yes (via OS decoder) | New file in any of the five formats |
+| Tracker modules (MOD, XM, S3M, IT) | Yes (single pass, read-only) | New file in any of the five formats |
+| AU (`.au`, `.snd`), VOC (PCM, G.711) | Yes (read-only) | New file in any of the five formats |
 
-Raw AAC (ADTS), Opus (also in Ogg or MP4, also renamed), WMA, MP1, MP2, AC-3, DTS, ADPCM, FLAC in MP4, an MP4 with
-a picture track and anything else that is not in the table are refused with a notice, even when they are named like a
-song. No code for them is compiled in: `scripts/check-deps.mjs` runs on every build and fails it if a crate, a Symphonia
-feature or a vendored library that reads them comes in.
+Raw AAC (ADTS), Opus (including in Ogg or MP4), WMA, MP1, MP2, AC-3, DTS, ADPCM, FLAC-in-MP4, MP4 files with video
+tracks, and any other unlisted formats are rejected with a clear notice, even if renamed. No decoders for them are
+compiled in; `scripts/check-deps.mjs` runs on every build and fails if any unauthorized crate, Symphonia feature, or
+vendored codec enters the build.
 
-## What you can do
+## Features
 
-- See the whole wave or zoom into it, select a stretch, keep only the selection or delete it, and undo and redo up to 60
-  steps.
-- Play and pause, jump 5 seconds with the arrow keys, and step to the previous and next song in the folder. A song
-  played to its end is followed by the next one in its folder, up to the last by name.
-- Adjust the song: volume (±12 dB), evening out to a common loudness, fade in and fade out (up to 10 seconds each),
-  and reverb (room or hall, with a strength). Playing and saving use the same arithmetic.
-- Edit the title, artist, album and cover (JPEG or PNG).
-- Choose the format and, for MP3 and Vorbis, the quality. The save card says what the save will do to the sound and how
-  large the file will be before anything is written.
+- **Waveform & non-destructive cuts**: View full or zoomed waveforms, select ranges, trim to selection or delete range,
+  with 60-step undo/redo.
+- **Playback & folder navigation**: Play/pause, seek ±5 s with arrow keys, step to previous/next audio file in the
+  folder, and auto-advance alphabetically through the folder when a track finishes.
+- **Audio processing**: Gain (±12 dB), ITU-R BS.1770 loudness normalization, fade-in/fade-out (up to 10 s each), and
+  room/hall reverb with adjustable wet mix. Playback and export share the exact same DSP pipeline.
+- **Metadata & export**: Edit title, artist, album, and cover art (JPEG or PNG); choose output format and bitrate
+  (MP3/Vorbis). The Save As dialog previews the exact export behavior and estimated file size before writing.
 
 ## Building
 
-From this folder, with Node.js and Rust stable (on Windows, the MSVC toolchain):
+From this directory, with Node.js and stable Rust (MSVC toolchain on Windows):
 
 ```powershell
 npm ci
 npx tauri build --no-bundle
 ```
 
-This checks the dependencies (`node scripts/check-deps.mjs`, which can also be run alone), builds the page
-(`node scripts/build.mjs`, which writes `dist/`) and then the program, `dotany-audio.exe` in `release/` under Cargo's
-target folder (`CARGO_TARGET_DIR` if set, otherwise `src-tauri/target`). On Windows `libmp3lame.dll` is built into the
-same folder; both files belong together (see MP3 and LAME below). The page build is the family's,
-`shared/scripts/build.mjs`; it also writes `src/icons.js` from `lucide-static`. `src/notices.generated.js`, the licence
-notices the program shows, is written by `shared/scripts/notices.mjs` from what is really built in. The Mac's
-application and its `Info.plist` and `lproj/` folders are made by `shared/scripts/mac-release.mjs` and
-`shared/scripts/mac-plist.mjs`.
+This runs `node scripts/check-deps.mjs` (also runnable standalone), builds the frontend via `node scripts/build.mjs`
+(using `shared/scripts/build.mjs`, generating `dist/`, `src/icons.js` from `lucide-static`, and
+`src/notices.generated.js` via `shared/scripts/notices.mjs`), and compiles `dotany-audio.exe` into
+`<CARGO_TARGET_DIR>/release/` (default `src-tauri/target/release/`). On Windows, `libmp3lame.dll` builds alongside the
+executable and ships with it (see **MP3 and LAME** below). macOS `.app` bundles, `Info.plist`, and `lproj/`
+localization directories are built by `shared/scripts/mac-release.mjs` and `shared/scripts/mac-plist.mjs`.
 
-## Where things are
+## Project Structure
 
-**The program** (`src-tauri/src/`):
+**Rust backend** (`src-tauri/src/`):
 
-- `app.rs`: what makes Audio itself (`TOOL`), the song open in each window and the commands the page calls.
-- `decode.rs`: from a file's bytes to samples. `store.rs`: the samples, in memory or in a temporary file, with the peaks
-  and loudness measured while they are written.
-- `fx.rs`: the recipe and the one chain of arithmetic that carries it out: spans, fades, volume, reverb. `engine.rs`:
-  playing. `export.rs`: what a save does and how large it will be.
-- `platform/`: what is Audio's own to ask of the system, the same function on each: decoding M4A. `media_foundation.rs`
-  is Windows' (Media Foundation), `macos.rs` the Mac's (AudioToolbox).
+- `app.rs`: Tool definition (`TOOL`), per-window audio state, and Tauri IPC commands.
+- `decode.rs`: Decodes input files to PCM samples. `store.rs`: In-memory or memory-mapped temp-file sample storage,
+  computing waveform peaks and loudness blocks during decode.
+- `fx.rs`: Non-destructive edit recipe and unified DSP pipeline (spans, fades, gain, reverb). `engine.rs`: Real-time
+  playback engine. `export.rs`: Export routing and size estimation.
+- `platform/`: OS-specific M4A decoding behind a shared interface — `media_foundation.rs` (Windows Media Foundation)
+  and `macos.rs` (macOS AudioToolbox).
 
-**Shared with the rest of DotAny:**
+**Shared crates**:
 
-- `dotany-sound` (`../shared/sound`), which the hub's converter uses too: `formats.rs` (what a file is, by its bytes,
-  and what is refused), `oldsound.rs` (AU and VOC), `module.rs` (tracker modules), `encode.rs` (each format's bytes),
-  `rate.rs` (sample rates) and `tags.rs` (words and cover). `src-tauri/src/lib.rs` hands them on as `crate::formats`
-  and so on.
-- `dotany-sound-encode` (`../shared/sound-encode`), which Recorder uses too: `flac.rs` and `lame.rs`, the doors to those
-  libraries. The C sources of LAME's encoder and libFLAC are in its `vendor/`, and libopenmpt's in `shared/sound/vendor/`.
-- `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent files, the watcher that notices when
-  another program changes the file, fonts and the platform layer.
+- `dotany-sound` (`../shared/sound`, shared with Hub's batch converter): `formats.rs` (magic-byte sniffing and
+  rejections), `oldsound.rs` (AU/VOC/G.711), `module.rs` (tracker modules via vendored libopenmpt in
+  `shared/sound/vendor/`), `encode.rs`, `rate.rs` (resampling), and `tags.rs` (metadata and cover art). Re-exported by
+  `src-tauri/src/lib.rs` as `crate::formats`, etc.
+- `dotany-sound-encode` (`../shared/sound-encode`, shared with Recorder): `flac.rs` and `lame.rs` bindings, with
+  vendored LAME and libFLAC C sources under `vendor/`.
+- `dotany-base` (`../shared/rust`): Window chrome, atomic saves, settings, recent files, file watching, fonts, and OS
+  abstractions.
 
-**The page** (`src/`):
+**Frontend** (`src/`):
 
-- `main.js`: the wave, editing it, the dock, the adjust and info panels, and the save card's options. `player.js`: the
-  page's side of playing. `backend.js`: the calls to the Rust side. `i18n.js` and `lang/`: Audio's words in each
-  language, added to the family's.
-- From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings, the Save As card, fonts, keys,
-  trackpad gestures, sound, and the family's words and licences. `shared/web/family.css` comes first in the built
-  stylesheet; `src/styles.css` only adds to it.
+- `main.js`: Waveform canvas, range editing, transport dock, adjustment and metadata panels, and Save As options.
+  `player.js`: Frontend playback controller. `backend.js`: Rust IPC wrappers. `i18n.js` & `lang/`: Tool-specific
+  translations.
+- Shared UI from `shared/web` (`@dotany/web/...`): Window chrome, menus, settings, Save As dialog, fonts, shortcuts,
+  trackpad gestures, audio feedback, shared translations, and license notices. `shared/web/family.css` loads before
+  `src/styles.css`.
 
-## How it works
+## Architecture
 
-**Samples live in Rust and never change.** A file is decoded once, whole, to 32-bit floats. Up to 512 MB stay in
-memory; beyond that they go to a temporary file under the data folder, read back through a memory map and deleted with
-the song (and swept at the next start if the program was killed). The disk file is not needed again except to copy it.
+- **Immutable decoded store**: Input files decode once to 32-bit float PCM. Up to 512 MB stay in RAM; larger tracks
+  spill to a memory-mapped temp file under the app data directory, deleted on close (and swept on next launch after an
+  unclean exit). The source file is never re-read except for byte-copy saves.
+- **Recipe-based editing**: The frontend holds an edit recipe (active spans, gain, normalization, fades, reverb). Cuts
+  simply update span ranges, making trims instantaneous regardless of track length and undo/redo trivial. Dirty state
+  compares the recipe against disk state, so undoing back clears the unsaved indicator.
+- **Unified DSP & peak rendering**: `fx.rs` drives both speaker playback and file export. Rust computes multi-scale
+  waveform peak summaries (at 256, 4096, and 65536 frames); gain and fades apply client-side on the peaks so dragging
+  sliders requires zero backend round-trips.
+- **Playback engine**: A worker thread reads the store, runs `fx.rs`, resamples to the output device rate, and maintains
+  a 60 ms ring buffer feeding the `cpal` audio callback. Seeks ramp over 128 samples to prevent clicks. The device
+  closes after 3 s of silence so subsequent playback picks up any default-device change; if an active device disconnects
+  mid-playback, playback seamlessly migrates to the new default device.
+- **Click-free cuts**: Internal splice boundaries cross-fade over 2.5 ms; all audio outside those edges is sample-exact.
+- **Reverb**: Convolution with seeded decaying noise impulses (0.7 s room, 2.8 s hall), energy-normalized across lengths
+  and mixed via the wet-level slider. Stereo inputs receive decorrelated L/R impulses; mono inputs stay mono. A limiter
+  caps combined dry+wet output at 0.98 full scale (~100 ms release). Deterministic seeding guarantees reproducible exports,
+  and exported files include the full reverb tail so saved output matches playback.
+- **Loudness normalization**: Measures integrated loudness per ITU-R BS.1770 with gating, targeting -16 LUFS while peak-
+  limiting at 0.98 full scale. Per-100 ms energy blocks are cached during decode so normalization recalculates
+  immediately after cuts.
 
-**The page holds a recipe:** which spans of the source remain, volume, evening out, fades and reverb. Cutting makes a
-new list of spans, so it is instant at any length and undo is keeping the old list. "Unsaved" means the recipe differs
-from what is on disk, so undoing back to it makes the file clean again.
+## Safety & Design Details
 
-**Preview and export are one piece of code.** `fx.rs` runs for the speakers and for every save. Rust computes the
-wave's peaks from summaries kept at three scales (a peak every 256, 4096 and 65536 frames); gain and fades are
-multiplied onto them in the page, so a slider never asks Rust anything for the picture.
+- **Strict format & codec boundaries**: `shared/sound/src/formats.rs` sniffs file headers (walking MP4 box trees to the
+  `moov` box at either end) so rejected files report as unsupported rather than damaged. Symphonia is compiled with
+  only `mp3 flac ogg vorbis pcm wav aiff`; AU/VOC/G.711 use `oldsound.rs`, tracker modules use minimal libopenmpt, and
+  M4A uses OS decoders.
+- **M4A read-only policy (`platform/`)**: Audio-only MP4/M4A files (AAC, ALAC) decode via OS codecs into the standard
+  32-bit float store. On Windows, Media Foundation priming/padding samples are trimmed using the MP4 edit list; on
+  macOS, AudioToolbox trims them automatically. ALAC is recognized as lossless (exporting to FLAC does not warn about
+  upconverting). Media Foundation loads dynamically at runtime so Windows N editions still launch and report the missing
+  Media Feature Pack cleanly. Rust refuses to write M4A or overwrite an M4A source; Save As defaults to MP3 as a new
+  file while carrying tags over.
+- **Three-tier export routing (`export.rs`)**:
 
-**Playing.** A thread reads the store, runs the chain, changes the sample rate to the device's and keeps 60 ms waiting
-in a ring. The system's audio callback (through cpal) only takes from the ring. A jump ramps over 128 samples so it does
-not click. The device is closed after 3 seconds of quiet, so the next song finds whatever is the default then; a device
-lost mid-song is replaced by the new default, and playing goes on from where it stopped.
+| Route | Trigger | Behavior |
+| :--- | :--- | :--- |
+| Copy | Same format, unmodified audio & tags, no quality override | Byte-for-byte copy (no-op if saving to self) |
+| Retag | Same format, unmodified audio, edited tags or cover | Copies file to temp path and updates tags only; audio frames are untouched |
+| Encode | Any audio edit, format change, or quality override | Encodes from the original decoded samples, preventing generational loss |
 
-**Cuts** fade each inner edge over 2.5 ms, so a join does not click. Everything further than that from a join is
-sample-exact.
+  All routes write atomically via a temp file in the target directory, flushing before swap, and prompt before
+  overwriting existing files.
+- **Quality & sample format rules**: Bitrate presets are 128 / 192 / 320 kbps for MP3 and 112 / 192 / 320 kbps for
+  Vorbis. No bitrate is preselected for unchanged files (avoiding accidental re-encoding); once audio or format changes,
+  192 kbps becomes the default and a status line explains any quality or bit-depth trade-off. 16-bit and 24-bit PCM stay
+  bit-exact in FLAC/WAV/AIFF; 8-bit promotes to 16-bit; deeper/float sources quantize to 24-bit (with notice); lossy
+  sources export as 16-bit without dithering. MP3 inputs above 48 kHz or >2 channels resample/downmix with notice. WAV
+  and AIFF exports exceeding the 4 GB 32-bit header limit are refused before writing.
+- **Metadata tags**: Handled via `lofty` (ID3v2.3 for ID3 formats). Re-encoded outputs preserve all primary source tags;
+  filename-derived placeholder titles are not written unless explicitly edited. Legacy ID3v1 tags are updated or dropped
+  if fields cannot be represented.
+- **Post-save state & external edits**: After saving, the window retargets to the saved file while retaining the
+  original decoded samples in memory. If another app modifies the file on disk, an inline banner appears; choosing
+  "Keep" marks the file detached so subsequent saves re-encode rather than byte-copying from stale data. Copy saves
+  also verify source size and mtime first.
+- **MP3 and LAME (LGPL compliance)**: LAME (`shared/sound-encode/vendor/lame-3.100`) compiles as a separate shared
+  library (`libmp3lame.dll` on Windows; `libmp3lame.dylib` inside `Contents/Frameworks` on macOS), loaded dynamically on
+  first MP3 export so users can swap in their own build. LAME's decoder (`mpglib`, `mpglib_interface.c`) is stripped and
+  `HAVE_MPGLIB` is never defined (enforced by `check-deps.mjs`). The in-app License page lists LAME's LGPL terms, source
+  location, and library replacement instructions. libFLAC (BSD, `shared/sound-encode/vendor/flac`), `vorbis_rs` (BSD),
+  and minimal libopenmpt (BSD, `shared/sound/vendor/libopenmpt`) are statically linked.
 
-**Reverb** is decaying noise, 0.7 s long for the room and 2.8 s for the hall, scaled so that an impulse of any length is
-about as loud as any other, and mixed in at a level the strength slider sets. A stereo file gets a different impulse on
-each channel; a mono file gets one and stays mono. Dry plus reverb can pass full scale, so with reverb on, a limiter
-holds the output at 0.98 and comes back over about 100 ms. The noise is seeded, so a save is the same every time. A save
-includes the ring-out, so the file is longer than the song by the reverb's length: that is what is heard when it plays.
+## Platform Notes
 
-**Evening out** measures loudness as ITU-R BS.1770 does, with its gating, and aims at -16 LUFS without letting any
-sample pass 0.98 of full scale. The energy of every 100 ms is kept while decoding, so the answer is available at once
-after a cut.
-
-## What it is careful about
-
-**Formats, by the bytes.** `shared/sound/src/formats.rs` looks at the start of a file (and, for MP4, walks its boxes to
-the movie box, which may be at either end) and says what it is, so a refused file is called unsupported rather than
-damaged. Symphonia reads MP3, FLAC, WAV, AIFF and Ogg Vorbis, with only `mp3 flac ogg vorbis pcm wav aiff` switched on;
-AU, VOC and G.711 WAV are read by `oldsound.rs`, tracker modules by libopenmpt built with none of its codec switches,
-and M4A by the system.
-
-**M4A is read by the system, never written** (`platform/`). An MP4 whose only tracks are sound in AAC or ALAC is M4A,
-whatever it is called. The system decoder hands over 32-bit floats into the same store as every other format, so
-playing, the wave, cutting and every adjustment work as for any song. On Windows the decoder also hands over the
-encoder's priming and padding, so the file's edit list is read and they are dropped; on the Mac the reader drops them
-itself. ALAC keeps its bits and counts as lossless: saving it as FLAC does not say the sound will not improve. Media
-Foundation is looked up at run time, not linked, so a Windows without it (the N editions) still starts and says what to
-add. Saving offers the five formats, starts on MP3, says the original stays, and refuses in Rust to write M4A or to
-write over the M4A. Tags carry over into the new file.
-
-**Saving** has three routes (`export.rs`):
-
-| Route | When | What happens |
-|---|---|---|
-| Copy | same format, same sound, same words, no quality chosen | the same bytes; saved over itself, nothing happens at all |
-| Tags | same format, same sound, new words or cover | the file is copied to the temporary file and only its tags change; no byte of the sound moves |
-| Encode | anything else | from the stored samples, so a later save does not stack losses on the last one |
-
-Each writes a temporary file in the target's folder, flushes it, then swaps it in. A failure at any point leaves what
-was there, and the edits stay in the window. The system's save dialog asks before anything is replaced.
-
-**Quality.** The chips are 128, 192 and 320 kbps for MP3 and 112, 192 and 320 for Vorbis. With nothing changed no chip
-is lit: nothing is compressed unless someone picks a quality. Once the sound or the format changes, 192 starts lit. A quiet line under the format buttons says what will
-happen and what the save loses.
-
-**Bits and rates.** 16-bit stays 16 and 24-bit stays 24, bit for bit, in FLAC, WAV and AIFF. 8-bit becomes 16. Deeper
-and floating-point sources become 24, and the line says so. Lossy sources are written as 16. Nothing is dithered.
-MP3 cannot hold a rate above 48 kHz or more than two channels: those are converted, and the line says so. WAV and AIFF
-count their size in 32 bits, so a save that would pass 4 GB is refused before anything is written.
-
-**Tags** go through lofty, as ID3v2.3 where ID3 is used. A re-encoded file carries everything the source's main tag
-held. A title that was only ever the file's name is not written into the file unless someone edits it. An old ID3v1
-tag is updated, or removed if it cannot hold the new words.
-
-**After a save the window is on the file it wrote,** in any format; its samples stay the original's. **Another program
-changing the file** puts up the notice row; "Keep" marks the file as no longer the one the sound came from, so saves
-encode rather than copy from it. A copy also checks the file's size and time first.
-
-**MP3 and LAME.** LAME is LGPL. It is built from `shared/sound-encode/vendor/lame-3.100` into its own library,
-`libmp3lame.dll` on Windows and `libmp3lame.dylib` on the Mac (in the application's `Contents/Frameworks`), which sits
-beside the program and is opened when an MP3 is first saved. Anyone can replace that file with their own build. LAME's
-decoder (`mpglib`, `mpglib_interface.c`) is not in the tree and `HAVE_MPGLIB` is never defined; `check-deps.mjs` fails
-the build if either changes. The licence page names LAME, prints its licence, says where the source is and how to swap
-the library. libFLAC (BSD) is compiled into the program from `shared/sound-encode/vendor/flac`. Vorbis comes through
-`vorbis_rs` (BSD), and tracker modules through libopenmpt (BSD, built from `shared/sound/vendor/libopenmpt` without the
-decoders its release carries).
-
-## Windows and the Mac
-
-- **Windows.** Each song opens in a program of its own, with one window. The window has no system title bar: the page
-  draws the top bar and its buttons. `windows-app-manifest.xml` asks for version 6 of the common controls, which the
-  cover's open dialog uses, and declares Windows 10 and 11 support, which Windows requires before it shows the snap
-  layouts over the maximise button. M4A is decoded by Media Foundation. Sound goes out through WASAPI.
-- **The Mac.** One program shows each song in a window of its own, and each window plays on its own, as two QuickTime
-  windows do. M4A is decoded by AudioToolbox's `ExtAudioFile`, which always has the decoders, so a failed M4A there is
-  a damaged file, never a missing component. Two fingers on a trackpad move a zoomed wave and a pinch zooms the time
-  about the fingers. `Info.plist` lists Ogg, tracker modules, AU and VOC as the types Audio is the default for, and
-  MP3, FLAC, WAV, AIFF and M4A as the types it also opens. Sound goes out through Core Audio.
+- **Windows**: Runs one process per audio window with a custom title bar. `windows-app-manifest.xml` requests Common
+  Controls v6 (used by the cover-art file picker) and declares Windows 10/11 compatibility for Snap Layouts over the
+  maximize button. M4A decodes via Media Foundation; output uses WASAPI.
+- **macOS**: Runs as a single multi-window process where each window plays independently. M4A decodes via AudioToolbox
+  `ExtAudioFile` (always available, so failures indicate corrupted files rather than missing OS components). Trackpad
+  gestures support two-finger horizontal scrolling and pinch-to-zoom on zoomed waveforms. `Info.plist` registers Ogg,
+  tracker modules, AU, and VOC as default types and MP3, FLAC, WAV, AIFF, and M4A as secondary types. Output uses Core
+  Audio.

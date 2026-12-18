@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.82"
 publish = false
 default-run = "dotany-setup"
-description = "DotAny's installer: one program that carries the whole family"
+description = "Unified Windows installer for the DotAny desktop tool suite"
 
 [lib]
 name = "dotany_setup"

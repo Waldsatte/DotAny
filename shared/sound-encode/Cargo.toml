@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "MP3 and FLAC writing as DotAny Audio does it, for Audio, Recorder and the hub's converter: LAME as its own DLL, libFLAC built in"
+description = "Shared MP3 (dynamic LAME) and FLAC (static libFLAC) encoders for DotAny Audio, DotAny Recorder, and DotAny Hub"
 
 [lib]
 name = "dotany_sound_encode"

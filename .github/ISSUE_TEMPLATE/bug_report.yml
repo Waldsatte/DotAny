@@ -18,7 +18,10 @@ body:
         - Archive
         - Books
         - 3D
+        - Molecule
+        - Academic
         - Recorder
+        - CLI / MCP (`dotany`)
         - Installer / Updater
     validations:
       required: true
@@ -26,7 +29,7 @@ body:
     id: version
     attributes:
       label: DotAny version
-      placeholder: "e.g. 1.0.3"
+      placeholder: "e.g. 1.3.3"
     validations:
       required: true
   - type: dropdown

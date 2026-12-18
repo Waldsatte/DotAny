@@ -4,10 +4,10 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "MKV and AVI films repackaged as MP4 for the Mac's player, without decoding: DotAny Video and Slides on the Mac"
+description = "Zero-decode MKV and AVI to MP4/QuickTime remuxer for macOS WKWebView playback in DotAny Video and DotAny Slides"
 
 [lib]
 name = "dotany_repack"
 
-# no dependencies: the boxes are written and the containers read by hand, and a film's bytes are never decoded
+# no dependencies: containers are parsed and rewritten directly without decoding media streams
 [dependencies]

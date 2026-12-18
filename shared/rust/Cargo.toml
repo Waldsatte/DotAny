@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "What every DotAny tool shares on the Rust side"
+description = "Shared Rust runtime layer for DotAny desktop tools (windows, atomic saves, settings, file watching, and OS integration)"
 
 [features]
 # what an automated test reaches a release build through (`TEST_BUILD`, `testing()`): the DevTools port, the Mac's

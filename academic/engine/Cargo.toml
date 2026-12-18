@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "DotAny Academic's typesetting: a project's folder, Tectonic and Typst runs or those of an installed TeX and Typst, what their logs say, and the writer's Zotero library"
+description = "Typesetting engine for DotAny Academic: project discovery, Tectonic/Typst and local TeX execution, log parsing, and local Zotero API integration"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

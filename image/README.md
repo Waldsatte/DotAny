@@ -2,172 +2,146 @@
 
 > Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
-DotAny Image opens a picture, lets you look at it, make the common changes and save it, and leaves the file alone until
-you save. It is a [Tauri 2](https://tauri.app) program: a page in `src/` (plain JavaScript, built with esbuild) and a
-Rust program in `src-tauri/`. It runs on Windows (on Microsoft Edge WebView2) and on Macs with Apple silicon.
+DotAny Image opens, edits, and converts images non-destructively, leaving the original file untouched until you save.
+It is a [Tauri 2](https://tauri.app) app with a plain JavaScript frontend in `src/` (bundled with esbuild) and a Rust
+backend in `src-tauri/` for Windows (WebView2) and Apple silicon macOS.
 
-## What it opens and saves
+## Supported Formats
 
-| Format | Opens | Can be saved as |
-|---|---|---|
-| JPG, PNG, WebP | yes | JPG, PNG, WebP |
-| BMP, TIFF (every page) | yes | the same format, PNG, JPG, WebP |
-| GIF, animated WebP | yes, and they play | GIF, WebP, PNG |
-| ICO (every size) | yes | ICO, PNG |
-| SVG | yes | SVG (an exact copy), PNG |
-| TGA, QOI, PBM, PGM, PPM, PAM, farbfeld, PCX, IFF ILBM | yes, read only | PNG, JPG, WebP |
+| Format | Opens | Saves As |
+| :--- | :--- | :--- |
+| JPG, PNG, WebP | Yes | JPG, PNG, WebP |
+| BMP, TIFF (all pages) | Yes | Same format, PNG, JPG, WebP |
+| GIF, animated WebP | Yes (with playback) | GIF, WebP, PNG |
+| ICO (all sizes) | Yes | ICO, PNG |
+| SVG | Yes | SVG (exact copy), PNG |
+| TGA, QOI, PBM, PGM, PPM, PAM, farbfeld, PCX, IFF ILBM | Yes (read-only) | PNG, JPG, WebP |
 
-A file is what its first bytes say, not what its name says. HEIC, AVIF, PSD, JPEG XL, JPEG 2000, JPEG XR and camera
-RAW files are refused with a notice, even when renamed to `.jpg`. No code for those formats is compiled in:
-`scripts/check-deps.mjs` runs on every build and fails it if a crate or a feature of the `image` crate that reads them
-comes in.
+Format detection inspects magic bytes rather than file extensions. HEIC, AVIF, PSD, JPEG XL, JPEG 2000, JPEG XR, and
+camera RAW files are rejected with a clear notice, even if renamed to `.jpg`. No decoders for those formats are
+compiled in; `scripts/check-deps.mjs` runs on every build and fails if any crate or `image` crate feature enabling them
+enters the dependency graph.
 
-## What you can do with a picture
+## Features
 
-Zoom and move around it (drag, or hold Space and drag), step to the previous and next picture in its folder (the arrow
-keys, or a tap of Space and Shift+Space; on a moving picture Space plays and pauses), oldest first by when each was
-taken or, as Settings › Interface can choose, by name, turn and flip it, crop it (free or to a ratio), adjust exposure, contrast, saturation, temperature, highlights and shadows (or pick a preset), draw with a
-brush, add text, undo and redo, resize it when saving, remove its photo details, and print it. Delete moves the picture
-to the Recycle Bin (the Trash) and shows the next one; F11 fills the screen on Windows. A moving picture can be
-turned, flipped and cropped; an SVG is shown, printed and saved, and its source opens in DotAny Text when Text is
-installed. A picture can also be pasted from the clipboard.
-
-The `dotany` command (`../cli`) uses Image for its picture edits: it starts Image on an `edit` job
-(`@dotany/web/job.js`), and the page makes the edit with the tools above and writes it with its own save, without
-showing a window.
+- **Viewing & folder navigation**: Zoom and pan (drag, or hold `Space` and drag), step to the previous/next image in
+  the folder (arrow keys, or `Space` / `Shift+Space`; on animated images `Space` toggles play/pause), sorted by capture
+  time (oldest first) or filename (`Settings › Interface`), paste from clipboard, print, move to Recycle Bin / Trash
+  with `Delete` (advancing to the next image), and fullscreen via `F11` on Windows.
+- **Non-destructive editing**: Rotate, flip, crop (freeform or aspect ratio), adjust exposure, contrast, saturation,
+  temperature, highlights, and shadows (or apply presets), freehand brush, text annotations, undo/redo, resize on save,
+  and strip EXIF/metadata. Animated images support rotate, flip, and crop; SVGs can be viewed, printed, saved, or
+  opened as source in DotAny Text when installed.
+- **CLI integration**: The `dotany` CLI (`../cli`) delegates image edits to DotAny Image via an `edit` job
+  (`@dotany/web/job.js`), executing the same editing and export pipeline headless without displaying a window.
 
 ## Building
 
-From this folder, with Node.js and Rust stable (on Windows, the MSVC toolchain):
+From this directory, with Node.js and stable Rust (MSVC toolchain on Windows):
 
 ```powershell
 npm ci
 npx tauri build --no-bundle
 ```
 
-This builds the page (`node scripts/build.mjs`, which writes `dist/`) and then the program, `dotany-image.exe` in
-`release/` under Cargo's target folder (`CARGO_TARGET_DIR` if set, otherwise `src-tauri/target`). The page build is the family's, `shared/scripts/build.mjs`; it also writes `src/icons.js` from
-`lucide-static`. `src/notices.generated.js`, the licence notices the program shows, is written by
-`shared/scripts/notices.mjs`. The Mac's application and its `Info.plist` and `lproj/` folders are made by
-`shared/scripts/mac-release.mjs` and `shared/scripts/mac-plist.mjs`.
+This runs `node scripts/build.mjs` (generating `dist/`, `src/icons.js` from `lucide-static`, and
+`src/notices.generated.js` via `shared/scripts/notices.mjs` using `shared/scripts/build.mjs`), then compiles
+`dotany-image.exe` into `<CARGO_TARGET_DIR>/release/` (default `src-tauri/target/release/`). macOS `.app` bundles,
+`Info.plist`, and `lproj/` localization directories are built by `shared/scripts/mac-release.mjs` and
+`shared/scripts/mac-plist.mjs`.
 
-## Where things are
+## Project Structure
 
-**The program** (`src-tauri/src/`):
+**Rust backend** (`src-tauri/src/`):
 
-- `app.rs`: what makes Image itself (`TOOL`), the picture open in each window, and the commands the page calls.
-- `decode.rs`: from a file's bytes to upright 8-bit RGBA, one slot per TIFF page or ICO size, moving pictures frame by
-  frame. `store.rs`: the frames of a moving picture, in memory and in a temporary file.
-- `export.rs`: what a save will do, its estimated size, and doing it. `encode.rs`: the bytes of each format written.
-- `colour.rs`: colour profiles. `svg.rs`: the SVG sanitiser. `folder.rs`: the pictures beside this one, and the order
-  Previous and Next go in: by the time a JPEG's or TIFF's EXIF says it was taken (its own zone when it gives one, else
-  the computer's), else the file's modified time; or by name. `memory.rs`: how much memory a large picture may still
-  take.
+- `app.rs`: Tool definition (`TOOL`), per-window image state, and Tauri IPC commands.
+- `decode.rs`: Decodes raw bytes into upright 8-bit RGBA slots (per TIFF page, ICO size, or animation frame).
+  `store.rs`: In-memory and temp-file frame storage for animated images.
+- `export.rs` & `encode.rs`: Export planning, size estimation, and format-specific encoding.
+- `colour.rs`: ICC color profile handling. `svg.rs`: SVG sanitizer. `folder.rs`: Sibling-image discovery and sorting
+  (EXIF capture timestamp with its timezone when present, else local time, falling back to mtime; or alphabetical).
+  `memory.rs`: Available-memory checks before decoding oversized images.
 
-**Shared with the rest of DotAny:**
+**Shared crates**:
 
-- `dotany-picture` (`../shared/picture`), which the hub's converter uses too: `formats.rs` (what a file is, what is
-  refused), `ops.rs` (turning, cropping, the sliders, drawing, resizing), `metadata.rs` and `exif.rs` (everything that
-  is not pixels), and `pcx.rs` and `ilbm.rs`, readers for PCX and IFF ILBM.
-- `dotany-base` (`../shared/rust`): the window, atomic saves, settings, recent files, the watcher that notices when
-  another program changes the file, fonts and the platform layer. Image answers `can_open` itself, so that a camera
-  RAW or HEIC file named like a picture is called unsupported rather than damaged, and tells the watcher to ignore a
-  file whose time changed but whose bytes did not.
+- `dotany-picture` (`../shared/picture`, shared with Hub's batch converter): `formats.rs` (magic-byte sniffing and
+  explicit rejections), `ops.rs` (transforms, adjustments, compositing, resizing), `metadata.rs` & `exif.rs`, plus
+  `pcx.rs` and `ilbm.rs` decoders.
+- `dotany-base` (`../shared/rust`): Window chrome, atomic saves, settings, recent files, file watching, fonts, and OS
+  abstractions. Image implements `can_open` directly so renamed camera RAW/HEIC files report as unsupported rather than
+  corrupted, and tells the watcher to ignore timestamp-only changes when bytes are identical.
 
-**The page** (`src/`):
+**Frontend** (`src/`):
 
-- `main.js`: the window, the picture and the tools. `render.js`: drawing the picture through the sliders, on the
-  graphics card or, without one, on the processor. `backend.js`: the calls to the Rust side. `i18n.js` and `lang/`:
-  Image's words in each language, added to the family's.
-- From `shared/web` (`@dotany/web/…`): the window's frame and top bar, menus, settings and the Save As card, fonts, the
-  text caret, keys, trackpad gestures, sound, and the family's words and licences. `shared/web/family.css` comes first in
-  the built stylesheet; `src/styles.css` only adds to it.
+- `main.js`: Window controller, canvas viewport, and editing tools. `render.js`: WebGL (with CPU fallback) shader
+  rendering for adjustments. `backend.js`: Rust IPC wrappers. `i18n.js` & `lang/`: Tool-specific translations layered
+  over shared strings.
+- Shared UI from `shared/web` (`@dotany/web/...`): Window chrome, menus, settings, Save As dialog, fonts, text caret,
+  shortcuts, trackpad gestures, audio feedback, shared translations, and license notices. `shared/web/family.css` loads
+  before `src/styles.css`.
 
-## How it works
+## Architecture
 
-**The pixels live in Rust and never change.** For each slot the page holds a recipe: which way round, the crop, the
-sliders and what is drawn. Undo walks back through the recipe, so it costs no pixels. Turning is done when the picture
-is drawn on screen, so it is instant at any size. A save runs the recipe over the full pixels in a fixed order: turn,
-crop, sliders, drawing, size. The preview uses the same order.
+- **Immutable source pixels**: Decoded pixels live in Rust and are never mutated in place. Each slot tracks a
+  non-destructive edit recipe (orientation, crop, adjustments, drawings), so undo/redo costs zero pixel copies and
+  rotation at preview time is instantaneous. Both preview and export execute the recipe in a fixed order: rotate/flip,
+  crop, adjustments, annotations, resize.
+- **Progressive previews & high-zoom sharpness**: On launch, a fast ≤ 2048 px preview loads immediately. With GPU
+  acceleration, images up to 16 MP (max 8192 px long edge) stream to the frontend at 1:1; larger images use a ≤ 4096 px
+  proxy (≤ 2048 px on CPU fallback). Zooming past proxy resolution requests sharp viewport tiles from Rust through the
+  exact same pixel pipeline used for saving. Pixels transfer via the custom `dotpix:` protocol rather than JSON IPC so
+  large bitmaps never block the UI.
+- **Vector/text annotations**: Brush and text strokes rasterize in the browser to leverage native font shaping. On
+  save, the frontend re-rasterizes annotations at full resolution in ≤ 4096 px tiles using the same renderer, and Rust
+  composites them over the source pixels.
+- **WYSIWYG parity**: Adjustment math is implemented identically in GLSL, JavaScript (`render.js`), and Rust
+  (`shared/picture/src/ops.rs`).
 
-**Previews.** With a graphics card, a picture up to 16 megapixels (and 8192 pixels on its long side) reaches the page
-pixel for pixel, and a larger one as a copy at most 4096 pixels on its long side; without one, the copy is at most
-2048 pixels. Zoomed in past what that copy
-holds, the page asks Rust for the part on screen, sharp, through the same arithmetic as a save. When a picture opens, a
-copy at most 2048 pixels on its long side comes first so the window fills quickly. Pixels reach the page from their
-own address (`dotpix:`), not through the command channel, so a large picture does not hold up the window.
+## Safety & Design Details
 
-**What is drawn** is rasterised in the page, because text needs the browser's fonts and shaping. On saving, the page
-draws it again at full size in pieces of at most 4096 pixels, with the same rasteriser that draws it on screen, and
-Rust lays the pieces over the pixels.
+- **ICC color management**:
+  - Edits operate in the image's native RGB color space, and embedded RGB ICC profiles are preserved when saving JPG,
+    PNG, WebP, and TIFF so wide-gamut photos retain their gamut. Stripping EXIF/metadata preserves the ICC profile.
+  - On screen, pixels convert to sRGB via a 33×33×33 3D LUT on the GPU (built with `qcms`) so wide-gamut images do not
+    appear washed out. Display monitor profiles are not applied.
+  - Formats without ICC support (GIF, BMP, ICO) convert to sRGB on export (clipping out-of-gamut colors) and note this
+    in the Save As dialog.
+  - Adjustment sliders operate on native profile values, so response differs slightly between wide-gamut and sRGB
+    images. Brush and text colors are picked in sRGB and converted into the image's profile.
+  - Grayscale and CMYK profiles are not carried after decoding to RGB; CMYK inputs convert to RGB. PNG `gAMA` and
+    `cHRM` chunks without an ICC profile are ignored.
+- **Lossless JPEG rotation**: Pure rotate/flip operations on a JPEG update only the EXIF orientation tag without
+  re-encoding compressed blocks (avoiding edge trimming on dimensions not divisible by 8 or 16). Changing quality,
+  cropping, adjusting, annotating, or resizing triggers re-encoding.
+- **Metadata & EXIF stripping**: EXIF/XMP metadata is preserved by default; when pixels change, orientation resets to
+  upright, dimensions update, and stale embedded thumbnails are removed. Stripping metadata retains only the ICC
+  profile (plus an orientation-only EXIF tag on losslessly rotated JPEGs), truncates trailing data after JPEG EOI
+  (such as motion-photo clips), and verifies the output before writing — failing the save if residual metadata remains.
+  TIFF exports drop MakerNotes with internal offset dependencies; BMP, GIF, and ICO note that metadata cannot be
+  carried.
+- **Atomic & lossless-by-default saves**: Files write to a temp file in the target directory, flush, and swap
+  atomically. Unedited saves with default quality perform a byte-for-byte copy, preserving 16-bit depth and auxiliary
+  chunks. Saving in the same format retargets the window to the new file; exporting to another format leaves the window
+  on the original document.
+- **8-bit editing pipeline**: Editing operates at 8 bits per channel; re-encoding higher bit-depth images warns about
+  bit-depth reduction in the Save As dialog.
+- **SVG sanitization**: Before display, `svg.rs` reconstructs a clean SVG containing only drawing elements — stripping
+  scripts, event handlers, `DOCTYPE`, `foreignObject`, embedded documents, and external links (allowing only internal
+  references and embedded data-URI rasters). The sanitized output renders inside an `<img>` tag under a strict CSP. The
+  original file on disk is untouched, and saving as SVG writes an exact copy.
+- **Animated image memory bounds**: Decoded frames stream incrementally; the first 256 MB reside in RAM and overflow
+  spills to a temp file cleaned up on close. Background decoding continues during playback. The frontend caches at most
+  128 MB of frames capped at 1600 px on the long edge, while original file bytes stay available for exact-copy saves.
+  Animated PNGs display their first frame and warn before re-encoding drops extra frames.
+- **Out-of-memory guard**: Images exceeding available system memory are refused upfront with an explicit error instead
+  of exhausting RAM.
 
-**The preview matches the saved file.** The sliders are the same formula three times: GLSL and JavaScript in
-`render.js`, and Rust in `shared/picture/src/ops.rs`.
+## Platform Notes
 
-## What it is careful about
-
-**Colour profiles.** A picture's numbers are not changed behind your back.
-
-- Editing works on the file's own numbers, and its RGB colour profile is written back into JPG, PNG, WebP and TIFF, so
-  a wide-gamut photo stays wide-gamut. Removing photo details keeps the profile: it describes the colours and names
-  nobody.
-- The screen shows the numbers converted to sRGB (a 33×33×33 table on the graphics card, made with `qcms`), so a
-  wide-gamut picture does not look washed out. The monitor's own profile is not applied.
-- GIF, BMP and ICO cannot say which colours their numbers mean, so a save to those converts to sRGB, and the Save As
-  card says so. Colours outside sRGB are clipped in those formats only.
-- The sliders work on the file's numbers, so the same slider acts a little differently on a wide-gamut picture than on
-  an sRGB one.
-- Brush and text colours are picked in sRGB and converted to the file's profile, so the colour picked is the colour
-  seen.
-- A grey or CMYK profile describes numbers that no longer exist after decoding to RGB, so it is not carried. CMYK
-  pictures become RGB. A PNG's `gAMA` and `cHRM` chunks without a profile are ignored.
-
-**A turned JPG is not recompressed.** Turning or flipping a JPG, and nothing else, changes only its EXIF orientation:
-every byte of the picture data stays the same, and all eight orientations are possible. Rotating the compressed blocks
-instead would trim the edges of a picture whose size is not a multiple of 8 or 16. A program that ignores the
-orientation shows the old direction; current browsers, phones and Windows Photos honour it. Moving the quality slider,
-cropping, adjusting, drawing or resizing re-encodes, so a JPG crop is not lossless.
-
-**Photo details** (EXIF, XMP and the like) are kept unless you remove them. When the pixels really change, the details
-are edited in place: the orientation set to upright, the sizes updated, and the small preview inside erased, since it
-would still show what was cropped away. Removing them leaves only the colour profile (and, on a turned JPG, a block
-holding nothing but the orientation), also drops anything stored after the end of a JPG, such as a phone's motion
-clip, and the finished bytes are checked before the file is written: if anything is left, the save fails. Saving to
-TIFF drops the camera maker's notes, whose insides point at places in the old block. BMP, GIF and ICO cannot carry
-details, and the Save As card says so.
-
-**Saving.** The file is written to a temporary file in the same folder, flushed, then swapped in, so a failed save
-leaves the old file whole; the edits stay and the window says why. The system's save dialog asks before replacing a
-file. A save with nothing edited and the quality slider untouched is a byte-for-byte copy, so 16-bit pictures and
-everything else in the file survive it. Saving the whole picture in its own format moves the window to the new file.
-Saving in another format writes a new file and leaves the window on the original, still unsaved.
-
-**8 bits per channel.** Editing is 8 bits per channel. Re-encoding a deeper picture loses the extra depth, and the Save
-As card says so.
-
-**SVG.** An SVG can hold scripts, so the page only ever gets a copy rebuilt from the parts that draw: no scripts, event
-handlers, DOCTYPE, foreign objects or embedded documents, and no links except to places inside the file and to
-embedded raster images. It is shown as an image, which itself forbids scripts and requests, under a content security
-policy that forbids them again. The file on disk is never touched, and saving it as SVG copies it as it was.
-
-**Moving pictures.** Frames are packed one by one: the first 256 MB stay in memory, the rest go to a temporary file
-deleted with the picture. Reading continues in the background while the picture plays. The page keeps at most 128 MB
-of frames, at no more than 1600 pixels on the long side, and asks for the rest as it plays. The file's own bytes stay
-in memory for an exact copy on saving. An animated PNG shows its first frame, and a save that re-encodes it says that
-only one frame is kept.
-
-**Memory.** A picture that would need more memory than is free is refused with its own message instead of slowing the
-computer to a halt.
-
-## Windows and the Mac
-
-- **Windows.** Each picture opens in a program of its own, with one window. The window has no system title bar: the
-  page draws the top bar and its buttons. `windows-app-manifest.xml` declares Windows 10 and 11 support, which Windows
-  requires before it shows the snap layouts over the maximise button. Free memory is read with
-  `GlobalMemoryStatusEx`.
-- **The Mac.** One program shows each picture in a window of its own. On a Retina screen the sharp part of a zoomed
-  picture is fetched for the screen's own pixels. Two fingers on a trackpad move a picture larger than the window, a
-  pinch zooms, turning two fingers turns the picture a quarter at a time, and smart zoom (a two-finger double tap)
-  zooms in or back; a mouse wheel zooms. Free memory is the system's own figure
-  (`kern.memorystatus_level`). Printing gives the sheet's height to the page, because WebKit's `vh` is the window's
-  height when printing.
+- **Windows**: Runs one process per image window with a custom title bar rendered by the frontend.
+  `windows-app-manifest.xml` declares Windows 10/11 compatibility so Windows Snap Layouts appear on the maximize
+  button. Available memory is queried via `GlobalMemoryStatusEx`.
+- **macOS**: Runs as a single multi-window process. On Retina displays, high-zoom viewport tiles render at native
+  device pixel resolution. Trackpad gestures support two-finger panning, pinch-to-zoom, two-finger 90° rotation, and
+  two-finger double-tap smart zoom (mouse wheel zooms). Available memory reads `kern.memorystatus_level`. Printing
+  passes physical sheet height explicitly because WebKit maps `vh` to window height during print.

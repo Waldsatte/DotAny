@@ -4,7 +4,7 @@ version = "1.3.3"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "The dotany command: the DotAny family's reading and converting for scripts and harnesses, as a command line and as an MCP server"
+description = "Command-line interface and MCP server for reading, inspecting, converting, and editing files with DotAny"
 
 [lib]
 name = "dotany_cli"

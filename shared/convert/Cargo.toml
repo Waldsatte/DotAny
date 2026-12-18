@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false
-description = "The hub's converter: one file format to another, beside the original, never over it"
+description = "Shared non-destructive batch file format converter for DotAny Hub and the dotany CLI"
 
 [lib]
 name = "dotany_convert"
