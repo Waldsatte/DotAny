@@ -1,0 +1,6 @@
+/* written by shared/scripts/mac-plist.mjs from shared/web/lang; change the language tables, not this file */
+"NSDesktopFolderUsageDescription" = "Używane do otwierania wybranych plików oraz uzyskiwania dostępu do powiązanych plików w tym samym folderze.";
+"NSDocumentsFolderUsageDescription" = "Używane do otwierania wybranych plików oraz uzyskiwania dostępu do powiązanych plików w tym samym folderze.";
+"NSDownloadsFolderUsageDescription" = "Używane do otwierania wybranych plików oraz uzyskiwania dostępu do powiązanych plików w tym samym folderze.";
+"NSRemovableVolumesUsageDescription" = "Używane do otwierania wybranych plików oraz uzyskiwania dostępu do powiązanych plików w tym samym folderze.";
+"NSNetworkVolumesUsageDescription" = "Używane do otwierania wybranych plików oraz uzyskiwania dostępu do powiązanych plików w tym samym folderze.";

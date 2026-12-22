@@ -20,6 +20,7 @@ Fonts keep their own licences, which are not MIT.
 | `shared/fonts/` | Stack Sans Text, Stack Sans Headline | SIL Open Font License 1.1 | `OFL-StackSans.txt` |
 | `shared/fonts/` | Noto Sans JP DotAny (Noto Sans JP cut to the common kanji and renamed) | SIL Open Font License 1.1 | `OFL-NotoSansJP.txt` |
 | `shared/fonts/` | Pretendard | SIL Open Font License 1.1 | `OFL-Pretendard.txt` |
+| `shared/fonts/` | Onest DotAny (Onest cut to Cyrillic, resized and renamed) | SIL Open Font License 1.1 | `OFL-Onest.txt` |
 | `shared/fonts/` | HarmonyOS Sans SC, HarmonyOS Sans TC | HarmonyOS Sans Fonts License Agreement | `LICENSE-HarmonyOS-Sans.txt` |
 | `books/fonts/` | Noto Serif SC (the variable font and the slices cut from it in `serif/`) | SIL Open Font License 1.1 | `OFL-NotoSerifSC.txt` |
 | `text/fonts/` | JetBrains Mono | SIL Open Font License 1.1 | `OFL-JetBrainsMono.txt` |

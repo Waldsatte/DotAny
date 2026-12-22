@@ -10,6 +10,7 @@
 # Written by a build, or copied in from a package: laid out by whatever made them.
 **/src/notices.generated.js
 **/src/icons.js
+hub/src/emoji.js
 # (Text's icons.js is written by hand, and is formatted.)
 !text/src/icons.js
 text/src/code-icons.js

@@ -1,0 +1,7 @@
+/* written by shared/scripts/mac-plist.mjs from shared/web/lang; change the language tables, not this file */
+"NSDesktopFolderUsageDescription" = "Utilizzato per aprire i file selezionati e accedere ai file correlati nella stessa cartella.";
+"NSDocumentsFolderUsageDescription" = "Utilizzato per aprire i file selezionati e accedere ai file correlati nella stessa cartella.";
+"NSDownloadsFolderUsageDescription" = "Utilizzato per aprire i file selezionati e accedere ai file correlati nella stessa cartella.";
+"NSRemovableVolumesUsageDescription" = "Utilizzato per aprire i file selezionati e accedere ai file correlati nella stessa cartella.";
+"NSNetworkVolumesUsageDescription" = "Utilizzato per aprire i file selezionati e accedere ai file correlati nella stessa cartella.";
+"NSMicrophoneUsageDescription" = "Il microfono viene utilizzato per la registrazione audio.";

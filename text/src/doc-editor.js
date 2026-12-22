@@ -1149,6 +1149,13 @@ function computePages() {
     }
     return lines.sort((x, y) => x.top - y.top);
   };
+  // a heading stays with what follows it, as Word keeps its headings: when the sheet would end right after one, the
+  // sheet ends before it instead (unless it is already the first thing on its sheet)
+  let heading = null;
+  const breakAt = (pos, atTop, left) => {
+    if (heading && heading.top > pageStart + 0.5) gapAt(heading.pos, heading.top, heading.left);
+    else gapAt(pos, atTop, left);
+  };
   const place = (node, pos, dom, atomic) => {
     const r = dom.getBoundingClientRect();
     const top = natural(r.top),
@@ -1156,7 +1163,7 @@ function computePages() {
     if (pageStart == null) pageStart = top;
     if (bottom - pageStart > BODY) {
       if (atomic) {
-        if (top > pageStart) gapAt(pos, top, r.left);
+        if (top > pageStart) breakAt(pos, top, r.left);
       } else {
         // words fill the sheet to its last line that fits, and go on at the top of the next
         for (const line of linesOf(dom)) {
@@ -1166,10 +1173,13 @@ function computePages() {
           if (lineTop <= pageStart) continue;
           const found = view.posAtCoords({ left: line.left + 1, top: line.top + 1 });
           const at = found ? Math.max(pos + 1, Math.min(pos + node.content.size + 1, found.pos)) : pos + 1;
-          gapAt(at, lineTop, r.left);
+          // the block's first line not fitting: the heading before it goes too
+          if (at <= pos + 1) breakAt(at, lineTop, r.left);
+          else gapAt(at, lineTop, r.left);
         }
       }
     }
+    heading = node.type === N.heading ? { pos, top, left: r.left } : null;
     lastBottom = bottom + (parseFloat(getComputedStyle(dom).marginBottom) || 0);
   };
   state.doc.descendants((node, pos, parent) => {

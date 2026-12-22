@@ -217,7 +217,7 @@ export function setupEquations({ getView, parent, scroller, say }) {
   fi.appendChild(input);
   fieldInk(input);
   const bCopy = button('f-b', ICON.copy, COPY_EQ(), (b) => copyWord(getView().nodeDOM(at), b));
-  const bDone = button('f-b', ICON.check, '完成 · Enter', () => finish(true, true));
+  const bDone = button('f-b', ICON.check, os({ windows: '完成 · Enter', mac: '完成 · ↩' }), () => finish(true, true));
   row.append(el('span', 'eq-lab', '公式'), fi, bCopy, bDone);
   card.appendChild(row);
   parent.appendChild(card);

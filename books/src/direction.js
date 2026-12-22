@@ -117,7 +117,7 @@ export function pictureSize(b) {
     le16 = (i) => b[i] | (b[i + 1] << 8),
     le24 = (i) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16),
     be32 = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0,
-    le32 = (i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) | 0,
+    le32 = (i) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24) | 0,
     tag = (i, s) => [...s].every((c, k) => b[i + k] === c.charCodeAt(0));
   const ok = (w, h) => (w > 0 && h > 0 ? { w, h } : null);
   if (b[0] === 0x89 && tag(1, 'PNG')) return b.length >= 24 ? ok(be32(16), be32(20)) : null;
@@ -126,7 +126,10 @@ export function pictureSize(b) {
   if (tag(0, 'RIFF') && tag(8, 'WEBP') && b.length >= 30) {
     if (tag(12, 'VP8 ')) return ok(le16(26) & 0x3fff, le16(28) & 0x3fff);
     if (tag(12, 'VP8L'))
-      return ok(1 + (((b[22] & 0x3f) << 8) | b[21]), 1 + (((b[24] & 0x0f) << 10) | (b[23] << 2) | ((b[22] & 0xc0) >> 6)));
+      return ok(
+        1 + (((b[22] & 0x3f) << 8) | b[21]),
+        1 + (((b[24] & 0x0f) << 10) | (b[23] << 2) | ((b[22] & 0xc0) >> 6))
+      );
     if (tag(12, 'VP8X')) return ok(1 + le24(24), 1 + le24(27));
     return null;
   }
@@ -166,7 +169,7 @@ export function spreads(sizes, two) {
     return out;
   }
   const wide = (i) => !!sizes[i] && sizes[i].w > sizes[i].h;
-  for (let i = 0; i < n; ) {
+  for (let i = 0; i < n;) {
     if (i === 0 || wide(i) || i + 1 >= n || wide(i + 1)) out.push([i++]);
     else {
       out.push([i, i + 1]);

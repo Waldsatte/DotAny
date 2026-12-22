@@ -23,7 +23,8 @@ fontSheet.textContent =
   + face('Noto Sans JP DotAny', 'NotoSansJP-DotAny-Regular.ttf', 400)
   + face('Noto Sans JP DotAny', 'NotoSansJP-DotAny-Bold.ttf', 700)
   + face('Pretendard', 'Pretendard-Regular.otf', 400, 'opentype')
-  + face('Pretendard', 'Pretendard-Bold.otf', 700, 'opentype');
+  + face('Pretendard', 'Pretendard-Bold.otf', 700, 'opentype')
+  + face('Onest DotAny', 'OnestDotAny-wght.ttf', '400 700');
 document.head.appendChild(fontSheet);
 
 // ---------- words: Chinese is the source; the other languages are tables (installer/src/lang/<code>.json) ----------
@@ -41,6 +42,13 @@ const HTML = {
   'pt-BR': 'pt-BR',
   fr: 'fr',
   de: 'de',
+  it: 'it',
+  pl: 'pl',
+  ru: 'ru',
+  uk: 'uk',
+  tr: 'tr',
+  id: 'id',
+  vi: 'vi',
 };
 root.lang = HTML[LANG] || 'en';
 const WORDS = LANG === 'zh' ? {} : { ...(SETUP.en || {}), ...(SETUP.words || {}) };

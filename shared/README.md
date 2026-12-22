@@ -11,8 +11,8 @@ on this foundation so individual tools only implement their domain workspace, pa
 | :--- | :--- |
 | `rust/` | `dotany-base`: atomic saves, settings, shared recent files, file watcher, shared/system fonts, natural folder ordering, Windows/macOS platform abstraction, window lifecycle, and standard IPC commands |
 | `web/` | `@dotany/web`: frontend modules imported via esbuild alias — `shell.js` (`createShell` window chrome from `shell/`), `family.css`, UI components (`parts.js`), i18n (`i18n.js`, `lang/`), themes (`schemes.js`), and license display |
-| `scripts/` | `build.mjs` (frontend bundler), `notices.mjs` & `own-licence.mjs` (license notice generator), `mac-plist.mjs`, `mac-app.mjs`, `mac-release.mjs` (macOS bundling/packaging), and `subset-jp.py` (Japanese font subsetting) |
-| `fonts/` | Single shared copy of the UI fonts (HarmonyOS Sans SC/TC, Stack Sans, subset Noto Sans JP DotAny, Pretendard) and their licenses |
+| `scripts/` | `build.mjs` (frontend bundler), `notices.mjs`, `notice-parts.mjs` & `own-licence.mjs` (license notice generator; `notice-parts.mjs` splits notices by target OS), `mac-plist.mjs`, `mac-app.mjs`, `mac-release.mjs` (macOS bundling/packaging), `subset-jp.py` and `subset-cyrillic.py` (Japanese and Cyrillic font subsetting) |
+| `fonts/` | Single shared copy of the UI fonts (HarmonyOS Sans SC/TC, Stack Sans, subset Noto Sans JP DotAny, Pretendard, Cyrillic-only Onest DotAny) and their licenses |
 | `starter/` | Minimal template app (`DotAny Starter`) implementing the full shell around an empty workspace |
 | `table/` | `dotany-table`: CSV/TSV encoding detection, XLSX zip patching, and XLS/XLSB/ODS/FODS/DBF/SQLite readers (shared by Sheets and `dotany-convert`) |
 | `picture/` | `dotany-picture`: image sniffing, ICC/EXIF/XMP handling, pixel transforms, and PCX/IFF ILBM decoders (shared by Image and `dotany-convert`) |
@@ -167,9 +167,10 @@ Only `name`, `icons`, `notices`, and `words` are required:
 
 ## Localization (`i18n`)
 
-Simplified Chinese strings in source code act as translation keys. Each of the other 8 shipped languages (`繁體中文`,
-`English`, `日本語`, `한국어`, `Español`, `Português`, `Français`, `Deutsch`) maps keys in `shared/web/lang/<code>.json`
-and each tool's `src/lang/<code>.json`. Non-Chinese/English tables lazy-load on first selection.
+Simplified Chinese strings in source code act as translation keys. Each of the other 15 shipped languages (`繁體中文`,
+`English`, `日本語`, `한국어`, `Español`, `Português`, `Français`, `Deutsch`, `Italiano`, `Polski`, `Русский`,
+`Українська`, `Türkçe`, `Bahasa Indonesia`, `Tiếng Việt`) maps keys in `shared/web/lang/<code>.json` and each tool's
+`src/lang/<code>.json`. Non-Chinese/English tables lazy-load on first selection.
 
 - Shortcut placeholders: `T('另存为 · {Mod+S}')`
 - ICU plurals: `T('删除全部 {n} 段录音？', { n })` -> `{n, plural, one {# recording} other {# recordings}}`

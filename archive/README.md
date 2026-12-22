@@ -55,7 +55,7 @@ and the `libarchive` license text in `src/notices.generated.js` via `shared/scri
 - `app.rs`: Tool definition (`TOOL`), per-window archive state, active background job (extract, save, verify), and
   Tauri IPC commands.
 - `pack.rs`: Archive creation/writing (ZIP, 7z, TAR, TAR.GZ) through `dotany-unpack`'s writer, composing names to NFC
-  on macOS first. `extract.rs`: Safe streaming extraction. `dragout.rs`: OS drag-out support (Windows).
+  on macOS first. `extract.rs`: Safe streaming extraction. `dragout.rs`: OS drag-out support (Windows and macOS).
 - `platform.rs`: System file opening, reveal-in-folder, and macOS path/filename helpers.
 - `shellmenu.rs` (Windows) and `shellmenu` in `lib.rs` (macOS): OS context-menu integration.
 

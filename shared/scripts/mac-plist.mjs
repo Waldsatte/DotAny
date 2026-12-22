@@ -138,7 +138,24 @@ const MAC_HAS = new Set([
 ]);
 // A program that writes the file back is its editor; the rest only show it.
 const EDITS = new Set(['text', 'image', 'audio', 'pdf', 'archive', 'sheets', 'slides']);
-const LANGS = ['zh-Hans', 'zh-Hant', 'en', 'ja', 'ko', 'es', 'pt-BR', 'fr', 'de'];
+const LANGS = [
+  'zh-Hans',
+  'zh-Hant',
+  'en',
+  'ja',
+  'ko',
+  'es',
+  'pt-BR',
+  'fr',
+  'de',
+  'it',
+  'pl',
+  'ru',
+  'uk',
+  'tr',
+  'id',
+  'vi',
+];
 // each .lproj's language table (shared/web/lang/<code>.json; Chinese is the key itself). One Spanish and one
 // Portuguese for everyone, as the pages pick them (shared/web/i18n.js)
 const TABLE = { 'zh-Hans': 'zh', es: 'es-419' };

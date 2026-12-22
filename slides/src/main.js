@@ -63,6 +63,13 @@ const WORDS = {
   'pt-BR': () => import('./lang/pt-BR.json'),
   fr: () => import('./lang/fr.json'),
   de: () => import('./lang/de.json'),
+  it: () => import('./lang/it.json'),
+  pl: () => import('./lang/pl.json'),
+  ru: () => import('./lang/ru.json'),
+  uk: () => import('./lang/uk.json'),
+  tr: () => import('./lang/tr.json'),
+  id: () => import('./lang/id.json'),
+  vi: () => import('./lang/vi.json'),
 };
 // a PDF and pictures are copies to send: the window stays on the presentation
 const FORMATS = {

@@ -56,7 +56,7 @@ uninstallation never require elevation:
 - **Fonts**: Registers HarmonyOS Sans SC/TC, Noto Sans JP DotAny, and Pretendard under
   `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` pointing directly to `fonts\` (notified via
   `AddFontResource` / `WM_FONTCHANGE`) so all DotAny windows share a single OS-cached copy. These fonts appear in other
-  apps' font menus and are unregistered on uninstall. Stack Sans remains app-private (`dotfont:`), while Books' serif
+  apps' font menus and are unregistered on uninstall. Stack Sans and Onest DotAny remain app-private (`dotfont:`), while Books' serif
   and Text's monospace fonts are embedded inside their respective binaries.
 - **Launch at login**: Writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DotAny` =
   `"<folder>\dotany.exe" --autostart` (enabled by default unless unchecked on the final step or suppressed via
@@ -122,15 +122,11 @@ exist (exiting with code `2` if anything is missing), appends the zstd stream (d
 `DotAny-Setup.exe` and `manifest.json`. The payload reader searches near the end of the file so Authenticode signatures
 appended later remain compatible (`uninstall.exe` is sliced before the payload and would require separate signing).
 
-## Microsoft Store (MSIX) Packaging
+## Microsoft Store (MSIX) Edition
 
-`msix/manifest.mjs` generates `AppxManifest.xml` from `payload.json` so the Store package ships the exact same tools,
-versions, and file types:
-
-```bash
-node installer/msix/manifest.mjs --out AppxManifest.xml
-node installer/msix/pack.mjs --build <DOTANY_BUILD> [--out <folder>] --sdk <folder with makeappx.exe and makepri.exe>
-```
+DotAny is also distributed through the Microsoft Store as an MSIX package. That package is built from the same
+`payload.json`, so it ships the same tools, versions, and file types as `DotAny-Setup.exe`; its packaging scripts are
+not part of this repository.
 
 Because MSIX packages allow at most 8 applications and cannot modify global defaults or `PATH`, the package declares a
 single Hub application whose Open with handlers launch each tool executable directly, exposes a single
@@ -156,7 +152,6 @@ through the Store alias while cleanly removing the standalone installation.
 | `src-tauri/src/words.rs` | Pre-window localization strings |
 | `src-tauri/src/bin/pack.rs` | `dotany-pack` binary |
 | `payload.json` | Component definitions, file mappings, association claim rules, and uninstall cleanup keys |
-| `msix/manifest.mjs`, `msix/pack.mjs`, `msix/assets/` | MSIX manifest generator, Store packager, and tile icon assets |
 
 All write targets can be redirected via environment variables (`DOTANY_SETUP_HIVE`, `DOTANY_SETUP_ROOT`, etc.) for
 isolated testing.

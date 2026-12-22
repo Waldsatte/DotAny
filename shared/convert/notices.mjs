@@ -34,8 +34,13 @@ function libwebp() {
   };
 }
 
-export function convertNotices() {
+// libwebp's own licence and Google's patent grant, for a program that links libwebp-sys without the converter (Image)
+export function webpNotices() {
   const webp = libwebp();
+  return [{ title: `libwebp (inside libwebp-sys ${webp.version})`, text: webp.copying + '\n' + webp.patents }];
+}
+
+export function convertNotices() {
   return [
     ...lameNotices(),
     { title: 'libFLAC 1.5.0', text: sound('sound-encode', 'flac/COPYING.Xiph') },
@@ -51,6 +56,6 @@ export function convertNotices() {
         "This program reads RAR files with libarchive (https://libarchive.org). Only its reading core and its two RAR readers are compiled in; the source is in the folder shared/unpack/vendor/libarchive of DotAny's source.\n\n"
         + sound('unpack', 'libarchive/COPYING'),
     },
-    { title: `libwebp (inside libwebp-sys ${webp.version})`, text: webp.copying + '\n' + webp.patents },
+    ...webpNotices(),
   ];
 }

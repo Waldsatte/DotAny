@@ -14,15 +14,15 @@ bundled with esbuild + `src-tauri/` Rust backend) and is not intended to ship to
 
 ## Creating a New Tool from Starter
 
-Example steps for creating a top-level tool named `recorder`:
+Example steps for creating a top-level tool named `notes`:
 
-1. **Copy** `shared/starter` to `recorder/` (excluding `node_modules`, `dist`, and build outputs).
+1. **Copy** `shared/starter` to `notes/` (excluding `node_modules`, `dist`, and build outputs).
 2. **Update relative paths** (moving up one directory level):
    - `src-tauri/Cargo.toml`: `dotany-base = { path = "../../shared/rust" }`
    - `scripts/build.mjs`: `import { buildTool } from '../../shared/scripts/build.mjs';`
    - Keep `@dotany/web/...` imports unchanged (aliased to `shared/web` by esbuild).
 3. **Rename identifiers** (replace `Starter` / `starter`):
-   - `package.json` `name`; `tauri.conf.json` `productName` and `identifier` (`com.dotany.recorder`); `Cargo.toml`
+   - `package.json` `name`; `tauri.conf.json` `productName` and `identifier` (`com.dotany.notes`); `Cargo.toml`
      package, lib, and bin names; and the crate name in `src-tauri/src/main.rs`.
    - `src-tauri/src/app.rs` (`Tool` definition): `name`, `folder`, `data_env`, `user_dir` (`"Music"`, `"Pictures"`,
      `"Videos"`, or `"Documents"`), `extensions`, and `sniff`.

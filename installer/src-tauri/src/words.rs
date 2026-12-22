@@ -5,10 +5,11 @@
 //! the registry are here, in Rust; everything the page says is in installer/src/lang/<code>.json.
 
 /// The languages, as shared/web/i18n.js LANGS has them.
-pub const CODES: [&str; 9] = ["zh", "zh-Hant", "en", "ja", "ko", "es-419", "pt-BR", "fr", "de"];
+pub const CODES: [&str; 16] =
+    ["zh", "zh-Hant", "en", "ja", "ko", "es-419", "pt-BR", "fr", "de", "it", "pl", "ru", "uk", "tr", "id", "vi"];
 
 /// The page's tables, built into the program (each a few KB): (code, JSON).
-pub const TABLES: [(&str, &str); 8] = [
+pub const TABLES: [(&str, &str); 15] = [
     ("en", include_str!("../../src/lang/en.json")),
     ("zh-Hant", include_str!("../../src/lang/zh-Hant.json")),
     ("ja", include_str!("../../src/lang/ja.json")),
@@ -17,6 +18,13 @@ pub const TABLES: [(&str, &str); 8] = [
     ("pt-BR", include_str!("../../src/lang/pt-BR.json")),
     ("fr", include_str!("../../src/lang/fr.json")),
     ("de", include_str!("../../src/lang/de.json")),
+    ("it", include_str!("../../src/lang/it.json")),
+    ("pl", include_str!("../../src/lang/pl.json")),
+    ("ru", include_str!("../../src/lang/ru.json")),
+    ("uk", include_str!("../../src/lang/uk.json")),
+    ("tr", include_str!("../../src/lang/tr.json")),
+    ("id", include_str!("../../src/lang/id.json")),
+    ("vi", include_str!("../../src/lang/vi.json")),
 ];
 
 /// A table's JSON (English for Chinese, which needs none, and as the fallback under every other).
@@ -42,6 +50,13 @@ pub fn from_langid(id: u16) -> &'static str {
         0x16 => "pt-BR",
         0x0c => "fr",
         0x07 => "de",
+        0x10 => "it",
+        0x15 => "pl",
+        0x19 => "ru",
+        0x22 => "uk",
+        0x1f => "tr",
+        0x21 => "id",
+        0x2a => "vi",
         _ => "en",
     }
 }
@@ -200,6 +215,111 @@ pub fn say(lang: &str, what: Say) -> (&'static str, &'static str, &'static str) 
         }
         ("de", Damaged) => ("Das Installationsprogramm ist beschädigt. Bitte erneut herunterladen.", "", ""),
 
+        ("it", NoWebView2) => (
+            "Su questo computer non è presente Microsoft Edge WebView2 Runtime. Ogni finestra di DotAny lo utilizza per la visualizzazione: installarlo prima, quindi eseguire di nuovo il programma di installazione di DotAny.",
+            "Scarica WebView2",
+            "Chiudi",
+        ),
+        ("it", UninstallWithoutWindow) => (
+            "Su questo computer non è presente Microsoft Edge WebView2 Runtime, quindi non è possibile aprire la finestra di disinstallazione. Disinstallare comunque DotAny? Le impostazioni verranno conservate.",
+            "Disinstalla",
+            "Annulla",
+        ),
+        ("it", Uninstalled) => ("DotAny è stato disinstallato.", "", ""),
+        ("it", StillOpen) => ("{} è ancora aperto. Chiuderlo e riprovare a disinstallare.", "", ""),
+        ("it", CouldntUninstall) => ("Impossibile disinstallare DotAny. Riprovare più tardi.", "", ""),
+        ("it", Damaged) => ("Il programma di installazione è danneggiato. Scaricarlo di nuovo.", "", ""),
+
+        ("pl", NoWebView2) => (
+            "Na tym komputerze brakuje środowiska uruchomieniowego Microsoft Edge WebView2. Wszystkie okna DotAny są w nim wyświetlane, dlatego najpierw zainstaluj WebView2, a potem uruchom ponownie instalator DotAny.",
+            "Pobierz WebView2",
+            "Zamknij",
+        ),
+        ("pl", UninstallWithoutWindow) => (
+            "Na tym komputerze brakuje środowiska uruchomieniowego Microsoft Edge WebView2, dlatego nie można otworzyć okna dezinstalacji. Czy mimo to odinstalować DotAny? Ustawienia zostaną zachowane.",
+            "Odinstaluj",
+            "Anuluj",
+        ),
+        ("pl", Uninstalled) => ("Odinstalowano DotAny.", "", ""),
+        ("pl", StillOpen) => ("{} jest nadal otwarte. Zamknij i spróbuj odinstalować ponownie.", "", ""),
+        ("pl", CouldntUninstall) => ("Nie udało się odinstalować DotAny. Spróbuj ponownie później.", "", ""),
+        ("pl", Damaged) => ("Instalator jest uszkodzony. Pobierz go ponownie.", "", ""),
+
+        ("ru", NoWebView2) => (
+            "На этом компьютере отсутствует среда выполнения Microsoft Edge WebView2. Она необходима для отображения всех окон DotAny — установите её, затем снова запустите установщик DotAny.",
+            "Скачать WebView2",
+            "Закрыть",
+        ),
+        ("ru", UninstallWithoutWindow) => (
+            "На этом компьютере отсутствует среда выполнения Microsoft Edge WebView2, поэтому окно удаления не может открыться. Всё равно удалить DotAny? Настройки сохранятся.",
+            "Удалить",
+            "Отмена",
+        ),
+        ("ru", Uninstalled) => ("DotAny удалено.", "", ""),
+        ("ru", StillOpen) => ("Сейчас открыто: {}. Закройте и повторите удаление.", "", ""),
+        ("ru", CouldntUninstall) => ("Не удалось удалить DotAny. Повторите попытку позже.", "", ""),
+        ("ru", Damaged) => ("Установщик повреждён. Скачайте его снова.", "", ""),
+
+        ("tr", NoWebView2) => (
+            "Bu bilgisayarda Microsoft Edge WebView2 Çalışma Zamanı yüklü değil. Tüm DotAny pencereleri bununla çizilir; lütfen önce bunu yükleyin, ardından DotAny Kurulumu’nu yeniden çalıştırın.",
+            "WebView2’yi indir",
+            "Kapat",
+        ),
+        ("tr", UninstallWithoutWindow) => (
+            "Bu bilgisayarda Microsoft Edge WebView2 Çalışma Zamanı yüklü olmadığından kaldırma penceresi açılamıyor. DotAny yine de kaldırılsın mı? Ayarlarınız korunur.",
+            "Kaldır",
+            "İptal",
+        ),
+        ("tr", Uninstalled) => ("DotAny kaldırıldı.", "", ""),
+        ("tr", StillOpen) => ("{} hâlâ açık. Kapatıp kaldırmayı yeniden deneyin.", "", ""),
+        ("tr", CouldntUninstall) => ("DotAny kaldırılamadı. Lütfen daha sonra yeniden deneyin.", "", ""),
+        ("tr", Damaged) => ("Yükleyici bozuk. Lütfen yeniden indirin.", "", ""),
+
+        ("id", NoWebView2) => (
+            "Komputer ini belum memiliki Microsoft Edge WebView2 Runtime. Semua jendela DotAny ditampilkan dengan komponen ini, jadi instal terlebih dahulu, lalu jalankan kembali DotAny Setup.",
+            "Unduh WebView2",
+            "Tutup",
+        ),
+        ("id", UninstallWithoutWindow) => (
+            "Komputer ini belum memiliki Microsoft Edge WebView2 Runtime, sehingga jendela penghapusan tidak dapat dibuka. Tetap hapus instalasi DotAny? Pengaturan akan tetap disimpan.",
+            "Hapus instalasi",
+            "Batal",
+        ),
+        ("id", Uninstalled) => ("DotAny telah dihapus instalasinya.", "", ""),
+        ("id", StillOpen) => ("{} masih terbuka. Tutup terlebih dahulu, lalu coba hapus instalasi lagi.", "", ""),
+        ("id", CouldntUninstall) => ("DotAny tidak dapat dihapus instalasinya. Silakan coba lagi nanti.", "", ""),
+        ("id", Damaged) => ("Program penginstal rusak. Silakan unduh ulang.", "", ""),
+
+        ("vi", NoWebView2) => (
+            "Máy tính này chưa có Microsoft Edge WebView2 Runtime. Mọi cửa sổ của DotAny đều hiển thị nhờ thành phần này, vui lòng cài đặt trước rồi chạy lại trình cài đặt DotAny.",
+            "Tải xuống WebView2",
+            "Đóng",
+        ),
+        ("vi", UninstallWithoutWindow) => (
+            "Máy tính này chưa có Microsoft Edge WebView2 Runtime nên không thể mở cửa sổ gỡ cài đặt. Vẫn gỡ cài đặt DotAny chứ? Cài đặt của bạn sẽ được giữ nguyên.",
+            "Gỡ cài đặt",
+            "Hủy",
+        ),
+        ("vi", Uninstalled) => ("Đã gỡ cài đặt DotAny.", "", ""),
+        ("vi", StillOpen) => ("{} vẫn đang mở. Vui lòng đóng lại rồi gỡ cài đặt lại.", "", ""),
+        ("vi", CouldntUninstall) => ("Không thể gỡ cài đặt DotAny. Vui lòng thử lại sau.", "", ""),
+        ("vi", Damaged) => ("Trình cài đặt đã bị hỏng. Vui lòng tải xuống lại.", "", ""),
+
+        ("uk", NoWebView2) => (
+            "На цьому комп'ютері немає середовища виконання Microsoft Edge WebView2. Воно потрібне для відображення всіх вікон DotAny, тому спочатку встановіть його, а потім знову запустіть програму встановлення DotAny.",
+            "Завантажити WebView2",
+            "Закрити",
+        ),
+        ("uk", UninstallWithoutWindow) => (
+            "На цьому комп'ютері немає середовища виконання Microsoft Edge WebView2, тому вікно видалення не відкривається. Все одно видалити DotAny? Ваші налаштування збережуться.",
+            "Видалити",
+            "Скасувати",
+        ),
+        ("uk", Uninstalled) => ("DotAny видалено.", "", ""),
+        ("uk", StillOpen) => ("{} ще відкрито. Закрийте, а потім повторіть видалення.", "", ""),
+        ("uk", CouldntUninstall) => ("Не вдалося видалити DotAny. Спробуйте ще раз пізніше.", "", ""),
+        ("uk", Damaged) => ("Програму встановлення пошкоджено. Завантажте її повторно.", "", ""),
+
         (_, NoWebView2) => (
             "This computer doesn't have the Microsoft Edge WebView2 Runtime. Every DotAny window is drawn with it, so please install it first, then run DotAny Setup again.",
             "Download WebView2",
@@ -234,6 +354,13 @@ pub fn file_kind(lang: &str, ext: &str) -> String {
         "pt-BR" => format!("Arquivo {e}"),
         "fr" => format!("Fichier {e}"),
         "de" => format!("{e}-Datei"),
+        "it" => format!("File {e}"),
+        "pl" => format!("Plik {e}"),
+        "ru" => format!("Файл {e}"),
+        "tr" => format!("{e} dosyası"),
+        "id" => format!("File {e}"),
+        "vi" => format!("Tệp {e}"),
+        "uk" => format!("Файл {e}"),
         _ => format!("{e} file"),
     }
 }

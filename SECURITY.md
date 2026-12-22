@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest 1.3.x release of DotAny.
+Security fixes are applied to the latest 1.5.x release of DotAny.
 
 | Version | Supported |
 | :--- | :--- |
-| 1.3.x (latest) | Yes |
-| < 1.3 | No |
+| 1.5.x (latest) | Yes |
+| < 1.5 | No |
 
 ## Reporting a Vulnerability
 
@@ -20,7 +20,7 @@ Instead, report them privately using either of the following channels:
 
 When reporting, please include:
 
-- The affected DotAny tool and version (e.g., `DotAny PDF 1.3.3`)
+- The affected DotAny tool and version (e.g., `DotAny PDF 1.5.0`)
 - Operating system and version (Windows or macOS)
 - Steps to reproduce or a minimal sample file that triggers the issue
 

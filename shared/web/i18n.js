@@ -38,6 +38,13 @@ export const LANGS = [
   { code: 'pt-BR', name: 'Português', html: 'pt-BR', locale: 'pt-BR', words: () => import('./lang/pt-BR.json') },
   { code: 'fr', name: 'Français', html: 'fr', locale: 'fr-FR', words: () => import('./lang/fr.json') },
   { code: 'de', name: 'Deutsch', html: 'de', locale: 'de-DE', words: () => import('./lang/de.json') },
+  { code: 'it', name: 'Italiano', html: 'it', locale: 'it-IT', words: () => import('./lang/it.json') },
+  { code: 'pl', name: 'Polski', html: 'pl', locale: 'pl-PL', words: () => import('./lang/pl.json') },
+  { code: 'ru', name: 'Русский', html: 'ru', locale: 'ru-RU', words: () => import('./lang/ru.json') },
+  { code: 'uk', name: 'Українська', html: 'uk', locale: 'uk-UA', words: () => import('./lang/uk.json') },
+  { code: 'tr', name: 'Türkçe', html: 'tr', locale: 'tr-TR', words: () => import('./lang/tr.json') },
+  { code: 'id', name: 'Bahasa Indonesia', html: 'id', locale: 'id-ID', words: () => import('./lang/id.json') },
+  { code: 'vi', name: 'Tiếng Việt', html: 'vi', locale: 'vi-VN', words: () => import('./lang/vi.json') },
 ];
 
 // code -> the words loaded so far (the family's, then each program's); a loader waits in `later` until the language is chosen

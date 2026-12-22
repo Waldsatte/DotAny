@@ -39,7 +39,9 @@ export function ownLicence({ root, name }) {
     return { licence: 'GPL-3.0-or-later', text: notice.join('\n\n') + `\n\n${LINE}\n` };
   }
   if (!/^MIT License\n/.test(family) || /\n-{20,}\n/.test(family))
-    throw new Error(`${join(REPO, 'LICENSE')}: expected the MIT License alone (other licences go in THIRD_PARTY_NOTICES.md)`);
+    throw new Error(
+      `${join(REPO, 'LICENSE')}: expected the MIT License alone (other licences go in THIRD_PARTY_NOTICES.md)`
+    );
   return { licence: 'MIT', text: [name, family, `Source code: ${SOURCE}`].join('\n\n') + `\n\n${LINE}\n` };
 }
 

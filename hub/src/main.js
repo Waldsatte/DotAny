@@ -76,6 +76,13 @@ addTables({
   'pt-BR': () => import('./lang/pt-BR.json'),
   fr: () => import('./lang/fr.json'),
   de: () => import('./lang/de.json'),
+  it: () => import('./lang/it.json'),
+  pl: () => import('./lang/pl.json'),
+  ru: () => import('./lang/ru.json'),
+  uk: () => import('./lang/uk.json'),
+  tr: () => import('./lang/tr.json'),
+  id: () => import('./lang/id.json'),
+  vi: () => import('./lang/vi.json'),
 });
 const MOVE = { duration: 240, easing: EASE };
 const money = (b) => size(b, { zero: true, gb: true });
@@ -800,8 +807,8 @@ function askInstall(t) {
     getUpdate(t.key);
   });
 }
-// the Microsoft Store's DotAny, the first time it opens beside one installed from the website: uninstall that one?
-// Asked again at the next start only when the uninstall couldn't finish
+// the Microsoft Store's DotAny, when it opens beside one installed from the website: uninstall that one? Not asked
+// again after a no; asked again at the next start when the uninstall couldn't finish
 function askOtherCopy() {
   hub.otherCopy().then((root) => {
     if (!root) return;
@@ -2034,7 +2041,11 @@ function noticeFailed(word, card) {
   say(T(NOTICE_FAIL[word] || '未能发送。'));
   if (word === 'gone' && card) {
     notices.notices = notices.notices.filter((n) => n.id !== card.dataset.id);
-    morph(pageIn.querySelector('.notes'), () => card.remove(), () => []);
+    morph(
+      pageIn.querySelector('.notes'),
+      () => card.remove(),
+      () => []
+    );
   }
 }
 
@@ -2062,8 +2073,20 @@ function rollTo(num, text, dir) {
     inn = el('span', 'nt-roll', text);
   v.style.visibility = 'hidden';
   num.append(out, inn);
-  out.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: `translateY(${dir * 100}%)`, opacity: 0 }], { ...MOVE, fill: 'forwards' });
-  inn.animate([{ transform: `translateY(${-dir * 100}%)`, opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], MOVE).onfinish = () => {
+  out.animate(
+    [
+      { transform: 'translateY(0)', opacity: 1 },
+      { transform: `translateY(${dir * 100}%)`, opacity: 0 },
+    ],
+    { ...MOVE, fill: 'forwards' }
+  );
+  inn.animate(
+    [
+      { transform: `translateY(${-dir * 100}%)`, opacity: 0 },
+      { transform: 'translateY(0)', opacity: 1 },
+    ],
+    MOVE
+  ).onfinish = () => {
     out.remove();
     inn.remove();
     v.style.visibility = '';
@@ -2077,13 +2100,25 @@ function floatUp(face) {
   g.style.left = r.left + 'px';
   g.style.top = r.top + 'px';
   document.body.appendChild(g);
-  g.animate([{ transform: 'translateY(0)', opacity: 0.9 }, { transform: 'translateY(-26px)', opacity: 0 }], { duration: 420, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
+  g.animate(
+    [
+      { transform: 'translateY(0)', opacity: 0.9 },
+      { transform: 'translateY(-26px)', opacity: 0 },
+    ],
+    { duration: 420, easing: EASE, fill: 'forwards' }
+  ).onfinish = () => g.remove();
 }
 function chipIn(b) {
   if (reduce || !b) return;
   const w = b.offsetWidth;
   b.style.overflow = 'hidden';
-  b.animate([{ width: '0px', opacity: 0, paddingLeft: '0px', paddingRight: '0px', borderWidth: '0px' }, { width: w + 'px', opacity: 1 }], MOVE).onfinish = () => {
+  b.animate(
+    [
+      { width: '0px', opacity: 0, paddingLeft: '0px', paddingRight: '0px', borderWidth: '0px' },
+      { width: w + 'px', opacity: 1 },
+    ],
+    MOVE
+  ).onfinish = () => {
     b.style.overflow = '';
   };
 }
@@ -2094,7 +2129,13 @@ function chipOut(b, then) {
   }
   const w = b.offsetWidth;
   b.style.overflow = 'hidden';
-  b.animate([{ width: w + 'px', opacity: 1 }, { width: '0px', opacity: 0, paddingLeft: '0px', paddingRight: '0px', borderWidth: '0px', marginRight: '-6px' }], { ...MOVE, fill: 'forwards' }).onfinish = then;
+  b.animate(
+    [
+      { width: w + 'px', opacity: 1 },
+      { width: '0px', opacity: 0, paddingLeft: '0px', paddingRight: '0px', borderWidth: '0px', marginRight: '-6px' },
+    ],
+    { ...MOVE, fill: 'forwards' }
+  ).onfinish = then;
 }
 
 // the emoji picker: one for the page, opened under the button that asked for it
@@ -2108,9 +2149,13 @@ const closePicker = () => {
 addEventListener('mousedown', (e) => {
   if (pickerFor && !picker.contains(e.target) && !pickerFor.contains(e.target)) closePicker();
 });
-addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && pickerFor) closePicker();
-}, true);
+addEventListener(
+  'keydown',
+  (e) => {
+    if (e.key === 'Escape' && pickerFor) closePicker();
+  },
+  true
+);
 function openPicker(btnEl, n, row) {
   if (pickerFor === btnEl) {
     closePicker();
@@ -2180,10 +2225,12 @@ function reactRow(n, card) {
       const gone = before.filter((e) => !after.includes(e)).map(chipOf);
       const keep = () => {
         fill();
-        after.filter((e) => !before.includes(e)).forEach((e) => {
-          chipIn(chipOf(e));
-          if (e === fresh) floatUp(chipOf(e)?.querySelector('.nt-e'));
-        });
+        after
+          .filter((e) => !before.includes(e))
+          .forEach((e) => {
+            chipIn(chipOf(e));
+            if (e === fresh) floatUp(chipOf(e)?.querySelector('.nt-e'));
+          });
       };
       if (gone.length) gone.forEach((b, i) => chipOut(b, i === gone.length - 1 ? keep : () => {}));
       else keep();
@@ -2313,7 +2360,15 @@ function noticeCard(n) {
     words = noticeWords(n),
     when = new Date(n.at);
   text.append(
-    el('p', 'nt-when', date(when, { month: 'long', day: 'numeric', ...(when.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })),
+    el(
+      'p',
+      'nt-when',
+      date(when, {
+        month: 'long',
+        day: 'numeric',
+        ...(when.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+      })
+    ),
     el('h2', 'nt-title', words.title)
   );
   words.body.forEach((p) => text.appendChild(el('p', 'nt-p', p)));
@@ -2511,13 +2566,15 @@ const closeLangMenu = () => {
   langMenuFor = null;
   return true;
 };
-/** The family's menu (.pop) under a button, as shell/file-menu.js's openPop draws it: items { value, label, raw, on } or { sep }. */
-function openLangMenu(btn, items, pick) {
+/** The family's menu (.pop) under a button, as shell/file-menu.js's openPop draws it: items { value, label, raw, on } or { sep };
+ * opts.list makes it the short list that scrolls, opened with the picked row in view. */
+function openLangMenu(btn, items, pick, opts = {}) {
   if (langMenuFor === btn) {
     closeLangMenu();
     return;
   }
   langMenu.textContent = '';
+  langMenu.classList.toggle('pop-list', !!opts.list);
   items.forEach((it) => {
     if (it.sep) {
       langMenu.appendChild(el('i', 'pop-sep'));
@@ -2539,7 +2596,10 @@ function openLangMenu(btn, items, pick) {
   });
   const r = btn.getBoundingClientRect();
   langMenu.style.left = Math.max(8, Math.min(innerWidth - 8 - langMenu.offsetWidth, r.left)) + 'px';
-  langMenu.style.top = r.bottom + 6 + 'px';
+  // as shell/file-menu.js places it: moved up rather than past the window's bottom, scrolling when longer than the window
+  langMenu.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - 8 - langMenu.offsetHeight)) + 'px';
+  const on = langMenu.querySelector('[aria-pressed="true"]');
+  langMenu.scrollTop = on ? on.offsetTop - (langMenu.clientHeight - on.offsetHeight) / 2 : 0;
   langMenuFor = btn;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
@@ -2644,6 +2704,7 @@ const licList = el('div', 'lic-list');
   ['Stack Sans', '西文与数字字体', 'SIL OFL 1.1'],
   ['Noto Sans JP', '日文字体', 'SIL OFL 1.1'],
   ['Pretendard', '韩文字体', 'SIL OFL 1.1'],
+  ['Onest', '西里尔字母字体', 'SIL OFL 1.1'],
   ['Lucide', '图标', 'ISC'],
   ['Tauri', '应用框架', 'MIT / Apache-2.0'],
   ['其他开源组件', '完整清单与协议见下方', 'MIT, Apache-2.0…'],

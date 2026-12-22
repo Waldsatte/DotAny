@@ -4,7 +4,7 @@
 
 # DotAny
 
-An open-source desktop editor for everyday and specialist files.
+An open-source desktop suite for everyday and specialist files.
 
 [Website](https://dotany.app) · [Try Live in Browser](https://dotany.app/#formats) · [Download](https://github.com/Waldsatte/DotAny/releases) · [Issues](https://github.com/Waldsatte/DotAny/issues) · [简体中文](README.zh-CN.md)
 
@@ -29,8 +29,8 @@ DotAny is a free, open-source desktop suite for Windows and macOS. It packages 1
 - **Unified native suite**: 13 standalone tools plus a launcher hub sharing one light/dark interface with four color schemes, no ads, and no account wall
 - **Compact footprint**: ~71 MB Windows installer (~205 MB full install; ~79 MB macOS DMG), fast startup, and optional per-tool selection on Windows
 - **Built-in format conversion**: Convert directly from Save As in each tool, or batch-convert offline via the hub, context menu, or `dotany` CLI
-- **Local-first with Offline Mode**: No accounts, no telemetry, and no cloud uploads. Network access is limited to optional update checks, Academic's on-demand typesetting kit/package/DOI requests, and pasted web images in Text; turning on **Offline Mode** under **Settings › Network** disables all external requests across every tool and the CLI
-- **Cross-platform & localized**: Signed and notarized on macOS (Apple silicon, macOS 13+) and available for 64-bit Windows, in 9 languages
+- **Local-first with Offline Mode**: No accounts, no telemetry, and no cloud uploads. Network access is limited to optional update checks, the hub's Broadcast notices, Contact Us messages you choose to send, Academic's on-demand typesetting kit/package/DOI requests, and pasted web images in Text; turning on **Offline Mode** under **Settings › Network** disables all external requests across every tool and the CLI
+- **Cross-platform & localized**: Signed and notarized on macOS (Apple silicon, macOS 13+) and available for 64-bit Windows, in 16 languages
 
 ## Tools & Supported Formats
 
@@ -38,7 +38,7 @@ Click any tool name for its full feature list and technical documentation.
 
 | Tool | Highlights & Built-in Conversion | Supported Formats (including extended) |
 | :--- | :--- | :--- |
-| [PDF](pdf/README.md) | In-place paragraph editing (subset font embedding), permanent 200 DPI redaction, bookmark editing, forms, signatures, page snapshots, drag reorder/merge/split, 2-level compression; exports Word (`.docx`), PNG, JPG | pdf (insert jpg, png as pages) |
+| [PDF](pdf/README.md) | In-place paragraph editing (subset font embedding), permanent 200 DPI redaction, bookmark editing, forms, signatures, region snapshots, drag reorder/merge/split, 2-level compression; exports Word (`.docx`), PNG, JPG | pdf (insert jpg, png as pages) |
 | [Text](text/README.md) | Rich Word (`.docx`) editing, comments, tracked changes, table borders/shading, ChemDraw round-trip editing via Molecule (Windows), Markdown, code/JSON outline, 500 MB+ virtualized log viewer with live tail; exports PDF; converts `doc`/`rtf`/`odt` to `docx`/`md`/`txt` | txt, md, docx, doc, rtf, odt, json, yaml, toml, ini, xml, log, srt, vtt, ass, ssa, html, css, js, ts, py, java, c, cpp, go, rs, sh; plus nfo, diz, ans |
 | [Image](image/README.md) | Wide-gamut ICC color management, lossless JPG rotation, animated GIF/WebP crop & rotate, adjustments, brush & text; converts across image formats | jpg, jpeg, png, webp, gif, svg, bmp, tiff, ico; plus tga, qoi, pbm, pgm, ppm, pnm, pam, farbfeld, pcx, iff/ilbm |
 | [Sheets](sheets/README.md) | 80+ Excel formulas, chart/pivot-preserving XLSX patching, filtering, sorting, CSV encoding switcher; opens & converts SQLite / DBF / XLS / ODS to XLSX / CSV / TSV | xlsx, csv, tsv, xls, ods, xlsm; plus xlsb, fods, dbf, sqlite, sqlite3, db |
@@ -46,7 +46,7 @@ Click any tool name for its full feature list and technical documentation.
 | [Video](video/README.md) | Native OS playback with zero bundled codecs, container-level lossless keyframe trimming, title/cover editing, external subtitles and embedded subtitle tracks | mp4, m4v, mkv, mov, webm, avi, wmv; plus srt, vtt, ass, ssa subtitles |
 | [Audio](audio/README.md) | 32-bit float non-destructive trimming, ITU-R BS.1770 loudness normalization (-16 LUFS), stereo reverb, fades, tags & cover art; converts to MP3/FLAC/WAV/AIFF/OGG | mp3, flac, wav, aiff, aifc, ogg, oga, m4a; plus mod, xm, s3m, it, au, snd, voc |
 | [Archive](archive/README.md) | Streaming extract/repack, AES-256 ZIP/7z encryption, Spacebar preview, drag-out extraction, encoding fix for garbled filenames; converts read-only archives to ZIP/TAR.GZ | zip, 7z, tar, gz, rar; plus tar.bz2, tar.xz, tar.zst, bz2, xz, zst, lzh/lha, cpio, ar, deb, rpm |
-| [Books](books/README.md) | Paginated & scroll reading, frequency-split Noto Serif SC, stable word-count page numbers, footnote popups, full-book search & bookmarks | epub, fb2, fbz, cbz, cbt, cb7, djvu, mobi, prc, azw3, txt |
+| [Books](books/README.md) | Paginated & scroll reading, frequency-split Noto Serif SC, stable word-count page numbers, footnote popups, full-book search & bookmarks | epub, fb2, fbz, cbz, cbt, cb7, djvu, djv, mobi, prc, azw3, txt |
 | [3D](model/README.md) | Material/clay/wireframe modes, corner-snapping measurement, 3-axis section cut, animations, manifold & volume calculation, 8K transparent PNG snapshots; converts to GLB/OBJ/STL | glb, gltf, obj, stl, fbx, 3mf; plus ply, off, vox, gcode, gco, nc |
 | [Molecule](molecule/README.md) | 3D cartoon, ball-and-stick, space-filling, and surface views; biological assemblies, NMR models, ligand binding sites with hydrogen bonds, distance/angle/dihedral measurement, residue selection, depth cueing; 2D ChemDraw viewer and chemical structure editor (bonds, wedges, rings, charges, reaction arrows, live formula/exact mass) saving CDX/CDXML/MOL; converts to PDB/mmCIF/SDF/XYZ and exports PNG/SVG/PDF | pdb, cif, sdf, mol, mol2, xyz, cdxml, cdx; plus ent, pdbqt, mmcif, sd, and gzipped variants |
 | [Academic](academic/README.md) | Side-by-side LaTeX and Typst editor with live preview and SyncTeX; multi-file project, section, figure, and table outline; BibTeX/biblatex with DOI lookup and local Zotero citations; supports local TeX/Typst or on-demand built-in typesetting kit (~95 MB Windows, ~135 MB macOS); exports PDF and editable Word (`.docx` from LaTeX) | tex, typ, bib; plus ltx |
@@ -60,6 +60,7 @@ Some legacy and proprietary formats are view-only (`doc`, `rtf`, `odt`, `rar`, `
 
 - [DotAny.dmg](https://dotany.app/releases/latest/DotAny.dmg) (macOS 13 or later, Apple silicon; signed and notarized)
 - [DotAny-Setup.exe](https://dotany.app/releases/latest/DotAny-Setup.exe) (Windows, 64-bit)
+- [Microsoft Store](https://dotany.app/releases/store) (Windows, 64-bit; updates are delivered through the Store)
 
 Previous builds are archived in [Releases](https://github.com/Waldsatte/DotAny/releases).
 
@@ -97,6 +98,10 @@ Previous builds are archived in [Releases](https://github.com/Waldsatte/DotAny/r
   and rejects downgrades. This is not Authenticode signing and does not suppress the first-run SmartScreen prompt on Windows.
 - **Contact Us.** Nothing is sent until you click Send. The message, hub version, interface language, and OS (Windows
   or macOS) are then sent to `dotany.app` over HTTPS.
+- **Broadcast.** The hub's Broadcast page shows short announcements. Their list is fetched from `dotany.app/notices`
+  over HTTPS at most once a day while the hub runs, and again when you open the page; nothing is sent with the request.
+  Pressing an emoji on a notice or picking a poll option sends only that choice to `dotany.app`, with nothing that
+  identifies you or your computer. Which ones you chose is kept only on your computer.
 - **DotAny Text.** Images in content pasted from a web page are fetched once from their URLs over HTTPS when you paste,
   so the document embeds them. Nothing else is fetched or sent.
 - **DotAny Academic.** If no local TeX/Typst installation is detected, the typesetting engines and common packages
@@ -199,7 +204,7 @@ included in this repository.
 | `hub/` | The DotAny hub: new files, recent files, batch converter, tool installation and updates, default apps |
 | `cli/` | `dotany`, the CLI and MCP server for reading, rendering, converting, and editing files using DotAny's engines |
 | `installer/` | `DotAny-Setup.exe`, the single Windows installer for the suite, and `dotany-pack`, which packages it |
-| `shared/` | Common foundation: `web/` (window shell, components, stylesheet, translations), `rust/` (`dotany-base`: saving, settings, recent files, window), shared readers and writers (`picture/`, `sound/`, `sound-encode/`, `table/`, `unpack/`, `repack/`, `words/`), `convert/` (batch converter), `fonts/`, `scripts/` (frontend build, license notices, macOS packaging), `upstream-licences/`, `starter/` (new-tool template) |
+| `shared/` | Common foundation: `web/` (window shell, components, stylesheet, translations), `rust/` (`dotany-base`: saving, settings, recent files, window), shared readers and writers (`picture/`, `sound/`, `sound-encode/`, `table/`, `unpack/`, `repack/`, `words/`, `office-lock/`), `convert/` (batch converter), `fonts/`, `scripts/` (frontend build, license notices, macOS packaging), `upstream-licences/`, `starter/` (new-tool template) |
 | `.github/` | Release and check workflows and build scripts |
 
 Each directory has its own developer `README.md`. See [`shared/README.md`](shared/README.md) for the shared foundation.

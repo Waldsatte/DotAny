@@ -1,0 +1,6 @@
+/* written by shared/scripts/mac-plist.mjs from shared/web/lang; change the language tables, not this file */
+"NSDesktopFolderUsageDescription" = "Dùng để mở các tệp đã chọn và truy cập các tệp liên quan trong cùng thư mục.";
+"NSDocumentsFolderUsageDescription" = "Dùng để mở các tệp đã chọn và truy cập các tệp liên quan trong cùng thư mục.";
+"NSDownloadsFolderUsageDescription" = "Dùng để mở các tệp đã chọn và truy cập các tệp liên quan trong cùng thư mục.";
+"NSRemovableVolumesUsageDescription" = "Dùng để mở các tệp đã chọn và truy cập các tệp liên quan trong cùng thư mục.";
+"NSNetworkVolumesUsageDescription" = "Dùng để mở các tệp đã chọn và truy cập các tệp liên quan trong cùng thư mục.";

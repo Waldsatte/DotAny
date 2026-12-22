@@ -49,6 +49,11 @@ export function fileMenu(ctx) {
   }
   /** A menu from a button: [{ value, label, hint, on, raw, id } | { sep } | { title }], or a function that fills it.
    *  opts.up opens it upwards from a bar (the dock), opts.at = [x, y] at the pointer; otherwise it hangs below the button. */
+  // a list that scrolls opens with the picked row in view, in the middle where the list allows
+  function showPicked(box) {
+    const on = box.querySelector('[aria-pressed="true"]');
+    box.scrollTop = on ? on.offsetTop - (box.clientHeight - on.offsetHeight) / 2 : 0;
+  }
   function openPop(btn, items, pick, opts = {}) {
     if (popFor === btn) {
       closePop();
@@ -57,6 +62,7 @@ export function fileMenu(ctx) {
     closePop();
     const box = btn === fileBtn ? pop : menu;
     box.textContent = '';
+    box.classList.toggle('pop-list', !!opts.list);
     if (typeof items === 'function') items(box);
     else
       items.forEach((it) => {
@@ -90,10 +96,14 @@ export function fileMenu(ctx) {
     } else {
       const x = opts.at ? opts.at[0] : r.left;
       menu.style.left = Math.max(8, Math.min(innerWidth - 8 - menu.offsetWidth, x)) + 'px';
-      menu.style.top = opts.up ? 'auto' : (opts.at ? opts.at[1] : r.bottom + 6) + 'px';
+      // a menu stops 8px above the window's bottom: one that would run past it moves up (as far as 8px from the top;
+      // .pop's max-height makes a longer one scroll), so a long list under a low button stays whole
+      const want = opts.at ? opts.at[1] : r.bottom + 6;
+      menu.style.top = opts.up ? 'auto' : Math.max(8, Math.min(want, innerHeight - 8 - menu.offsetHeight)) + 'px';
       menu.style.bottom = opts.up ? innerHeight - r.top + 14 + 'px' : 'auto';
       menu.style.transformOrigin = opts.up ? '50% 100%' : '50% 0';
     }
+    showPicked(box);
     popFor = btn;
     popEl = box;
     requestAnimationFrame(() =>

@@ -13,10 +13,11 @@
   --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
   --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
 }
-/* Traditional Chinese, Japanese and Korean in their own fonts, as shared/web/family.css has them */
+/* Traditional Chinese, Japanese, Korean, Russian and Ukrainian in their own fonts, as shared/web/family.css has them */
 :root:lang(zh-Hant) { --font-text: "Stack Sans Text", "HarmonyOS Sans TC", "Microsoft JhengHei UI", "HarmonyOS Sans SC", system-ui, sans-serif; --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans TC", "Microsoft JhengHei UI", "HarmonyOS Sans SC", sans-serif; }
 :root:lang(ja) { --font-text: "Stack Sans Text", "Noto Sans JP DotAny", "Yu Gothic UI", "HarmonyOS Sans SC", system-ui, sans-serif; --font-display: "Stack Sans Headline", "Stack Sans Text", "Noto Sans JP DotAny", "Yu Gothic UI", "HarmonyOS Sans SC", sans-serif; }
 :root:lang(ko) { --font-text: "Stack Sans Text", "Pretendard", "Malgun Gothic", "HarmonyOS Sans SC", system-ui, sans-serif; --font-display: "Stack Sans Headline", "Stack Sans Text", "Pretendard", "Malgun Gothic", "HarmonyOS Sans SC", sans-serif; }
+:root:lang(ru), :root:lang(uk) { --font-text: "Stack Sans Text", "Onest DotAny", "Segoe UI", "HarmonyOS Sans SC", system-ui, sans-serif; --font-display: "Stack Sans Headline", "Stack Sans Text", "Onest DotAny", "Segoe UI", "HarmonyOS Sans SC", sans-serif; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6; --accent: #FF6A00;
 } }

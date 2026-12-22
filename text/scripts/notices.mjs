@@ -90,12 +90,14 @@ export async function generate() {
     join(root, 'fonts/OFL-JetBrainsMono.txt'),
     join(root, '../shared/fonts/OFL-NotoSansJP.txt'),
     join(root, '../shared/fonts/OFL-Pretendard.txt'),
+    join(root, '../shared/fonts/OFL-Onest.txt'),
   ].map((f) => clean(readFileSync(f, 'utf8')));
   const parts = [
     { text: `${line}\nStack Sans\n\n${fonts[0]}` },
     { text: `${line}\nJetBrains Mono\n\n${fonts[1]}` },
     { text: `${line}\nNoto Sans JP (cut to common kanji, as Noto Sans JP DotAny)\n\n${fonts[2]}` },
     { text: `${line}\nPretendard\n\n${fonts[3]}` },
+    { text: `${line}\nOnest (cut to Cyrillic, as Onest DotAny)\n\n${fonts[4]}` },
     {
       text: `${line}\nUnscii 16 (DOS text art)\n\n${clean(readFileSync(join(root, 'fonts/Unscii-PUBLIC-DOMAIN.txt'), 'utf8'))}`,
     },

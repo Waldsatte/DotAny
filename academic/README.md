@@ -161,8 +161,7 @@ Missing packages/fonts report as `uninstalled` with actionable install commands 
 TeX Live's local `tlpkg/texlive.tlpdb.main.*` database exists, Academic maps filenames to exact package names offline
 (e.g., `tlmgr install ctex` instead of `ctexart.cls`, and missing Fandol fonts to `fandol`).
 
-Set `DOTANY_ACADEMIC_INSTALLED=off` to disable local engine discovery (disabled by default in automated tests unless
-explicitly set to `on`).
+Set `DOTANY_ACADEMIC_INSTALLED=off` to disable local engine discovery.
 
 ## Building
 
@@ -202,9 +201,9 @@ cargo test
 - `scripts/build.mjs`: Frontend build script copying PDF.js worker, CMap, and standard font assets.
 - `src/lang/`: Academic-specific translations (extending `shared/web/lang`).
 - `src-tauri/src/app.rs`: Tool definition (`TOOL`), per-window project state, open/save/typeset commands, plus two
-  opt-in external integrations: DOI-to-BibTeX lookup via `doi.org` (only when explicitly triggered in `\cite{` and
-  Offline Mode is off, using OS `curl`) and opening exported PDFs in sibling DotAny PDF. Also exposes local Zotero IPC
-  commands (described above) and `watch_bibs` for live `.bib` file watching.
+  opt-in external integrations: DOI-to-BibTeX lookup (only when explicitly triggered in `\cite{` and Offline Mode is
+  off; the request itself is made by `engine/src/doi.rs`) and opening exported PDFs in sibling DotAny PDF. Also
+  exposes local Zotero IPC commands (described above) and `watch_bibs` for live `.bib` file watching.
 - `engine/src/`: `lib.rs` (project staging and build orchestration), `prepare.rs`, `logs.rs`, `installed.rs`, `own.rs`,
-  `engines.rs`, `project.rs`, `zotero.rs`.
+  `engines.rs`, `project.rs`, `zotero.rs`, `doi.rs` (DOI-to-BibTeX lookup at `doi.org` through the system's `curl`).
 - `shared/rust` (`dotany-base`) and `shared/web` (`@dotany/web`): Shared platform and UI layer.

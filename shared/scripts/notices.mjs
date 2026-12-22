@@ -81,11 +81,12 @@ export async function generate({ root, name, before = [], fonts = [], entries = 
   const parts = [
     ...before.map((b) => ({ text: `${line}\n${b.title}\n\n${clean(b.text)}`, on: b.on })),
     { text: `${line}\nStack Sans\n\n${fontText('OFL-StackSans.txt')}` },
-    // Japanese and Korean are drawn with these; HarmonyOS Sans TC is under the HarmonyOS agreement shown above
+    // Japanese, Korean, Russian and Ukrainian are drawn with these; HarmonyOS Sans TC is under the HarmonyOS agreement shown above
     {
       text: `${line}\nNoto Sans JP (cut to common kanji, as Noto Sans JP DotAny)\n\n${fontText('OFL-NotoSansJP.txt')}`,
     },
     { text: `${line}\nPretendard\n\n${fontText('OFL-Pretendard.txt')}` },
+    { text: `${line}\nOnest (cut to Cyrillic, as Onest DotAny)\n\n${fontText('OFL-Onest.txt')}` },
     ...fonts.map((f) => ({ text: `${line}\n${f.title}\n\n${fontText(f.file)}` })),
     // the icons are drawn into src/icons.js from lucide-static by build.mjs, not bundled by esbuild, so they are not in the list
     ...(existsSync(join(root, 'src/icons.js'))

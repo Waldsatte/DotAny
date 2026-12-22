@@ -48,12 +48,13 @@ const FONT_FILES: [&str; 4] = [
 ];
 
 /// The family's fonts, and the fonts of the one language this run speaks, if it needs its own (Traditional Chinese,
-/// Japanese, Korean).
+/// Japanese, Korean, Russian, Ukrainian).
 fn font_files() -> Vec<&'static str> {
     let own: &[&str] = match crate::words::system_lang() {
         "zh-Hant" => &["fonts/HarmonyOS_Sans_TC.ttf"],
         "ja" => &["fonts/NotoSansJP-DotAny-Regular.ttf", "fonts/NotoSansJP-DotAny-Bold.ttf"],
         "ko" => &["fonts/Pretendard-Regular.otf", "fonts/Pretendard-Bold.otf"],
+        "ru" | "uk" => &["fonts/OnestDotAny-wght.ttf"],
         _ => &[],
     };
     FONT_FILES.iter().chain(own).copied().collect()

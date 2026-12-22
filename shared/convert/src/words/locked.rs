@@ -1,11 +1,11 @@
 //! The two words a converted document carries for a block it cannot carry: a picture it has no room for (`图像`) and any
 //! other block (`暂不支持渲染的元素`). DotAny Text shows these in the interface language, looked up in its language
-//! tables by the Chinese sentence as the key; here the nine languages' sentences are kept as a table of their own, and a
+//! tables by the Chinese sentence as the key; here every interface language's sentences are kept as a table of their own, and a
 //! unit test fails when one drifts from Text's tables (`text/src/lang/<code>.json`).
 
 /// The interface languages' codes, what each says for a picture and for any other block it cannot carry. Chinese
 /// (`zh`) is the key itself.
-const WORDS: [(&str, &str, &str); 9] = [
+const WORDS: [(&str, &str, &str); 16] = [
     ("zh", "图像", "暂不支持渲染的元素"),
     ("zh-Hant", "影像", "尚不支援呈現的元素"),
     ("en", "Image", "Unsupported Elements"),
@@ -15,9 +15,16 @@ const WORDS: [(&str, &str, &str); 9] = [
     ("pt-BR", "Imagem", "Elementos ainda não exibidos"),
     ("fr", "Image", "Éléments non affichables"),
     ("de", "Bild", "Nicht unterstützte Elemente"),
+    ("it", "Immagine", "Elementi non supportati"),
+    ("pl", "Obraz", "Nieobsługiwane elementy"),
+    ("ru", "Изображение", "Неподдерживаемые элементы"),
+    ("uk", "Зображення", "Непідтримувані елементи"),
+    ("tr", "Görsel", "Desteklenmeyen öğeler"),
+    ("id", "Gambar", "Elemen tidak didukung"),
+    ("vi", "Hình ảnh", "Phần tử không được hỗ trợ"),
 ];
 
-/// The words in the language with this code (`zh`, `zh-Hant`, `en`, `ja`, `ko`, `es-419`, `pt-BR`, `fr`, `de`): the
+/// The words in the language with this code (any of shared/web/i18n.js's LANGS, as `zh`, `pt-BR` or `vi`): the
 /// picture's, or the other blocks'. A code it doesn't know, or an empty one, is English.
 pub fn label(lang: &str, picture: bool) -> &'static str {
     let (_, pic, other) = WORDS.iter().find(|w| w.0 == lang).unwrap_or(&WORDS[2]);
@@ -27,7 +34,7 @@ pub fn label(lang: &str, picture: bool) -> &'static str {
 /// The title of a Markdown alert (`> [!NOTE]` and GitHub's four others), which Text draws above the alert's words and
 /// writes into Word as their first paragraph. Text's language tables key each by its Chinese word and `::提示框`.
 const ALERT_KEYS: [&str; 5] = ["说明", "提示", "重要", "警告", "注意"];
-const ALERT_TITLES: [(&str, [&str; 5]); 9] = [
+const ALERT_TITLES: [(&str, [&str; 5]); 16] = [
     ("zh", ALERT_KEYS),
     ("zh-Hant", ["說明", "提示", "重要", "警告", "注意"]),
     ("en", ["Note", "Tip", "Important", "Warning", "Caution"]),
@@ -37,6 +44,13 @@ const ALERT_TITLES: [(&str, [&str; 5]); 9] = [
     ("pt-BR", ["Nota", "Dica", "Importante", "Aviso", "Cuidado"]),
     ("fr", ["Remarque", "Astuce", "Important", "Avertissement", "Attention"]),
     ("de", ["Hinweis", "Tipp", "Wichtig", "Warnung", "Vorsicht"]),
+    ("it", ["Nota", "Suggerimento", "Importante", "Avviso", "Attenzione"]),
+    ("pl", ["Uwaga", "Wskazówka", "Ważne", "Ostrzeżenie", "Przestroga"]),
+    ("ru", ["Примечание", "Совет", "Важно", "Предупреждение", "Внимание"]),
+    ("uk", ["Примітка", "Порада", "Важливо", "Попередження", "Обережно"]),
+    ("tr", ["Not", "İpucu", "Önemli", "Uyarı", "Dikkat"]),
+    ("id", ["Catatan", "Tip", "Penting", "Peringatan", "Perhatian"]),
+    ("vi", ["Ghi chú", "Mẹo", "Quan trọng", "Cảnh báo", "Chú ý"]),
 ];
 const ALERT_KINDS: [&str; 5] = ["note", "tip", "important", "warning", "caution"];
 

@@ -32,14 +32,16 @@ pub const FILES: [&str; 4] = [
 ];
 
 /// The fonts only one language needs: HarmonyOS Sans TC for Traditional Chinese, Noto Sans JP (cut to
-/// common kanji, renamed so it never shadows a full copy) for Japanese, Pretendard for Korean. A page asks for one only
-/// when it shows that language.
-pub const REGIONAL: [&str; 5] = [
+/// common kanji, renamed so it never shadows a full copy) for Japanese, Pretendard for Korean, Onest DotAny (Onest cut
+/// to Cyrillic and matched to Stack Sans, shared/scripts/subset-cyrillic.py) for Russian and Ukrainian. A page asks for
+/// one only when it shows that language.
+pub const REGIONAL: [&str; 6] = [
     "HarmonyOS_Sans_TC.ttf",
     "NotoSansJP-DotAny-Regular.ttf",
     "NotoSansJP-DotAny-Bold.ttf",
     "Pretendard-Regular.otf",
     "Pretendard-Bold.otf",
+    "OnestDotAny-wght.ttf",
 ];
 
 /// `shared/fonts` of the checkout this was built from.

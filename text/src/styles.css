@@ -11,8 +11,8 @@
   --page-muted: var(--muted);
   --body: color-mix(in srgb, var(--text) 84%, var(--bg));
   --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
-  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
-  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+  --font-text: "Stack Sans Text", "Onest DotAny", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "Onest DotAny", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Consolas, "HarmonyOS Sans SC", "Microsoft YaHei UI", monospace;
   --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
   --gutter-l: max(16px, env(safe-area-inset-left, 0px)); --gutter-r: max(16px, env(safe-area-inset-right, 0px));
@@ -29,6 +29,8 @@
 :root:lang(zh-Hant) { --font-mono: "JetBrains Mono", ui-monospace, Consolas, "HarmonyOS Sans TC", "Microsoft JhengHei UI", "PingFang TC", "HarmonyOS Sans SC", monospace; }
 :root:lang(ja) { --font-mono: "JetBrains Mono", ui-monospace, Consolas, "Noto Sans JP DotAny", "Yu Gothic UI", "Hiragino Sans", "HarmonyOS Sans SC", monospace; }
 :root:lang(ko) { --font-mono: "JetBrains Mono", ui-monospace, Consolas, "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "HarmonyOS Sans SC", monospace; }
+:root:lang(ru), :root:lang(uk) { --font-mono: "JetBrains Mono", ui-monospace, Consolas, "Onest DotAny", "HarmonyOS Sans SC", monospace; }
+:root:lang(vi) { --font-mono: "JetBrains Mono", ui-monospace, Consolas, "HarmonyOS Sans SC", monospace; }
 
 /* the top of the window is one sheet of glass, and the words scroll underneath it */
 

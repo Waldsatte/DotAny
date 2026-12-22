@@ -83,7 +83,24 @@ export const PROGRAMS = [
 /** The programs that write MP3 with LAME, and so carry libmp3lame.dylib. */
 const LAME = new Set(['hub', 'audio', 'recorder']);
 const MIN_MAC = '13.0';
-const LANGUAGES = ['zh-Hans', 'zh-Hant', 'en', 'ja', 'ko', 'es', 'pt-BR', 'fr', 'de'];
+const LANGUAGES = [
+  'zh-Hans',
+  'zh-Hant',
+  'en',
+  'ja',
+  'ko',
+  'es',
+  'pt-BR',
+  'fr',
+  'de',
+  'it',
+  'pl',
+  'ru',
+  'uk',
+  'tr',
+  'id',
+  'vi',
+];
 
 /** What each program may do under the hardened runtime (a Developer ID build, or --hardened). */
 export function entitlementsOf(name) {

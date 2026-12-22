@@ -97,7 +97,7 @@ export function setupNotes({ getView, parent, host, scroller, isWord, say, more 
   const bOpen = fb(ICON.openLink, '打开链接', () => openHref(tidyUrl(input.value), false));
   const bUnlink = fb(ICON.unlink, '移除链接', () => finish('remove', true));
   const bDelete = fb(ICON.trash, '删除脚注', () => finish('remove', true));
-  const bDone = fb(ICON.check, '完成 · Enter', () => finish('commit', true));
+  const bDone = fb(ICON.check, os({ windows: '完成 · Enter', mac: '完成 · ↩' }), () => finish('commit', true));
   row.append(lab, fi, bOpen, bUnlink, bDelete, bDone);
   card.appendChild(row);
   parent.appendChild(card);

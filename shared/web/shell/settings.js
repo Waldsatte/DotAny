@@ -161,6 +161,7 @@ export function settings(ctx) {
     ['Stack Sans', '西文与数字字体', 'SIL OFL 1.1'],
     ['Noto Sans JP', '日文字体', 'SIL OFL 1.1'],
     ['Pretendard', '韩文字体', 'SIL OFL 1.1'],
+    ['Onest', '西里尔字母字体', 'SIL OFL 1.1'],
     ...own('font'),
     ['Lucide', '图标', 'ISC'],
     ...own('core'),

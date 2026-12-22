@@ -16,6 +16,13 @@
 		<string>pt-BR</string>
 		<string>fr</string>
 		<string>de</string>
+		<string>it</string>
+		<string>pl</string>
+		<string>ru</string>
+		<string>uk</string>
+		<string>tr</string>
+		<string>id</string>
+		<string>vi</string>
 	</array>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
@@ -31,15 +38,15 @@
 		</dict>
 	</array>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Used to open the files you select and locate other files in the same folder.</string>
+	<string>Used to open selected files and access related files in the same folder.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Used to open the files you select and locate other files in the same folder.</string>
+	<string>Used to open selected files and access related files in the same folder.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Used to open the files you select and locate other files in the same folder.</string>
+	<string>Used to open selected files and access related files in the same folder.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Used to open the files you select and locate other files in the same folder.</string>
+	<string>Used to open selected files and access related files in the same folder.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>Used to open the files you select and locate other files in the same folder.</string>
+	<string>Used to open selected files and access related files in the same folder.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

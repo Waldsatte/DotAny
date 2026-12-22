@@ -41,6 +41,13 @@ const WORDS = {
   'pt-BR': () => import('./lang/pt-BR.json'),
   fr: () => import('./lang/fr.json'),
   de: () => import('./lang/de.json'),
+  it: () => import('./lang/it.json'),
+  pl: () => import('./lang/pl.json'),
+  ru: () => import('./lang/ru.json'),
+  uk: () => import('./lang/uk.json'),
+  tr: () => import('./lang/tr.json'),
+  id: () => import('./lang/id.json'),
+  vi: () => import('./lang/vi.json'),
 };
 // the save card keeps a book as it is: one format, the book's own. CBT, CB7 and a zipped FB2 (.fbz, .fb2.zip) too: a
 // copy of the file, packed as it was
@@ -222,11 +229,7 @@ let rememberTimer = 0;
 function remember() {
   if (!book || JOB) return;
   const anchor =
-    book.type === 'text' && paged() && pages > 1
-      ? pageAt / (pages - 1)
-      : book.type === 'text'
-        ? scrollShare()
-        : 0;
+    book.type === 'text' && paged() && pages > 1 ? pageAt / (pages - 1) : book.type === 'text' ? scrollShare() : 0;
   delete progress[book.key];
   // with the direction chosen for this book, when it was chosen (v: vertical text, r: pages right to left)
   progress[book.key] = { ch: chAt, at: anchor, pct: Math.round(percent() * 100), ...book.chose };
@@ -316,7 +319,11 @@ function measureVertical(W, H, side) {
   pages = Math.max(1, Math.ceil((page.scrollHeight + GAP - 1) / stepPx));
 }
 function place() {
-  page.style.transform = !paged() ? '' : vertical ? `translateY(${-pageAt * stepPx}px)` : `translateX(${-pageAt * stepPx}px)`;
+  page.style.transform = !paged()
+    ? ''
+    : vertical
+      ? `translateY(${-pageAt * stepPx}px)`
+      : `translateX(${-pageAt * stepPx}px)`;
 }
 // how far into the chapter's pages a box on screen is: across for horizontal pages, down for vertical ones
 const along = (r) => {
@@ -681,7 +688,8 @@ async function showPlate(i, quiet = false, keep = false) {
   };
   endTurn(keep);
   const was = plate.firstElementChild;
-  if (!quiet && was && was.dataset.view !== node.dataset.view) sweep(chAt >= plateWas ? 1 : -1, plate, plateGhost, swap);
+  if (!quiet && was && was.dataset.view !== node.dataset.view)
+    sweep(chAt >= plateWas ? 1 : -1, plate, plateGhost, swap);
   else swap();
   plateWas = chAt;
   // the next pages should already be there when you reach them

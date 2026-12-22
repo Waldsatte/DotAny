@@ -83,6 +83,13 @@ const WORDS = {
   'pt-BR': () => import('./lang/pt-BR.json'),
   fr: () => import('./lang/fr.json'),
   de: () => import('./lang/de.json'),
+  it: () => import('./lang/it.json'),
+  pl: () => import('./lang/pl.json'),
+  ru: () => import('./lang/ru.json'),
+  uk: () => import('./lang/uk.json'),
+  tr: () => import('./lang/tr.json'),
+  id: () => import('./lang/id.json'),
+  vi: () => import('./lang/vi.json'),
 };
 const FORMATS = {
   pdf: { ext: '.pdf', label: 'PDF' },
@@ -4107,7 +4114,10 @@ function setFold(id, shut) {
   fadeInRows(before);
   const mark = rowOf(id) && rowOf(id).querySelector('.toc-fold');
   if (mark && !reduce)
-    mark.animate([{ transform: shut ? 'rotate(90deg)' : 'none' }, { transform: shut ? 'none' : 'rotate(90deg)' }], MOVE);
+    mark.animate(
+      [{ transform: shut ? 'rotate(90deg)' : 'none' }, { transform: shut ? 'none' : 'rotate(90deg)' }],
+      MOVE
+    );
 }
 /** The entries `ids` shown, what they are under opened; false when they all showed already. */
 function revealRows(ids) {
@@ -5188,8 +5198,7 @@ async function planOf(list_) {
   if (lock) plan.lock = lock;
   // the bookmarks, only when they were changed: otherwise the file's own stay as they are
   // each entry open or closed as the list shows it
-  if (outlineKey(outline) !== outlineWas)
-    plan.outline = treeOf(withOpen(outline, bmShut), (e) => list_.indexOf(e.key));
+  if (outlineKey(outline) !== outlineWas) plan.outline = treeOf(withOpen(outline, bmShut), (e) => list_.indexOf(e.key));
   await fontsReady(plan);
   return plan;
 }

@@ -309,7 +309,7 @@ function directionOf(docs, style) {
     all = 0;
   for (const [, doc] of docs) {
     const chain = [doc.documentElement, doc.body];
-    for (let e = doc.body; e && e.children.length === 1 && chain.length < 5; ) chain.push((e = e.children[0]));
+    for (let e = doc.body; e && e.children.length === 1 && chain.length < 5;) chain.push((e = e.children[0]));
     let way = '';
     for (const e of chain) {
       if (!e) continue;

@@ -3,6 +3,7 @@ import { buildTool } from '../../shared/scripts/build.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkDeps } from './check-deps.mjs';
+import { webpNotices } from '../../shared/convert/notices.mjs';
 
 // the formats DotAny Image leaves out stay out: no code for them is ever compiled in (check-deps.mjs)
 checkDeps();
@@ -31,4 +32,6 @@ await buildTool({
     pause: 'pause',
     tick: 'check',
   },
+  // WebP goes through the C libwebp inside libwebp-sys; the crate's own licence (MIT) covers only the wrapper
+  notices: { before: webpNotices() },
 });

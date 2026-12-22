@@ -42,9 +42,9 @@ pub const CLASSES: &str = r"Software\Classes";
 pub const FONTS: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
 
 /// A family font that becomes a Windows font: HarmonyOS Sans SC, 17 MB, which every page would otherwise load for
-/// itself, and the fonts one language needs (HarmonyOS Sans TC, Noto Sans JP DotAny, Pretendard). Stack Sans stays a
-/// font only the pages load (0.26 MB, nothing to save), so it never sits in the person's font menus beside a Stack Sans
-/// of their own.
+/// itself, and the fonts one language needs (HarmonyOS Sans TC, Noto Sans JP DotAny, Pretendard). Stack Sans and Onest
+/// DotAny stay fonts only the pages load (0.26 MB and 30 KB, nothing to save), so they never sit in the person's font
+/// menus beside a Stack Sans or an Onest of their own.
 pub fn is_font(path: &str) -> bool {
     let p = path.replace('\\', "/").to_ascii_lowercase();
     let Some(file) = p.strip_prefix("fonts/") else { return false };
@@ -635,6 +635,7 @@ mod tests {
             ),]
         );
         assert!(is_font("fonts/HarmonyOS_SansSC_Bold.ttf") && !is_font("fonts/StackSansHeadline-wght.ttf"));
+        assert!(!is_font("fonts/OnestDotAny-wght.ttf"));
         assert!(!is_font("fonts/LICENSE-HarmonyOS-Sans.txt") && !is_font("dotany.exe"));
         // the fonts one language needs, and not their licences
         for f in [

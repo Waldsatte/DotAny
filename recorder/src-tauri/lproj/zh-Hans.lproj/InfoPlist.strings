@@ -1,7 +1,7 @@
 /* written by shared/scripts/mac-plist.mjs from shared/web/lang; change the language tables, not this file */
-"NSDesktopFolderUsageDescription" = "用于打开你选中的文件，并找到同一文件夹中的其他文件。";
-"NSDocumentsFolderUsageDescription" = "用于打开你选中的文件，并找到同一文件夹中的其他文件。";
-"NSDownloadsFolderUsageDescription" = "用于打开你选中的文件，并找到同一文件夹中的其他文件。";
-"NSRemovableVolumesUsageDescription" = "用于打开你选中的文件，并找到同一文件夹中的其他文件。";
-"NSNetworkVolumesUsageDescription" = "用于打开你选中的文件，并找到同一文件夹中的其他文件。";
+"NSDesktopFolderUsageDescription" = "用于打开所选文件，并读取同目录中的关联文件。";
+"NSDocumentsFolderUsageDescription" = "用于打开所选文件，并读取同目录中的关联文件。";
+"NSDownloadsFolderUsageDescription" = "用于打开所选文件，并读取同目录中的关联文件。";
+"NSRemovableVolumesUsageDescription" = "用于打开所选文件，并读取同目录中的关联文件。";
+"NSNetworkVolumesUsageDescription" = "用于打开所选文件，并读取同目录中的关联文件。";
 "NSMicrophoneUsageDescription" = "麦克风用于录音。";

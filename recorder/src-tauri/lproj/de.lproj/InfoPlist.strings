@@ -1,7 +1,7 @@
 /* written by shared/scripts/mac-plist.mjs from shared/web/lang; change the language tables, not this file */
-"NSDesktopFolderUsageDescription" = "Wird verwendet, um ausgewählte Dateien zu öffnen und weitere Dateien im selben Ordner zu finden.";
-"NSDocumentsFolderUsageDescription" = "Wird verwendet, um ausgewählte Dateien zu öffnen und weitere Dateien im selben Ordner zu finden.";
-"NSDownloadsFolderUsageDescription" = "Wird verwendet, um ausgewählte Dateien zu öffnen und weitere Dateien im selben Ordner zu finden.";
-"NSRemovableVolumesUsageDescription" = "Wird verwendet, um ausgewählte Dateien zu öffnen und weitere Dateien im selben Ordner zu finden.";
-"NSNetworkVolumesUsageDescription" = "Wird verwendet, um ausgewählte Dateien zu öffnen und weitere Dateien im selben Ordner zu finden.";
+"NSDesktopFolderUsageDescription" = "Wird zum Öffnen ausgewählter Dateien und zum Lesen zugehöriger Dateien im selben Ordner verwendet.";
+"NSDocumentsFolderUsageDescription" = "Wird zum Öffnen ausgewählter Dateien und zum Lesen zugehöriger Dateien im selben Ordner verwendet.";
+"NSDownloadsFolderUsageDescription" = "Wird zum Öffnen ausgewählter Dateien und zum Lesen zugehöriger Dateien im selben Ordner verwendet.";
+"NSRemovableVolumesUsageDescription" = "Wird zum Öffnen ausgewählter Dateien und zum Lesen zugehöriger Dateien im selben Ordner verwendet.";
+"NSNetworkVolumesUsageDescription" = "Wird zum Öffnen ausgewählter Dateien und zum Lesen zugehöriger Dateien im selben Ordner verwendet.";
 "NSMicrophoneUsageDescription" = "Das Mikrofon wird für Audioaufnahmen verwendet.";

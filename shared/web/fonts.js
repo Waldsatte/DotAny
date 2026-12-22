@@ -24,7 +24,8 @@ style.textContent =
   + face('Noto Sans JP DotAny', 'NotoSansJP-DotAny-Regular.ttf', 400)
   + face('Noto Sans JP DotAny', 'NotoSansJP-DotAny-Bold.ttf', 700)
   + face('Pretendard', 'Pretendard-Regular.otf', 400, 'opentype')
-  + face('Pretendard', 'Pretendard-Bold.otf', 700, 'opentype');
+  + face('Pretendard', 'Pretendard-Bold.otf', 700, 'opentype')
+  + face('Onest DotAny', 'OnestDotAny-wght.ttf', '400 700');
 document.head.appendChild(style);
 
 const HARMONY = [

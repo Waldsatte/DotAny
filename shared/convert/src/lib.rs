@@ -95,8 +95,8 @@ pub struct Options {
     /// Word to Markdown: what a picture written beside the Markdown is called, in the language on screen, `{n}` its
     /// number (`图{n}` makes `report 图1.png`, `Figure {n}` makes `report Figure 1.png`).
     pub picture: String,
-    /// Word to Markdown and to text: the interface language's code (`zh`, `zh-Hant`, `en`, `ja`, `ko`, `es-419`,
-    /// `pt-BR`, `fr`, `de`), for the words written where a picture or another block can't be carried. Any other code is
+    /// Word to Markdown and to text: the interface language's code (any of shared/web/i18n.js's
+    /// LANGS, as `zh`, `pt-BR` or `vi`), for the words written where a picture or another block can't be carried. Any other code is
     /// English.
     pub lang: String,
 }

@@ -113,8 +113,9 @@ export function chips({ id, options, get, pick }) {
 
 /**
  * Settings › Language: one row, and the family's menu (.pop) from a button that names the language
- * on screen in its own words: System, then every language LANGS lists. openPop(button, items, pick) is the window's
- * own menu (shell/file-menu.js's, or the hub's); get() is what is stored (null for System), pick(v) stores it.
+ * on screen in its own words: System, then every language LANGS lists. openPop(button, items, pick, opts) is the window's
+ * own menu (shell/file-menu.js's, or the hub's), asked for a list ({ list: true }: a short menu that scrolls, as the
+ * languages outgrow a menu); get() is what is stored (null for System), pick(v) stores it.
  */
 export function languageRow({ LANGS, get, pick, openPop }) {
   const row = el('div', 'row lang-row');
@@ -142,7 +143,8 @@ export function languageRow({ LANGS, get, pick, openPop }) {
           id: 'lang-' + l.code,
         })),
       ],
-      (c) => pick(c === 'system' ? null : c)
+      (c) => pick(c === 'system' ? null : c),
+      { list: true }
     );
   });
   row.append(btn);

@@ -705,17 +705,19 @@ fn restore_chosen() {
     system::restore_chosen(&kinds);
 }
 
-/// Set once the person has answered (or the other copy is gone).
-const OTHER_COPY_ANSWERED: &str = "dotany-hub-other-copy-answered";
+/// Set when the person has said no. Not set when the other copy was removed: a copy installed from the website again
+/// later is asked about again. (An earlier name of this flag, "dotany-hub-other-copy-answered", was also set after a
+/// removal, so it is left unread.)
+const OTHER_COPY_DECLINED: &str = "dotany-hub-other-copy-declined";
 
 /// The other copy's folder, when this DotAny is the Store's, one from the website is there, and the person hasn't
-/// answered yet.
+/// said no.
 #[tauri::command(async)]
 fn other_copy(app: AppHandle) -> Option<String> {
     #[cfg(windows)]
     {
         if !dotany_base::platform::packaged()
-            || app.state::<Base>().settings.lock().unwrap().values.contains_key(OTHER_COPY_ANSWERED)
+            || app.state::<Base>().settings.lock().unwrap().values.contains_key(OTHER_COPY_DECLINED)
         {
             return None;
         }
@@ -728,8 +730,8 @@ fn other_copy(app: AppHandle) -> Option<String> {
     }
 }
 
-/// The person's answer: `remove` uninstalls the other copy (true once it is gone). Not asked again after a no, or
-/// after it is gone; asked again at the next start when the uninstall couldn't finish.
+/// The person's answer: `remove` uninstalls the other copy (true once it is gone). Not asked again after a no; asked
+/// again at the next start when the uninstall couldn't finish, and whenever a copy from the website is there again.
 #[tauri::command(async)]
 fn other_copy_answer(app: AppHandle, remove: bool) -> bool {
     #[cfg(windows)]
@@ -743,10 +745,10 @@ fn other_copy_answer(app: AppHandle, remove: bool) -> bool {
     }
     #[cfg(not(windows))]
     let done = !remove;
-    if done {
+    if !remove {
         let state = app.state::<Base>();
         let mut settings = state.settings.lock().unwrap();
-        settings.values.insert(OTHER_COPY_ANSWERED.into(), "1".into());
+        settings.values.insert(OTHER_COPY_DECLINED.into(), "1".into());
         dotany_base::settings::store(&state.data_dir, &settings);
     }
     done && remove

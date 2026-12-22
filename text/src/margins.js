@@ -5,6 +5,7 @@
 import { Plugin } from 'prosemirror-state';
 import { app, el, sound } from '@dotany/web/shared.js';
 import { inkfall as fieldInk } from '@dotany/web/inkfall-input.js';
+import { os } from '@dotany/web/keys.js';
 import { T } from './i18n.js';
 import { icon, ICON, p } from './icons.js';
 
@@ -93,7 +94,7 @@ export function setupMargins({ getView, parent, stage, isWord, paged, lastPage, 
     input.dispatchEvent(new Event('input'));
     input.focus();
   });
-  const bDone = fb(ICON.check, '完成 · Enter', () => finish(true));
+  const bDone = fb(ICON.check, os({ windows: '完成 · Enter', mac: '完成 · ↩' }), () => finish(true));
   row.append(lab, fi, bPage, bDone);
   card.appendChild(row);
   parent.appendChild(card);

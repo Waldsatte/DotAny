@@ -12,8 +12,8 @@ img { max-width: 100%; }
   --muted: color-mix(in srgb, var(--text) 56%, var(--bg));
   --body: color-mix(in srgb, var(--text) 84%, var(--bg));
   --sel: color-mix(in srgb, var(--text) 15%, var(--bg));
-  --font-text: "Stack Sans Text", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
-  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+  --font-text: "Stack Sans Text", "Onest DotAny", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "Onest DotAny", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
   --font-mono: ui-monospace, Consolas, "HarmonyOS Sans SC", "Microsoft YaHei UI", monospace;
   --e-out: cubic-bezier(.2, .7, .2, 1); --t-1: 140ms; --t-2: 240ms; --t-3: 420ms;
   --gutter-l: max(16px, env(safe-area-inset-left, 0px)); --gutter-r: max(16px, env(safe-area-inset-right, 0px));
@@ -31,19 +31,36 @@ img { max-width: 100%; }
    (Windows, then macOS) when the family's can't be found; HarmonyOS Sans SC last, for Simplified-only characters in a
    file's own words. Latin and numbers stay Stack Sans in every language. */
 :root:lang(zh-Hant) {
-  --font-text: "Stack Sans Text", "HarmonyOS Sans TC", "Microsoft JhengHei UI", "PingFang TC", "HarmonyOS Sans SC", system-ui, sans-serif;
-  --font-display: "Stack Sans Headline", "Stack Sans Text", "HarmonyOS Sans TC", "Microsoft JhengHei UI", "PingFang TC", "HarmonyOS Sans SC", sans-serif;
+  --font-text: "Stack Sans Text", "Onest DotAny", "HarmonyOS Sans TC", "Microsoft JhengHei UI", "PingFang TC", "HarmonyOS Sans SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "Onest DotAny", "HarmonyOS Sans TC", "Microsoft JhengHei UI", "PingFang TC", "HarmonyOS Sans SC", sans-serif;
   --font-mono: ui-monospace, Consolas, "HarmonyOS Sans TC", "Microsoft JhengHei UI", "PingFang TC", "HarmonyOS Sans SC", monospace;
 }
 :root:lang(ja) {
-  --font-text: "Stack Sans Text", "Noto Sans JP DotAny", "Yu Gothic UI", "Hiragino Sans", "HarmonyOS Sans SC", system-ui, sans-serif;
-  --font-display: "Stack Sans Headline", "Stack Sans Text", "Noto Sans JP DotAny", "Yu Gothic UI", "Hiragino Sans", "HarmonyOS Sans SC", sans-serif;
+  --font-text: "Stack Sans Text", "Onest DotAny", "Noto Sans JP DotAny", "Yu Gothic UI", "Hiragino Sans", "HarmonyOS Sans SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "Onest DotAny", "Noto Sans JP DotAny", "Yu Gothic UI", "Hiragino Sans", "HarmonyOS Sans SC", sans-serif;
   --font-mono: ui-monospace, Consolas, "Noto Sans JP DotAny", "Yu Gothic UI", "Hiragino Sans", "HarmonyOS Sans SC", monospace;
 }
 :root:lang(ko) {
-  --font-text: "Stack Sans Text", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "HarmonyOS Sans SC", system-ui, sans-serif;
-  --font-display: "Stack Sans Headline", "Stack Sans Text", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "HarmonyOS Sans SC", sans-serif;
+  --font-text: "Stack Sans Text", "Onest DotAny", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "HarmonyOS Sans SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "Onest DotAny", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "HarmonyOS Sans SC", sans-serif;
   --font-mono: ui-monospace, Consolas, "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "HarmonyOS Sans SC", monospace;
+}
+/* Cyrillic: Stack Sans has none, so Cyrillic letters come from Onest DotAny, a copy of Onest cut to Cyrillic and made
+   the size and stroke weight of Stack Sans beside it (shared/scripts/subset-cyrillic.py). It is in every language's
+   list above too, so the names Русский and Українська in the language menu match the words around them; a font is
+   only fetched when Cyrillic is on screen. Russian and Ukrainian also put it in the code font; Latin and numbers stay
+   Stack Sans */
+:root:lang(ru), :root:lang(uk) {
+  --font-text: "Stack Sans Text", "Onest DotAny", "Segoe UI", "HarmonyOS Sans SC", system-ui, sans-serif;
+  --font-display: "Stack Sans Headline", "Stack Sans Text", "Onest DotAny", "Segoe UI", "HarmonyOS Sans SC", sans-serif;
+  --font-mono: ui-monospace, Consolas, "Onest DotAny", "HarmonyOS Sans SC", monospace;
+}
+/* Vietnamese: Stack Sans has the plain letters but not the toned ones (ạ, ầ, ữ…), and a word drawn half in one font
+   and half in another looks broken, so Vietnamese is set in HarmonyOS Sans SC throughout, which has them all */
+:root:lang(vi) {
+  --font-text: "HarmonyOS Sans SC", "Segoe UI", system-ui, sans-serif;
+  --font-display: "HarmonyOS Sans SC", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, Consolas, "HarmonyOS Sans SC", monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   color-scheme: dark; --bg: #161616; --tool: #232323; --text: #E6E6E6; --accent: #FF6A00;
@@ -181,6 +198,11 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 /* a menu is above the panel it opens from (Settings › Language's menu runs down over the settings panel) */
 .pop { position: fixed; z-index: 41; min-width: 92px; padding: 4px; border-radius: 10px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); display: grid; gap: 1px; opacity: 0; pointer-events: none; transform: translateY(-5px) scale(.97); transform-origin: 50% 0; transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
 .pop.on { opacity: 1; pointer-events: auto; transform: none; }
+/* a menu longer than the window (the language list in a small window) scrolls instead of running off it: 8px clear
+   above and below, less its own padding and border */
+.pop { max-height: calc(100vh - 26px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+/* a list to pick from (the languages): about eight rows show, half of the next one says there are more; the rest scroll */
+.pop.pop-list { max-height: min(252px, calc(100vh - 26px)); }
 .pop button { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 9px; border-radius: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .pop button:hover { background: var(--glass-hover); }
 .pop button[aria-pressed="true"] { background: var(--text); color: var(--bg); }

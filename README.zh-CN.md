@@ -27,10 +27,10 @@
 DotAny 是一款开源、免费的桌面工具套件，面向 Windows 与 macOS，将 13 款独立原生工具、统一中枢与 `dotany` 命令行/MCP 服务整合于同一安装包中，覆盖 80 余种常见格式（含扩展与专业格式共百余种），内置本地格式转换。
 
 - **统一原生套件**：13 款独立工具与中枢共享同一套交互设计，内置四套明暗配色方案，无广告弹窗，无需注册账号
-- **小巧克制**：Windows 安装包约 71 MB（完整安装约 205 MB，支持按需单选安装），macOS 安装镜像约 79 MB
+- **小巧轻快**：Windows 安装包约 71 MB（完整安装约 205 MB，支持按需单选安装），macOS 安装镜像约 79 MB，启动迅速
 - **内置格式转换**：各工具另存为时可直接切换目标格式，也可通过中枢、系统右键菜单或 `dotany` 命令行批量离线转换
-- **本地优先，支持内网模式**：免登录、无统计追踪、无云端上传。仅检查更新、Academic 按需下载排版组件/宏包/DOI 查询，以及 Text 粘贴网页图片时发起 HTTPS 请求；在「设置 › 网络」中开启**内网模式**后，全部工具及命令行均彻底断网运行
-- **跨平台与多语言**：支持 macOS（Apple 芯片，macOS 13+，已签名并公证）与 64 位 Windows，内置 9 种界面语言
+- **本地优先，支持内网模式**：免登录、无统计追踪、无云端上传。仅检查更新、中枢公告板、主动发送「联系我们」留言、Academic 按需下载排版组件/宏包/DOI 查询，以及 Text 粘贴网页图片时发起 HTTPS 请求；在「设置 › 网络」中开启**内网模式**后，全部工具及命令行均彻底断网运行
+- **跨平台与多语言**：支持 macOS（Apple 芯片，macOS 13+，已签名并公证）与 64 位 Windows，内置 16 种界面语言
 
 ## 工具与支持格式
 
@@ -38,20 +38,20 @@ DotAny 是一款开源、免费的桌面工具套件，面向 Windows 与 macOS�
 
 | 工具 | 核心能力与内置格式转换 | 支持格式（含扩展格式） |
 | :--- | :--- | :--- |
-| [PDF](pdf/README.md) | 原位段落改字（自动嵌入子集字体）、不可逆涂黑脱敏、书签编辑、表单与签名、区域高清截图、页面拖拽重排/合并拆页、两档压缩；可导出 Word（`.docx`）、PNG、JPG | pdf（可插入 jpg、png 页面） |
+| [PDF](pdf/README.md) | 原位段落改字（自动嵌入子集字体）、200 DPI 不可逆涂黑脱敏、书签编辑、表单与签名、区域高清截图、页面拖拽重排/合并拆页、两档压缩；可导出 Word（`.docx`）、PNG、JPG | pdf（可插入 jpg、png 页面） |
 | [Text](text/README.md) | Word（`.docx`）排版、批注、修订追踪与表格边框底纹、ChemDraw 结构式转交 Molecule 编辑（Windows）、Markdown、代码与 JSON 大纲、500 MB+ 大日志实时追踪；可导出 PDF；`.doc`/`.rtf`/`.odt` 可转存 `.docx`/`.md`/`.txt` | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh，及 nfo、diz、ans |
-| [Image](image/README.md) | 广色域 ICC 色彩管理、JPG 零重压缩旋转、动图 GIF/WebP 裁剪、调色画笔与批注；多格式本地互转 | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico，及 tga、qoi、pbm、pgm、ppm、pnm、pam、farbfeld、pcx、iff/ilbm |
+| [Image](image/README.md) | 广色域 ICC 色彩管理、JPG 零重压缩旋转、动图 GIF/WebP 裁剪与旋转、调色画笔与批注；多格式本地互转 | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico，及 tga、qoi、pbm、pgm、ppm、pnm、pam、farbfeld、pcx、iff/ilbm |
 | [Sheets](sheets/README.md) | 80+ 公式引擎、保留原图表与透视表的 XLSX 增量写回、筛选排序与防乱码切编码；可直开并转换 SQLite / DBF / XLS / ODS 为 XLSX / CSV / TSV | xlsx、csv、tsv、xls、ods、xlsm，及 xlsb、fods、dbf、sqlite、sqlite3、db |
 | [Slides](slides/README.md) | 幻灯片编辑、动画转场、多屏演讲者视图与激光笔；可导出原生尺寸 PDF 与最高 4K PNG，`.pptm` 可去宏另存 `.pptx` | pptx、ppsx、potx、pptm，及 ppsm、potm |
 | [Video](video/README.md) | 调用系统原生解码播放、零重编码关键帧无损剪辑、改标题与封面、外挂字幕和片内字幕轨 | mp4、m4v、mkv、mov、webm、avi、wmv，及 srt、vtt、ass、ssa 字幕 |
 | [Audio](audio/README.md) | 32 位浮点非破坏剪辑、BS.1770 响度均衡（-16 LUFS）、混响与淡入淡出、标签封面编辑；支持互转 MP3/FLAC/WAV/AIFF/OGG | mp3、flac、wav、aiff、aifc、ogg、oga、m4a，及 mod、xm、s3m、it、au、snd、voc |
 | [Archive](archive/README.md) | 单趟流式解压与重组、ZIP/7z AES-256 加密、空格直览包内文件、拖出解压、乱码文件名切编码；只读包可转存 ZIP / TAR.GZ | zip、7z、tar、gz、rar，及 tar.bz2、tar.xz、tar.zst、bz2、xz、zst、lzh/lha、cpio、ar、deb、rpm |
-| [Books](books/README.md) | 翻页与长卷阅读、按字频分片的思源宋体排版、固定字数页码、脚注弹窗、全文搜索与书签 | epub、fb2、fbz、cbz、cbt、cb7、djvu、mobi、prc、azw3、txt |
+| [Books](books/README.md) | 翻页与长卷阅读、按字频分片的思源宋体排版、固定字数页码、脚注弹窗、全文搜索与书签 | epub、fb2、fbz、cbz、cbt、cb7、djvu、djv、mobi、prc、azw3、txt |
 | [3D](model/README.md) | 材质/白模/线框预览、点对点吸附测距、三轴剖切、动画回放、流形闭合与体积计算、最高 8K 透明背景出图；支持互转 GLB/OBJ/STL | glb、gltf、obj、stl、fbx、3mf，及 ply、off、vox、gcode、gco、nc |
 | [Molecule](molecule/README.md) | 3D 卡通、球棍、空间填充与分子表面视图；生物组装体、NMR 多模型、配体结合位点与氢键、键长/键角/二面角测量、按残基选择、深度渐隐；ChemDraw 2D 浏览与化学结构式绘制（键、楔形键、环、电荷、反应箭头，实时计算分子式与精确质量），可存为 CDX/CDXML/MOL；支持互转 PDB/mmCIF/SDF/XYZ 并导出 PNG/SVG/PDF | pdb、cif、sdf、mol、mol2、xyz、cdxml、cdx，及 ent、pdbqt、mmcif、sd，均可为 .gz 压缩 |
 | [Academic](academic/README.md) | LaTeX 与 Typst 源码和排版预览双向跳转；多文件论文的章节与图表大纲；BibTeX 与 biblatex 参考文献，支持 DOI 检索及本机 Zotero 文献引用；自动检测本机 TeX/Typst，未安装时首次启动按需下载内置排版组件（Windows 约 95 MB，macOS 约 135 MB）；可导出 PDF，LaTeX 另支持导出可编辑 Word（`.docx`） | tex、typ、bib，及 ltx |
 | [Recorder](recorder/README.md) | 每 10 ms 实时落盘防丢录（崩溃自动修复）、录音打点，一键转交 Audio 剪辑；导出 WAV/FLAC/MP3 | 录制为 16-bit WAV，导出 wav、flac、mp3 |
-| [离线转换](shared/convert/README.md) | 通过中枢或系统右键菜单本地批量转换图片、音频、表格/数据库、文档、PDF 转图、3D 模型与压缩包 | 覆盖 7 大类本地批量互转 |
+| [离线转换](shared/convert/README.md) | 通过中枢或系统右键菜单本地批量转换图片、音频、表格/数据库、文档、PDF 转图、3D 模型与压缩包，并实时预估输出大小 | 覆盖 7 大类本地批量互转 |
 | [`dotany` 命令行与 MCP](cli/README.md) | 无窗口命令行工具与 stdio MCP 服务，调用各工具底层引擎完成结构化读取、页面渲染、格式转换与原位编辑 | 覆盖套件主要格式 |
 
 部分旧式与专有格式为只读（`doc`、`rtf`、`odt`、`rar`、`xls`、`xlsm`、`pptm`、`m4a`、`avi`、`wmv` 等），多数可在另存为或转换器中直接转为可编辑的开放格式。
@@ -60,6 +60,7 @@ DotAny 是一款开源、免费的桌面工具套件，面向 Windows 与 macOS�
 
 - [DotAny.dmg](https://dotany.app/releases/latest/DotAny.dmg)（macOS 13 及以上，Apple 芯片；已签名并公证）
 - [DotAny-Setup.exe](https://dotany.app/releases/latest/DotAny-Setup.exe)（Windows，64 位）
+- [Microsoft Store](https://dotany.app/releases/store)（Windows，64 位；通过 Microsoft Store 更新）
 
 历史版本归档于 [Releases](https://github.com/Waldsatte/DotAny/releases)。
 
@@ -88,6 +89,9 @@ DotAny 是一款开源、免费的桌面工具套件，面向 Windows 与 macOS�
   查询顺序为 `dotany.app`、GitHub，仅限 HTTPS，且拒绝降级。此机制不等同于 Windows 代码签名，首次运行时的 SmartScreen 提示仍会出现。
 - **联系我们**：点击「发送」前不发送任何内容。发送时经 HTTPS 向 `dotany.app` 提交填写的内容、中枢版本、界面语言与系统类型
   （Windows 或 macOS）。
+- **公告板**：中枢的「公告板」页面展示简短公告。公告列表在中枢运行期间每天至多经 HTTPS 从 `dotany.app/notices` 获取一次，
+  打开该页面时也会获取；请求中不附带任何内容。点按公告上的表情或选择投票选项时，仅将这一选择发送至 `dotany.app`，
+  不含任何可识别你或你的电脑的信息。你选过哪些只保存在本机。
 - **DotAny Text**：粘贴来自网页的内容时，其中的图片经 HTTPS 按原地址取回一次并存入文档。除此之外不取回、不发送任何内容。
 - **DotAny Academic**：未检测到本机 TeX/Typst 环境时，首次打开会从 `tex.dotany.app` 下载一次排版引擎与常用宏包；论文首次用到其他 LaTeX 宏包时再按需下载（请求中只含文件名）。Typst 文档引入外部包时，从 Typst 包仓库获取。仅在选择「查询文献」时将 DOI 发送至 `doi.org`；引用 Zotero 文献时仅与本机 Zotero 程序通信。
 - **内网模式**：在中枢「设置 › 网络」中开启后对全部工具及 `dotany` 命令生效：上述对外请求均不再发起，进行中的下载随即停止。已下载并校验完毕的更新仍可安装。
@@ -175,7 +179,7 @@ node shared/scripts/mac-release.mjs --package
 | `hub/` | 中枢 DotAny：新建、最近打开、批量转换、工具安装与更新、默认应用 |
 | `cli/` | `dotany`：命令行工具与 MCP 服务，调用各工具底层引擎读取、渲染、转换与编辑文件 |
 | `installer/` | Windows 统一安装程序 `DotAny-Setup.exe`，以及打包工具 `dotany-pack` |
-| `shared/` | 公共基础：`web/`（窗口外壳、组件、样式表、多语言词表）、`rust/`（`dotany-base`：原子保存、设置、最近文件、窗口）、公共读写模块（`picture/`、`sound/`、`sound-encode/`、`table/`、`unpack/`、`repack/`、`words/`）、`convert/`（批量转换库）、`fonts/`、`scripts/`（前端构建、许可声明、macOS 打包）、`upstream-licences/`、`starter/`（新工具模板） |
+| `shared/` | 公共基础：`web/`（窗口外壳、组件、样式表、多语言词表）、`rust/`（`dotany-base`：原子保存、设置、最近文件、窗口）、公共读写模块（`picture/`、`sound/`、`sound-encode/`、`table/`、`unpack/`、`repack/`、`words/`、`office-lock/`）、`convert/`（批量转换库）、`fonts/`、`scripts/`（前端构建、许可声明、macOS 打包）、`upstream-licences/`、`starter/`（新工具模板） |
 | `.github/` | 发布与检查工作流及构建脚本 |
 
 各目录均附有面向开发者的 `README.md`（英文）。公共基础说明见 [`shared/README.md`](shared/README.md)（英文）。

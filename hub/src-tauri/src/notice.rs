@@ -25,7 +25,8 @@ pub const ADDRESS: &str = "https://dotany.app/notices";
 pub const EMOJI: [&str; 14] = ["👍", "❤️", "🎉", "㊗️", "🙌", "🙏", "💯", "😂", "😮", "🥹", "🤔", "👀", "🔥", "✨"];
 
 /// The languages a notice may be written in: the hub's own.
-pub const LANGS: [&str; 9] = ["zh", "zh-Hant", "en", "ja", "ko", "es-419", "pt-BR", "fr", "de"];
+pub const LANGS: [&str; 16] =
+    ["zh", "zh-Hant", "en", "ja", "ko", "es-419", "pt-BR", "fr", "de", "it", "pl", "ru", "uk", "tr", "id", "vi"];
 
 /// A picture bigger than this, or a list with more notices than this, is not shown.
 const MAX_ART: usize = 64 * 1024;
@@ -187,7 +188,10 @@ pub fn outcome(status: u16, answer: &[u8]) -> Answer {
     let v = serde_json::from_slice::<serde_json::Value>(answer).ok();
     let result = v.as_ref().and_then(|v| v.get("result")).and_then(|r| r.as_str());
     let votes = || {
-        v.as_ref().and_then(|v| v.get("votes")).and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|n| n.as_u64()).collect())
+        v.as_ref()
+            .and_then(|v| v.get("votes"))
+            .and_then(|a| a.as_array())
+            .map(|a| a.iter().filter_map(|n| n.as_u64()).collect())
     };
     match (status, result) {
         (200, Some("ok")) => {
@@ -334,7 +338,8 @@ pub fn for_lang(n: &Notice, lang: &str) -> bool {
 mod tests {
     use super::*;
 
-    const ART: &str = r#"<svg viewBox="0 0 400 250" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="250"/></svg>"#;
+    const ART: &str =
+        r#"<svg viewBox="0 0 400 250" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="250"/></svg>"#;
 
     fn notice(id: &str, at: u64) -> serde_json::Value {
         serde_json::json!({ "id": id, "at": at, "langs": null, "art": ART,

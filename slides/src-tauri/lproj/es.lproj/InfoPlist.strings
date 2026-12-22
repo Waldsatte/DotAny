@@ -1,6 +1,6 @@
 /* written by shared/scripts/mac-plist.mjs from shared/web/lang; change the language tables, not this file */
-"NSDesktopFolderUsageDescription" = "Se usa para abrir los archivos seleccionados y encontrar otros archivos en la misma carpeta.";
-"NSDocumentsFolderUsageDescription" = "Se usa para abrir los archivos seleccionados y encontrar otros archivos en la misma carpeta.";
-"NSDownloadsFolderUsageDescription" = "Se usa para abrir los archivos seleccionados y encontrar otros archivos en la misma carpeta.";
-"NSRemovableVolumesUsageDescription" = "Se usa para abrir los archivos seleccionados y encontrar otros archivos en la misma carpeta.";
-"NSNetworkVolumesUsageDescription" = "Se usa para abrir los archivos seleccionados y encontrar otros archivos en la misma carpeta.";
+"NSDesktopFolderUsageDescription" = "Se utiliza para abrir los archivos seleccionados y acceder a los archivos asociados de la misma carpeta.";
+"NSDocumentsFolderUsageDescription" = "Se utiliza para abrir los archivos seleccionados y acceder a los archivos asociados de la misma carpeta.";
+"NSDownloadsFolderUsageDescription" = "Se utiliza para abrir los archivos seleccionados y acceder a los archivos asociados de la misma carpeta.";
+"NSRemovableVolumesUsageDescription" = "Se utiliza para abrir los archivos seleccionados y acceder a los archivos asociados de la misma carpeta.";
+"NSNetworkVolumesUsageDescription" = "Se utiliza para abrir los archivos seleccionados y acceder a los archivos asociados de la misma carpeta.";
