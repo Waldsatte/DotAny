@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-cli"
-version = "1.4.0"
+version = "1.6.0"
 dependencies = [
  "dotany-academic-engine",
  "dotany-convert",
@@ -507,6 +507,7 @@ name = "dotany-table"
 version = "0.1.0"
 dependencies = [
  "calamine",
+ "cfb",
  "chardetng",
  "encoding_rs",
  "rusqlite",

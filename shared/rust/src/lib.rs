@@ -359,6 +359,16 @@ pub fn set_rename_hooks(hooks: RenameHooks) {
     let _ = RENAME_HOOKS.set(hooks);
 }
 
+static READS_CLIPBOARD: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// Lets this program's pages read the clipboard (`navigator.clipboard.read`), said once before the window opens: for a
+/// tool whose menu pastes. Without it WebView2 asks the person in a box of its own at every program's first paste, and
+/// the page waits for the answer. Ctrl+V needs none of this. On the Mac the page asks for
+/// `commands::paste_here` instead.
+pub fn set_reads_clipboard() {
+    let _ = READS_CLIPBOARD.set(());
+}
+
 /// `RenameHooks::check` for a tool with nothing to check.
 pub fn rename_allowed(_: &AppHandle, _: &str, _: &Path, _: &Path) -> Result<(), &'static str> {
     Ok(())
@@ -757,6 +767,9 @@ pub(crate) fn open_window_at(
             .inner_size(p.size.0, p.size.1)
             .maximized(p.maximized)
             .focused(p.focused);
+    }
+    if READS_CLIPBOARD.get().is_some() {
+        builder = builder.enable_clipboard_access();
     }
     let window = match builder.build() {
         Ok(w) => w,

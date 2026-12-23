@@ -1194,5 +1194,28 @@ export function createCode(ctx) {
       closeLong();
     },
     text: () => (view ? view.state.doc.toString() : ''),
+    /** The line at height `y` on screen, counted from 0, and how far down it `y` is (0-1). */
+    lineAt(y) {
+      if (!view || kind === 'log') return null;
+      const block = view.lineBlockAtHeight(y - view.documentTop);
+      return {
+        line: view.state.doc.lineAt(block.from).number - 1,
+        frac: Math.max(0, Math.min(1, (y - view.documentTop - block.top) / Math.max(1, block.height))),
+      };
+    },
+    /** Scrolls so that `frac` of the way down line `line` (from 0) stands at height `y`; `caret` puts the caret at its start. */
+    showLine(line, frac, y, caret) {
+      if (!view || kind === 'log') return;
+      const at = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, line + 1)));
+      if (caret) view.dispatch({ selection: { anchor: at.from } });
+      const block = view.lineBlockAt(at.from);
+      view.scrollDOM.scrollTop += view.documentTop + block.top + frac * block.height - y;
+    },
+    get scrollTop() {
+      return view ? view.scrollDOM.scrollTop : 0;
+    },
+    set scrollTop(v) {
+      if (view) view.scrollDOM.scrollTop = v;
+    },
   };
 }

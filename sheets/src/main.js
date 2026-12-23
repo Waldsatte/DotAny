@@ -5,7 +5,8 @@
 // Rust side.
 import { createShell } from '@dotany/web/shell.js';
 import { el, root, reduce, sound, icon, EASE } from '@dotany/web/shared.js';
-import { T, num, size as sizeText } from '@dotany/web/i18n.js';
+import { T, lang, num, size as sizeText } from '@dotany/web/i18n.js';
+import { system } from './numfmt.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { openWithPassword, passwordFor } from '@dotany/web/password.js';
 import { LUCIDE } from './icons.js';
@@ -16,26 +17,39 @@ import {
   lineEndOf,
   writeDelimited,
   parseClipboard,
-  clipboardText,
   colName,
   formatNumber,
+  plainNumber,
   looksNumber,
   evaluate,
   parse,
   NotSupported,
   FormulaError,
   moveRefs,
-  shiftFormula,
   tidyFormula,
   typedFormula,
   epoch,
 } from './sheet.js';
-import { readXlsx, patchXlsx, freshXlsx, cellAnchors } from './xlsx.js';
-import { editPlan, blockOf, rowsOf, moveRows, boundFormula, sharedFormula, sameValue } from './edit.js';
+import { readXlsx, patchXlsx, freshXlsx } from './xlsx.js';
+import { editPlan, blockOf, moveRows, boundFormula, sharedFormula, sameValue } from './edit.js';
+import { createEditor, typingClass } from './editor.js';
+import { withStyle, styleIdAt } from './style.js';
+import { touch, shiftLayers, snapLayers, restoreLayers } from './layers.js';
 import { JobError } from '@dotany/web/job.js';
-import { modKey, yRedoes } from '@dotany/web/keys.js';
-import { printWindow } from '@dotany/web/backend.js';
+import { modKey, yRedoes, os } from '@dotany/web/keys.js';
+import { printWindow, invoke } from '@dotany/web/backend.js';
+import { openLink } from '@dotany/web/link-ask.js';
+import { createGrid, adoptLayers } from './grid/draw.js';
+import { parseRef } from './grid/chart.js';
 import { pageZoom } from '@dotany/web/page-zoom.js';
+import { initFiles, FAKE, BIG } from './files.js';
+import { ask } from './ask.js';
+import { hooks } from './hooks.js';
+import { initPanels } from './panels/index.js';
+// the format bar under the top bar, its menus, hidden and grouped rows and columns, row heights, print settings
+import * as fmt from './fmtbar.js';
+// right-click menus, the clipboard, rows and cells put in and taken out, fill series, several blocks, F4 (handling.js)
+import { createHandling } from './handling.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
 import en from './lang/en.json';
@@ -66,9 +80,10 @@ const FORMATS = {
   csv: { ext: '.csv', label: 'CSV' },
   tsv: { ext: '.tsv', label: 'TSV' },
 };
-const BOOKISH = ['xlsx', 'xlsm', 'xls', 'ods', 'xlsb', 'fods', 'dbf', 'sqlite', 'new'];
+const BOOKISH = ['xlsx', 'xlsm', 'xls', 'ods', 'xlsb', 'fods', 'dbf', 'sqlite', 'html', 'xml2003', 'new'];
 // read on the Rust side into cells (dotany-table), and only ever viewed
-const MODELLED = ['xls', 'ods', 'xlsb', 'fods', 'dbf', 'sqlite'];
+// (a web page of tables or an Excel 2003 XML file named .xls are read so too, and can be edited: saved as XLSX)
+const MODELLED = ['xls', 'ods', 'xlsb', 'fods', 'dbf', 'sqlite', 'html', 'xml2003'];
 const FORMAT_NAMES = { new: 'XLSX', sqlite: 'SQLite' };
 
 const shell = createShell({
@@ -87,7 +102,7 @@ const shell = createShell({
     ['RustCrypto', '文件加密', 'MIT / Apache-2.0'],
   ],
   formats: FORMATS,
-  formatOf: () => (!readOnly && (kind === 'csv' || kind === 'tsv') ? kind : 'xlsx'),
+  formatOf: () => (!cardOnXlsx && !readOnly && (kind === 'csv' || kind === 'tsv') ? kind : 'xlsx'),
   cantOpen: { damaged: '文件已损坏，或并非有效的电子表格。', locked: '此表格的加密方式暂不支持。' },
   failWords: {
     encoding: '表格中包含当前字符编码无法表示的文字，未能保存。请尝试切换为 UTF-8，当前编辑仍完整保留在此窗口中。',
@@ -100,7 +115,10 @@ const shell = createShell({
   dirty: () => opened && hAt !== savedAt,
   discard() {
     savedAt = hAt;
+    files.closed(true);
   },
+  // 和另一个版本对比… (compare.js)
+  fileItems: () => files.menuItems(),
   estimate,
   save: saveTo,
   saved: afterSave,
@@ -109,23 +127,60 @@ const shell = createShell({
   passwordFor: (fmt) => (fmt === 'xlsx' ? pass : null),
   saveNote,
   keys,
-  print: () => printSheet(),
+  // from one side panel to another the glass stays and eases to the new height
+  sideMorph: true,
+  // Print… opens the print settings panel; its button prints (printSheet)
+  print: () => fmt.openPrint(),
   // Save {Mod+S} writes the workbook over itself in its own format (Save As is {Mod+Shift+S}); a file only read goes to
   // Save As
   saveInPlace: {
     // the whole workbook, never only the rows a filter shows (that is Save As's copy)
-    save: () => {
-      if (readOnly) return shell.openSaveAs();
+    save: async () => {
+      files.beforeSave();
+      // a table opened only in part (its first million rows) never goes over its whole file
+      if (readOnly || book.some((s) => s.cut)) return shell.openSaveAs();
+      // a CSV or TSV keeps values only: if the table has looks it would lose, say so first (as Excel does)
+      if ((kind === 'csv' || kind === 'tsv') && !plainKept && looksLost()) {
+        const fmtName = kind.toUpperCase();
+        const a = await ask({
+          title: T('{fmt} 格式仅保存文本与数值', { fmt: fmtName }),
+          html: esc(
+            T('格式、合并单元格、批注、图片与图表不会存入 {fmt} 文件；如需保留，请另存为 XLSX。', {
+              fmt: fmtName,
+            })
+          ),
+          no: T('仍存为 {fmt}', { fmt: fmtName }),
+          yes: T('另存为 XLSX'),
+        });
+        if (a === 'yes') {
+          cardOnXlsx = true;
+          try {
+            shell.openSaveAs();
+          } finally {
+            cardOnXlsx = false;
+          }
+          return false;
+        }
+        if (a !== 'no') return false;
+        plainKept = true;
+      }
       // the card's own choices as the file has them: its encoding, and its password
       resetCard();
-      return shell.saveHere(kind);
+      // a web page or XML file named .xls becomes an XLSX: Save As, unless it is already named .xlsx
+      return shell.saveHere(FAKE.includes(kind) ? 'xlsx' : kind);
     },
     auto: () => false,
     whileDirty: true,
   },
   newFile: { label: '新建表格', run: (fmt) => makeBook(fmt) },
-  beforeGuard: () => commitTyping(),
-  beforeSaveAs: () => commitTyping(),
+  beforeGuard: () => {
+    files.beforeSave();
+    commitTyping();
+  },
+  beforeSaveAs: () => {
+    files.beforeSave();
+    commitTyping();
+  },
   // the `dotany` command's jobs (@dotany/web/job.js): the window never shows and nothing asks anything. A save takes
   // what the save card would have chosen from the job's options; an edit is the window's own edits, then its save
   job: {
@@ -165,8 +220,37 @@ let opened = false,
   nameList = [],
   book = [],
   at = 0,
-  pending = null;
+  pending = null,
+  // a text table too large to change, opened only for looking (files.js bigAsk)
+  bigView = false,
+  // the workbook while a comparison is shown in its place (aside)
+  asideOf = null,
+  // Save over a CSV or TSV that has looks it can't keep: asked once per file opened; true after 仍存为 CSV
+  plainKept = false,
+  // the save card opens on XLSX once (the CSV question's 另存为 XLSX)
+  cardOnXlsx = false,
+  // what files.js does around the file (initFiles, once the window's parts are made)
+  files = null;
 const sheet = () => book[at];
+const esc = (t) =>
+  String(t ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+// what a CSV or TSV can't hold: cells' looks, merges, notes, links, rules, list choices, pictures and charts
+function looksLost() {
+  const some = (x) => !!x && (x instanceof Map ? x.size > 0 : Object.values(x).some((v) => v));
+  const styled = (rows) => Array.isArray(rows) && rows.some((row) => (Array.isArray(row) ? row.some((v) => v) : !!row));
+  return book.some(
+    (s) =>
+      styled(s.sty)
+      || some(s.rowSty)
+      || some(s.colSty)
+      || (s.merges || []).length > 0
+      || some(s.notes)
+      || some(s.links)
+      || (s.cf || []).length > 0
+      || (s.dv || []).length > 0
+      || (s.objs || []).length > 0
+  );
+}
 const isBook = () => BOOKISH.includes(kind);
 const makeSheet = (name, rows, widths = {}, x = null, raw = null) => {
   const s = {
@@ -197,7 +281,15 @@ const colCount = (s) =>
     s.rows.reduce((m, r) => Math.max(m, r ? r.length : 0), 0),
     0
   );
-const shownCols = (s) => Math.max(colCount(s) + 4, 12);
+// the columns drawn: the used ones and a few more, at least far enough for every picture, shape and chart, and across
+// the window however wide it is
+let across = { s: null, n: 0 };
+const objCols = (s) =>
+  (s.objs || []).reduce(
+    (n, o) => Math.max(n, (o.to ? o.to.c : (o.from ? o.from.c : 0) + Math.ceil((o.w || 0) / DEFW)) + 2),
+    0
+  );
+const shownCols = (s) => Math.max(colCount(s) + 4, 12, objCols(s), across.s === s ? across.n : 0);
 
 // ---------- values ----------
 let cache = new Map();
@@ -243,7 +335,14 @@ function valueOf(s, r, c, stack = new Set()) {
       if (!target) throw new FormulaError('#REF!');
       return valueOf(target, rr, cc, stack);
     };
-    const v = evaluate(treeOf(x.f), { read, name: (n) => names[n.toUpperCase()] || null });
+    const v = evaluate(treeOf(x.f), {
+      read,
+      name: (n) => names[n.toUpperCase()] || null,
+      blank: (name, rr, cc) => {
+        const y = cellRaw(name ? sheetNamed(name) : s, rr, cc);
+        return y == null || y === '';
+      },
+    });
     cache.set(key, v);
     return v;
   } catch (e) {
@@ -292,7 +391,9 @@ const sourceOf = (x) =>
       ? x
       : x.f != null
         ? x.f
-        : formatNumber(x.n, x.fmt === ',' ? '' : x.fmt);
+        : x.fmt === '%'
+          ? plainNumber(x.n * 100) + '%'
+          : formatNumber(x.n, x.fmt === ',' ? '' : x.fmt);
 // what someone typed: a formula, a number in a numbered cell of a workbook, or the words exactly as typed. `typed` is
 // set for what was typed into a cell or the bar, where an input method may have made a formula's marks full-width
 const fromTyped = (t, old, typed) => {
@@ -302,22 +403,11 @@ const fromTyped = (t, old, typed) => {
   if (isBook() && fmt && looksNumber(t)) return { n: +t, fmt };
   return t;
 };
-const alignRight = (s, r, c) => {
-  const x = cellRaw(s, r, c);
-  if (x == null || x === '') return false;
-  if (typeof x === 'string') return looksNumber(x);
-  if (x.f == null) return true;
-  try {
-    return typeof valueOf(s, r, c) === 'number';
-  } catch {
-    return false;
-  }
-};
 
 // ---------- the view: filtering and sorting only change what you see, never the file ----------
 function dataRows(s) {
   if (s.view) return s.view;
-  const first = s.headerOn ? 1 : 0,
+  const first = frozenRows(s),
     active = Object.keys(s.filters).length > 0;
   let out = [];
   for (let r = first; r < s.rows.length; r++) {
@@ -360,7 +450,18 @@ function dataRows(s) {
 }
 const hasView = (s = sheet()) => !!s && (!!s.sort || Object.keys(s.filters).length > 0);
 const blanks = (s) => (hasView(s) ? 0 : Math.max(40, 60 - s.rows.length));
-const hdr = () => (sheet().headerOn ? 1 : 0);
+// the rows that stay at the top: the file's frozen rows, else the header row of a table that has one
+const frozenRows = (s) => (s.freeze && s.freeze.r ? s.freeze.r : s.headerOn ? 1 : 0);
+const hdr = () => frozenRows(sheet());
+// a table typed or pasted into a new sheet has no header row while it is empty: it is looked for again before rows are
+// sorted, filtered or taken out, so that the header never goes among them
+function findHeader(s = sheet()) {
+  if (s.headerOn || (s.freeze && s.freeze.r) || !looksHeader(s.rows)) return;
+  s.headerOn = true;
+  s.view = null;
+  grid.invalidate();
+  layout();
+}
 const displayCount = () => {
   const s = sheet();
   return hdr() + dataRows(s).length + blanks(s);
@@ -373,7 +474,8 @@ function printSheet() {
   commitTyping();
   const s = sheet(),
     cols = colCount(s),
-    rows = [...(s.headerOn ? [0] : []), ...dataRows(s)];
+    top = frozenRows(s),
+    rows = [...Array.from({ length: top }, (_, i) => i), ...dataRows(s)];
   // the last row and column with anything in them
   let lastRow = -1,
     lastCol = -1;
@@ -386,51 +488,33 @@ function printSheet() {
       }
     if (i > lastRow && (s.rows[r] || []).some((x) => x != null && x !== '')) lastRow = i;
   });
-  const table = el('table');
-  const group = el('colgroup');
-  for (let c = 0; c <= lastCol; c++) {
-    const col = el('col');
-    col.style.width = widthOf(c) + 'px';
-    group.appendChild(col);
-  }
-  table.appendChild(group);
-  const body = el('tbody');
-  rows.slice(0, lastRow + 1).forEach((r, i) => {
-    const tr = el('tr', s.headerOn && i === 0 ? 'head' : '');
-    for (let c = 0; c <= lastCol; c++) {
-      const t = textOf(s, r, c);
-      let number = false;
-      try {
-        number = t !== '' && typeof valueOf(s, r, c) === 'number';
-      } catch {
-        number = false;
-      }
-      tr.appendChild(el('td', number ? 'num' : '', shownText(t)));
-    }
-    body.appendChild(tr);
-  });
-  table.appendChild(body);
+  // the cells with their look, merged cells merged, hidden rows and columns left out (grid/draw.js)
+  const table = grid.printTable(rows.slice(0, lastRow + 1), lastCol, top);
   paper.replaceChildren(table);
+  // the sheet's print settings: margins, title rows on every page, fit to one page (fmtbar.js)
+  fmt.printLayout(paper, table, rows.slice(0, lastRow + 1));
   printWindow();
 }
 // display row → row in the file
 function fileRow(d) {
-  const s = sheet();
-  if (s.headerOn && d === 0) return 0;
-  const i = d - hdr(),
+  const s = sheet(),
+    top = frozenRows(s);
+  if (d < top) return d;
+  const i = d - top,
     list = dataRows(s);
   return i < list.length ? list[i] : Math.max(s.rows.length, hdr()) + (i - list.length);
 }
-const yOf = (d) => (d - hdr()) * RH;
+const yOf = (d) => grid.yOf(d);
+// a column's width: its own, else the sheet's default from the file (defW), else the family's
 const widthOf = (c) => {
-  const w = sheet().widths[c];
-  return w != null ? clamp(w, MINW, 560) : DEFW;
+  const s = sheet(),
+    w = s.widths[c];
+  return w != null ? clamp(w, MINW, 560) : s.defW ? clamp(s.defW, MINW, 560) : DEFW;
 };
+// where each column starts (hidden ones take no room), worked out with the rows' places by grid/draw.js
 let colXs = [];
 function measureCols() {
-  colXs = [NO];
-  const n = shownCols(sheet());
-  for (let i = 0; i < n; i++) colXs.push(colXs[i] + widthOf(i));
+  colXs = grid.measure();
 }
 
 // ---------- the window: the table in the family's stage ----------
@@ -438,7 +522,7 @@ const stage = el('main', 'sh-stage'),
   gridEl = el('div', 'sh-grid'),
   headEl = el('div', 'sh-head'),
   lettersEl = el('div', 'sh-letters'),
-  frozenEl = el('div', 'sh-row sh-frozen'),
+  frozenEl = el('div', 'sh-frows'),
   bodyEl = el('div', 'sh-body'),
   rowsEl = el('div', 'sh-rows'),
   rangeEl = el('i', 'sh-range'),
@@ -479,18 +563,13 @@ tabSeg.addEventListener(
 const countEl = el('span', 'count dyn');
 countEl.id = 'count';
 metaEl.insertBefore(countEl, metaEl.firstChild);
-const headerBtn = shell.headButton('headerToggle', 'headerRow', '表头设置', '将首行设为表头');
 const filterSide = shell.sidePanel('filterPanel', 'filter', '筛选'),
   filterBtn = document.getElementById('filterPanelBtn');
 const findBtn = shell.headButton('findBtn', 'search', '查找', '查找 · {Mod+F}');
 const infoSide = shell.sidePanel('infoPanel', 'info', '信息'),
   infoBtn = document.getElementById('infoPanelBtn');
 [filterSide, infoSide].forEach((p) => p.classList.add('right'));
-[headerBtn, findBtn].forEach((b) => b.setAttribute('aria-pressed', 'false'));
-headerBtn.addEventListener('click', () => {
-  sound();
-  toggleHeader();
-});
+findBtn.setAttribute('aria-pressed', 'false');
 
 const barBtn = (id, n, tip, run) => {
   const b = el('button', 'tb');
@@ -511,14 +590,9 @@ const undoBtn = barBtn('undo', 'undo', '撤销 · {Mod+Z}', () => undo()),
 // the dock: which cell, what's in it, and for a range what it adds up to
 const refEl = el('span', 'sh-ref dyn');
 refEl.id = 'cellRef';
-const barWrap = el('span', 'fi sh-bar'),
-  barInput = document.createElement('input');
-barInput.type = 'text';
-barInput.id = 'cellBar';
-barInput.spellcheck = false;
-barInput.autocomplete = 'off';
-barInput.setAttribute('aria-label', 'cell');
-barWrap.appendChild(barInput);
+// the formula well, and the box over the cell it edits with: editor.js
+const ed = createEditor(editHost()),
+  barWrap = ed.well;
 const statsEl = el('div', 'sh-stats dyn');
 statsEl.id = 'stats';
 const viewChip = el('button', 'btn soft sh-viewchip dyn');
@@ -533,20 +607,21 @@ const pill = el('div', 'pill'),
   pillRow = el('div', 'pill-row');
 const grp = el('div', 'grp');
 grp.append(undoBtn, redoBtn);
-pillRow.append(refEl, barWrap, statsEl, viewChip, el('i', 'sep'), grp);
+pillRow.append(refEl, barWrap, ed.actions, statsEl, viewChip, el('i', 'sep'), grp);
 pill.appendChild(pillRow);
 const dockRow = el('div', 'dock-row');
 dockRow.appendChild(pill);
 shell.place(dockRow);
 shell.translates(pill);
-inkfall(barInput);
 
 // ---------- the notice that a format is only for viewing: the family's notice row ----------
 const roNotice = shell.notice(
   () =>
-    origin === 'xlsm'
-      ? '当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。'
-      : '当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。',
+    bigView
+      ? '只读模式：支持浏览、查找与筛选，不可编辑'
+      : origin === 'xlsm'
+        ? '当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。'
+        : '当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。',
   [
     ['另存为…', () => shell.openSaveAs()],
     ['知道了', null],
@@ -560,7 +635,8 @@ const showReadOnly = (on) => {
 // an edit in a file that's only for viewing: the notice again, and the family's one sound
 const refuse = () => {
   sound();
-  showReadOnly(true);
+  // a comparison on screen is only looked at: the sound alone
+  if (!asideOf) showReadOnly(true);
 };
 // the table starts under the top, however tall the notice rows make it
 // (the top's own 1px edge lies over the table, so the offset is one less than the top's height)
@@ -568,81 +644,45 @@ new ResizeObserver(() =>
   root.style.setProperty('--head-h', Math.round(shell.chrome.getBoundingClientRect().height) - 1 + 'px')
 ).observe(shell.chrome);
 
-// ---------- drawing: only what's on screen, so a hundred thousand rows feel like ten ----------
-let drawn = new Map(),
-  drawnCols = '',
-  paintRaf = 0;
-function visibleCols() {
-  const left = stage.scrollLeft + NO,
-    right = stage.scrollLeft + stage.clientWidth;
-  let a = 0,
-    b = colXs.length - 2;
-  while (a < b && colXs[a + 1] < left) a++;
-  let e = a;
-  while (e < colXs.length - 2 && colXs[e + 1] < right) e++;
-  return [a, e];
-}
-function makeCells(rowEl, d, r, a, b) {
-  const s = sheet(),
-    frag = document.createDocumentFragment();
-  for (let c = a; c <= b; c++) {
-    const t = textOf(s, r, c),
-      e = el(
-        'span',
-        'sh-c'
-          + (alignRight(s, r, c) || (s.headerOn && r === 0 && alignRight(s, 1, c)) ? ' num' : '')
-          + (t === BAD ? ' bad' : '')
-      );
-    e.style.left = colXs[c] + 'px';
-    e.style.width = widthOf(c) + 'px';
-    if (t) e.textContent = shownText(t);
-    frag.appendChild(e);
-  }
-  rowEl.appendChild(frag);
-}
-function makeRow(d) {
-  const r = fileRow(d),
-    row = el('div', 'sh-row'),
-    no = el('span', 'sh-no', String(r + 1));
-  row.dataset.d = d;
-  row.appendChild(no);
-  const [a, b] = visibleCols();
-  makeCells(row, d, r, a, b);
-  row.style.transform = `translateY(${yOf(d)}px)`;
-  return row;
-}
+// ---------- drawing: only what's on screen, so a hundred thousand rows feel like ten (grid/draw.js) ----------
+let paintRaf = 0;
+const grid = createGrid({
+  stage,
+  gridEl,
+  headEl,
+  lettersEl,
+  frozenEl,
+  bodyEl,
+  rowsEl,
+  NO,
+  LH,
+  RH,
+  sheet: () => sheet(),
+  book: () => book,
+  opened: () => opened,
+  fileRow: (d) => fileRow(d),
+  displayCount: () => displayCount(),
+  frozenRows: (s) => frozenRows(s),
+  hasView: (s) => hasView(s),
+  view: (s) => dataRows(s),
+  shownCols: (s) => shownCols(s),
+  widthOf: (c) => widthOf(c),
+  cellRaw: (s, r, c) => cellRaw(s, r, c),
+  valueOf: (s, r, c) => valueOf(s, r, c),
+  // a text table's header row: right-aligned over a column of numbers, as before
+  headerRow: (s, r) => !s.freeze && s.headerOn && r === 0,
+  editing: () => ed.active(),
+  busy: () => !!drag || !!gripDrag || ed.active(),
+  selection: () => ({ ...grid.snap(box()), one: isOne() }),
+  openPop: (b, items, pick) => shell.openPop(b, items, pick),
+  // a pick from a cell's list goes in as if it had been typed
+  pick: (r, c, value) => editCells(at, [{ r, c, text: value }]),
+  unhide: (isRow, from, to) => unhide(isRow, from, to),
+  follow: (link, r, c) => followLink(link, r, c),
+  readRef: (ref) => readRef(ref),
+});
 function paint(full) {
-  if (!opened) return;
-  const s = sheet(),
-    total = displayCount(),
-    H = stage.clientHeight,
-    top = stage.scrollTop;
-  const first = clamp(Math.floor(top / RH) + hdr() - 2, hdr(), Math.max(hdr(), total - 1)),
-    last = clamp(first + Math.ceil(H / RH) + 4, 0, total - 1);
-  const cols = visibleCols().join();
-  if (full || cols !== drawnCols) {
-    rowsEl.textContent = '';
-    drawn = new Map();
-    drawnCols = cols;
-    if (s.headerOn) {
-      frozenEl.textContent = '';
-      frozenEl.appendChild(el('span', 'sh-no', '1'));
-      const [a, b] = visibleCols();
-      makeCells(frozenEl, 0, 0, a, b);
-    }
-  }
-  for (const [d, e] of drawn)
-    if (d < first || d > last) {
-      e.remove();
-      drawn.delete(d);
-    }
-  for (let d = first; d <= last; d++)
-    if (!drawn.has(d)) {
-      const e = makeRow(d);
-      rowsEl.appendChild(e);
-      drawn.set(d, e);
-    }
-  markFrozen();
+  grid.paint(full);
 }
 const askPaint = () => {
   if (paintRaf) return;
@@ -657,58 +697,147 @@ const askPaint = () => {
   go.t = setTimeout(go, 80);
 };
 stage.addEventListener('scroll', askPaint, { passive: true });
-new ResizeObserver(askPaint).observe(stage);
+// how many columns it takes to cross the window; it only grows while the sheet is in view, so no selected column goes
+function crossWindow(s) {
+  let n = 0;
+  for (let w = NO; w < stage.clientWidth; n++) w += s.colHidden && s.colHidden.has(n) ? 0 : widthOf(n);
+  return across.s === s ? Math.max(n, across.n) : n;
+}
+new ResizeObserver(() => {
+  if (opened && crossWindow(sheet()) > shownCols(sheet())) {
+    // whole rows stay whole
+    const whole = Math.min(sel.c, sel.c2) === 0 && Math.max(sel.c, sel.c2) >= shownCols(sheet()) - 1;
+    layout();
+    if (whole) select(sel.r, 0, sel.r2, shownCols(sheet()) - 1, false, false);
+  }
+  askPaint();
+}).observe(stage);
+// the body's height: every row under the frozen ones
+const bodyHeight = () => grid.rowTop(displayCount()) - grid.frozen.height;
 function layout() {
   if (!opened) return;
+  const s = sheet();
+  across = { s, n: crossWindow(s) };
   measureCols();
-  const s = sheet(),
-    total = displayCount(),
-    w = colXs[colXs.length - 1];
+  const w = colXs[colXs.length - 1];
   gridEl.style.width = w + 'px';
-  bodyEl.style.height = (total - hdr()) * RH + 'px';
-  root.classList.toggle('has-frozen', s.headerOn);
-  headerBtn.setAttribute('aria-pressed', String(s.headerOn));
+  bodyEl.style.height = bodyHeight() + 'px';
+  root.classList.toggle('has-frozen', hdr() > 0);
+  gridEl.classList.toggle('fz-cols', !!(s.freeze && s.freeze.c));
   drawLetters();
   paint(true);
   placeSelection(false);
 }
-function toggleHeader() {
-  if (!opened) return;
-  const s = sheet(),
-    top = stage.scrollTop;
-  s.headerOn = !s.headerOn;
+/**
+ * Freezes the first `r` rows and `c` columns of the sheet in view (0, 0: none). Saved with an XLSX file.
+ */
+function setFreeze(r, c) {
+  const s = sheet();
+  r = Math.max(0, r | 0);
+  c = Math.max(0, c | 0);
+  const was = s.freeze || null;
+  s.freeze = r || c ? { r, c } : null;
+  if (!r) s.headerOn = false;
+  if (JSON.stringify(was) !== JSON.stringify(s.freeze)) touch(s, 'freeze');
   s.view = null;
+  grid.invalidate();
   layout();
-  stage.scrollTop = top;
-  select(s.headerOn && sel.r === 0 ? 1 : sel.r, sel.c, s.headerOn && sel.r2 === 0 ? 1 : sel.r2, sel.c2, false, false);
+}
+// a run of hidden rows or columns shown again (the mark between their neighbours), as one step to undo
+function unhide(isRow, from, to) {
+  if (readOnly) {
+    refuse();
+    return;
+  }
+  const s = sheet(),
+    set = isRow ? s.rowHidden : s.colHidden;
+  if (!set) return;
+  const gone = [];
+  for (let i = from; i <= to; i++) if (set.delete(i)) gone.push(i);
+  if (!gone.length) return;
+  const layer = isRow ? 'rows' : 'cols';
+  touch(s, layer);
+  pushHist({
+    layer: {
+      undo: () => gone.forEach((i) => set.add(i)),
+      redo: () => gone.forEach((i) => set.delete(i)),
+    },
+  });
+  const what = from === to ? '' : '–' + (isRow ? to + 1 : colName(to));
+  shell.say(isRow ? T('已显示第 {n} 行', { n: from + 1 + what }) : T('已显示 {c} 列', { c: colName(from) + what }));
+}
+// a range or a defined name read from the workbook: its values in reading order (an error as null), or null
+function readRef(ref) {
+  let g = parseRef(ref);
+  if (!g && names[String(ref).toUpperCase()]) g = parseRef(names[String(ref).toUpperCase()]);
+  if (!g) return null;
+  const s = g.sheet ? sheetNamed(g.sheet) : sheet();
+  if (!s) return null;
+  const out = [];
+  const r2 = Math.min(g.r2, Math.max(g.r, s.rows.length - 1)),
+    c2 = Math.min(g.c2, g.c + 16383);
+  for (let r = g.r; r <= r2; r++)
+    for (let c = g.c; c <= c2; c++) {
+      try {
+        out.push(valueOf(s, r, c));
+      } catch {
+        out.push(null);
+      }
+    }
+  return out;
+}
+// a cell's link: a web or mail address asks first (link-ask.js), a place in the workbook is gone to
+function followLink(link, r, c) {
+  // a target that starts with # is a place in this workbook, however the file stored it
+  if (link.url && /^#/.test(String(link.url).trim())) link = { loc: String(link.url).trim().slice(1) };
+  if (link.url) {
+    let url = String(link.url).trim();
+    // a mail address is not opened (no mail program is started from here): it is copied, ready to paste
+    const mail = /^mailto:/i.test(url)
+      ? url.slice(7).split('?')[0]
+      : /^[^@\s:/]+@[^@\s]+\.[^@\s]+$/.test(url)
+        ? url
+        : null;
+    if (mail) {
+      let to = mail;
+      try {
+        to = decodeURIComponent(mail);
+      } catch {
+        /* kept as written */
+      }
+      navigator.clipboard.writeText(to).then(
+        () => shell.say(T(os({ windows: '已复制邮箱地址', mac: '已拷贝邮箱地址' }))),
+        () => {}
+      );
+      return;
+    }
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;
+    if (link.loc) url += '#' + link.loc;
+    openLink(url, (u) => invoke('open_web_link', { url: u }));
+    return;
+  }
+  let loc = String(link.loc || '').replace(/^#/, '');
+  if (names[loc.toUpperCase()]) loc = names[loc.toUpperCase()];
+  const g = parseRef(loc);
+  if (!g) return;
+  const i = g.sheet ? book.findIndex((s) => s.name.toLowerCase() === g.sheet.toLowerCase()) : at;
+  if (i < 0) return;
+  if (i !== at) switchSheet(i);
+  const s = sheet(),
+    d = g.r < frozenRows(s) || !hasView(s) ? g.r : dataRows(s).indexOf(g.r) + frozenRows(s);
+  if (d < 0) return;
+  select(d, g.c, g.r2 > g.r && !hasView(s) ? g.r2 : d, g.c2);
+  void r;
+  void c;
 }
 function drawLetters() {
-  const s = sheet(),
-    n = shownCols(s);
-  lettersEl.textContent = '';
-  lettersEl.appendChild(el('span', 'sh-corner'));
-  for (let c = 0; c < n; c++) {
-    const e = el('span', 'sh-letter');
-    e.dataset.c = c;
-    e.style.left = colXs[c] + 'px';
-    e.style.width = widthOf(c) + 'px';
-    e.appendChild(el('span', '', colName(c)));
-    if (s.filters[c] || (s.sort && s.sort.c === c)) e.classList.add('active');
-    const more = el('button', 'sh-more');
-    more.type = 'button';
-    more.innerHTML = icon('chevron');
-    more.setAttribute('aria-label', colName(c));
-    more.dataset.more = c;
-    e.appendChild(more);
-    const grip = el('i', 'sh-grip');
-    grip.dataset.grip = c;
-    e.appendChild(grip);
-    lettersEl.appendChild(e);
-  }
+  grid.drawLetters();
 }
 
 // ---------- selection: one frame that glides from cell to cell ----------
 let sel = { r: 0, c: 0, r2: 0, c2: 0 };
+// the handling of cells (handling.js), made once everything it borrows exists
+let hd = null;
 const box = () => ({
   r1: Math.min(sel.r, sel.r2),
   r2: Math.max(sel.r, sel.r2),
@@ -716,61 +845,80 @@ const box = () => ({
   c2: Math.max(sel.c, sel.c2),
 });
 const isOne = () => sel.r === sel.r2 && sel.c === sel.c2;
+// the frame covers a merged cell whole (grid.snap); among frozen rows and columns it stays with them
 function placeSelection(glide = true) {
-  const b = box(),
-    x = colXs[b.c1],
-    w = colXs[b.c2 + 1] - colXs[b.c1],
-    y = yOf(b.r1),
-    h = (b.r2 - b.r1 + 1) * RH;
-  [frameEl, rangeEl, handle].forEach((e) => e.classList.toggle('still', !glide || reduce));
-  frameEl.style.transform = `translate(${x}px, ${y}px)`;
-  frameEl.style.width = w + 'px';
-  frameEl.style.height = h + 'px';
-  rangeEl.style.transform = `translate(${x}px, ${y}px)`;
-  rangeEl.style.width = w + 'px';
-  rangeEl.style.height = h + 'px';
-  rangeEl.hidden = isOne();
-  handle.style.transform = `translate(${x + w}px, ${y + h}px)`;
-  markFrozen();
+  grid.placeFrame(grid.snap(box()), { frameEl, rangeEl, handle }, glide, isOne());
+  if (hd) hd.drawExtra();
   syncDock();
 }
-function markFrozen() {
-  const b = box();
-  [...frozenEl.children].forEach((e) => e.classList.remove('picked'));
-  if (sheet().headerOn && b.r1 === 0)
-    [...frozenEl.querySelectorAll('.sh-c')].forEach((e) => {
-      const left = parseFloat(e.style.left);
-      if (left >= colXs[b.c1] && left < colXs[b.c2 + 1]) e.classList.add('picked');
-    });
+// a merged cell is one cell: selecting inside it selects it, and a move out of it steps past its far edge
+function snapMerges(n) {
+  const s = sheet();
+  if (!s.merges || !s.merges.length || hasView(s)) return n;
+  const one = n.r === n.r2 && n.c === n.c2;
+  const m = grid.mergeAt(n.r, n.c);
+  if (one && m && (n.r !== m.r || n.c !== m.c)) {
+    const was = sel;
+    if (was.r === was.r2 && was.c === was.c2 && was.r === m.r && was.c === m.c) {
+      if (n.c > was.c) n.c = n.c2 = m.c2 + 1;
+      else if (n.r > was.r) n.r = n.r2 = m.r2 + 1;
+    } else {
+      n.r = n.r2 = m.r;
+      n.c = n.c2 = m.c;
+    }
+    return n;
+  }
+  if (one) return n;
+  const b = grid.snap({
+    r1: Math.min(n.r, n.r2),
+    r2: Math.max(n.r, n.r2),
+    c1: Math.min(n.c, n.c2),
+    c2: Math.max(n.c, n.c2),
+  });
+  // the anchor stays at its corner, the other corner grows
+  if (n.r <= n.r2) [n.r, n.r2] = [b.r1, b.r2];
+  else [n.r, n.r2] = [b.r2, b.r1];
+  if (n.c <= n.c2) [n.c, n.c2] = [b.c1, b.c2];
+  else [n.c, n.c2] = [b.c2, b.c1];
+  return n;
 }
 function select(r, c, r2 = r, c2 = c, glide = true, follow = true) {
   const maxR = displayCount() - 1,
     maxC = shownCols(sheet()) - 1;
-  sel = { r: clamp(r, 0, maxR), c: clamp(c, 0, maxC), r2: clamp(r2, 0, maxR), c2: clamp(c2, 0, maxC) };
+  const fit = (n) => ({
+    r: clamp(n.r, 0, maxR),
+    c: clamp(n.c, 0, maxC),
+    r2: clamp(n.r2, 0, maxR),
+    c2: clamp(n.c2, 0, maxC),
+  });
+  sel = fit(snapMerges(fit({ r, c, r2, c2 })));
   sheet().sel = sel;
+  if (hd) hd.selected();
   placeSelection(glide);
   if (follow) reveal(sel.r2, sel.c2);
+  if (hooks.selected) hooks.selected();
 }
+// the cell scrolled into view: below the frozen rows and right of the frozen columns (a frozen cell is always in view)
 function reveal(d, c) {
   const pad = 8,
-    top = yOf(d),
+    f = grid.frozen,
     vh =
-      stage.clientHeight
-      - parseFloat(getComputedStyle(root).getPropertyValue('--head-h') || 53)
-      - LH
-      - (hdr() ? RH : 0)
-      - 96;
-  if (d >= hdr()) {
+      stage.clientHeight - parseFloat(getComputedStyle(root).getPropertyValue('--head-h') || 53) - LH - f.height - 96;
+  if (d >= f.rows) {
+    const top = grid.yOf(d),
+      bottom = top + grid.rowHeight(d);
     if (top < stage.scrollTop) stage.scrollTop = top;
-    else if (top + RH > stage.scrollTop + vh) stage.scrollTop = top + RH - vh;
-  } else stage.scrollTop = 0;
-  const left = colXs[c],
-    right = colXs[c + 1],
-    rw = stage.clientWidth - padNow();
-  if (left - NO < stage.scrollLeft) stage.scrollLeft = left - NO - pad;
-  else if (right > stage.scrollLeft + rw) stage.scrollLeft = right - rw + pad;
+    else if (bottom > stage.scrollTop + vh) stage.scrollTop = Math.min(top, bottom - vh);
+  }
+  if (c >= f.cols) {
+    const left = grid.colLeft(c),
+      right = left + grid.colWidth(c),
+      rw = stage.clientWidth - padNow();
+    if (left - NO - f.width < stage.scrollLeft) stage.scrollLeft = left - NO - f.width - pad;
+    else if (right > stage.scrollLeft + rw) stage.scrollLeft = right - rw + pad;
+  }
 }
-const panelOn = () => filterSide.classList.contains('on') || infoSide.classList.contains('on');
+const panelOn = () => !!document.querySelector('aside.side.on');
 const padNow = () => (panelOn() ? 288 : 0);
 let dockMode = '';
 function setDockMode(mode, change) {
@@ -797,13 +945,6 @@ function setDockMode(mode, change) {
   const fresh = mode === 'formula' ? barWrap : mode === 'many' ? statsEl : null;
   if (fresh) fresh.animate([{ opacity: 0 }, { opacity: 1 }], { ...MOVE, delay: 60, fill: 'backwards' });
 }
-const barMeter = document.createElement('canvas').getContext('2d');
-function fitBar() {
-  const cs = getComputedStyle(barInput);
-  barMeter.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
-  barWrap.style.width =
-    clamp(Math.ceil(barMeter.measureText(barInput.value).width) + 16, 96, Math.min(420, innerWidth * 0.5)) + 'px';
-}
 function tweenDock(change) {
   if (reduce || drag) {
     change();
@@ -822,58 +963,32 @@ function tweenDock(change) {
 }
 function syncDock() {
   if (!opened) return;
+  // while a cell is typed in, the dock stays on that cell, also when a formula points at another sheet
+  const typed = ed.editing();
+  if (typed) {
+    refEl.textContent = colName(typed.c) + (typed.r + 1);
+    ed.selectionChanged();
+    return;
+  }
   const s = sheet(),
     b = box(),
-    one = isOne(),
+    // (several blocks chosen with Ctrl count as many cells, even when the last one is a single cell)
+    one = isOne() && !(hd && hd.many()),
     here_ = cellRaw(s, fileRow(sel.r), sel.c),
     isF = !!(here_ && typeof here_ === 'object' && here_.f != null);
   setDockMode(!one ? 'many' : isF ? 'formula' : 'plain', () => {
     root.classList.toggle('many', !one);
     root.classList.toggle('plain-cell', one && !isF);
   });
-  refEl.textContent = one
+  refEl.textContent = isOne()
     ? colName(sel.c) + (fileRow(sel.r) + 1)
     : `${colName(b.c1)}${fileRow(b.r1) + 1}:${colName(b.c2)}${fileRow(b.r2) + 1}`;
   if (one) statsEl.textContent = '';
-  const put = (k, v) => {
-    const e = el('span', 'sh-stat');
-    e.append(el('i', '', T(k)), el('b', '', v));
-    return e;
-  };
-  if (one) {
-    if (document.activeElement !== barInput) {
-      barInput.value = sourceOf(here_);
-      fitBar();
-    }
-  } else {
-    let sum = 0,
-      nums = 0,
-      filled = 0;
-    for (let d = b.r1; d <= b.r2; d++) {
-      const r = fileRow(d);
-      if (r >= s.rows.length) continue;
-      for (let c = b.c1; c <= b.c2; c++) {
-        let v;
-        try {
-          v = valueOf(s, r, c);
-        } catch {
-          continue;
-        }
-        if (v === '') continue;
-        filled++;
-        if (typeof v === 'number') {
-          sum += v;
-          nums++;
-        }
-      }
-    }
-    const paintStats = () => {
-      statsEl.textContent = '';
-      if (nums) statsEl.append(put('求和', plain(sum)), put('平均值', plain(sum / nums)));
-      statsEl.append(put('计数', String(filled)));
-    };
-    if (dockMode === 'many' && !drag) tweenDock(paintStats);
-    else paintStats();
+  ed.selectionChanged();
+  // the figures for the selection, those chosen in the dock's list (handling.js)
+  if (!one && hd) {
+    if (dockMode === 'many' && !drag) tweenDock(hd.stats);
+    else hd.stats();
   }
   const active = hasView(s);
   root.classList.toggle('viewing', active);
@@ -884,53 +999,57 @@ function syncDock() {
     });
   undoBtn.disabled = hAt <= 0;
   redoBtn.disabled = hAt >= history.length - 1;
-  barInput.readOnly = readOnly;
   const rows = s.rows.length,
     cols = colCount(s);
   countEl.textContent = T('{rows} 行 · {cols} 列', { rows: num(rows), cols });
+  // the format bar shows the selected cell's style
+  fmt.sync();
 }
 
 // ---------- pointer ----------
+// the cell under the pointer: { d, c } (display row, column), frozen rows and columns where they stay (grid/draw.js)
 function hit(e) {
-  const b = bodyEl.getBoundingClientRect(),
-    x = e.clientX - b.left,
-    y = e.clientY - b.top;
-  let c = 0;
-  while (c < colXs.length - 2 && colXs[c + 1] <= x) c++;
-  return { c, d: clamp(Math.floor(y / RH) + hdr(), 0, displayCount() - 1) };
+  return grid.hitAt(e.clientX, e.clientY);
 }
 let drag = null;
-bodyEl.addEventListener('pointerdown', (e) => {
+// the frozen rows (in the head) and the body take the pointer alike
+function cellsDown(e) {
   if (e.button) return;
-  if (editing) finishEdit(true);
+  // pictures and charts over the cells, and the list arrow, are not cells
+  if (e.target.closest('.x-obj, .x-dd')) return;
+  if (ed.active()) ed.finish(true);
   shell.closePop();
+  const host = e.currentTarget;
   if (e.target === handle) {
     e.preventDefault();
     if (readOnly) {
       refuse();
       return;
     }
-    bodyEl.setPointerCapture(e.pointerId);
-    drag = { t: 'fill', start: { ...box() } };
+    host.setPointerCapture(e.pointerId);
+    drag = { t: 'fill', start: { ...grid.snap(box()) } };
     return;
   }
-  if (e.target.classList.contains('sh-no')) {
-    const d = +e.target.parentElement.dataset.d;
-    bodyEl.setPointerCapture(e.pointerId);
+  const no = e.target.closest('.sh-no');
+  if (no) {
+    const d = +no.parentElement.dataset.d;
+    host.setPointerCapture(e.pointerId);
     select(d, 0, d, shownCols(sheet()) - 1, true, false);
     drag = { t: 'rows', d };
     e.preventDefault();
     return;
   }
+  // the selection's border dragged, or Ctrl adding another block (handling.js)
+  if (hd && hd.pointerDown(e)) return;
   const h = hit(e);
   if (e.shiftKey) select(sel.r, sel.c, h.d, h.c);
-  else select(h.d, h.c);
-  bodyEl.setPointerCapture(e.pointerId);
+  else select(h.d, h.c, h.d, h.c, true, !h.head);
+  host.setPointerCapture(e.pointerId);
   drag = { t: 'cells' };
   e.preventDefault();
   stage.focus({ preventScroll: true });
-});
-bodyEl.addEventListener('pointermove', (e) => {
+}
+function cellsMove(e) {
   if (!drag) return;
   const h = hit(e);
   if (drag.t === 'cells') {
@@ -941,44 +1060,40 @@ bodyEl.addEventListener('pointermove', (e) => {
       down = h.d > b.r2 ? h.d - b.r2 : 0,
       right = h.c > b.c2 ? h.c - b.c2 : 0;
     drag.to = down >= right ? { r2: Math.max(b.r2, h.d), c2: b.c2 } : { r2: b.r2, c2: Math.max(b.c2, h.c) };
-    const x = colXs[b.c1],
-      y = yOf(b.r1);
+    const g = grid.boxRect({ r1: b.r1, c1: b.c1, r2: drag.to.r2, c2: drag.to.c2 });
     frameEl.classList.add('still');
-    frameEl.style.transform = `translate(${x}px, ${y}px)`;
-    frameEl.style.width = colXs[drag.to.c2 + 1] - x + 'px';
-    frameEl.style.height = (drag.to.r2 - b.r1 + 1) * RH + 'px';
+    frameEl.style.transform = `translate(${g.x}px, ${g.y}px)`;
+    frameEl.style.width = g.w + 'px';
+    frameEl.style.height = g.h + 'px';
   }
-});
-const endDrag = () => {
+}
+const endDrag = (e) => {
   if (drag && drag.t === 'fill') {
-    if (drag.to) fill(drag.start, drag.to);
+    if (drag.to) fill(drag.start, drag.to, !!(e && modKey(e)));
     else placeSelection();
   }
   drag = null;
 };
-bodyEl.addEventListener('pointerup', endDrag);
-bodyEl.addEventListener('pointercancel', endDrag);
-bodyEl.addEventListener('dblclick', (e) => {
-  if (e.target === handle || e.target.classList.contains('sh-no')) return;
-  startEdit();
-});
-frozenEl.addEventListener('pointerdown', (e) => {
-  if (e.button || !sheet().headerOn) return;
-  if (editing) finishEdit(true);
-  const b = bodyEl.getBoundingClientRect();
-  let c = 0;
-  const x = e.clientX - b.left;
-  while (c < colXs.length - 2 && colXs[c + 1] <= x) c++;
-  if (e.target.classList.contains('sh-no')) select(0, 0, 0, shownCols(sheet()) - 1, true, false);
-  else select(0, c, 0, c, true, false);
-  e.preventDefault();
-});
-frozenEl.addEventListener('dblclick', () => startEdit());
+for (const host of [bodyEl, frozenEl]) {
+  host.addEventListener('pointerdown', cellsDown);
+  host.addEventListener('pointermove', cellsMove);
+  host.addEventListener('pointerup', endDrag);
+  host.addEventListener('pointercancel', endDrag);
+  host.addEventListener('dblclick', (e) => {
+    // the fill handle double-clicked fills down as far as the column beside it goes
+    if (e.target === handle) {
+      if (hd) hd.fillToEnd();
+      return;
+    }
+    if (e.target.closest('.sh-no, .x-obj, .x-dd')) return;
+    startEdit();
+  });
+}
 // the letters: click takes the column, drag the edge sets its width, the small arrow opens what you can do with it
 let gripDrag = null;
 lettersEl.addEventListener('pointerdown', (e) => {
   if (e.button) return;
-  if (editing) finishEdit(true);
+  if (ed.active()) ed.finish(true);
   const g = e.target.dataset && e.target.dataset.grip;
   if (g != null) {
     e.preventDefault();
@@ -999,14 +1114,18 @@ lettersEl.addEventListener('pointerdown', (e) => {
 lettersEl.addEventListener('pointermove', (e) => {
   if (!gripDrag) return;
   sheet().widths[gripDrag.c] = clamp(gripDrag.w + e.clientX - gripDrag.x, MINW, 560);
+  // wrapped text in the column may now take more lines or fewer
+  grid.invalidate();
   measureCols();
   gridEl.style.width = colXs[colXs.length - 1] + 'px';
+  bodyEl.style.height = bodyHeight() + 'px';
   drawLetters();
   paint(true);
   placeSelection(false);
 });
 const endGrip = () => {
   if (!gripDrag) return;
+  touch(sheet(), 'cols');
   gripDrag = null;
   root.classList.remove('resizing');
 };
@@ -1030,15 +1149,29 @@ lettersEl.addEventListener('contextmenu', (e) => {
     columnMenu(+l.dataset.c, l);
   }
 });
-bodyEl.addEventListener('contextmenu', (e) => {
+// a right click on the cells (frozen ones too): the cell menu; on a row number: the row's (handling.js)
+const cellsMenu = (e) => {
   e.preventDefault();
+  if (e.target.closest('.x-obj')) return;
+  const b = box(),
+    no = e.target.closest('.sh-no');
+  if (no) {
+    const d = +no.parentElement.dataset.d;
+    if (d < b.r1 || d > b.r2 || b.c1 !== 0) select(d, 0, d, shownCols(sheet()) - 1, true, false);
+    rowMenu(sel.r, e);
+    return;
+  }
   const h = hit(e);
-  const b = box();
-  if (h.d < b.r1 || h.d > b.r2 || h.c < b.c1 || h.c > b.c2) select(h.d, h.c);
-  rowMenu(sel.r, e);
-});
+  if (h.d < b.r1 || h.d > b.r2 || h.c < b.c1 || h.c > b.c2) select(h.d, h.c, h.d, h.c, true, !h.head);
+  hd.cellMenu(e.clientX, e.clientY);
+};
+bodyEl.addEventListener('contextmenu', cellsMenu);
+frozenEl.addEventListener('contextmenu', cellsMenu);
 const meter = document.createElement('canvas').getContext('2d');
+// guessed widths for columns the file gives none: shown like any width, and also kept in s.autoW so the
+// writer can tell them from widths the file or the user set (a width still equal to its guess is not written)
 function autoWidths(s) {
+  if (!s.autoW) s.autoW = {};
   meter.font = `13px ${getComputedStyle(root).getPropertyValue('--font-text')}`;
   const n = colCount(s),
     limit = Math.min(s.rows.length, 200);
@@ -1050,7 +1183,7 @@ function autoWidths(s) {
       if (x == null || x === '') continue;
       w = Math.max(w, meter.measureText(shownText(textOf(s, r, c))).width);
     }
-    if (w) s.widths[c] = clamp(Math.ceil(w) + 24, 64, 320);
+    if (w) s.widths[c] = s.autoW[c] = clamp(Math.ceil(w) + 24, 64, 320);
   }
 }
 function fitColumn(c) {
@@ -1060,169 +1193,228 @@ function fitColumn(c) {
   const limit = Math.min(s.rows.length, 2000);
   for (let r = 0; r < limit; r++) w = Math.max(w, meter.measureText(shownText(textOf(s, r, c))).width);
   s.widths[c] = clamp(Math.ceil(w) + 22, MINW, 560);
+  touch(s, 'cols');
   layout();
 }
+// the column's menu (the letter's arrow or a right click) and the row number's: handling.js
 function columnMenu(c, anchor) {
   shell.closePop();
-  shell.openPop(
-    anchor,
-    [
-      { value: 'up', label: '升序排列' },
-      { value: 'down', label: '降序排列' },
-      { value: 'filter', label: '筛选' },
-      { sep: true },
-      { value: 'left', label: '在左侧插入列' },
-      { value: 'right', label: '在右侧插入列' },
-      { value: 'del', label: '删除当前列' },
-      { sep: true },
-      { value: 'fit', label: '自适应列宽' },
-    ],
-    (v) => {
-      const s = sheet();
-      if (v === 'up' || v === 'down') {
-        s.sort = { c, up: v === 'up' };
-        viewChanged();
-      } else if (v === 'filter') {
-        filterCol = c;
-        openFilter();
-      } else if (v === 'left') insertCol(c);
-      else if (v === 'right') insertCol(c + 1);
-      else if (v === 'del') deleteCol(c);
-      else fitColumn(c);
-    }
-  );
+  const b = box();
+  if (c < b.c1 || c > b.c2) select(0, c, displayCount() - 1, c, true, false);
+  hd.columnMenu(c, anchor);
 }
 function rowMenu(d, e) {
-  // at the pointer: a menu of its own each time, never the one already open
-  shell.openPop(
-    { contains: () => false },
-    [
-      { value: 'up', label: '在上方插入行' },
-      { value: 'down', label: '在下方插入行' },
-      { value: 'del', label: '删除当前行' },
-    ],
-    (v) => {
-      const r = fileRow(d);
-      if (v === 'up') insertRow(r);
-      else if (v === 'down') insertRow(r + 1);
-      else deleteRow(r);
-    },
-    { at: [e.clientX, e.clientY] }
-  );
+  hd.rowMenu(e.clientX, e.clientY);
 }
 
-// ---------- editing ----------
-let editing = null;
-const editBox = el('div', 'sh-edit'),
-  editIn = document.createElement('input');
-editIn.type = 'text';
-editIn.id = 'cellEdit';
-editIn.spellcheck = false;
-editIn.autocomplete = 'off';
-editBox.appendChild(editIn);
-inkfall(editIn);
-function startEdit(first) {
-  if (readOnly) {
-    refuse();
-    return;
-  }
-  const s = sheet(),
-    r = fileRow(sel.r),
-    c = sel.c;
-  select(sel.r, sel.c);
-  editing = { r, c, d: sel.r };
-  const frozen = s.headerOn && sel.r === 0;
-  Object.assign(editBox.style, {
-    left: colXs[c] + 'px',
-    top: yOf(sel.r) + 'px',
-    width: Math.max(widthOf(c), 80) + 'px',
-    height: RH + 'px',
-  });
-  editBox.classList.toggle('in-head', frozen);
-  (frozen ? frozenEl : bodyEl).appendChild(editBox);
-  if (frozen) editBox.style.top = '0';
-  editIn.value = first != null ? first : sourceOf(cellRaw(s, r, c));
-  barInput.value = editIn.value;
-  setTimeout(() => {
-    editIn.focus();
-    const n = editIn.value.length;
-    editIn.setSelectionRange(n, n);
-  }, 0);
-}
-function finishEdit(keep, move) {
-  if (!editing) return;
-  const { r, c } = editing;
-  editing = null;
-  editBox.remove();
-  const s = sheet(),
-    old = cellRaw(s, r, c),
-    t = editIn.value;
-  if (keep && t !== sourceOf(old))
-    applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old, true) }]);
-  if (move) select(sel.r + move[0], sel.c + move[1]);
-  stage.focus({ preventScroll: true });
-}
-editIn.addEventListener('input', () => {
-  barInput.value = editIn.value;
-});
-// {Mod+S} typed in the cell or the bar isn't kept from the window: Save As commits what's typed first (commitTyping)
-const saveKey = (e) => modKey(e) && !e.altKey && e.key.toLowerCase() === 's';
-editIn.addEventListener('keydown', (e) => {
-  if (saveKey(e)) return;
-  e.stopPropagation();
-  if (e.key === 'F4') {
-    e.preventDefault();
-    cycleRef(editIn);
-    return;
-  }
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    finishEdit(true, [e.shiftKey ? -1 : 1, 0]);
-  } else if (e.key === 'Tab') {
-    e.preventDefault();
-    finishEdit(true, [0, e.shiftKey ? -1 : 1]);
-  } else if (e.key === 'Escape') {
-    e.preventDefault();
-    finishEdit(false);
-  }
-});
-// what's typed in the bar goes into the selected cell
-function commitBar() {
-  const r = fileRow(sel.r),
-    c = sel.c,
-    old = cellRaw(sheet(), r, c),
-    t = barInput.value;
-  if (!readOnly && t !== sourceOf(old))
-    applyCells([{ s: at, r, c, old: old === undefined ? '' : old, now: fromTyped(t, old, true) }]);
-}
-/** Text still being typed, in the cell or in the bar, goes into the sheet before anything reads it: before Save As
- *  writes the file and before closing asks whether there's unsaved work. (The top bar's and the window's buttons don't
- *  take the focus, so the bar is still focused when they're clicked.) */
+// ---------- editing: the box over the cell and the well in the dock (editor.js) ----------
+const startEdit = (first) => ed.start(first);
+/** Text still being typed, in the cell or in the well, goes into the sheet before anything reads it: before Save As
+ *  writes the file and before closing asks whether there's unsaved work. */
 function commitTyping() {
-  if (!opened) return;
-  if (editing) finishEdit(true);
-  else if (document.activeElement === barInput && isOne()) commitBar();
+  if (opened) ed.commit();
 }
-barInput.addEventListener('keydown', (e) => {
-  if (saveKey(e)) return;
-  e.stopPropagation();
-  if (e.key === 'F4') {
-    e.preventDefault();
-    cycleRef(barInput);
-    return;
+// typed entries into cells of sheet `si`, as one change. A line break (Alt+Enter) turns on the cell's wrapping
+function editCells(si, list) {
+  const s = book[si];
+  applyCells(
+    list.map(({ r, c, text }) => {
+      const old = cellRaw(s, r, c),
+        x = { s: si, r, c, old: old === undefined ? '' : old, now: fromTyped(text, old, true) };
+      if (text.includes('\n') && isBook()) x.sty = withStyle(book, styleIdAt(book, s, r, c), { wrap: true });
+      return x;
+    })
+  );
+}
+// the displayed rows (first and last) that file rows r1..r2 of the sheet in view are on; null when none is shown
+function shownSpan(r1, r2) {
+  const s = sheet();
+  if (!hasView(s)) return [r1, r2];
+  const list = dataRows(s),
+    end = Math.max(s.rows.length, hdr());
+  let d1 = Infinity,
+    d2 = -Infinity;
+  // the rows that stay at the top are where they are
+  if (r1 < hdr()) {
+    d1 = r1;
+    d2 = Math.min(r2, hdr() - 1);
   }
-  if (e.key === 'Enter' || e.key === 'Tab') {
-    e.preventDefault();
-    commitBar();
-    barInput.blur();
-    select(sel.r + (e.key === 'Enter' ? 1 : 0), sel.c + (e.key === 'Tab' ? 1 : 0));
-    stage.focus({ preventScroll: true });
-  } else if (e.key === 'Escape') {
-    barInput.blur();
-    syncDock();
-    stage.focus({ preventScroll: true });
+  list.forEach((r, i) => {
+    if (r >= r1 && r <= r2) {
+      d1 = Math.min(d1, i + hdr());
+      d2 = Math.max(d2, i + hdr());
+    }
+  });
+  if (r2 >= end) {
+    d1 = Math.min(d1, hdr() + list.length + Math.max(0, r1 - end));
+    d2 = Math.max(d2, hdr() + list.length + (r2 - end));
   }
-});
+  return d1 <= d2 ? [d1, d2] : null;
+}
+// what the editor needs from the page (editor.js createEditor)
+function editHost() {
+  return {
+    opened: () => opened,
+    readOnly: () => readOnly,
+    refuse: () => refuse(),
+    book: () => book,
+    at: () => at,
+    sel: () => sel,
+    fileRow: (d) => fileRow(d),
+    size: () => ({ rows: displayCount(), cols: shownCols(sheet()) }),
+    source: (si, r, c) => sourceOf(cellRaw(book[si], r, c)),
+    raw: (si, r, c) => cellRaw(book[si], r, c),
+    write: (si, list) => editCells(si, list),
+    apply: (si, list) =>
+      applyCells(
+        list.map(({ r, c, now }) => {
+          const old = cellRaw(book[si], r, c);
+          return { s: si, r, c, old: old === undefined ? '' : old, now };
+        })
+      ),
+    select: (r, c, r2, c2) => select(r, c, r2, c2),
+    reveal: (d, c) => reveal(d, c),
+    switchTo: (i) => switchSheet(i, true),
+    stage: () => stage,
+    layer: () => bodyEl,
+    grids: () => [bodyEl, frozenEl],
+    hit: (e) => hit(e),
+    // the cell (a merged one whole) in the layer it is drawn in: the frozen rows' or the body's (grid/draw.js)
+    cellBox(d, c) {
+      if (c >= colXs.length - 1) return null;
+      const b = grid.boxRect(grid.snap({ r1: d, r2: d, c1: c, c2: c }));
+      return { layer: b.home, x: b.x, y: b.y, w: b.w, h: b.h };
+    },
+    // file rows r1..r2, columns c1..c2 of the sheet in view, in the body's coordinates (the part below the frozen rows)
+    rangeRect(r1, c1, r2, c2) {
+      const n = colXs.length - 1;
+      if (c1 >= n) return null;
+      const span = shownSpan(r1, r2);
+      if (!span) return null;
+      const d1 = Math.max(span[0], hdr()),
+        d2 = Math.min(span[1], displayCount() - 1);
+      if (d2 < d1) return null;
+      const b = grid.boxRect({ r1: d1, r2: d2, c1, c2: Math.min(c2, n - 1) });
+      return { x: b.x, y: b.y, w: b.w, h: b.h };
+    },
+    // the part of the grid's body in sight, in its own coordinates: under the letters and the header row, right of
+    // the row numbers, left of an open side panel, above the dock
+    view() {
+      const b = bodyEl.getBoundingClientRect(),
+        st = stage.getBoundingClientRect(),
+        dock = pill.getBoundingClientRect();
+      return {
+        left: st.left - b.left + NO,
+        top: headEl.getBoundingClientRect().bottom - b.top,
+        right: st.right - b.left - padNow(),
+        bottom: (dock.height ? dock.top : st.bottom) - b.top - 8,
+      };
+    },
+    editingChanged: (on) => typingClass(on),
+    say: (t) => shell.say(t),
+  };
+}
+
+// ---------- files: comparing, quiet notes about cells, unsaved work kept, very large tables (files.js) ----------
+/**
+ * Shows `view.book` (a comparison, compare.js) in place of the workbook, only for looking; aside(null) brings the
+ * workbook back as it was: its sheet, selection and scroll. `drop`: the workbook is going away, nothing is brought back.
+ */
+function aside(view, drop = false) {
+  let back = null;
+  if (view) {
+    if (!opened) return false;
+    if (ed.active()) ed.finish(true);
+    if (!asideOf) asideOf = { book, at, sel, readOnly, top: stage.scrollTop, left: stage.scrollLeft };
+    hooks.closePanel?.();
+    closeFind();
+    book = view.book;
+    at = 0;
+    sel = sheet().sel;
+    readOnly = true;
+  } else {
+    back = asideOf;
+    if (!back) return false;
+    asideOf = null;
+    if (drop) return true;
+    if (ed.active()) ed.finish(false);
+    book = back.book;
+    at = back.at;
+    sel = back.sel;
+    readOnly = back.readOnly;
+  }
+  cache = new Map();
+  if (view) book.forEach(autoWidths);
+  drawTabs();
+  stage.scrollTop = 0;
+  stage.scrollLeft = 0;
+  afterChange();
+  layout();
+  if (back) {
+    stage.scrollTop = back.top;
+    stage.scrollLeft = back.left;
+  }
+  syncDock();
+  return true;
+}
+function filesHost() {
+  const real = () => (asideOf ? asideOf.book : book);
+  return {
+    ...editHost(),
+    shell,
+    grid: () => grid,
+    stage: () => stage,
+    book: real,
+    at: () => (asideOf ? asideOf.at : at),
+    sheet: () => sheet(),
+    kind: () => kind,
+    path: () => (shell.doc && shell.doc.path) || '',
+    name: () => (shell.doc && shell.doc.name) || '',
+    readOnly: () => readOnly,
+    bigView: () => bigView,
+    cut: () => book.some((s) => s.cut),
+    commit: () => commitTyping(),
+    frozenRows: (s) => frozenRows(s),
+    raw: (s, r, c) => cellRaw(s, r, c),
+    value: (s, r, c) => valueOf(s, r, c),
+    // what the cell shows, as the grid draws it (its number format, or General's width)
+    text: (s, r, c) => grid.displayText(r, c, s),
+    makeSheet: (name, rows, widths, x, raw) => makeSheet(name, rows, widths, x, raw),
+    aside: (view, drop) => aside(view, drop),
+    select: (r, c) => select(r, c, r, c, false),
+    reveal: (d, c) => reveal(d, c),
+    // file rows of the sheet in view from the top of the rows in sight to their bottom
+    visibleRows() {
+      const v = grid.visibleRange(),
+        n = displayCount();
+      return [fileRow(Math.min(v.r1, n - 1)), fileRow(Math.max(0, Math.min(v.r2, n - 1)))];
+    },
+    apply: (si, list) =>
+      applyCells(
+        list.map(({ r, c, now, sty }) => {
+          const old = cellRaw(book[si], r, c);
+          return { s: si, r, c, old: old === undefined ? '' : old, now, sty };
+        })
+      ),
+    hist: () => ({ list: history, at: hAt, saved: savedAt }),
+    pushHist: (e) => pushHist(e),
+    afterChange: () => afterChange(),
+    drawTabs: () => drawTabs(),
+    switchTo: (i) => {
+      if (i !== at) switchSheet(i);
+      else layout();
+    },
+    flash(list) {
+      const s = sheet();
+      s.flash = new Set(list.map(([r, c]) => r + ',' + c));
+      grid.invalidate();
+      paint(true);
+      setTimeout(() => delete s.flash, 1700);
+    },
+    newBook: () => makeBook(),
+  };
+}
+files = initFiles(filesHost());
 
 // ---------- undo: every change the file would see ----------
 // A workbook's sheet also remembers each cell's own XML (`x.src`), kept while the cell is as it was, and its style
@@ -1236,8 +1428,9 @@ function afterChange(full = true) {
   book.forEach((s) => {
     s.view = null;
   });
+  grid.invalidate();
   measureCols();
-  bodyEl.style.height = (displayCount() - hdr()) * RH + 'px';
+  bodyEl.style.height = bodyHeight() + 'px';
   gridEl.style.width = colXs[colXs.length - 1] + 'px';
   if (full) {
     drawLetters();
@@ -1246,6 +1439,7 @@ function afterChange(full = true) {
   placeSelection(false);
   shell.changed();
   renderPanels();
+  if (!asideOf && files) files.changed();
 }
 function pushHist(entry) {
   history = history.slice(0, hAt + 1);
@@ -1266,7 +1460,14 @@ function setCell(s, r, c, value, src) {
   }
 }
 const srcOf = (s, r, c) => (s.x && s.x.src[r] ? s.x.src[r][c] : undefined);
-function applyCells(list) {
+// a cell's own style id (s.sty), set with a change of its value (a typed line break turns on wrapping)
+function setSty(s, r, c, id) {
+  if (!s.sty) s.sty = [];
+  (s.sty[r] || (s.sty[r] = []))[c] = id;
+  touch(s, 'sty');
+}
+// `layer` ({ undo, redo }): a change of the sheet's layers made with the cells, undone and redone with them
+function applyCells(list, layer) {
   if (readOnly) {
     refuse();
     return;
@@ -1279,38 +1480,56 @@ function applyCells(list) {
     x.rowsLen = s.rows.length;
     x.rowLen = s.rows[x.r] ? s.rows[x.r].length : -1;
     setCell(s, x.r, x.c, x.now);
+    if (x.sty !== undefined) {
+      x.oldSty = s.sty && s.sty[x.r] ? s.sty[x.r][x.c] : undefined;
+      setSty(s, x.r, x.c, x.sty);
+    }
   }
-  pushHist({ cells: list });
+  pushHist(layer ? { cells: list, layer } : { cells: list });
 }
-const snap = (s) => ({ rows: s.rows, widths: { ...s.widths }, raw: s.raw, x: s.x && { ...s.x } });
+const snap = (s) => ({
+  rows: s.rows,
+  widths: { ...s.widths },
+  raw: s.raw,
+  x: s.x && { ...s.x },
+  layers: snapLayers(s),
+});
 const restore = (s, o) => {
   s.rows = o.rows;
   s.widths = { ...o.widths };
   s.raw = o.raw;
   if (o.x) s.x = { ...o.x };
+  restoreLayers(s, o.layers);
 };
 function undo() {
-  if (editing) finishEdit(true);
-  if (hAt <= 0) return;
+  if (ed.active()) ed.finish(true);
+  if (hAt <= 0 || asideOf) return;
   const h = history[hAt];
   hAt--;
   if (h.cells)
     for (const x of [...h.cells].reverse()) {
       const s = book[x.s];
       setCell(s, x.r, x.c, x.old, x.oldSrc);
+      if (x.sty !== undefined) setSty(s, x.r, x.c, x.oldSty);
       if (x.rowLen >= 0) s.rows[x.r].length = x.rowLen;
       s.rows.length = x.rowsLen;
       if (s.x) s.x.touched = x.wasTouched;
     }
-  else h.swapAll.forEach((o, i) => restore(book[i], o));
+  if (h.layer) h.layer.undo();
+  else if (!h.cells) h.swapAll.forEach((o, i) => restore(book[i], o));
   afterChange();
 }
 function redo() {
-  if (hAt >= history.length - 1) return;
+  if (hAt >= history.length - 1 || asideOf) return;
   hAt++;
   const h = history[hAt];
-  if (h.cells) for (const x of h.cells) setCell(book[x.s], x.r, x.c, x.now);
-  else h.afterAll.forEach((o, i) => restore(book[i], o));
+  if (h.cells)
+    for (const x of h.cells) {
+      setCell(book[x.s], x.r, x.c, x.now);
+      if (x.sty !== undefined) setSty(book[x.s], x.r, x.c, x.sty);
+    }
+  if (h.layer) h.layer.redo();
+  else if (!h.cells) h.afterAll.forEach((o, i) => restore(book[i], o));
   afterChange();
 }
 // every sheet may point here, so undo has to bring all of them back
@@ -1335,7 +1554,17 @@ function structuralAll(run) {
   run(sheet());
   pushHist({ swapAll: before, afterAll: book.map(snap) });
 }
+// what sheets hold besides cells (styles, sizes, merges, links, notes, rules, pictures, charts) moves with the rows or
+// columns of sheet `name`; on other sheets only what points at it. A layer whose links or rules changed is written again
+const LINKED = ['links', 'dv', 'cf'];
+const layerSig = (s, k) =>
+  JSON.stringify(s[k] instanceof Map ? [...s[k]] : s[k] || null, (key, v) => (key[0] === '_' ? undefined : v));
 function moveAllFormulas(name, isRow, at_, by) {
+  for (const s of book) {
+    const was = LINKED.map((k) => layerSig(s, k));
+    shiftLayers(s, isRow, at_, by, name);
+    LINKED.forEach((k, i) => was[i] !== layerSig(s, k) && touch(s, k));
+  }
   for (const s of book)
     for (let r = 0; r < s.rows.length; r++) {
       const row = s.rows[r];
@@ -1367,7 +1596,6 @@ function insertRow(r) {
     if (s.raw) s.raw.splice(r, 0, undefined);
     if (s.x) {
       s.x.src.splice(r, 0, []);
-      s.x.sty.splice(r, 0, []);
       s.x.rowAttr.splice(r, 0, undefined);
     }
     noteMove(s, true, r, 1);
@@ -1381,7 +1609,6 @@ function deleteRow(r) {
     if (s.raw) s.raw.splice(r, 1);
     if (s.x) {
       s.x.src.splice(r, 1);
-      s.x.sty.splice(r, 1);
       s.x.rowAttr.splice(r, 1);
     }
     noteMove(s, true, r, -1);
@@ -1389,13 +1616,17 @@ function deleteRow(r) {
   });
 }
 function shiftWidths(s, c, by) {
-  const w = {};
-  for (const k in s.widths) {
-    const i = +k;
-    if (by < 0 && i === c) continue;
-    w[i >= c + (by < 0 ? 1 : 0) ? i + by : i] = s.widths[k];
-  }
-  s.widths = w;
+  const shift = (m) => {
+    const w = {};
+    for (const k in m) {
+      const i = +k;
+      if (by < 0 && i === c) continue;
+      w[i >= c + (by < 0 ? 1 : 0) ? i + by : i] = m[k];
+    }
+    return w;
+  };
+  s.widths = shift(s.widths);
+  if (s.autoW) s.autoW = shift(s.autoW);
 }
 const spliceRow = (arr, c, by) => {
   if (arr && arr.length > c) {
@@ -1412,10 +1643,7 @@ function insertCol(c) {
         spliceRow(s.raw[i].q, c, 1);
       }
     });
-    if (s.x) {
-      s.x.src.forEach((r) => spliceRow(r, c, 1));
-      s.x.sty.forEach((r) => spliceRow(r, c, 1));
-    }
+    if (s.x) s.x.src.forEach((r) => spliceRow(r, c, 1));
     shiftWidths(s, c, 1);
     noteMove(s, false, c, 1);
     moveAllFormulas(s.name, false, c, 1);
@@ -1430,10 +1658,7 @@ function deleteCol(c) {
         spliceRow(s.raw[i].q, c, -1);
       }
     });
-    if (s.x) {
-      s.x.src.forEach((r) => spliceRow(r, c, -1));
-      s.x.sty.forEach((r) => spliceRow(r, c, -1));
-    }
+    if (s.x) s.x.src.forEach((r) => spliceRow(r, c, -1));
     shiftWidths(s, c, -1);
     noteMove(s, false, c, -1);
     moveAllFormulas(s.name, false, c, -1);
@@ -1457,59 +1682,9 @@ function clearCells() {
   }
   if (list.length) applyCells(list);
 }
-// dragging the corner: a run of numbers carries on, anything else repeats
-function fill(b, to) {
-  if (readOnly) {
-    refuse();
-    placeSelection();
-    return;
-  }
-  const s = sheet(),
-    list = [],
-    down = to.r2 > b.r2;
-  const put = (d, c, v) => {
-    const r = fileRow(d),
-      old = cellRaw(s, r, c);
-    list.push({ s: at, r, c, old: old === undefined ? '' : old, now: v });
-  };
-  const next = (x, dr, dc, offset, seedList) => {
-    if (x && typeof x === 'object' && x.f != null) return { f: shiftFormula(x.f, dr, dc), fmt: x.fmt };
-    if (seedList.length >= 2 && seedList.every((v) => typeof v === 'string' && looksNumber(v))) {
-      const st = +seedList[1] - +seedList[0];
-      return String(+(+seedList[seedList.length - 1] + st * offset).toFixed(10));
-    }
-    if (seedList.length >= 2 && seedList.every((v) => v && typeof v === 'object' && v.f == null)) {
-      const st = seedList[1].n - seedList[0].n;
-      return { n: +(seedList[seedList.length - 1].n + st * offset).toFixed(10), fmt: seedList[0].fmt };
-    }
-    return x == null ? '' : x;
-  };
-  if (down)
-    for (let c = b.c1; c <= b.c2; c++) {
-      const seed = [];
-      for (let d = b.r1; d <= b.r2; d++) seed.push(cellRaw(s, fileRow(d), c));
-      for (let d = b.r2 + 1; d <= to.r2; d++) {
-        const off = d - b.r2,
-          k = (off - 1) % seed.length,
-          base = seed[k];
-        put(d, c, next(base, fileRow(d) - fileRow(b.r1 + k), 0, off, seed));
-      }
-    }
-  else
-    for (let d = b.r1; d <= b.r2; d++) {
-      const r = fileRow(d),
-        seed = [];
-      for (let c = b.c1; c <= b.c2; c++) seed.push(cellRaw(s, r, c));
-      for (let c = b.c2 + 1; c <= to.c2; c++) {
-        const off = c - b.c2,
-          k = (off - 1) % seed.length,
-          base = seed[k];
-        put(d, c, next(base, 0, c - (b.c1 + k), off, seed));
-      }
-    }
-  sel = { r: b.r1, c: b.c1, r2: to.r2, c2: to.c2 };
-  if (list.length) applyCells(list);
-  else placeSelection();
+// dragging the corner: a series carries on, anything else repeats (handling.js); `copy` (Ctrl+D, Ctrl+R) copies only
+function fill(b, to, ctrl = false, copy = false) {
+  hd.fill(b, to, ctrl, copy);
 }
 // Ctrl + arrow: to the end of this run of filled cells, or across the gap to the next one
 const isFilled = (d, c) => {
@@ -1547,12 +1722,12 @@ function fillShort(down) {
   if (down) {
     if (one) {
       if (b.r1 < 1) return;
-      fill({ r1: b.r1 - 1, r2: b.r1 - 1, c1: b.c1, c2: b.c2 }, { r2: b.r1, c2: b.c2 });
-    } else if (b.r2 > b.r1) fill({ r1: b.r1, r2: b.r1, c1: b.c1, c2: b.c2 }, { r2: b.r2, c2: b.c2 });
+      fill({ r1: b.r1 - 1, r2: b.r1 - 1, c1: b.c1, c2: b.c2 }, { r2: b.r1, c2: b.c2 }, false, true);
+    } else if (b.r2 > b.r1) fill({ r1: b.r1, r2: b.r1, c1: b.c1, c2: b.c2 }, { r2: b.r2, c2: b.c2 }, false, true);
   } else if (one) {
     if (b.c1 < 1) return;
-    fill({ r1: b.r1, r2: b.r2, c1: b.c1 - 1, c2: b.c1 - 1 }, { r2: b.r2, c2: b.c1 });
-  } else if (b.c2 > b.c1) fill({ r1: b.r1, r2: b.r2, c1: b.c1, c2: b.c1 }, { r2: b.r2, c2: b.c2 });
+    fill({ r1: b.r1, r2: b.r2, c1: b.c1 - 1, c2: b.c1 - 1 }, { r2: b.r2, c2: b.c1 }, false, true);
+  } else if (b.c2 > b.c1) fill({ r1: b.r1, r2: b.r2, c1: b.c1, c2: b.c1 }, { r2: b.r2, c2: b.c2 }, false, true);
 }
 // Alt+=: a sum of the numbers right above, or else to the left, ready to confirm
 function autoSum() {
@@ -1579,61 +1754,10 @@ function autoSum() {
   }
   startEdit(text || '=SUM()');
 }
-// F4 while typing a formula: cycles the reference by the caret through $A$1, A$1, $A1, A1
-function cycleRef(input) {
-  const v = input.value,
-    at_ = input.selectionStart,
-    re = /\$?[A-Z]{1,3}\$?\d+/g;
-  let m_,
-    hitRef = null;
-  while ((m_ = re.exec(v))) {
-    if (m_.index > at_) break;
-    hitRef = m_;
-  }
-  if (!v.startsWith('=') || !hitRef) return;
-  const p = /(\$?)([A-Z]{1,3})(\$?)(\d+)/.exec(hitRef[0]),
-    next =
-      p[1] && p[3]
-        ? `${p[2]}$${p[4]}`
-        : !p[1] && p[3]
-          ? `$${p[2]}${p[4]}`
-          : p[1] && !p[3]
-            ? `${p[2]}${p[4]}`
-            : `$${p[2]}$${p[4]}`;
-  input.value = v.slice(0, hitRef.index) + next + v.slice(hitRef.index + hitRef[0].length);
-  const c = hitRef.index + next.length;
-  input.setSelectionRange(c, c);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-// the clipboard speaks tabs, so it goes straight to and from any other spreadsheet
-function selectionText() {
-  const s = sheet(),
-    b = box(),
-    rows = [];
-  for (let d = b.r1; d <= b.r2; d++) {
-    const r = fileRow(d),
-      row = [];
-    for (let c = b.c1; c <= b.c2; c++) row.push(fileText(s, r, c));
-    rows.push(row);
-  }
-  return clipboardText(rows);
-}
-const typingNow = () => editing || /INPUT|TEXTAREA/.test(document.activeElement.tagName);
-addEventListener('copy', (e) => {
-  if (!opened || typingNow()) return;
-  e.preventDefault();
-  e.clipboardData.setData('text/plain', selectionText());
-});
-addEventListener('cut', (e) => {
-  if (!opened || typingNow()) return;
-  e.preventDefault();
-  if (readOnly) {
-    refuse();
-    return;
-  }
-  e.clipboardData.setData('text/plain', selectionText());
-  clearCells();
-});
+const typingNow = () => ed.active() || (/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !ed.parked());
+// the clipboard as text and as an HTML table with the cells' looks; a cut moves the cells when it is pasted (handling.js)
+addEventListener('copy', (e) => hd.onCopy(e, false));
+addEventListener('cut', (e) => hd.onCopy(e, true));
 function pasteText(text) {
   if (readOnly) {
     refuse();
@@ -1660,18 +1784,9 @@ function pasteText(text) {
   };
   applyCells(list);
 }
-addEventListener('paste', (e) => {
-  if (!opened || typingNow()) return;
-  const t = e.clipboardData.getData('text/plain');
-  if (t) {
-    e.preventDefault();
-    pasteText(t);
-  }
-});
+addEventListener('paste', (e) => hd.onPaste(e));
 
 // ---------- filter and sort: the panel. The file underneath stays as it is ----------
-let filterCol = 0,
-  filterSearch = '';
 function viewChanged() {
   const s = sheet();
   s.view = null;
@@ -1686,166 +1801,6 @@ function clearView() {
   s.filters = {};
   viewChanged();
 }
-function openFilter() {
-  closeFind();
-  if (!filterSide.classList.contains('on')) filterBtn.click();
-  else renderPanels();
-}
-const heading = (s, c) => (s.headerOn ? shownText(textOf(s, 0, c)) : '') || colName(c);
-function panelFilter(body) {
-  const s = sheet(),
-    c = filterCol,
-    cols = el('div', 'sh-colpick'),
-    now = el('button', 'btn soft sh-colbtn dyn');
-  now.type = 'button';
-  now.id = 'filterCol';
-  now.innerHTML = '<span></span>' + icon('chevron');
-  now.firstChild.textContent = heading(s, c);
-  now.addEventListener('mousedown', (e) => e.preventDefault());
-  now.addEventListener('click', () => {
-    sound();
-    const n = colCount(s);
-    shell.openPop(
-      now,
-      Array.from({ length: n }, (_, i) => ({ value: i, label: heading(s, i), on: i === c, raw: true })),
-      (v) => {
-        filterCol = v;
-        filterSearch = '';
-        renderPanels();
-      }
-    );
-  });
-  cols.appendChild(now);
-  body.appendChild(cols);
-  // sort: the family's sliding capsule
-  const seg = el('div', 'seg'),
-    pl = el('i', 'pl');
-  seg.appendChild(pl);
-  const cur = s.sort && s.sort.c === c ? (s.sort.up ? 'up' : 'down') : 'none';
-  const btns = [
-    ['none', '默认顺序'],
-    ['up', '升序'],
-    ['down', '降序'],
-  ].map(([k, t]) => {
-    const b = el('button', 'sg dyn', T(t));
-    b.type = 'button';
-    b.id = 'sort-' + k;
-    b.setAttribute('aria-pressed', String(k === cur));
-    b.addEventListener('mousedown', (e) => e.preventDefault());
-    b.addEventListener('click', () => {
-      sound();
-      s.sort = k === 'none' ? null : { c, up: k === 'up' };
-      btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      place();
-      s.view = null;
-      stage.scrollTop = 0;
-      select(hdr(), sel.c, hdr(), sel.c, false);
-      layout();
-    });
-    seg.appendChild(b);
-    return b;
-  });
-  // a row whose words don't fit wraps (Predeterminado / Ascendente / Descendente), as Slides' longer groups do; the pill follows
-  const place = () => {
-    const on = btns.find((b) => b.getAttribute('aria-pressed') === 'true');
-    seg.classList.toggle(
-      'rows',
-      btns.some((b) => b.offsetTop !== btns[0].offsetTop)
-    );
-    pl.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop - 3}px)`;
-    pl.style.width = on.offsetWidth + 'px';
-    pl.style.height = on.offsetHeight + 'px';
-  };
-  body.appendChild(seg);
-  pl.style.transition = 'none';
-  requestAnimationFrame(() => {
-    place();
-    void pl.offsetWidth;
-    pl.style.transition = '';
-  });
-  // values: what this column actually holds
-  const counts = new Map(),
-    first = s.headerOn ? 1 : 0;
-  for (let r = first; r < s.rows.length; r++) {
-    const t = shownText(textOf(s, r, c));
-    counts.set(t, (counts.get(t) || 0) + 1);
-  }
-  const all = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
-  const find = el('span', 'fi sh-fsearch'),
-    input = document.createElement('input');
-  input.type = 'text';
-  input.id = 'filterSearch';
-  input.placeholder = T('搜索筛选内容');
-  input.spellcheck = false;
-  input.value = filterSearch;
-  find.appendChild(input);
-  body.appendChild(find);
-  inkfall(input);
-  const list = el('div', 'sh-values');
-  list.id = 'filterValues';
-  const draw = () => {
-    list.textContent = '';
-    const q = filterSearch.trim().toLowerCase(),
-      showing = all.filter((v) => !q || v.toLowerCase().includes(q)).slice(0, 300);
-    showing.forEach((v) => {
-      const b = el('button', 'opt sh-val');
-      b.type = 'button';
-      const on = !s.filters[c] || s.filters[c].has(v);
-      b.setAttribute('aria-pressed', String(on));
-      b.innerHTML =
-        '<span></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path class="tick" pathLength="1" d="M4 12l5 5L20 6"/></svg>';
-      b.firstChild.textContent = v || T('（空白）');
-      b.dataset.v = v;
-      b.addEventListener('mousedown', (e) => e.preventDefault());
-      b.addEventListener('click', () => {
-        sound();
-        const set = s.filters[c] ? new Set(s.filters[c]) : new Set(all);
-        if (set.has(v)) set.delete(v);
-        else set.add(v);
-        if (set.size === all.length) delete s.filters[c];
-        else s.filters[c] = set;
-        b.setAttribute('aria-pressed', String(set.has(v)));
-        s.view = null;
-        stage.scrollTop = 0;
-        select(hdr(), sel.c, hdr(), sel.c, false);
-        layout();
-      });
-      list.appendChild(b);
-    });
-  };
-  draw();
-  input.addEventListener('input', () => {
-    filterSearch = input.value;
-    draw();
-  });
-  input.addEventListener('keydown', (e) => e.stopPropagation());
-  body.appendChild(list);
-  const row = el('div', 'side-row'),
-    allBtn = el('button', 'btn soft dyn', T('全选')),
-    noneBtn = el('button', 'btn soft dyn', T('清除条件'));
-  allBtn.type = noneBtn.type = 'button';
-  allBtn.id = 'filterAll';
-  noneBtn.id = 'filterNone';
-  [allBtn, noneBtn].forEach((b) => b.addEventListener('mousedown', (e) => e.preventDefault()));
-  allBtn.addEventListener('click', () => {
-    sound();
-    delete s.filters[c];
-    s.view = null;
-    draw();
-    stage.scrollTop = 0;
-    layout();
-  });
-  noneBtn.addEventListener('click', () => {
-    sound();
-    s.filters[c] = new Set();
-    s.view = null;
-    draw();
-    stage.scrollTop = 0;
-    layout();
-  });
-  row.append(allBtn, noneBtn);
-  body.appendChild(row);
-}
 
 // ---------- the panels: the family's side panels, one per button ----------
 function renderPanels() {
@@ -1854,12 +1809,18 @@ function renderPanels() {
     [infoSide, true],
   ]) {
     if (!side.classList.contains('on') || !opened) continue;
+    // the filter panel's values, counts and sort (panels/filter.js)
+    if (!info) {
+      hooks.drawFilter?.(side);
+      continue;
+    }
     side.textContent = '';
     const body = el('div', 'side-body');
-    side.append(el('h3', 'dyn', T(info ? '信息' : '筛选与排序')), body);
-    if (info) panelInfo(body);
-    else panelFilter(body);
+    side.append(el('h3', 'dyn', T('信息')), body);
+    panelInfo(body);
   }
+  // the other panels: conditional formats, comments, charts, pivot tables (panels/index.js)
+  if (hooks.drawPanels) hooks.drawPanels();
   syncPads();
 }
 function panelInfo(body) {
@@ -1878,11 +1839,26 @@ function panelInfo(body) {
   row('列数', String(colCount(s)));
   row('文件大小', money(fileSize));
   if (csvInfo) row('分隔符', T(csvInfo.d === ',' ? '逗号 ( , )' : csvInfo.d === '\t' ? '制表符 (Tab)' : '分号 ( ; )'));
-  if (extras) {
-    if (extras.charts) row('内嵌图表', String(extras.charts));
-    if (extras.pivots) row('数据透视表', String(extras.pivots));
-    if (extras.macros) row('宏与脚本', T('包含（已禁用）'));
-  }
+  // what the sheet holds besides its values (grid/draw.js draws them)
+  let formulas = 0;
+  for (const r_ of s.rows) if (r_) for (const x of r_) if (x && typeof x === 'object' && x.f != null) formulas++;
+  let lists = 0;
+  for (const v of s.dv || [])
+    if ((v.list && v.list.length) || v.src)
+      for (const g of v.ranges || []) lists += (Math.min(g.r2, s.rows.length + 99) - g.r + 1) * (g.c2 - g.c + 1);
+  const objs = s.objs || [],
+    charts = objs.filter((o) => o.kind === 'chart').length || (extras && extras.charts) || 0,
+    pics = objs.filter((o) => o.kind === 'pic').length;
+  if (formulas) row('公式', T('{n} 个', { n: num(formulas) }));
+  if (s.notes && s.notes.size) row('批注', T('{n} 条', { n: num(s.notes.size) }));
+  if (s.links && s.links.size) row('超链接', T('{n} 个', { n: num(s.links.size) }));
+  if (lists) row('下拉选项', T('{n} 处', { n: num(lists) }));
+  if (s.cf && s.cf.length) row('条件格式', T('{n} 条规则', { n: s.cf.length }));
+  if (charts) row('内嵌图表', T('{n} 个', { n: charts }));
+  if (extras && extras.pivots) row('数据透视表', T('{n} 个', { n: extras.pivots }));
+  if (pics) row('图片', T('{n} 张', { n: pics }));
+  if (s.freeze && (s.freeze.r || s.freeze.c)) row('冻结窗格', colName(s.freeze.c || 0) + ((s.freeze.r || 0) + 1));
+  if (extras && extras.macros) row('宏与脚本', T('包含（已禁用）'));
   body.appendChild(dl);
   if (csvInfo) {
     const box_ = el('div'),
@@ -1923,6 +1899,7 @@ function rereadAs(enc) {
     s.headerOn = headerOn;
     s.view = null;
     s.widths = {};
+    s.autoW = {};
     autoWidths(s);
     cache = new Map();
     history = [{}];
@@ -1940,11 +1917,7 @@ function syncPads() {
 }
 // a panel's button is the family's; what goes in it is drawn as it opens
 filterBtn.addEventListener('click', () => {
-  if (filterSide.classList.contains('on')) {
-    filterCol = sel.c;
-    filterSearch = '';
-    closeFind();
-  }
+  if (filterSide.classList.contains('on')) closeFind();
   renderPanels();
 });
 infoBtn.addEventListener('click', () => {
@@ -1953,14 +1926,68 @@ infoBtn.addEventListener('click', () => {
 });
 new MutationObserver(syncPads).observe(filterSide, { attributes: true, attributeFilter: ['class'] });
 new MutationObserver(syncPads).observe(infoSide, { attributes: true, attributeFilter: ['class'] });
+// new comments are signed with the name of the person signed in to the computer, unless one was typed in the panel
+own
+  .commentAuthor()
+  .then((name) => {
+    if (typeof name === 'string' && name.trim()) hooks.userName = name.trim();
+  })
+  .catch(() => {});
+// the side panels, the link and list card, the objects over the sheet (panels/*.js)
+initPanels({
+  shell,
+  stage,
+  grid,
+  gridEl,
+  sheet: () => sheet(),
+  book: () => book,
+  at: () => at,
+  opened: () => opened,
+  readOnly: () => readOnly,
+  refuse: () => refuse(),
+  sel: () => sel,
+  box: () => box(),
+  select: (r, c, r2, c2, glide) => select(r, c, r2, c2, glide),
+  fileRow: (d) => fileRow(d),
+  dataRows: (s) => dataRows(s),
+  frozenRows: (s) => frozenRows(s),
+  findHeader: () => findHeader(),
+  colCount: (s) => colCount(s),
+  text: (s, r, c) => shownText(textOf(s, r, c)),
+  value: (s, r, c) => valueOf(s, r, c),
+  pushHist: (entry) => pushHist(entry),
+  afterChange: (full) => afterChange(full),
+  renderPanels: () => renderPanels(),
+  layout: () => layout(),
+  switchSheet: (i) => switchSheet(i),
+  drawTabs: () => drawTabs(),
+  makeSheet: (name, rows) => makeSheet(name, rows),
+  syncPads: () => syncPads(),
+  say: (t) => shell.say(t),
+  filterSide,
+  filterBtn,
+  infoSide,
+  infoBtn,
+  editing: () => ed.active(),
+  readRef: (ref) => readRef(ref),
+  followLink: (link, r, c) => followLink(link, r, c),
+});
 
 // ---------- sheets: the family's sliding capsule, next to the file's name ----------
 let tabBtns = [];
+// a hidden sheet has no tab (it stays in the workbook); a sheet with a tab colour shows it as a dot before its name
 function drawTabs() {
   [...tabSeg.querySelectorAll('.sg')].forEach((b) => b.remove());
-  tabSeg.hidden = book.length < 2;
+  tabSeg.hidden = book.filter((s) => !s.hidden).length < 2;
   tabBtns = book.map((s, i) => {
-    const b = el('button', 'sg dyn', s.name);
+    if (s.hidden) return null;
+    const b = el('button', 'sg dyn');
+    if (s.tab) {
+      const dot = el('i', 'tc');
+      dot.style.setProperty('--c', s.tab);
+      b.appendChild(dot);
+    }
+    b.appendChild(document.createTextNode(s.name));
     b.type = 'button';
     b.id = 'tab-' + i;
     b.addEventListener('mousedown', (e) => e.preventDefault());
@@ -1974,7 +2001,7 @@ function drawTabs() {
   placeTabs();
 }
 function placeTabs() {
-  tabBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === at)));
+  tabBtns.forEach((b, i) => b && b.setAttribute('aria-pressed', String(i === at)));
   const on = tabBtns[at];
   if (on && !tabSeg.hidden) {
     tabPill.style.transform = `translateX(${on.offsetLeft}px)`;
@@ -1986,9 +2013,32 @@ function placeTabs() {
     else if (r > tabSeg.scrollLeft + tabSeg.clientWidth) tabSeg.scrollLeft = r - tabSeg.clientWidth;
   }
 }
-function switchSheet(i) {
+/** Shows hidden sheet i again (its tab comes back) and goes to it, as one step to undo. */
+function unhideSheet(i) {
+  const s = book[i];
+  if (!s || !s.hidden) return;
+  if (readOnly) {
+    refuse();
+    return;
+  }
+  const was = s.hidden;
+  const show = (on) => {
+    if (on) delete s.hidden;
+    else s.hidden = was;
+    touch(s, 'hidden');
+    drawTabs();
+  };
+  show(true);
+  pushHist({ layer: { undo: () => show(false), redo: () => show(true) } });
+  switchSheet(i);
+}
+// `keep`: a formula being typed stays open (its reference to the other sheet is being pointed at)
+function switchSheet(i, keep = false) {
   if (i === at) return;
-  if (editing) finishEdit(true);
+  if (!keep && ed.active()) {
+    if (ed.pointSheet(i)) return;
+    ed.finish(true);
+  }
   at = i;
   sel = sheet().sel;
   stage.scrollTop = 0;
@@ -2197,7 +2247,10 @@ let encKey = 'utf-8',
 const pass = { on: false, value: '' };
 const anyFormula = () => sheet().rows.some((r) => r && r.some((x) => x && typeof x === 'object' && x.f != null));
 function saveNote(fmt) {
-  if (fmt === 'xlsx') return readOnly ? '可编辑的新文档，原文件不变。' : '';
+  const cut = book.find((s) => s.cut);
+  if (cut) return T('仅保存已载入的前 {n} 行，原文件保持不变。', { n: num(cut.rows.length) });
+  const fake = FAKE.includes(kind) && !/\.xlsx$/i.test((shell.doc && shell.doc.path) || '');
+  if (fmt === 'xlsx') return readOnly || fake ? '可编辑的新文档，原文件不变。' : '';
   if (book.length > 1) return '仅导出当前工作表；公式将转为静态计算结果。';
   if (anyFormula()) return '单元格公式将转为静态计算结果。';
   return '';
@@ -2337,12 +2390,14 @@ async function saveTo(path, fmt) {
   let r;
   if (fmt === 'xlsx') {
     const fresh = exp || !pkg,
+      // opened only for looking, and not from a text table: nobody has typed in it, and its numbers are not strings
+      from = { words: readOnly && kind !== 'csv' && kind !== 'tsv' },
       p = exp
-        ? freshXlsx(exportBook(), () => '')
+        ? freshXlsx(exportBook(), () => '', [], from)
         : pkg
           ? patchXlsx(book, pkg, valueForFile)
-          : freshXlsx(book, valueForFile, nameList);
-    r = await own.saveXlsx(path, p.parts, p.remove, fresh, exp, passwordFor(pass));
+          : freshXlsx(book, valueForFile, nameList, from);
+    r = await own.saveXlsx(path, p.parts, p.remove, fresh, exp, passwordFor(pass), p.media);
   } else r = await own.saveText(path, textFor(fmt), encKey, bomFor(), exp);
   if (r.status !== 'saved' || !exp) {
     if (r.status === 'saved')
@@ -2353,8 +2408,21 @@ async function saveTo(path, fmt) {
   return { ...r, exported: true };
 }
 let lastSave = null;
+// What was only looked at is now a workbook to edit, where someone's "1.20" is a number: the strings of the file it came
+// from that look like one get the text format, as Excel gives them, so they stay text in every save after this
+function wordsAsText() {
+  for (const s of book)
+    s.rows.forEach((row, r) => {
+      for (const c in row)
+        if (typeof row[c] === 'string' && looksNumber(row[c]))
+          ((s.sty || (s.sty = []))[r] || (s.sty[r] = []))[c] = withStyle(book, styleIdAt(book, s, r, +c), {
+            numFmt: '@',
+          });
+    });
+}
 function afterSave(r, fmt) {
   if (r.exported) return;
+  const was = kind;
   savedAt = hAt;
   kind = fmt;
   fileSize = r.size || fileSize;
@@ -2367,6 +2435,7 @@ function afterSave(r, fmt) {
       d: fmt === 'tsv' ? '\t' : csvInfo && csvInfo.d !== '\t' ? csvInfo.d : ',',
     };
   if (readOnly) {
+    if (kind === 'xlsx' && was !== 'csv' && was !== 'tsv') wordsAsText();
     readOnly = false;
     showReadOnly(false);
   }
@@ -2374,6 +2443,8 @@ function afterSave(r, fmt) {
   book.forEach((s) => {
     delete s.cut;
   });
+  bigView = false;
+  files.saved();
   renderPanels();
   syncDock();
 }
@@ -2400,10 +2471,17 @@ async function openPath(path) {
       info = null,
       ex = null,
       p = null,
-      nm = {};
+      nm = {},
+      big = null,
+      cut = 0;
     if (r.kind === 'xlsx' || r.kind === 'xlsm') {
+      system.parens = lang === 'en';
       const got = readXlsx(new Uint8Array(await own.sheetBytes()));
-      sheets = got.sheets.map((s) => makeSheet(s.name, s.rows, s.widths, s.x));
+      // each sheet's layers (styles, heights, merged cells, frozen panes, links, notes, objects…) come along, and the
+      // workbook's styles stay on the list of sheets (book.styles), where style.js looks for them
+      sheets = got.sheets.map((s) => adoptLayers(makeSheet(s.name, s.rows, s.widths, s.x), s));
+      if (got.styles) sheets.styles = got.styles;
+      if (got.dxfs) sheets.dxfs = got.dxfs;
       ex = got.extras;
       p = got.pkg;
       nm = got.names;
@@ -2413,15 +2491,20 @@ async function openPath(path) {
       // a table's or a database's first row is its field names (`header`); a database's large table is cut (`cut`: the
       // rows it has, sqlite.rs) and one with no tables opens as an empty sheet
       sheets = m.sheets.map((s) =>
-        Object.assign(
-          makeSheet(
-            s.name,
-            s.rows.map((row) => row.map((x) => (x == null ? '' : x)))
+        adoptLayers(
+          Object.assign(
+            makeSheet(
+              s.name,
+              s.rows.map((row) => row.map((x) => (x == null ? '' : x))),
+              s.widths
+            ),
+            s.header ? { headerOn: true } : {},
+            s.cut ? { cut: s.cut } : {}
           ),
-          s.header ? { headerOn: true } : {},
-          s.cut ? { cut: s.cut } : {}
+          s
         )
       );
+      if (m.styles) sheets.styles = m.styles;
       if (!sheets.length) sheets = [makeSheet(T('工作表 1'), [])];
       // ODS's defined names, already in this page's notation; they go into a workbook saved from it
       nm = Object.fromEntries((m.names || []).map(([n, ref]) => [n.toUpperCase(), ref]));
@@ -2431,7 +2514,17 @@ async function openPath(path) {
       const d = await own.sheetText(null);
       const delim = r.kind === 'tsv' ? '\t' : sniffDelimiter(d.text, r.name),
         parsed = parseDelimited(d.text, delim);
+      // more rows than a window scrolls and works out at ease: asked first, only for looking or its first rows
+      if (!jobNow && parsed.rows.length > BIG) {
+        big = await files.bigAsk(r.name, parsed.rows.length);
+        if (big === 'cut') {
+          cut = parsed.rows.length - 1;
+          parsed.rows.length = BIG;
+          if (parsed.raw) parsed.raw.length = BIG;
+        }
+      }
       sheets = [makeSheet(r.name.replace(/\.[^.]+$/, ''), parsed.rows, {}, null, parsed.raw)];
+      if (cut) sheets[0].cut = cut;
       info = { enc: d.enc, d: delim, eol: lineEndOf(d.text), bom: d.bom, finalEol: /[\r\n]$/.test(d.text) };
     }
     pending = {
@@ -2442,7 +2535,8 @@ async function openPath(path) {
       pkg: p,
       names: nm,
       kind: r.kind,
-      readonly: r.readonly,
+      readonly: r.readonly || big === 'all',
+      big,
       size: r.size,
       password: r.password,
     };
@@ -2455,17 +2549,18 @@ async function openPath(path) {
 function holdPending(r) {
   const p = pending;
   pending = null;
+  files.closed(false);
+  bigView = p.big === 'all';
   hold(p.sheets, p.size, p.kind, p.info, p.ex, p.pkg, p.names, p.readonly);
   filePassword = p.password || null;
   openedNow = own.sheetOpened(r.path);
+  files.opened(r);
 }
 function hold(sheets, size, k, info, ex, p, nm, ro) {
   closeFind();
   shell.closePop();
-  if (editing) {
-    editing = null;
-    editBox.remove();
-  }
+  ed.reset();
+  plainKept = false;
   book = sheets;
   at = 0;
   fileSize = size;
@@ -2486,8 +2581,14 @@ function hold(sheets, size, k, info, ex, p, nm, ro) {
   savedAt = 0;
   moveSeq = 0;
   book.forEach((s) => {
-    s.sel = { r: s.headerOn ? 1 : 0, c: 0, r2: s.headerOn ? 1 : 0, c2: 0 };
+    const top = frozenRows(s);
+    s.sel = { r: top, c: 0, r2: top, c2: 0 };
   });
+  // a workbook opens on its first sheet that isn't hidden
+  at = Math.max(
+    0,
+    book.findIndex((s) => !s.hidden)
+  );
   sel = sheet().sel;
   book.forEach(autoWidths);
   stage.scrollTop = 0;
@@ -2501,6 +2602,10 @@ function hold(sheets, size, k, info, ex, p, nm, ro) {
   if (!reduce) gridEl.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
 }
 function closeBook() {
+  files.closed(false);
+  asideOf = null;
+  bigView = false;
+  ed.reset();
   opened = false;
   filePassword = null;
   book = [];
@@ -2515,7 +2620,7 @@ function closeBook() {
   tabSeg.hidden = true;
   rowsEl.textContent = '';
   frozenEl.textContent = '';
-  drawn = new Map();
+  grid.invalidate();
   root.classList.remove('many', 'plain-cell', 'viewing', 'has-frozen');
 }
 // New Spreadsheet: the family's second button, its menu item and {Mod+N} (the family asks about unsaved work first).
@@ -2544,8 +2649,9 @@ const newBook = () => shell.guard(makeBook);
 function keys(e) {
   const mod = modKey(e),
     k = e.key,
-    typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
-  if (!opened) return;
+    // the field parked over the selected cell (editor.js) isn't typing yet: the grid's keys apply
+    typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName) && !ed.parked();
+  if (!opened || e.isComposing || e.keyCode === 229) return;
   if (mod && k.toLowerCase() === 'f') {
     e.preventDefault();
     openFind();
@@ -2563,6 +2669,12 @@ function keys(e) {
     || document.querySelector('.set.on')
   )
     return;
+  // the format bar's: Ctrl+B, I, U, 5, Ctrl+1, Ctrl+9, Shift+F2
+  if (fmt.keys(e, mod)) return;
+  // Ctrl+; today, Ctrl+Shift+; the time
+  if (ed.stampCell(e)) return;
+  // F4, Ctrl+PgUp/PgDn, Ctrl+Alt+V, Ctrl+Shift+V (handling.js)
+  if (hd.keys(e)) return;
   if (mod && k.toLowerCase() === 'z') {
     e.preventDefault();
     if (e.shiftKey) redo();
@@ -2645,14 +2757,65 @@ function keys(e) {
   }
   // (⌃ and a letter is the Mac's own, not a letter typed; on Windows Ctrl is the shortcut key and already out)
   if (k.length === 1 && !mod && !e.ctrlKey && !e.altKey) {
+    // the parked field takes the key itself and the edit starts with it, so an input method's words come in too
+    if (ed.parked()) return;
     e.preventDefault();
     startEdit(k);
   }
 }
-barInput.addEventListener('focus', () => {
-  if (!isOne()) select(sel.r, sel.c);
+
+// ---------- the handling of cells: menus, clipboard, rows and cells in and out, fill, F4 (handling.js) ----------
+hd = createHandling({
+  shell,
+  grid,
+  stage,
+  bodyEl,
+  frozenEl,
+  frameEl,
+  handle,
+  statsEl,
+  refEl,
+  tabSeg,
+  opened: () => opened,
+  readOnly: () => readOnly,
+  refuse,
+  isBook,
+  book: () => book,
+  at: () => at,
+  sheet,
+  sel: () => sel,
+  box,
+  isOne,
+  select,
+  fileRow,
+  displayCount,
+  shownCols,
+  colCount,
+  hdr,
+  findHeader,
+  hasView,
+  cellRaw,
+  valueOf,
+  fileText,
+  fromTyped,
+  setCell,
+  setSty,
+  applyCells,
+  pushHist,
+  structuralAll,
+  afterChange,
+  histAt: () => hAt,
+  noteMove,
+  moveAllFormulas,
+  clearCells,
+  switchSheet,
+  drawTabs,
+  unhideSheet,
+  fitColumn,
+  typingNow,
+  plain,
+  hit,
 });
-barInput.addEventListener('input', fitBar);
 
 // ---------- language ----------
 shell.onLang(() => {
@@ -2731,24 +2894,8 @@ function jobSort(step) {
   for (let r = a; r <= b && !any; r++) any = cellRaw(s, r, step.c) != null && cellRaw(s, r, step.c) !== '';
   if (!any) return null;
   const span = `rows ${a + 1}–${b + 1} of “${s.name}”`;
-  const inBlock = (ref) => {
-    const rr = rowsOf(ref);
-    return rr && rr[0] <= b && rr[1] >= a;
-  };
-  const kept = [
-    ...new Set(
-      cellAnchors(s, pkg)
-        .filter((x) => inBlock(x.ref))
-        .map((x) => x.what)
-    ),
-  ];
-  if (kept.length) {
-    const words = { mergeCell: 'merged cells', hyperlink: 'hyperlinks', comment: 'comments' };
-    throw new JobError(
-      'unsupported',
-      `DotAny Sheets can't sort rows that have ${kept.map((w) => words[w]).join(' or ')}, and ${span} have some`
-    );
-  }
+  // links and notes move with their rows (layers.js permuteRows); a merged block over several rows can't be split up
+  const merged = (s.merges || []).some((m) => m.r2 > m.r && m.r <= b && m.r2 >= a);
   if (s.x)
     for (let r = a; r <= b; r++)
       if ((s.x.src[r] || []).some(boundFormula))
@@ -2765,6 +2912,18 @@ function jobSort(step) {
     Object.assign(s, was, { view: null });
   }
   if (order.every((r, i) => r === a + i)) return 0;
+  if (
+    merged
+    && order.some(
+      (r, i) =>
+        r !== a + i
+        && (s.merges || []).some((m) => m.r2 > m.r && ((r >= m.r && r <= m.r2) || (a + i >= m.r && a + i <= m.r2)))
+    )
+  )
+    throw new JobError(
+      'unsupported',
+      `DotAny Sheets can't sort rows that cut through merged cells, and ${span} have some`
+    );
   let moved = 0;
   structuralAll((t) => {
     moved = moveRows(t, a, order);
@@ -2861,6 +3020,42 @@ async function editJob(job, kit) {
 
 // ---------- begin ----------
 stage.tabIndex = -1;
+fmt.initFmtBar({
+  shell,
+  grid,
+  stage,
+  bodyEl,
+  frozenEl,
+  lettersEl,
+  RH,
+  opened: () => opened,
+  readOnly: () => readOnly,
+  refuse,
+  book: () => book,
+  sheet,
+  at: () => at,
+  sel: () => sel,
+  box,
+  select,
+  fileRow,
+  displayCount,
+  shownCols: () => shownCols(sheet()),
+  hasView: () => hasView(),
+  cellRaw: (r, c) => cellRaw(sheet(), r, c),
+  valueAt: (r, c) => valueOf(sheet(), r, c),
+  textAt: (r, c) => shownText(textOf(sheet(), r, c)),
+  pushHist,
+  applyCells,
+  refresh: () => afterChange(),
+  layout,
+  setFreeze,
+  typing: () => typingNow(),
+  commit: () => commitTyping(),
+  focus: () => stage.focus({ preventScroll: true }),
+  printSheet,
+});
+// the grid's focus goes to the field parked over the selected cell, or to the one being typed in
+stage.addEventListener('focus', () => ed.focusIn());
 shell.test.sheets = {
   get book() {
     return book;
@@ -2933,6 +3128,13 @@ shell.test.sheets = {
     viewChanged();
   },
   textFor,
+  editor: ed,
+  // the grid's geometry and layers (grid/draw.js): grid.rowTop(d), grid.cellRect(d, c), grid.shown(r, c)…
+  grid,
+  setFreeze,
+  unhide,
+  unhideSheet,
+  layout,
   get history() {
     return hAt;
   },
@@ -2945,3 +3147,11 @@ shell.test.touch = () => {
   applyCells([{ s: at, r: 0, c: 0, old: old === undefined ? '' : old, now: old === undefined ? '' : old }]);
 };
 shell.begin();
+// started without a file: an unsaved new table from before is offered once the window is ready
+(function emptyStart(n) {
+  if (opened || root.dataset.ready === '1') {
+    if (!opened && root.classList.contains('is-empty')) files.started();
+    return;
+  }
+  if (n < 60) setTimeout(() => emptyStart(n + 1), 250);
+})(0);

@@ -245,5 +245,8 @@
   "文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。": "Tài liệu này chứa các cấu trúc ChemDraw. Nhấp đúp để chỉnh sửa trong DotAny Molecule.",
   "此文档受密码保护": "Được bảo vệ bằng mật khẩu",
   "此文档的加密方式暂不支持。": "Phương thức mã hóa của tài liệu này chưa được hỗ trợ.",
-  "文件加密": "Mã hóa tệp"
+  "文件加密": "Mã hóa tệp",
+  "阅读模式": "Chế độ đọc",
+  "阅读模式 · {Mod+E}": "Chế độ đọc · {Mod+E}",
+  "当前为阅读模式；按 Esc 返回编辑。": "Chế độ đọc; nhấn Esc để chỉnh sửa."
 }

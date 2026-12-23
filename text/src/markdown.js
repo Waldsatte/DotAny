@@ -896,11 +896,11 @@ export function parseMarkdown(src) {
   }
 }
 
-/** The file's text: original text for every unchanged block, new Markdown for the rest. */
-export function serializeMarkdown(doc, sources) {
+// each top-level block's text and what follows it, with the block's index in the document
+function partsOf(doc, sources) {
   const used = new Map();
   const parts = [];
-  doc.forEach((node) => {
+  doc.forEach((node, _, index) => {
     // a paragraph with nothing to write: empty, or only a Word footnote's number, which Markdown here doesn't carry
     if (node.type === N.paragraph && !node.content.content.some((c) => c.type.name !== 'footnote')) return;
     // a quote whose words were all deleted goes with them
@@ -912,13 +912,19 @@ export function serializeMarkdown(doc, sources) {
       n = used.get(key) || 0;
     used.set(key, n + 1);
     const known = list && list[Math.min(n, list.length - 1)];
-    if (known && n < list.length) parts.push(known);
+    if (known && n < list.length) parts.push({ ...known, index });
     else {
       // a block left with nothing to write (a heading or a list with no words) goes, as an empty paragraph does
       const text = blockText(node);
-      if (text) parts.push({ text, gap: '\n\n' });
+      if (text) parts.push({ text, gap: '\n\n', index });
     }
   });
+  return parts;
+}
+
+/** The file's text: original text for every unchanged block, new Markdown for the rest. */
+export function serializeMarkdown(doc, sources) {
+  const parts = partsOf(doc, sources);
   if (!parts.length) return sources ? sources.head + sources.tail : '';
   const head = sources ? sources.head : '';
   // "---" on a file's first line opens front matter in many tools, which sends the file to the code view: a divider
@@ -927,6 +933,21 @@ export function serializeMarkdown(doc, sources) {
   // a file that was empty ends its first line properly once it has one
   const tail = sources && (sources.tail || sources.blocks.size) ? sources.tail : '\n';
   return head + parts.map((p, i) => p.text + (i < parts.length - 1 ? p.gap || '\n\n' : '')).join('') + tail;
+}
+
+/** Where each top-level block stands in the text serializeMarkdown writes, by its index in the document: [its first
+ *  line, the line after its last] counted from 0, or null for a block that writes nothing. */
+export function blockLines(doc, sources) {
+  const parts = partsOf(doc, sources);
+  const out = new Array(doc.childCount).fill(null);
+  const breaks = (t) => t.split('\n').length - 1;
+  let line = sources ? breaks(sources.head) : 0;
+  parts.forEach((p, i) => {
+    const n = breaks(p.text) + 1;
+    out[p.index] = [line, line + n];
+    line += n - 1 + (i < parts.length - 1 ? breaks(p.gap || '\n\n') : 0);
+  });
+  return out;
 }
 
 // ---------- plain text: one paragraph per line ----------

@@ -533,6 +533,11 @@ pub fn start_hub_update() -> bool {
 
 // ---------- the system's browser ----------
 
+/// The page reads the clipboard itself here (`webview::set_reads_clipboard`).
+pub fn paste_here(_window: &WebviewWindow) -> bool {
+    false
+}
+
 /// Hands a web address to the system's browser (`links::open_web_link` has already checked it is http or https).
 pub fn open_url(url: &str) -> bool {
     let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();

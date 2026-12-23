@@ -21,7 +21,7 @@ import {
 } from 'prosemirror-tables';
 import { FOLLOW, REST, FRESH, glideStep, farJump } from '@dotany/web/core.js';
 import { app, el, root, reduce, sound } from '@dotany/web/shared.js';
-import { os } from '@dotany/web/keys.js';
+import { os, platform } from '@dotany/web/keys.js';
 import { T, lang } from './i18n.js';
 import * as be from './backend.js';
 import { ICON } from './icons.js';
@@ -283,7 +283,7 @@ function notePastedPictures(fragment) {
   if (pasted.srcs.size > before) setTimeout(() => settlePastedPictures(view), 0);
 }
 async function pictureFor(src, spare) {
-  const path = filePath(src);
+  const path = filePath(src, platform === 'mac');
   let url = null;
   if (path) url = await be.pastePicture(path).catch(() => null);
   else if (/^data:/.test(src)) url = src;

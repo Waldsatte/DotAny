@@ -851,11 +851,12 @@ dependencies = [
 
 [[package]]
 name = "dotany-sheets"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "dotany-base",
  "dotany-office-lock",
  "dotany-table",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",
@@ -867,6 +868,7 @@ name = "dotany-table"
 version = "0.1.0"
 dependencies = [
  "calamine",
+ "cfb",
  "chardetng",
  "encoding_rs",
  "rusqlite",

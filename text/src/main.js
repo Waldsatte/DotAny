@@ -17,6 +17,7 @@ import { el, sound } from '@dotany/web/shared.js';
 import { cur, renameUntitled, printFile } from './files.js';
 import './save-as.js';
 import './edit-job.js';
+import './reading.js';
 import { pageZoom } from '@dotany/web/page-zoom.js';
 
 // Ctrl and the wheel, Ctrl+= and Ctrl+-: the whole window larger or smaller, kept for the next one

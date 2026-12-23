@@ -361,6 +361,8 @@ function askEncoding(r) {
 
 // ---------- what a text file turns into on screen ----------
 function resetChrome() {
+  // another file, or none: reading mode ends with the file it was for (reading.js)
+  if (app.reader) app.reader.leave(true);
   // the page shows before Text puts the caret in it (the family's empty window would still hide it)
   root.classList.remove('is-empty');
   hideNotice();
@@ -400,6 +402,8 @@ function setRootKind() {
   root.classList.toggle('txt-file', cur.kind === 'txt');
   root.classList.toggle('word-file', cur.kind === 'doc');
   root.classList.toggle('art-file', artFile);
+  // a Markdown file only the code view shows as it is
+  root.classList.toggle('md-code', !article && !artFile && cur.lang === 'Markdown');
   root.classList.toggle('ans-file', cur.kind === 'ans');
   if (article || artFile) root.classList.remove('json-file', 'tex-file', 'log-file', 'tree-on');
 }
@@ -420,7 +424,7 @@ function imagesFrom(doc) {
 }
 // a picture's path; none for one on another computer or a device, which then shows as a missing one, unless it lies on
 // the same network share as the document itself (the backend's `allow_images` holds to the same rule)
-function localImage(src) {
+export function localImage(src) {
   // %20, %28, %23… as Word to Markdown writes a picture's name
   let s = src;
   try {
@@ -576,6 +580,7 @@ async function present(r) {
       await c.openLong({ logLabel: ext === 'log' });
     } else {
       cur.lang = info.label || (ext === 'txt' ? null : null);
+      setRootKind();
       c.setLang(cur.lang);
       c.open(kind, r.text, info.langId);
     }
@@ -690,6 +695,7 @@ app.clearForShell = () => {
   root.classList.remove(
     'code',
     'md-file',
+    'md-code',
     'txt-file',
     'json-file',
     'tex-file',
@@ -885,6 +891,8 @@ document.body.appendChild(printCode);
 /** What isn't on paper as the screen shows it (a file in the code view, DOS text art) put in the print layer; false
  * when the file is too large to print. Print… and Save As PDF both print the page this way. */
 export async function preparePrint() {
+  // reading mode prints the document as it is drawn (reading.js)
+  if (app.reader && app.reader.on) return true;
   if (isArt()) {
     printCode.textContent = art.text();
     root.classList.add('print-code-on');
@@ -921,6 +929,8 @@ app.keys = (e) => {
 findBtn.addEventListener('mousedown', (e) => e.preventDefault());
 findBtn.addEventListener('click', () => {
   if (isArt()) return;
+  // find is the editor's: reading mode goes back to it first
+  if (app.reader && app.reader.on) app.reader.leave();
   if (!isArticle()) {
     code.actions.find();
     return;

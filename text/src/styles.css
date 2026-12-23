@@ -74,6 +74,9 @@ svg.i .dt { stroke-width: 3; }
 /* the outline: JSON's structure, a LaTeX file's parts */
 .code.json-file .tree-only, .code.tex-file .tree-only { display: inline-flex !important; }
 .code .doc-only { display: none !important; }
+/* reading mode: a Markdown file's, in the article view and in the code view */
+.md-only { display: none !important; }
+.md-file .md-only, .md-code .md-only { display: inline-flex !important; }
 .code .bar, .code .scroll { display: none; }
 
 /* code: the same window, a mono face, one ink in several tones */
@@ -182,61 +185,61 @@ svg.i .dt { stroke-width: 3; }
 .ProseMirror { position: relative; z-index: 1; outline: none; white-space: pre-wrap; white-space: break-spaces; word-wrap: break-word; font-size: var(--body-size, 17px); line-height: 1.7; color: var(--body); caret-color: transparent; animation: page-in var(--t-3) var(--e-out); font-feature-settings: "liga" 0; }
 @keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
 .ProseMirror ::selection { background: transparent; }
-.ProseMirror p { margin: 0 0 .85em; }
-.ProseMirror h1, .ProseMirror h2, .ProseMirror h3 { font-family: var(--font-display); font-weight: 700; color: var(--text); margin: 0; text-wrap: pretty; }
-.ProseMirror h1 { font-size: 40px; line-height: 1.12; letter-spacing: -.012em; padding: 4px 0 18px; }
-.ProseMirror h2 { font-size: 26px; line-height: 1.28; letter-spacing: -.008em; padding: 26px 0 10px; }
-.ProseMirror h3 { font-size: 20px; line-height: 1.38; padding: 16px 0 6px; }
+:is(.ProseMirror, .rd) p { margin: 0 0 .85em; }
+:is(.ProseMirror, .rd) h1, :is(.ProseMirror, .rd) h2, :is(.ProseMirror, .rd) h3 { font-family: var(--font-display); font-weight: 700; color: var(--text); margin: 0; text-wrap: pretty; }
+:is(.ProseMirror, .rd) h1 { font-size: 40px; line-height: 1.12; letter-spacing: -.012em; padding: 4px 0 18px; }
+:is(.ProseMirror, .rd) h2 { font-size: 26px; line-height: 1.28; letter-spacing: -.008em; padding: 26px 0 10px; }
+:is(.ProseMirror, .rd) h3 { font-size: 20px; line-height: 1.38; padding: 16px 0 6px; }
 /* Markdown's deeper headings: the heading face and colour, smaller than h3; 5 and 6 look the same */
-.ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { font-family: var(--font-display); font-weight: 700; color: var(--text); margin: 0; text-wrap: pretty; padding: 16px 0 6px; }
-.ProseMirror h4 { font-size: 1em; line-height: 1.7; }
-.ProseMirror h5, .ProseMirror h6 { font-size: 15px; line-height: 1.55; }
-.ProseMirror strong { font-weight: 600; color: var(--text); }
+:is(.ProseMirror, .rd) h4, :is(.ProseMirror, .rd) h5, :is(.ProseMirror, .rd) h6 { font-family: var(--font-display); font-weight: 700; color: var(--text); margin: 0; text-wrap: pretty; padding: 16px 0 6px; }
+:is(.ProseMirror, .rd) h4 { font-size: 1em; line-height: 1.7; }
+:is(.ProseMirror, .rd) h5, :is(.ProseMirror, .rd) h6 { font-size: 15px; line-height: 1.55; }
+:is(.ProseMirror, .rd) strong { font-weight: 600; color: var(--text); }
 /* inline code: the code view's face at the table's size, on a light block */
-.ProseMirror code { padding: 1px 4px; border-radius: 4px; background: var(--tool); font-family: var(--font-mono); font-size: 15px; color: var(--text); font-variant-ligatures: none; }
+:is(.ProseMirror, .rd) code { padding: 1px 4px; border-radius: 4px; background: var(--tool); font-family: var(--font-mono); font-size: 15px; color: var(--text); font-variant-ligatures: none; }
 /* a divider: the table's line, the table's space below on both sides */
-.ProseMirror hr { height: 0; margin: 1.3em 0; border: 0; border-top: 1px solid var(--tool); }
+:is(.ProseMirror, .rd) hr { height: 0; margin: 1.3em 0; border: 0; border-top: 1px solid var(--tool); }
 .ProseMirror hr.ProseMirror-selectednode { outline: 2px solid var(--text); outline-offset: 2px; }
-.ProseMirror ul, .ProseMirror ol { margin: 0 0 .85em; padding: 0 0 0 1.5em; }
-.ProseMirror li { padding-left: .15em; }
-.ProseMirror li > p { margin-bottom: .3em; }
-.ProseMirror ul { list-style: none; }
-.ProseMirror ul > li { position: relative; }
-.ProseMirror ul > li::before { content: ""; position: absolute; left: -1em; top: .72em; width: 5px; height: 5px; background: var(--muted); }
-.ProseMirror ol > li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+:is(.ProseMirror, .rd) ul, :is(.ProseMirror, .rd) ol { margin: 0 0 .85em; padding: 0 0 0 1.5em; }
+:is(.ProseMirror, .rd) li { padding-left: .15em; }
+:is(.ProseMirror, .rd) li > p { margin-bottom: .3em; }
+:is(.ProseMirror, .rd) ul { list-style: none; }
+:is(.ProseMirror, .rd) ul > li { position: relative; }
+:is(.ProseMirror, .rd) ul > li::before { content: ""; position: absolute; left: -1em; top: .72em; width: 5px; height: 5px; background: var(--muted); }
+:is(.ProseMirror, .rd) ol > li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
 /* a task: a 14px box where the list's square stands, its edge 1.5px --muted, inline code's 4px corners; ticked, it fills
    with the text colour and a check in the page colour shows. The words stay as they are. A click on the box ticks it. */
-.ProseMirror ul > li.task::before { left: -1.3em; top: .43em; box-sizing: border-box; width: 14px; height: 14px; background: none; border: 1.5px solid var(--muted); border-radius: 4px; cursor: pointer; transition: background-color var(--t-1) var(--e-out), border-color var(--t-1) var(--e-out); }
-.ProseMirror ul > li.task.done::before { background: var(--text); border-color: var(--text); }
-.ProseMirror ul > li.task::after { content: ""; position: absolute; left: calc(-1.3em + 1px); top: calc(.43em + 1px); width: 12px; height: 12px; background: var(--bg); pointer-events: none; opacity: 0; transition: opacity var(--t-1) var(--e-out); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat; }
-.ProseMirror ul > li.task.done::after { opacity: 1; }
+:is(.ProseMirror, .rd) ul > li.task::before { left: -1.3em; top: .43em; box-sizing: border-box; width: 14px; height: 14px; background: none; border: 1.5px solid var(--muted); border-radius: 4px; cursor: pointer; transition: background-color var(--t-1) var(--e-out), border-color var(--t-1) var(--e-out); }
+:is(.ProseMirror, .rd) ul > li.task.done::before { background: var(--text); border-color: var(--text); }
+:is(.ProseMirror, .rd) ul > li.task::after { content: ""; position: absolute; left: calc(-1.3em + 1px); top: calc(.43em + 1px); width: 12px; height: 12px; background: var(--bg); pointer-events: none; opacity: 0; transition: opacity var(--t-1) var(--e-out); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat; }
+:is(.ProseMirror, .rd) ul > li.task.done::after { opacity: 1; }
 /* a quote: the list's indent (1.5em) and the code view's soft ink, no line */
-.ProseMirror blockquote { margin: 0 0 .85em; padding: 0 0 0 1.5em; color: var(--code-soft); }
-.ProseMirror blockquote p:last-child { margin-bottom: 0; }
-.ProseMirror blockquote strong { color: var(--code-soft); }
+:is(.ProseMirror, .rd) blockquote { margin: 0 0 .85em; padding: 0 0 0 1.5em; color: var(--code-soft); }
+:is(.ProseMirror, .rd) blockquote p:last-child { margin-bottom: 0; }
+:is(.ProseMirror, .rd) blockquote strong { color: var(--code-soft); }
 /* an alert ([!NOTE] and the four others): a quote with a title line, its icon hanging in the quote's indent, where a
    list's square and a task's box stand, so the title and the words below it start on one edge */
-.ProseMirror .alert-t { position: relative; display: flex; align-items: center; gap: 6px; margin: 0 0 .3em; font-size: 15px; line-height: 1.55; font-weight: 600; color: var(--text); user-select: none; }
-.ProseMirror .alert-t svg { position: absolute; left: -20px; top: 50%; width: 14px; height: 14px; margin-top: -7px; }
+:is(.ProseMirror, .rd) .alert-t { position: relative; display: flex; align-items: center; gap: 6px; margin: 0 0 .3em; font-size: 15px; line-height: 1.55; font-weight: 600; color: var(--text); user-select: none; }
+:is(.ProseMirror, .rd) .alert-t svg { position: absolute; left: -20px; top: 50%; width: 14px; height: 14px; margin-top: -7px; }
 /* a code block: the code view's face, size, line height and one-colour ink on a light block; long lines wrap, as the
    article does */
-.ProseMirror pre { position: relative; margin: .3em 0 1.3em; padding: 16px 20px; border-radius: 10px; background: var(--tool); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; color: var(--text); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ProseMirror pre code { padding: 0; border-radius: 0; background: none; font-size: inherit; }
+:is(.ProseMirror, .rd) pre { position: relative; margin: .3em 0 1.3em; padding: 16px 20px; border-radius: 10px; background: var(--tool); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; color: var(--text); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(.ProseMirror, .rd) pre code { padding: 0; border-radius: 0; background: none; font-size: inherit; }
 /* the language's name top right, 12px like the code view's status bar; on hover it gives way to the copy button (.f-b) */
-.ProseMirror pre .lang, .ProseMirror pre .cp { position: absolute; transition: opacity var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
-.ProseMirror pre .lang { top: 14px; right: 20px; font-family: var(--font-text); font-size: 12px; line-height: 1; color: var(--muted); user-select: none; }
-.ProseMirror pre .cp { top: 10px; right: 12px; opacity: 0; white-space: nowrap; }
-.ProseMirror pre .cp svg { width: 14px; height: 14px; }
-.ProseMirror pre .cp:hover { background: var(--sel); color: var(--text); }
-.ProseMirror pre:hover .lang { opacity: 0; }
-.ProseMirror pre:hover .cp, .ProseMirror pre .cp:focus-visible { opacity: 1; }
+:is(.ProseMirror, .rd) pre .lang, :is(.ProseMirror, .rd) pre .cp { position: absolute; transition: opacity var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
+:is(.ProseMirror, .rd) pre .lang { top: 14px; right: 20px; font-family: var(--font-text); font-size: 12px; line-height: 1; color: var(--muted); user-select: none; }
+:is(.ProseMirror, .rd) pre .cp { top: 10px; right: 12px; opacity: 0; white-space: nowrap; }
+:is(.ProseMirror, .rd) pre .cp svg { width: 14px; height: 14px; }
+:is(.ProseMirror, .rd) pre .cp:hover { background: var(--sel); color: var(--text); }
+:is(.ProseMirror, .rd) pre:hover .lang { opacity: 0; }
+:is(.ProseMirror, .rd) pre:hover .cp, :is(.ProseMirror, .rd) pre .cp:focus-visible { opacity: 1; }
 .ProseMirror img { display: block; width: 100%; height: auto; border-radius: 10px; margin: .4em 0 1.1em; }
 .ProseMirror-selectednode img, img.ProseMirror-selectednode { outline: 2px solid var(--text); outline-offset: 2px; }
-.ProseMirror table { width: 100%; margin: .3em 0 1.3em; border-collapse: collapse; table-layout: fixed; font-size: 15px; line-height: 1.55; }
+:is(.ProseMirror, .rd) table { width: 100%; margin: .3em 0 1.3em; border-collapse: collapse; table-layout: fixed; font-size: 15px; line-height: 1.55; }
 /* a line round every cell: a merged cell only has lines on its own edge, so its reach shows */
-.ProseMirror th, .ProseMirror td { position: relative; box-sizing: border-box; padding: 9px 12px; text-align: left; vertical-align: top; border: 1px solid var(--tool); }
-.ProseMirror th { font-weight: 600; color: var(--text); border-bottom-color: var(--text); }
-.ProseMirror th p, .ProseMirror td p { margin: 0; }
+:is(.ProseMirror, .rd) th, :is(.ProseMirror, .rd) td { position: relative; box-sizing: border-box; padding: 9px 12px; text-align: left; vertical-align: top; border: 1px solid var(--tool); }
+:is(.ProseMirror, .rd) th { font-weight: 600; color: var(--text); border-bottom-color: var(--text); }
+:is(.ProseMirror, .rd) th p, :is(.ProseMirror, .rd) td p { margin: 0; }
 .ProseMirror .selectedCell { background: var(--sel); }
 .ProseMirror .ProseMirror-separator { display: inline !important; border: none !important; margin: 0 !important; }
 .ProseMirror .ProseMirror-trailingBreak { display: inline; }
@@ -427,10 +430,12 @@ svg.i .dt { stroke-width: 3; }
   .chrome, .cstatus, .ctree, .cfind, .cgoto, .pop, .dlg, .set, .ask-wrap, .drop-view, .empty-view, .caret, .sels, .bub, .pb, .last-no, .codehost, .arthost { display: none !important; }
   .scroll { position: static; overflow: visible; background: none !important; }
   .stage, .paged .stage, .has-notice .stage { width: auto; max-width: none; min-width: 0; margin: 0; padding: 0; background: none; }
-  .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { break-after: avoid; }
-  .ProseMirror img, .ProseMirror tr { break-inside: avoid; }
-  .ProseMirror pre .cp, .ProseMirror pre .lang { display: none; }
-  .ProseMirror pre, .ProseMirror li.task::before, .ProseMirror li.task::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  :is(.ProseMirror, .rd) h1, :is(.ProseMirror, .rd) h2, :is(.ProseMirror, .rd) h3, :is(.ProseMirror, .rd) h4, :is(.ProseMirror, .rd) h5, :is(.ProseMirror, .rd) h6 { break-after: avoid; }
+  :is(.ProseMirror, .rd) img, :is(.ProseMirror, .rd) tr { break-inside: avoid; }
+  /* half of a collapsed border lies outside the table, and the paper ends where the text does: room for the right one */
+  :is(.ProseMirror, .rd) table { max-width: calc(100% - 1px); }
+  :is(.ProseMirror, .rd) pre .cp, :is(.ProseMirror, .rd) pre .lang { display: none; }
+  :is(.ProseMirror, .rd) pre, :is(.ProseMirror, .rd) li.task::before, :is(.ProseMirror, .rd) li.task::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-code-on .print-code { display: block; margin: 0; font-family: var(--font-mono); font-size: 10pt; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 /* words on glass: glass can sit over any picture, so they stay dark enough to read on it */
@@ -498,8 +503,8 @@ svg.i .dt { stroke-width: 3; }
 /* ---- links in a Word document: the text's own colour over a thin muted rule, as Markdown's links are drawn ---- */
 /* one line under the whole link: an underline is placed by each font, so Chinese and Latin letters would get it at
    different heights and broken around descenders */
-.ProseMirror a.lk { color: inherit; text-decoration: none; background: linear-gradient(var(--muted), var(--muted)) 0 100% / 100% 1px no-repeat; cursor: pointer; }
-.ProseMirror a.lk:hover { background-image: linear-gradient(var(--text), var(--text)); }
+:is(.ProseMirror, .rd) a.lk { color: inherit; text-decoration: none; background: linear-gradient(var(--muted), var(--muted)) 0 100% / 100% 1px no-repeat; cursor: pointer; }
+:is(.ProseMirror, .rd) a.lk:hover { background-image: linear-gradient(var(--text), var(--text)); }
 
 /* ---- footnotes: a small number in the text, counted in the document's order; their words listed at the end ---- */
 .ProseMirror { counter-reset: fn; }
@@ -617,3 +622,62 @@ svg.i .dt { stroke-width: 3; }
 .cp-num input::-webkit-inner-spin-button { -webkit-appearance: none; }
 .side.tblfmt .chips + .sw-row, .side.tblfmt .chips + .sw-wrap { margin-top: 8px; }
 @media print { .side.tblfmt { display: none !important; } .tblfmt-open .scroll { padding-right: 0; } }
+
+/* ---- reading mode (reading.js): a Markdown file drawn as a document over the editor, which waits unchanged ---- */
+/* the editor keeps its place and size while hidden, so the place can be found again on the way back */
+.mdhost { display: none; position: absolute; inset: 0; overflow: auto; outline: none; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+.reading .mdhost { display: block; animation: fade-in var(--t-2) var(--e-out); }
+.reading .scroll, .reading .codehost, .reading .cstatus { visibility: hidden; pointer-events: none; }
+.reading .bar, .reading .bub, .reading .dfind, .reading .cfind { display: none !important; }
+/* the article view's column, under the top line alone: reading has no format bar */
+.rd-stage { box-sizing: border-box; width: 794px; max-width: 100%; margin: 0 auto; padding: calc(var(--head-h) + 56px) max(20px, min(77px, calc((100% - 640px) / 2))) 38vh; }
+.has-notice .rd-stage { padding-top: calc(var(--head-h) + 48px + 56px); }
+@media (max-width: 720px) { .has-notice .rd-stage { padding-top: calc(var(--head-h) + 96px + 56px); } }
+.rd { font-size: var(--body-size, 17px); line-height: 1.7; color: var(--body); overflow-wrap: break-word; font-feature-settings: "liga" 0; }
+.rd ::selection { background: var(--sel); }
+.rd > :first-child { margin-top: 0; }
+.rd em { font-style: italic; }
+.rd del { color: var(--muted); }
+.rd kbd { padding: 1px 5px; border-radius: 4px; border: 1px solid var(--glass-edge); background: var(--tool); font-family: var(--font-mono); font-size: 14px; color: var(--text); }
+.rd mark { background: var(--sel); color: inherit; border-radius: 2px; }
+.rd sub, .rd sup { line-height: 0; }
+/* a task is shown as it stands: its box is not a control here */
+.rd ul > li.task::before { cursor: default; }
+.rd ol > li > p:first-child, .rd ul > li > p:first-child { margin-top: 0; }
+.rd li > ul, .rd li > ol { margin-bottom: .3em; }
+.rd blockquote > :last-child { margin-bottom: 0; }
+.rd pre { tab-size: 4; }
+/* a picture in running text (a badge, an icon) keeps its size; one on a line of its own is set as the article sets it */
+.rd img { max-width: 100%; height: auto; vertical-align: middle; }
+.rd p.rd-pic { margin: 0; }
+.rd p.rd-pic img { display: block; border-radius: 10px; margin: .4em 0 1.1em; }
+.rd img[data-align="center"] { display: block; margin-inline: auto; }
+.rd img[data-align="right"] { float: right; margin: 0 0 8px 16px; }
+.rd img[data-align="left"] { float: left; margin: 0 16px 8px 0; }
+.rd-alt { color: var(--muted); }
+/* every link reads as the article's links do; the address is followed by reading.js */
+.rd a { color: inherit; text-decoration: none; background: linear-gradient(var(--muted), var(--muted)) 0 100% / 100% 1px no-repeat; cursor: pointer; }
+.rd a:hover { background-image: linear-gradient(var(--text), var(--text)); }
+.rd a:not([data-href]) { background: none; cursor: text; }
+/* a wide table scrolls on its own, inside the column */
+.rd-table { margin: .3em 0 1.3em; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+.rd .rd-table table { margin: 0; table-layout: auto; }
+.rd-math { margin: .3em 0 1.3em; overflow-x: auto; color: var(--text); }
+.rd-eq { color: var(--text); }
+.rd details { margin: 0 0 .85em; }
+.rd summary { cursor: pointer; color: var(--text); }
+.rd .rd-front { color: var(--code-soft); }
+/* footnotes: the number in the words, the notes after the document under the table's line */
+.rd sup.rd-fn a { padding: 0 2px; border-radius: 4px; background: none; font-size: 12px; font-weight: 600; color: var(--text); transition: background-color var(--t-1) var(--e-out); }
+.rd sup.rd-fn a:hover { background: var(--glass-hover); }
+.rd-notes { margin-top: 2.6em; padding-top: 1em; border-top: 1px solid var(--tool); font-size: 15px; line-height: 1.55; color: var(--code-soft); }
+.rd-notes ol { margin: 0; }
+.rd-notes li > p { margin: 0 0 .4em; }
+.rd a.rd-back { background: none; color: var(--muted); }
+.rd a.rd-back:hover { color: var(--text); }
+@media print {
+  .reading .scroll { display: none !important; }
+  .reading .mdhost { position: static; overflow: visible; }
+  .rd-stage { width: auto; max-width: none; margin: 0; padding: 0; }
+  .rd-table, .rd-math { overflow: visible; }
+}

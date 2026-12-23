@@ -4,6 +4,7 @@
 // come from: reading the args, and moving whole rows of a sheet, which the window's sort never does (it only changes
 // what is shown).
 import { colNo, shiftFormula } from './sheet.js';
+import { permuteRows } from './layers.js';
 
 // the largest sheet a workbook can hold: 1,048,576 rows, 16,384 columns (XFD)
 const ROWS = 1048576,
@@ -132,9 +133,12 @@ export const sharedFormula = (xml) => !!xml && /<(?:\w+:)?f\b[^>]*\st\s*=\s*["']
  * its cells, their styles and own XML, its height and other attributes (a workbook's `x`) and its line as written (a
  * text table's `raw`), whose line ending stays with the place. A formula moves as a copied one does: its relative
  * references move with it, and its own XML is dropped so it is written again from the moved formula. Answers how many
- * rows changed place.
+ * rows changed place, or -1 (and nothing moved) when a merged area spans rows that would change place.
  */
 export function moveRows(s, first, order) {
+  // what belongs to the rows besides their cells (styles, heights, links, notes…) moves with them; a merged area the
+  // move would tear apart stops it before anything moved
+  if (permuteRows(s, order, first) === false) return -1;
   const take = (list) => order.map((from) => (list ? list[from] : undefined));
   const rows = take(s.rows),
     raw = s.raw ? take(s.raw) : null,

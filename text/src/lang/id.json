@@ -245,5 +245,8 @@
   "文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。": "Dokumen ini berisi struktur ChemDraw. Klik dua kali untuk mengeditnya di DotAny Molecule.",
   "此文档受密码保护": "Dilindungi kata sandi",
   "此文档的加密方式暂不支持。": "Enkripsi dokumen ini tidak didukung.",
-  "文件加密": "Enkripsi file"
+  "文件加密": "Enkripsi file",
+  "阅读模式": "Mode baca",
+  "阅读模式 · {Mod+E}": "Mode baca · {Mod+E}",
+  "当前为阅读模式；按 Esc 返回编辑。": "Mode baca; tekan Esc untuk mengedit."
 }

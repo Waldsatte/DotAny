@@ -23,7 +23,8 @@ let panel = null,
 
 const isOpen = () => !!panel && panel.classList.contains('on');
 // the outline is for the files that have headings: Markdown and Word
-const fits = () => !root.classList.contains('code') && (app.kind === 'md' || app.kind === 'doc');
+const fits = () =>
+  !root.classList.contains('code') && !root.classList.contains('reading') && (app.kind === 'md' || app.kind === 'doc');
 
 /** Every heading that has words: its level, its words, where it is. */
 function headingsOf(doc) {

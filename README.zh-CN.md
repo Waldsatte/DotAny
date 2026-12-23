@@ -41,7 +41,7 @@ DotAny 是一款开源、免费的桌面工具套件，面向 Windows 与 macOS�
 | [PDF](pdf/README.md) | 原位段落改字（自动嵌入子集字体）、200 DPI 不可逆涂黑脱敏、书签编辑、表单与签名、区域高清截图、页面拖拽重排/合并拆页、两档压缩；可导出 Word（`.docx`）、PNG、JPG | pdf（可插入 jpg、png 页面） |
 | [Text](text/README.md) | Word（`.docx`）排版、批注、修订追踪与表格边框底纹、ChemDraw 结构式转交 Molecule 编辑（Windows）、Markdown、代码与 JSON 大纲、500 MB+ 大日志实时追踪；可导出 PDF；`.doc`/`.rtf`/`.odt` 可转存 `.docx`/`.md`/`.txt` | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh，及 nfo、diz、ans |
 | [Image](image/README.md) | 广色域 ICC 色彩管理、JPG 零重压缩旋转、动图 GIF/WebP 裁剪与旋转、调色画笔与批注；多格式本地互转 | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico，及 tga、qoi、pbm、pgm、ppm、pnm、pam、farbfeld、pcx、iff/ilbm |
-| [Sheets](sheets/README.md) | 80+ 公式引擎、保留原图表与透视表的 XLSX 增量写回、筛选排序与防乱码切编码；可直开并转换 SQLite / DBF / XLS / ODS 为 XLSX / CSV / TSV | xlsx、csv、tsv、xls、ods、xlsm，及 xlsb、fods、dbf、sqlite、sqlite3、db |
+| [Sheets](sheets/README.md) | 单元格格式、图表、数据透视表、条件格式与批注，内置 75 个常用函数；支持筛选排序、分列去重、表格版本对比与 CSV 编码切换；可直开 SQLite / DBF / XLS（含 HTML 与 XML 导出表）/ ODS，并转换为 XLSX / CSV / TSV | xlsx、csv、tsv、xls、ods、xlsm，及 xlsb、fods、dbf、sqlite、sqlite3、db |
 | [Slides](slides/README.md) | 幻灯片编辑、动画转场、多屏演讲者视图与激光笔；可导出原生尺寸 PDF 与最高 4K PNG，`.pptm` 可去宏另存 `.pptx` | pptx、ppsx、potx、pptm，及 ppsm、potm |
 | [Video](video/README.md) | 调用系统原生解码播放、零重编码关键帧无损剪辑、改标题与封面、外挂字幕和片内字幕轨 | mp4、m4v、mkv、mov、webm、avi、wmv，及 srt、vtt、ass、ssa 字幕 |
 | [Audio](audio/README.md) | 32 位浮点非破坏剪辑、BS.1770 响度均衡（-16 LUFS）、混响与淡入淡出、标签封面编辑；支持互转 MP3/FLAC/WAV/AIFF/OGG | mp3、flac、wav、aiff、aifc、ogg、oga、m4a，及 mod、xm、s3m、it、au、snd、voc |

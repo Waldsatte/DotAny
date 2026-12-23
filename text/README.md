@@ -31,6 +31,10 @@ with a manual encoding selector.
 - **Rich document editing (Word & Markdown)**: Headings, bold/italic, lists, interactive Markdown task lists, fenced
   code blocks with copy buttons, tables, images (written beside Markdown files on save), heading outline sidebar,
   find & replace across formatting, word count, and optional A4 page layout for Word.
+- **Markdown reading mode**: Top bar → Reading Mode (`Ctrl+E`, `Esc` to return) shows any Markdown file read-only,
+  including ones that open in the code view: CommonMark and GitHub's extensions (tables, task lists, alerts, footnotes,
+  strikethrough, bare links), math, `<details>` and other harmless HTML, pictures beside the file. Web links ask before
+  opening in the browser, links to other files open them in a new window, and the scroll position carries over both ways.
 - **Full Word (`.docx`) features**: Underline, strikethrough, superscript/subscript, highlight, system fonts, point
   sizes (with Chinese size labels such as 五号/小四 in Chinese UI), alignment, line spacing, inline & display math
   equations (`Alt+=`, MathML copy for Word), hyperlinks (`Ctrl+K`), footnotes (`Ctrl+Alt+F`), headers/footers with page
@@ -75,7 +79,7 @@ This runs `node scripts/build.mjs` (bundling JetBrains Mono and Unscii fonts unl
 - **Frontend (`src/`)**:
   - `main.js`, `files.js`, `shell.js`, `save-as.js`, `formats.js`, `backend.js`, `schema.js`, `i18n.js`, `lang/`.
   - Views: `doc-editor.js` (ProseMirror), `code-mode.js` + `latex.js` (CodeMirror), `long-scroll.js`, `art-view.js` +
-    `ansi.js`.
+    `ansi.js`, `reading.js` (Markdown reading mode, drawn by `md-read.js`).
   - Word/Markdown modules: `markdown.js`, `docx-view.js`, `equation.js`, `equations.js`, `notes.js`, `fonts.js`,
     `margins.js`, `toc.js`, `table-format.js`, `changes.js`, `track.js`, `structures.js`, `doc-find.js`, `doc-edit.js`,
     `edit-job.js` (for headless `dotany edit` CLI jobs).
@@ -92,7 +96,9 @@ This runs `node scripts/build.mjs` (bundling JetBrains Mono and Unscii fonts unl
 - **Virtualized logs**: Indexes 1 byte offset per 1,024 lines (~80 KB for 10M lines / 500 MB) and streams only visible
   lines; lines >64 KB are truncated visually without modifying disk content.
 - **Pasted images & UNC protection**: Markdown blocks remote UNC/device image paths (`\\host\share`, `\\.\`) unless the
-  document itself was opened from that exact network share, preventing unintended SMB credential leaks. Pasting rich
+  document itself was opened from that exact network share, preventing unintended SMB credential leaks. Reading mode
+  follows the same rule, never fetches web pictures, and keeps only an allowlist of HTML elements and attributes (no
+  scripts, styles, frames or event handlers; links go through the app, not the page). Pasting rich
   content resolves local clipboard files (`paste_picture`) and fetches pasted `https://` images once (`fetch_picture`
   via `dotany_base::net`, disabled in Offline Mode) so images embed inside saved documents.
 - **Embedded ChemDraw structures (Windows)**: Double-clicking a `ChemDraw.Document.*` OLE object (or using **Insert

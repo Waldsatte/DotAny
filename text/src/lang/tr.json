@@ -245,5 +245,8 @@
   "文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。": "Bu belge ChemDraw yapıları içeriyor. DotAny Molecule içinde düzenlemek için birine çift tıklayın.",
   "此文档受密码保护": "Parola korumalı",
   "此文档的加密方式暂不支持。": "Bu belgenin şifrelemesi desteklenmiyor.",
-  "文件加密": "Dosya şifreleme"
+  "文件加密": "Dosya şifreleme",
+  "阅读模式": "Okuma modu",
+  "阅读模式 · {Mod+E}": "Okuma modu · {Mod+E}",
+  "当前为阅读模式；按 Esc 返回编辑。": "Okuma modu; düzenlemeye dönmek için Esc."
 }

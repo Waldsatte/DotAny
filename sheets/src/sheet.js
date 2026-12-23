@@ -1,6 +1,7 @@
 // What a sheet is: a cell is a string (as in the file), { n, fmt } for a number,
 // or { f, c, fmt } for a formula and the result the file came with. Text tables are kept exactly as written; formulas are
 // the everyday ones, and anything else keeps the result already in the file.
+import { formatValue } from './numfmt.js';
 
 // ---------- text tables: nothing is converted. "007" stays "007", a long ID stays a long ID ----------
 export function sniffDelimiter(text, name) {
@@ -266,7 +267,18 @@ export function formatNumber(n, fmt) {
     return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
   }
   if (fmt === ',') return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
-  return Number.isInteger(n) ? String(n) : String(+n.toFixed(10));
+  return plainNumber(n);
+}
+/**
+ * A number as spreadsheets write it with no format (the formula bar, a text table's cell, text made from a number in a
+ * formula): at most 15 significant digits, so what binary fractions leave behind (0.1 + 0.2 = 0.30000000000000004)
+ * never shows; an exponent, where there is one, as 1.5E+21 / 1E-07.
+ */
+export function plainNumber(n) {
+  if (!Number.isFinite(n)) return String(n);
+  const s = String(+n.toPrecision(15));
+  const m = /^(-?[\d.]+)e([-+])(\d+)$/.exec(s);
+  return m ? m[1] + 'E' + m[2] + m[3].padStart(2, '0') : s;
 }
 // a string counts as a number for adding up and aligning, but it is never rewritten: zero-led codes and long IDs aren't numbers at all
 export const looksNumber = (s) => /^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(s);
@@ -286,6 +298,11 @@ export class FormulaError extends Error {
     super(code);
     this.code = code;
   }
+}
+// Several values where one is wanted: Excel puts them in the cells around, which is not done here. The file's own result
+// stays, as for a function not known; a formula just typed shows #VALUE!
+class ManyValues extends NotSupported {
+  code = '#VALUE!';
 }
 export const ERRORS = ['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A'];
 const TOKEN =
@@ -403,7 +420,7 @@ const cells = (v) => (isRange(v) ? v.rows.flat() : [v]);
 const scalar = (v) => {
   if (!isRange(v)) return v;
   if (v.rows.length === 1 && v.rows[0].length === 1) return v.rows[0][0];
-  throw new FormulaError('#VALUE!');
+  throw new ManyValues();
 };
 const check = (v) => {
   if (v instanceof FormulaError) throw v;
@@ -417,9 +434,18 @@ const num = (v) => {
   const s = String(v).trim();
   if (looksNumber(s) || /^-?\d*\.?\d+(e[-+]?\d+)?$/i.test(s)) return +s;
   if (/^-?\d+(\.\d+)?%$/.test(s)) return parseFloat(s) / 100;
-  const day = isoDay(s);
+  const day = isoDay(s) ?? clock(s);
   if (day != null) return day;
   throw new FormulaError('#VALUE!');
+};
+// a time of day as words, "15:43:09" or "3:43 PM", as a part of a day
+const clock = (s) => {
+  const m = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d(?:\.\d+)?))?(?:\s*([ap])m?)?$/i.exec(s);
+  if (!m) return null;
+  let h = +m[1];
+  if (h > (m[4] ? 12 : 23)) return null;
+  if (m[4]) h = (h % 12) + (/p/i.test(m[4]) ? 12 : 0);
+  return (h * 3600 + +m[2] * 60 + +(m[3] || 0)) / 86400;
 };
 const str = (v) => {
   v = check(scalar(v));
@@ -469,12 +495,17 @@ const same = (a, b) =>
 const order = (a, b) => {
   const rank = (v) => (typeof v === 'number' || v === '' ? 0 : typeof v === 'string' ? 1 : 2);
   if (rank(a) !== rank(b)) return rank(a) - rank(b);
-  if (typeof a === 'string') return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0;
+  // (an empty cell, '', counts as the number 0)
+  if (typeof a === 'string' && typeof b === 'string')
+    return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0;
   return (+a || 0) - (+b || 0);
 };
+const truth = (v) => (typeof v === 'string' && /^(true|false)$/i.test(v) ? /^t/i.test(v) : v);
 // "East", ">10", "<>x", "=": what COUNTIF and its kin test each cell against
 function criterion(c) {
   c = check(scalar(c));
+  // (a cell's TRUE is read as the word)
+  if (typeof c === 'boolean') return (v) => truth(v) === c;
   if (typeof c !== 'string') return (v) => same(typeof v === 'string' && looksNumber(v) ? +v : v, c);
   const m = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(c),
     op = m[1] || '=',
@@ -561,36 +592,97 @@ function lookup(key, list, exact) {
   if (at < 0) throw new FormulaError('#N/A');
   return at;
 }
-const day = (n) => dayParts(Math.floor(num(n)));
-function text(v, f) {
-  const n = num(v),
-    fmt = str(f);
-  const date = /^[ymd/\-.\s]+$/i.test(fmt) && /[ymd]/i.test(fmt);
-  if (date) {
-    const p = day(n);
-    return fmt.replace(/yyyy|yy|mm|m|dd|d/gi, (t) => {
-      const k = t.toLowerCase();
-      return k === 'yyyy'
-        ? String(p.y)
-        : k === 'yy'
-          ? pad(p.y % 100)
-          : k === 'mm'
-            ? pad(p.m)
-            : k === 'm'
-              ? String(p.m)
-              : k === 'dd'
-                ? pad(p.d)
-                : String(p.d);
-    });
+/**
+ * Where XLOOKUP finds `key` in `list`, or -1. `how`: 0 the same, -1 or the next smaller, 1 or the next larger, 2 with
+ * * and ?; `way`: 1 from the first, -1 from the last, 2 and -2 by halves in a list sorted up or down.
+ */
+function xfind(key, list, how, way) {
+  const eq =
+    how === 2 && typeof key === 'string'
+      ? criterion(key.replace(/^([<>=])/, '=$1'))
+      : (v) => !(v instanceof FormulaError) && same(typeof v === 'string' && looksNumber(v) ? +v : v, key);
+  if (Math.abs(way) === 2) {
+    // the first place not before the key
+    let lo = 0,
+      hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1,
+        d = order(list[mid], key) * Math.sign(way);
+      if (d < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo < list.length && eq(list[lo])) return lo;
+    const before = lo - 1,
+      after = lo < list.length ? lo : -1;
+    return how === -1 ? (way > 0 ? before : after) : how === 1 ? (way > 0 ? after : before) : -1;
   }
-  const m = /^(#,##)?0(\.(0+))?(%)?$/.exec(fmt);
-  if (!m) throw new NotSupported();
-  const places = m[3] ? m[3].length : 0,
-    x = m[4] ? n * 100 : n;
-  const s = m[1]
-    ? roundTo(x, places).toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })
-    : roundTo(x, places).toFixed(places);
-  return s + (m[4] ? '%' : '');
+  const idx = list.map((_, i) => (way < 0 ? list.length - 1 - i : i));
+  const hit = idx.find((i) => eq(list[i]));
+  if (hit !== undefined) return hit;
+  if (Math.abs(how) !== 1) return -1;
+  let best = -1;
+  for (const i of idx) {
+    const v = list[i];
+    if (v === '' || v instanceof FormulaError || typeof v !== typeof key || order(v, key) * how <= 0) continue;
+    if (best < 0 || order(v, list[best]) * how < 0) best = i;
+  }
+  return best;
+}
+// the first days as spreadsheets count them: day 0 is "January 0", and 1900 has a February 29 (day 60) that never was
+const day = (n) => {
+  n = Math.floor(num(n));
+  if (n < 0) throw new FormulaError('#NUM!');
+  if (epoch.base !== 25569 || n > 60) return dayParts(n);
+  if (n === 0) return { y: 1900, m: 1, d: 0, wd: 6 };
+  if (n === 60) return { y: 1900, m: 2, d: 29, wd: 3 };
+  return { ...dayParts(n + 1), wd: (n + 6) % 7 };
+};
+// TEXT(value, code): the value as a cell with that number format shows it
+function text(v, f) {
+  v = check(scalar(v));
+  const code = str(f);
+  if (code === '') return '';
+  if (v === '' || v == null) v = 0;
+  if (typeof v === 'string') {
+    try {
+      v = num(v);
+    } catch {
+      /* words: the code's part for text */
+    }
+  }
+  const shown = formatValue(v, code).text;
+  // what a cell would fill with #: a time before the first day
+  if (typeof v === 'number' && /^#{11}$/.test(shown)) throw new FormulaError('#VALUE!');
+  return shown;
+}
+// ---------- the same work done on every value of a range ----------
+const many = (v) => isRange(v) && (v.rows.length > 1 || v.rows[0].length > 1);
+const guard = (f) => {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof FormulaError) return e;
+    throw e;
+  }
+};
+/** f(...args) for each place of the ranges among `args` (a single value, row or column is used all along). */
+function each(args, f) {
+  const big = args.filter(many);
+  if (!big.length) return f(...args);
+  const h = Math.max(...big.map((x) => x.rows.length)),
+    w = Math.max(...big.map((x) => x.rows[0].length));
+  const at = (x, r, c) => {
+    if (!isRange(x)) return x;
+    const row = x.rows[x.rows.length === 1 ? 0 : r];
+    const v = row && row[row.length === 1 ? 0 : c];
+    return v === undefined ? new FormulaError('#N/A') : v;
+  };
+  const rows = [];
+  for (let r = 0; r < h; r++) {
+    rows.push([]);
+    for (let c = 0; c < w; c++) rows[r].push(guard(() => check(f(...args.map((x) => at(x, r, c))))));
+  }
+  return { rows };
 }
 const FUNCS = {
   SUM: (a) => total(numsOf(a)),
@@ -730,11 +822,12 @@ const FUNCS = {
       c = r;
       r = 1;
     }
-    if (!c) c = 1;
-    if (!r) r = 1;
-    const row = t.rows[r - 1];
-    if (!row || c > row.length) throw new FormulaError('#REF!');
-    return check(row[c - 1]);
+    if (r < 0 || c < 0) throw new FormulaError('#VALUE!');
+    if (r > t.rows.length || c > t.rows[0].length) throw new FormulaError('#REF!');
+    // row 0 is the whole column, column 0 the whole row
+    const some = r ? [t.rows[r - 1]] : t.rows,
+      got = c ? some.map((row) => [row[c - 1]]) : some;
+    return got.length === 1 && got[0].length === 1 ? check(got[0][0]) : { rows: got };
   },
   MATCH: (a) => {
     const list = cells(a[1]),
@@ -750,16 +843,21 @@ const FUNCS = {
     return at + 1;
   },
   XLOOKUP: (a) => {
-    const keys = cells(a[1]),
-      out = cells(a[2]);
-    let i;
-    try {
-      i = lookup(a[0], keys, true);
-    } catch (e) {
+    const key = check(scalar(a[0])),
+      keys = cells(a[1]),
+      ret = isRange(a[2]) ? a[2] : { rows: [[a[2]]] },
+      how = a[4] === undefined ? 0 : num(a[4]),
+      way = a[5] === undefined ? 1 : num(a[5]);
+    const i = xfind(key, keys, how, way);
+    if (i < 0) {
       if (a[3] !== undefined) return a[3];
-      throw e;
+      throw new FormulaError('#N/A');
     }
-    return check(out[i]);
+    // a column of keys finds a row of the result, a row of keys a column
+    const across = isRange(a[1]) && a[1].rows.length === 1 && keys.length > 1;
+    const got = across ? ret.rows.map((r) => [r[i]]) : ret.rows[i] ? [ret.rows[i]] : [];
+    if (!got.length || got[0][0] === undefined) throw new FormulaError('#VALUE!');
+    return got.length === 1 && got[0].length === 1 ? check(got[0][0]) : { rows: got };
   },
   CHOOSE: (a) => {
     const k = Math.floor(num(a[0]));
@@ -879,13 +977,21 @@ const FUNCS = {
 // these take what they're given unworked, so an error or the side not taken never reaches them
 const LAZY = {
   IF: (args, run) => {
-    const t = bool(run(args[0]));
+    const test = run(args[0]);
+    // IF over a range: both sides are worked out, and each place takes its own
+    if (many(test)) {
+      const side = (k, none) => (k === undefined ? none : k.t === 'blank' ? 0 : guard(() => run(k)));
+      return each([test, side(args[1], true), side(args[2], false)], (x, a, b) => (bool(x) ? a : b));
+    }
+    const t = bool(test);
     const k = t ? args[1] : args[2];
     return k === undefined ? t : k.t === 'blank' ? 0 : run(k);
   },
   IFERROR: (args, run) => {
     try {
       const v = run(args[0]);
+      if (many(v))
+        return { rows: v.rows.map((r) => r.map((x) => (x instanceof FormulaError ? scalar(run(args[1])) : x))) };
       check(scalar(v));
       return v;
     } catch (e) {
@@ -909,7 +1015,9 @@ const LAZY = {
   },
   ISERROR: (args, run) => {
     try {
-      check(scalar(run(args[0])));
+      const v = run(args[0]);
+      if (many(v)) return { rows: v.rows.map((r) => r.map((x) => x instanceof FormulaError)) };
+      check(scalar(v));
       return false;
     } catch (e) {
       if (e instanceof FormulaError) return true;
@@ -918,23 +1026,74 @@ const LAZY = {
   },
   ISNUMBER: (args, run) => {
     try {
-      return typeof check(scalar(run(args[0]))) === 'number';
+      const v = run(args[0]);
+      if (many(v)) return { rows: v.rows.map((r) => r.map((x) => typeof x === 'number')) };
+      return typeof check(scalar(v)) === 'number';
     } catch (e) {
       if (e instanceof FormulaError) return false;
       throw e;
     }
   },
 };
+// a number too large, or none at all (the square root of -1), is #NUM!
+const finite = (v) => {
+  if (typeof v === 'number' && !Number.isFinite(v)) throw new FormulaError('#NUM!');
+  return v;
+};
+// functions of single values, worked out for each value of a range given to them (inside SUMPRODUCT, SUM, …)
+const SINGLES = new Set(
+  (
+    'ABS INT ROUND ROUNDUP ROUNDDOWN MOD SQRT POWER SIGN EXP LN LOG LOG10 LEN LEFT RIGHT MID UPPER LOWER PROPER TRIM '
+    + 'EXACT SUBSTITUTE FIND SEARCH VALUE TEXT DATE YEAR MONTH DAY WEEKDAY ISBLANK ISTEXT NOT'
+  ).split(' ')
+);
+// and the tests of these, whose first part is a range already: COUNTIF(A1:A9,A1:A9)
+const TESTS = new Set(['COUNTIF', 'SUMIF']);
 // functions newer than the file format, which files keep with a prefix (CONCAT is _xlfn.CONCAT)
 export const NEWER = new Set(['CONCAT', 'TEXTJOIN', 'MAXIFS', 'MINIFS', 'IFS', 'XLOOKUP', 'IFNA', 'SWITCH']);
+/** The name of every function worked out here. */
+export const FUNCTIONS = [...new Set([...Object.keys(FUNCS), ...Object.keys(LAZY)])];
 const pos = (ref) => {
   const m = /^([A-Z]+)(\d+)$/.exec(ref);
   return { c: colNo(m[1]), r: +m[2] - 1 };
 };
 
+function binary(op, a, b) {
+  switch (op) {
+    case '+':
+      return num(a) + num(b);
+    case '-':
+      return num(a) - num(b);
+    case '*':
+      return num(a) * num(b);
+    case '/': {
+      const d = num(b),
+        x = num(a);
+      if (!d) throw new FormulaError('#DIV/0!');
+      return x / d;
+    }
+    case '^':
+      return finite(num(a) ** num(b));
+    case '&':
+      return str(a) + str(b);
+    default: {
+      let x = check(scalar(a)),
+        y = check(scalar(b));
+      if (typeof x === 'string' && looksNumber(x)) x = +x;
+      if (typeof y === 'string' && looksNumber(y)) y = +y;
+      if (typeof x === 'boolean') y = truth(y);
+      if (typeof y === 'boolean') x = truth(x);
+      if (op === '=') return same(x, y);
+      if (op === '<>') return !same(x, y);
+      const d = order(x === '' && typeof y === 'string' ? '' : x, y === '' && typeof x === 'string' ? '' : y);
+      return op === '<' ? d < 0 : op === '>' ? d > 0 : op === '<=' ? d <= 0 : d >= 0;
+    }
+  }
+}
 /**
  * A formula's value. `ctx.read(sheet, r, c)` gives a cell's value (or throws its error); `ctx.name(n)` what a defined
- * name stands for (a reference like "Sales!$F$2:$F$13"), or null.
+ * name stands for (a reference like "Sales!$F$2:$F$13"), or null; `ctx.blank(sheet, r, c)`, where given, whether a cell
+ * holds nothing at all: a formula that is only a reference to such a cell is 0, as in every spreadsheet.
  */
 export function evaluate(source, ctx) {
   const tree = typeof source === 'string' ? parse(source) : source;
@@ -979,52 +1138,29 @@ export function evaluate(source, ctx) {
         return run(parse(to));
       }
       case 'neg':
-        return n.op === '-' ? -num(run(n.a)) : num(run(n.a));
+        return each([run(n.a)], (a) => (n.op === '-' ? -num(a) : num(a)));
       case 'pct':
-        return num(run(n.a)) / 100;
-      case 'bin': {
-        const a = run(n.a),
-          b = run(n.b);
-        switch (n.op) {
-          case '+':
-            return num(a) + num(b);
-          case '-':
-            return num(a) - num(b);
-          case '*':
-            return num(a) * num(b);
-          case '/': {
-            const d = num(b),
-              x = num(a);
-            if (!d) throw new FormulaError('#DIV/0!');
-            return x / d;
-          }
-          case '^':
-            return num(a) ** num(b);
-          case '&':
-            return str(a) + str(b);
-          default: {
-            let x = check(scalar(a)),
-              y = check(scalar(b));
-            if (typeof x === 'string' && looksNumber(x)) x = +x;
-            if (typeof y === 'string' && looksNumber(y)) y = +y;
-            if (n.op === '=') return same(x, y);
-            if (n.op === '<>') return !same(x, y);
-            const d = order(x === '' && typeof y === 'string' ? '' : x, y === '' && typeof x === 'string' ? '' : y);
-            return n.op === '<' ? d < 0 : n.op === '>' ? d > 0 : n.op === '<=' ? d <= 0 : d >= 0;
-          }
-        }
-      }
+        return each([run(n.a)], (a) => num(a) / 100);
+      case 'bin':
+        return each([run(n.a), run(n.b)], (a, b) => binary(n.op, a, b));
       case 'fn': {
         if (LAZY[n.v]) return LAZY[n.v](n.args, run);
         const f = FUNCS[n.v];
         if (!f) throw new NotSupported();
-        return f(n.args.map((x) => (x.t === 'blank' ? undefined : run(x))));
+        const args = n.args.map((x) => (x.t === 'blank' ? undefined : run(x)));
+        if (SINGLES.has(n.v) && args.some(many)) return each(args, (...a) => finite(f(a)));
+        if (TESTS.has(n.v) && many(args[1])) return each([args[1]], (x) => f([args[0], x, args[2]]));
+        return finite(f(args));
       }
     }
     throw new NotSupported();
   };
-  const v = run(tree);
-  return check(scalar(v));
+  const v = finite(check(scalar(run(tree))));
+  if (v === '' && tree.t === 'ref' && !tree.b && ctx.blank) {
+    const p = pos(tree.a);
+    if (ctx.blank(tree.sheet, p.r, p.c)) return 0;
+  }
+  return v;
 }
 
 // ---------- a formula typed with a Chinese, Japanese or Korean input method still on ----------

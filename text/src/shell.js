@@ -15,6 +15,7 @@ const ICONS = {
   settings: inner(ICON.settings),
   saveAs: inner(ICON.saveAs),
   pages: inner(ICON.pages),
+  read: inner(ICON.read),
   comments: inner(ICON.comment),
   chevron: '<path d="m6 9 6 6 6-6"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
@@ -94,7 +95,7 @@ const { chrome, head, dot, count: countEl } = shell;
 const appEl = shell.app;
 countEl.classList.add('doc-only');
 
-// Text's own buttons, after the separator: the page view, find, and the code view's
+// Text's own buttons, after the separator: Word's page view or Markdown's reading mode, find, and the code view's
 const headBtn = (id, iconName, label, tip, ...cls) => {
   const b = shell.headButton(id, iconName, label, tip);
   b.classList.add(...cls);
@@ -102,6 +103,8 @@ const headBtn = (id, iconName, label, tip, ...cls) => {
 };
 const pageBtn = headBtn('pageToggle', 'pages', '页面视图', '页面视图', 'doc-only', 'word-only');
 pageBtn.setAttribute('aria-pressed', 'false');
+const readBtn = headBtn('readToggle', 'read', '阅读模式', '阅读模式 · {Mod+E}', 'md-only');
+readBtn.setAttribute('aria-pressed', 'false');
 const findBtn = headBtn('findBtn', 'search', '查找', '查找 · {Mod+F}');
 findBtn.setAttribute('aria-pressed', 'false');
 const fmtBtn = headBtn('fmtBtn', 'format', '格式化', '格式化 · {Shift+Alt+F}', 'code-only', 'json-only');
@@ -243,6 +246,7 @@ export {
   fileBtn,
   countEl,
   pageBtn,
+  readBtn,
   saveAsBtn,
   setBtn,
   findBtn,

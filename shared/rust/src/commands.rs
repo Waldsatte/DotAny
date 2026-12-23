@@ -357,6 +357,14 @@ pub fn installed_fonts() -> Vec<crate::sysfonts::Listed> {
     std::panic::catch_unwind(crate::sysfonts::listing).unwrap_or_default()
 }
 
+/// Paste as the Edit menu's Paste does, for a menu of the page's own: the page hears a `paste` event with what is on the
+/// clipboard. The Mac only (false elsewhere): a page there that reads the clipboard itself (`navigator.clipboard.read`)
+/// gets a Paste button of WebKit's to press first, whenever another program copied what is there.
+#[tauri::command]
+pub fn paste_here(window: tauri::WebviewWindow) -> bool {
+    crate::platform::paste_here(&window)
+}
+
 /// A web address a file links to, opened by the system's browser: http and https only (`links::open_web_link`).
 #[tauri::command(async)]
 pub fn open_web_link(url: String) -> bool {

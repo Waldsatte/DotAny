@@ -163,7 +163,8 @@ export function picturesToRead(fragment) {
 
 // The path on this computer that a pasted picture's file: address (or bare drive path) names; null for any other
 // address. file://server/share/… comes back as //server/share/…, another computer's, which the backend refuses.
-export function filePath(src) {
+// On the Mac (`mac`) a path starts at the disk's root, after three slashes, or four as Word for Mac writes it.
+export function filePath(src, mac = false) {
   let s = src;
   try {
     s = decodeURIComponent(src);
@@ -175,5 +176,6 @@ export function filePath(src) {
   const rest = m[2];
   if (/^\/[a-z]:[\\/]/i.test(rest)) return rest.slice(1);
   if (/^[a-z]:[\\/]/i.test(rest)) return rest;
+  if (mac && rest.startsWith('/')) return rest.replace(/^\/+/, '/');
   return m[1] ? '//' + rest : rest;
 }

@@ -56,10 +56,14 @@ pub fn create_temp(path: &Path) -> io::Result<File> {
 /// permissions, owner, access list and extended attributes (Finder tags, comments), and its creation date.
 pub fn replace_file(target: &Path, temp: &Path) -> io::Result<()> {
     let (t, r) = (c_path(target)?, c_path(temp)?);
-    // what the old file is besides its bytes; never its times, so the new file is plainly newer
+    // what the old file is besides its bytes
     unsafe {
         libc::copyfile(t.as_ptr(), r.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_SECURITY | libc::COPYFILE_XATTR)
     };
+    // COPYFILE_SECURITY brings the old file's times along with its permissions: this one was written now, and Finder,
+    // backups and sync programs go by that
+    let now = libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_NOW };
+    unsafe { libc::utimensat(libc::AT_FDCWD, r.as_ptr(), [now, now].as_ptr(), 0) };
     if let Ok(created) = std::fs::metadata(target).and_then(|m| m.created()) {
         set_created(&r, created);
     }
@@ -1861,6 +1865,18 @@ pub fn launch(program: &Path, file: &Path) -> bool {
 
 // ---------- the system's browser ----------
 
+/// The Edit menu's Paste, asked of this window's page.
+pub fn paste_here(window: &WebviewWindow) -> bool {
+    window
+        .with_webview(|wv| {
+            // SAFETY: Tauri hands out the window's own WKWebView, on the main thread; `paste:` is AppKit's edit action
+            if let Some(web) = unsafe { (wv.inner() as *const objc2_web_kit::WKWebView).as_ref() } {
+                let _: () = unsafe { objc2::msg_send![web, paste: std::ptr::null::<objc2::runtime::AnyObject>()] };
+            }
+        })
+        .is_ok()
+}
+
 /// Hands a web address to the system's browser (`links::open_web_link` has already checked it is http or https).
 pub fn open_url(url: &str) -> bool {
     std::process::Command::new("/usr/bin/open").arg(url).spawn().is_ok()
@@ -1887,7 +1903,25 @@ pub fn webview<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
     _dir: PathBuf,
 ) -> WebviewWindowBuilder<'a, R, M> {
+    leave_quotes_alone();
     builder
+}
+
+/// No quotes and dashes turned into typographic ones by WebKit in a page that has the system's spell check on: it goes
+/// over the whole paragraph, so typing at its end changed marks that were in the file, and a Backspace then took one of
+/// them away. Said before the first WebView is made, when WebKit reads it, and only as a default for this run: nothing
+/// is written to the person's settings.
+fn leave_quotes_alone() {
+    use objc2_foundation::{NSDictionary, NSString, NSUserDefaults, ns_string};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let no = ns_string!("NO");
+        let keys: [&NSString; 2] =
+            [ns_string!("WebAutomaticQuoteSubstitutionEnabled"), ns_string!("WebAutomaticDashSubstitutionEnabled")];
+        let values = NSDictionary::from_slices(&keys, &[no, no]);
+        // SAFETY: a dictionary of strings, which are property-list objects as registerDefaults: asks
+        let _: () = unsafe { objc2::msg_send![&*NSUserDefaults::standardUserDefaults(), registerDefaults: &*values] };
+    });
 }
 
 /// What went: the browser every window shares (Windows only), or only this window's page.

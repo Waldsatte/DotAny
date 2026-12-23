@@ -1,5 +1,5 @@
-//! XLS, XLSB, ODS and FODS, read only: calamine reads the values
-//! and the formulas, and they reach the page as the same cells it reads from XLSX. Nothing is ever written back in these
+//! XLS, XLSB, ODS and FODS, read only: calamine reads the values and the formulas (an XLS's formatting is added by
+//! `biff`), and they reach the page as the same cells it reads from XLSX. Nothing is ever written back in these
 //! formats, and macros are never read, let alone run. FODS (LibreOffice's single-file OpenDocument spreadsheet) is the
 //! same XML as an ODS's content.xml, so it goes to calamine's ODS reader inside a package made in memory.
 //!
@@ -116,13 +116,45 @@ fn ods_ref(inner: &str) -> String {
     }
 }
 
+/// Whether each text in quotes stands where a formula can have one. calamine writes a quote mark inside a text as it is
+/// and not doubled, so the text `"` comes out as three marks in a row, and what follows is no formula.
+fn quotes_sound(f: &str) -> bool {
+    let mut quoted = false;
+    // the last character that is not a space, outside quotes; `"` for the end of a text
+    let mut before = '(';
+    for c in f.chars() {
+        if quoted {
+            if c == '"' {
+                quoted = false;
+                before = '"';
+            }
+        } else if c == '"' {
+            if !"(,=<>&+-*/^{;".contains(before) {
+                return false;
+            }
+            quoted = true;
+        } else if !c.is_whitespace() {
+            if before == '"' && !"),=<>&+-*/^};%".contains(c) {
+                return false;
+            }
+            before = c;
+        }
+    }
+    !quoted
+}
+
 /// calamine 0.38 reads an XLS formula's references to the same sheet correctly, but not to other sheets: PtgRef3d
 /// shifts the column by two bits and loses the $ flags, PtgArea3d takes the sheet by the wrong index; and functions
 /// newer than the format come out as `User(_xlfn.…)` or `[PtgNameX]`. Such a formula would be wrong if worked out or
 /// saved, so it isn't used. Text in quotes doesn't count.
 /// A formula that uses one of the workbook's defined names isn't used either: calamine reads the names through the same
-/// references.
+/// references. Nor is one with a part calamine does not read: it writes words of its own there (`{PtgArray}` for a list
+/// of constants, or "Unrecognised formula for cell …" in place of the whole formula), and Excel calls a workbook that has
+/// them damaged.
 fn xls_formula_trusted(f: &str, names: &[String]) -> bool {
+    if f.starts_with("Unrecognised formula") || !quotes_sound(f) {
+        return false;
+    }
     let mut outside = String::new();
     let mut quoted = false;
     for c in f.chars() {
@@ -135,6 +167,7 @@ fn xls_formula_trusted(f: &str, names: &[String]) -> bool {
     if outside.contains('!')
         || outside.contains("User(")
         || outside.contains("[PtgNameX]")
+        || outside.contains("{PtgArray}")
         || outside.contains("_xlfn.")
         || outside.contains("#REF")
     {
@@ -282,7 +315,14 @@ pub fn workbook(kind: &str, bytes: Vec<u8>) -> Result<Value, String> {
     // a damaged file must never take the window down with it
     std::panic::catch_unwind(move || match kind {
         "xls" => {
-            read(open_workbook_from_rs::<Xls<_>, _>(Cursor::new(bytes)).map_err(|e| format!("{e:?}"))?, false, true)
+            let mut model = read(
+                open_workbook_from_rs::<Xls<_>, _>(Cursor::new(bytes.clone())).map_err(|e| format!("{e:?}"))?,
+                false,
+                true,
+            )?;
+            // what the cells look like, read from the workbook stream itself (biff.rs); without it, the values alone
+            crate::biff::merge(&mut model, &bytes);
+            Ok(model)
         }
         // calamine 0.38 reads XLSB's formulas wrongly: a column's shared formula (=D2*E2 down a column) isn't there at
         // all, and references come out as other columns ($BTRP$2 for $D$2). Every XLSB cell is the value Excel stored.
@@ -327,6 +367,12 @@ mod tests {
         assert!(xls_formula_trusted("IF(A1>0,\"yes!\",\"no\")", &none));
         assert!(!xls_formula_trusted("SUM(Sales!$M$2:$M$13)", &none));
         assert!(!xls_formula_trusted("User(_xlfn.CONCAT,A1,B1)", &none));
+        // what calamine writes where it can't read a part
+        assert!(!xls_formula_trusted("SUM({PtgArray})", &none));
+        assert!(!xls_formula_trusted("Unrecognised formula for cell (2, 0): StackLen", &none));
+        assert!(!xls_formula_trusted("IF(W$123=\"\",\"\",\"\"\")", &none));
+        assert!(!xls_formula_trusted("\"x\"y\"z\"", &none));
+        assert!(xls_formula_trusted("IF(W$123=\"\", \"\" , A1&\" PtgArray \"&\"\")", &none));
         assert!(!xls_formula_trusted("SUM(RevenueRange)", &["RevenueRange".to_string()]));
         assert_eq!(
             ods_formula("of:=COM.MICROSOFT.CONCAT([.A1];\"-\")+SUM($$Revenue)"),
@@ -437,7 +483,6 @@ mod real_files {
             })
             .take(6)
             .collect();
-        println!("{f:?}");
         assert!(f.iter().any(|x| x.contains('!')), "{f:?}");
     }
 }

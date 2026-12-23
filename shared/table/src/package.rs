@@ -18,6 +18,18 @@ pub fn build(
     parts: &BTreeMap<String, String>,
     remove: &HashSet<String>,
 ) -> Result<Vec<u8>, String> {
+    build_with_media(base, parts, remove, &BTreeMap::new())
+}
+
+/// `build`, with binary parts as well (`media`: pictures the page added, by part name). A picture is already compressed,
+/// so it is stored as it is; a media part of the same name as one in `base` replaces it in its place.
+pub fn build_with_media(
+    base: Option<&[u8]>,
+    parts: &BTreeMap<String, String>,
+    remove: &HashSet<String>,
+    media: &BTreeMap<String, Vec<u8>>,
+) -> Result<Vec<u8>, String> {
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     let mut out = ZipWriter::new(Cursor::new(Vec::new()));
     let mut written = HashSet::new();
     if let Some(base) = base {
@@ -31,6 +43,9 @@ pub fn build(
             if let Some(text) = parts.get(&name) {
                 out.start_file(name.as_str(), deflated()).map_err(|e| e.to_string())?;
                 out.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+            } else if let Some(data) = media.get(&name) {
+                out.start_file(name.as_str(), stored).map_err(|e| e.to_string())?;
+                out.write_all(data).map_err(|e| e.to_string())?;
             } else {
                 let file = zip.by_index_raw(i).map_err(|e| e.to_string())?;
                 out.raw_copy_file(file).map_err(|e| e.to_string())?;
@@ -44,6 +59,13 @@ pub fn build(
     for name in fresh {
         out.start_file(name.as_str(), deflated()).map_err(|e| e.to_string())?;
         out.write_all(parts[name].as_bytes()).map_err(|e| e.to_string())?;
+    }
+    for (name, data) in media {
+        if written.contains(name) || remove.contains(name) || parts.contains_key(name) {
+            continue;
+        }
+        out.start_file(name.as_str(), stored).map_err(|e| e.to_string())?;
+        out.write_all(data).map_err(|e| e.to_string())?;
     }
     Ok(out.finish().map_err(|e| e.to_string())?.into_inner())
 }
@@ -116,5 +138,25 @@ mod tests {
         let mut s = String::new();
         b.by_name("xl/worksheets/sheet1.xml").unwrap().read_to_string(&mut s).unwrap();
         assert_eq!(s, "new");
+    }
+
+    #[test]
+    fn pictures_are_written_as_their_bytes() {
+        let base = zip_of(&[("[Content_Types].xml", "types"), ("xl/media/image1.png", "old picture")]);
+        let media = BTreeMap::from([
+            ("xl/media/image1.png".to_string(), vec![0x89, b'P', b'N', b'G']),
+            ("xl/media/image2.jpeg".to_string(), vec![0xFF, 0xD8, 0xFF, 0x00]),
+        ]);
+        let out = build_with_media(Some(&base), &BTreeMap::new(), &HashSet::new(), &media).unwrap();
+        let mut z = ZipArchive::new(Cursor::new(&out[..])).unwrap();
+        assert_eq!(z.len(), 3);
+        assert_eq!(z.by_index(1).unwrap().name().unwrap(), "xl/media/image1.png", "a replaced part keeps its place");
+        for (n, want) in
+            [("xl/media/image1.png", vec![0x89, b'P', b'N', b'G']), ("xl/media/image2.jpeg", vec![0xFF, 0xD8, 0xFF, 0])]
+        {
+            let mut got = Vec::new();
+            z.by_name(n).unwrap().read_to_end(&mut got).unwrap();
+            assert_eq!(got, want, "{n}");
+        }
     }
 }

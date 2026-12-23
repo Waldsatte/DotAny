@@ -6,6 +6,7 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { store } from './shared.js';
 import { platform } from './keys.js';
+import { wheelSource } from './gestures.js';
 import { nextStep, storedLevel, wheelSteps } from './zoom-steps.js';
 
 const KEY = 'dotany-zoom';
@@ -24,14 +25,18 @@ export function pageZoom() {
   if (level !== 1) apply();
 
   const step = wheelSteps();
+  // the Mac's wheel gives anything from 4 pixels a notch (turned slowly) to several times 40: a notch there is a step
+  // whatever its size, and only a trackpad's small pieces are added up
+  const source = mac ? wheelSource() : null;
   addEventListener(
     'wheel',
     (e) => {
+      const notch = source?.(e) === 'mouse';
       if (!(mac ? e.metaKey : e.ctrlKey)) return;
       // the zoom, never a scroll as well
       e.preventDefault();
       e.stopImmediatePropagation();
-      const dir = step(e.deltaY, e.deltaMode);
+      const dir = notch ? -Math.sign(e.deltaY) : step(e.deltaY, e.deltaMode);
       if (dir) set(nextStep(level, dir));
     },
     { passive: false, capture: true }
