@@ -3,6 +3,8 @@
 // - open(path): the tool's open command, answering { status: 'ok', path, dir, name, … } or { status: 'refused' | … };
 //   show(r): draw what was opened; clear(): back to nothing; cantOpen: more of what open can answer
 // - canOpen(path): the tool's own look before anything is asked ('ok' when it decides on opening).
+// - anyName: canOpen says 'ok' to a file of any kind, so a file dropped or chosen here whose kind is another tool's
+//   goes to that tool.
 // - dropTitle: the empty window's title ("Drop an audio file here"); fileKind: the open dialog's filter name (Audio)
 // - openLabel: the empty window's first button, Open Local Image for Open Local File.
 // - alwaysWork (createShell): the empty window draws nothing.
@@ -116,17 +118,29 @@ export function fileOpening(ctx) {
   }
   // files asked for at once (dropped, chosen together, or one chosen while a file is open): the first comes into this
   // window if it holds nothing, and every other opens in a window of its own, so what's open is never put away for them.
-  // Files the tool won't open are refused here, with the first one's reason, rather than in windows of their own
+  // A file that another tool opens goes to that one, and what this window holds stays as it is; one that no tool opens
+  // is refused here, with the first one's reason, rather than in a window of its own
   async function openFiles(paths) {
     // the file this window holds is already open
     const mine = ctx.doc && ctx.doc.path,
       same = (a, b) => (platform === 'mac' ? a === b : a.toLowerCase() === b.toLowerCase());
     paths = paths.filter((p) => !(mine && same(p, mine)));
+    const look = (p) => (cfg.canOpen ? cfg.canOpen(p) : be.canOpen(p));
+    const said = new Map(await Promise.all(paths.map(async (p) => [p, await look(p)])));
+    for (const [answer, ask] of [
+      ['refused', true],
+      ['ok', !!cfg.anyName],
+    ]) {
+      const asked = ask ? paths.filter((p) => said.get(p) === answer) : [];
+      if (!asked.length) continue;
+      const left = await be.handOver(asked, answer === 'refused');
+      paths = paths.filter((p) => !asked.includes(p) || left.includes(p));
+    }
     if (!paths.length) return;
     const here = ctx.doc ? null : paths[0];
     const apart = here ? paths.slice(1) : paths;
     if (apart.length) {
-      const verdicts = await Promise.all(apart.map((p) => (cfg.canOpen ? cfg.canOpen(p) : be.canOpen(p))));
+      const verdicts = apart.map((p) => said.get(p));
       const ok = apart.filter((_, i) => verdicts[i] === 'ok');
       if (ok.length) (cfg.openApart || be.openApart)(ok);
       const refused = verdicts.find((v) => v !== 'ok');

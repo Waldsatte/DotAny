@@ -181,6 +181,8 @@ export function T(z, vars) {
   if (s.includes(', plural,')) s = choose(s, vars);
   return s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? valueOf(vars[k]) : m));
 }
+// the tabs' line is no module (tabs/tabs.js) and finds the words here
+if (typeof window !== 'undefined') window.__DOTANY_T__ = T;
 /** Every way the loaded languages say a key (未命名, Untitled, …): for a name the program gave in another language. */
 export const allWords = (z) => [
   ...new Set([

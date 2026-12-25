@@ -36,6 +36,8 @@ svg.i .dt { stroke-width: 3; }
 .cm-dcaret { position: absolute; left: 0; top: 0; z-index: 200; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; will-change: transform; }
 .cm-dcaret.is-off { opacity: 0; }
 .cm-dcaret.is-blink { animation: blink 1.06s linear infinite; }
+/* the blink animates opacity, which would keep a caret that is off on the page */
+.cm-dcaret.is-off { animation: none !important; opacity: 0 !important; }
 .measuring .inkfall-fresh { top: 0 !important; }
 .codehost .cm-selectionBackground, .codehost .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--sel) !important; transition: left var(--t-1) var(--e-out), top var(--t-1) var(--e-out), width var(--t-1) var(--e-out), height var(--t-1) var(--e-out); border-radius: 2px; }
 .codehost .cm-matchingBracket, .codehost .cm-focused .cm-matchingBracket { background: var(--sel); color: var(--text); font-weight: 500; outline: 0; }

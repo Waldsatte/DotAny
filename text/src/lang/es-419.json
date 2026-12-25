@@ -49,7 +49,6 @@
   "仅保留标题与列表等基础结构；颜色、字号与行距将被移除。": "Conserva solo la estructura básica; se eliminan colores, tamaños de fuente e interlineado.",
   "仅导出纯文本内容；图片、表格与排版样式将被移除。": "Exporta solo texto sin formato; se eliminan imágenes, tablas y estilos.",
   "固定版式文档（PDF）；适用于查阅与打印，不支持二次编辑。": "Documento de diseño fijo (PDF); adecuado para lectura e impresión, no editable.",
-  "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "Reproducir un sonido al usar los botones o al guardar; la escritura se mantiene en silencio.",
   "文档": "Documentos",
   "代码": "Código",
   "数据与配置": "Datos y configuración",
@@ -108,7 +107,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 Word 文档。脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Este formato es de solo lectura; guardar como documento de Word para editar. Las notas al pie, cuadros de texto y elementos similares no se muestran ni se guardan.",
   "可编辑的新文档，原文件不变。": "Documento nuevo editable; el original no cambia.",
   "实时自动保存": "Autoguardado",
-  "开启后，停止输入片刻即自动保存至本地；关闭后，需使用 {Mod+S} 手动保存。": "Si está activado, los cambios se guardan en el archivo poco después de dejar de escribir. Si está desactivado, hay que guardar manualmente con {Mod+S}.",
   "共 {n} 行": "{n, plural, one {# línea en total} other {# líneas en total}}",
   "第 {n} 行有语法错误": "Error de sintaxis en la línea {n}",
   "第 {n} 行": "Lín. {n}",
@@ -135,7 +133,6 @@
   "匿名": "Anónimo",
   "此批注位于暂不支持编辑的区域，仅支持查看。": "Este comentario está en una zona no editable y solo se puede ver.",
   "批注署名": "Autor de los comentarios",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Los comentarios y respuestas nuevos se firman con este nombre. Déjalo vacío para usar el nombre de tu cuenta.",
   "说明::提示框": "Nota",
   "提示::提示框": "Consejo",
   "重要::提示框": "Importante",
@@ -248,5 +245,9 @@
   "文件加密": "Cifrado de archivos",
   "阅读模式": "Modo de lectura",
   "阅读模式 · {Mod+E}": "Modo de lectura · {Mod+E}",
-  "当前为阅读模式；按 Esc 返回编辑。": "Modo de lectura; pulsar Esc para editar."
+  "当前为阅读模式；按 Esc 返回编辑。": "Modo de lectura; pulsar Esc para editar.",
+  "默认字体": "Fuente predeterminada",
+  "默认字体「{name}」未安装，此文档暂用 DotAny 默认字体。": "La fuente predeterminada «{name}» no está instalada. Este documento usa la de DotAny.",
+  "默认字体（未安装）": "Fuente predeterminada (no instalada)",
+  "编辑": "Edición"
 }

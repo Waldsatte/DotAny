@@ -26,7 +26,6 @@
   "高": "Wysoka",
   "极高": "Maksymalna",
   "音频编码": "Kodowanie",
-  "触发按钮操作时播放提示音，录音期间保持静默。": "Odtwarzaj sygnały dźwiękowe przy operacjach, zachowując ciszę podczas nagrywania.",
   "未检测到可用的麦克风设备。": "Nie wykryto mikrofonu.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "Rozłączono mikrofon. Dotychczas nagrany dźwięk został zapisany.",
   "未检测到 DotAny Audio 组件。": "DotAny Audio nie jest zainstalowane.",

@@ -78,8 +78,6 @@
   "下一个": "Następny",
   "文件已损坏，或并非有效的 PDF 文档。": "Ten plik jest uszkodzony lub nie jest prawidłowym dokumentem PDF.",
   "页面随深色模式变暗": "Przyciemniaj strony w trybie ciemnym",
-  "深色模式下调暗页面文字与线条，图片保持原色。": "Przyciemnia tekst i linie na stronach w trybie ciemnym, zachowując oryginalne kolory obrazów.",
-  "触发按钮操作时播放提示音。": "Odtwarzaj sygnały dźwiękowe przy klikaniu przycisków.",
   "此 PDF 受密码保护": "Chroniony hasłem",
   "密码": "Hasło",
   "解锁": "Odblokuj",

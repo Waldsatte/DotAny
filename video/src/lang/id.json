@@ -34,7 +34,6 @@
   "无法播放该视频的声音，系统可能缺少相应的音频解码器。": "Tidak dapat memutar audio video ini. Sistem mungkin tidak memiliki codec audio yang diperlukan.",
   "该视频的编码结构不支持关键帧无损裁剪。": "Struktur pengodean file ini tidak mendukung pemotongan keyframe lossless.",
   "未在该字幕文件中解析出有效内容。": "Tidak ada entri subtitel yang valid ditemukan dalam file ini.",
-  "触发按钮操作时播放提示音，视频播放期间自动静默。": "Putar suara umpan balik untuk tindakan, dan tetap senyap selama pemutaran.",
   "视频文件": "File video",
   "字幕文件": "File subtitel",
   "图像": "Gambar",

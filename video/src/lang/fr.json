@@ -34,7 +34,6 @@
   "无法播放该视频的声音，系统可能缺少相应的音频解码器。": "Impossible de lire le son de cette vidéo. Le codec audio requis est peut-être absent du système.",
   "该视频的编码结构不支持关键帧无损裁剪。": "La structure d’encodage de cette vidéo ne permet pas le découpage sans perte sur les images clés.",
   "未在该字幕文件中解析出有效内容。": "Aucun sous-titre valide n’a été trouvé dans ce fichier.",
-  "触发按钮操作时播放提示音，视频播放期间自动静默。": "Émettre un son lors d’un clic sur un bouton ; silence automatique pendant la lecture vidéo.",
   "视频文件": "Fichiers vidéo",
   "字幕文件": "Fichiers de sous-titres",
   "图像": "Images",

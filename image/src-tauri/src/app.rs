@@ -575,6 +575,8 @@ pub fn run() {
         .manage(AppState { windows: PerWindow::default(), temp, early: Mutex::new(early), gens: AtomicU64::new(0) })
         // the family's commands, but Image answers `can_open` itself (dotany_base::handler! would list the family's)
         .invoke_handler(tauri::generate_handler![
+            dotany_base::tabs::tabs_say,
+            dotany_base::members::hand_over,
             dotany_base::commands::set_setting,
             dotany_base::commands::forget_recent,
             dotany_base::commands::rename_open,

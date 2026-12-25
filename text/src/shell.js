@@ -2,7 +2,7 @@
 // separator, the format bar under the top line, the page in its scroller, and the small menus its bars open.
 // What the family's parts do for Text is asked of the other modules through `app`, once they're there.
 import { createShell } from '@dotany/web/shell.js';
-import { app, el, sound } from '@dotany/web/shared.js';
+import { app, el, sideways, sound } from '@dotany/web/shared.js';
 import { ICON, LUCIDE as CODE_ICONS } from './icons.js';
 import { T } from './i18n.js';
 import { NEW_GROUPS, FORMAT } from './formats.js';
@@ -25,7 +25,6 @@ export const shell = createShell({
   name: 'DotAny Text',
   icons: ICONS,
   notices: () => import('./notices.generated.js'),
-  soundNote: '触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。',
   licences: [
     ['JetBrains Mono', '代码字体', 'SIL OFL 1.1', 'font'],
     ['Unscii', '字符画字体', 'Public Domain', 'font'],
@@ -59,8 +58,11 @@ export const shell = createShell({
   newFile: { label: '新建文档', menuLabel: '新建…', groups: NEW_GROUPS, create: (f) => app.createFormat(f) },
   // Text decides on opening, from what's in the file
   canOpen: () => 'ok',
+  anyName: true,
   cantOpen: { locked: '此文档的加密方式暂不支持。' },
   open: (path) => app.openForShell(path),
+  // a picture let go on this document's tab, or between two of its paragraphs
+  putIn: (paths, after) => app.putPictures(paths, after),
   clear: () => app.clearForShell(),
   canRename: () => app.canRename(),
   rename: (name) => app.renameFile(name),
@@ -126,6 +128,7 @@ const saveAsBtn = document.getElementById('saveAs'),
 const bar = el('div', 'bar');
 bar.setAttribute('role', 'toolbar');
 bar.setAttribute('aria-label', '格式工具栏');
+sideways(bar);
 const seg = el('div', 'seg'),
   pill = el('i', 'pl');
 seg.appendChild(pill);

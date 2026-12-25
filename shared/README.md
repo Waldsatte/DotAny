@@ -69,17 +69,24 @@ on this foundation so individual tools only implement their domain workspace, pa
   `dotany` CLI/MCP without showing a window, touching settings/recents, or exceeding the watchdog timeout.
 - **Platform abstraction (`platform`)**: Encapsulates all OS-specific code (atomic replacement, locking, data folders,
   window chrome, menus, browser launch, and `sibling_tool`/`launch`).
+- **Tabs (`tabs`, `tabs/half.rs`, Windows)**: A tool started by the hub is one tab of the hub's window. It stays its own
+  process with its own window; the hub decides which one shows, and the hidden ones keep the same place and size.
+  `half.rs` lays two of these windows side by side. Programs talk over `WM_COPYDATA` with JSON messages. `tabs_none.rs`
+  is the empty version for other systems.
 
 ### Frontend (`@dotany/web`)
 
 - **`createShell(cfg)` (`shell.js`)**: Builds the standard window chrome from modular pieces in `shell/` (`window.js`,
   `state.js`, `side.js`, `save-as.js`, `notices.js`, `leaving.js`, `opening.js`, `file-menu.js`, `rename.js`, `drop.js`,
   `settings.js`, `language.js`, `begin.js`, `morph.js`, `later.js`).
+- **The row of tabs (`tabs/tabs.js`, `tabs/tabs.css`)**: Injected before a tab's own scripts, so it is a plain script and
+  not a module. Draws the tabs, the look at a tab under the pointer, the card of a tab that was just closed, the places a
+  dragged file can go, and the synchronized scrolling of two similar files side by side.
 - **UI primitives (`parts.js`)**: Dock controls (`barBtn`, `pill`), sliders, toggle rows, chip pickers, language and
   color-scheme selectors, New File picker (`new-panel.js`), link confirmation dialog (`link-ask.js`), a file's password
   (`password.js`: the open-time prompt and the Save As card's Set Password row), and custom color picker with
   eyedropper (`colour-picker.js`, `colour.js`).
-- **Core utilities**: `backend.js`, `shared.js`, `keys.js`, `paths.js`, `fonts.js`, `job.js`, `job-pages.js`,
+- **Core utilities**: `backend.js`, `shared.js`, `keys.js`, `paths.js`, `fonts.js`, `heavier.js`, `job.js`, `job-pages.js`,
   `sound.js`, `inkfall-input.js`, `core.js`, `gestures.js`, `window-frame.js`, `schemes.js`, `i18n.js`, `licences.js`.
 - **Stylesheet (`family.css`)**: Loaded first in every tool's bundle; defines all CSS custom properties for colors,
   surfaces, typography, and motion (`--t-1`, `--t-2`, `--t-3`, `--e-out`).
@@ -138,7 +145,7 @@ Only `name`, `icons`, `notices`, and `words` are required:
 | `dirty()`, `discard()`, `beforeGuard()`, `beforeSaveAs()` | Unsaved-state tracking and pre-guard commit hooks (such as finishing active edits) |
 | `saveInPlace: { save(), auto(), whileDirty }`, `shell.saveReady(on)`, `shell.saveHere(fmt)` | In-place Save (`{Mod+S}`), auto-save integration, and Save As (`{Mod+Shift+S}`) |
 | `newFile: { label, run, groups, create }`, `multiWindow: true` | New-file button, menu item, `{Mod+N}`, and type picker |
-| `drop(paths)`, `dropLabel()`, `dropTitle`, `fileKind`, `openLabel` | Drag-and-drop handling, empty-state copy, and open-dialog labels |
+| `drop(paths)`, `dropLabel()`, `putIn(paths, after)`, `dropTitle`, `fileKind`, `openLabel` | Drag-and-drop handling (`putIn`: files dropped on this window's tab go into the open file), empty-state copy, and open-dialog labels |
 | `shell.openFiles(paths)`, `openApart(paths)` | Multi-file opening (first into an empty window, remaining into separate windows) |
 | `fullScreen: true`, `alwaysWork: true`, `print()` | Windows `F11` fullscreen, always-visible workspace, and `{Mod+P}` printing |
 | `canRename(doc)`, `rename(name)`, `renamed({ path, name })`, `set_rename_hooks` | Inline title-bar file renaming synchronized with watchers and recent lists |
@@ -149,8 +156,8 @@ Only `name`, `icons`, `notices`, and `words` are required:
 | `askFirst: true`, `shell.retrySaveAs()`, `shell.askEncoding(title, retry)` | Pre-save confirmation prompts (such as UTF-8 re-encoding) |
 | `shell.notice(...)`, `noticeKinds`, `shell.showNotice(kind)`, `noticeMoved(on)`, `keptMine()`, `failWords` | Shared top notice banner and external-change recovery hooks |
 | `shell.openPop(...)`, `shell.closePop()`, `fileItems(doc)` | Shared popup menus and tool-specific File menu entries |
-| `shell.settingRow(...)`, `shell.settingsPage(...)`, `soundNote`, `licence`, `licences` | Custom Settings controls, pages, and license-list metadata |
-| `sideMorph: true`, `focus()`, `editors`, `textMenus`, `keys(e)`, `beforeShow()`, `startup()` | Side-panel transitions, focus restoration, shortcut dispatch, and boot synchronization |
+| `shell.settingRow(...)`, `shell.settingsPage(...)`, `licence`, `licences` | Custom Settings controls, pages, and license-list metadata |
+| `sideMorph: true`, `focus()`, `editors`, `textMenus`, `keys(e)`, `beforeShow()`, `taking()`, `startup()` | Side-panel transitions, focus restoration, shortcut dispatch, and boot synchronization |
 
 ## Conventions & Guarantees
 

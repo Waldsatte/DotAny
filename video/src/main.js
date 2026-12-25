@@ -16,7 +16,7 @@ import { langInfo } from '@dotany/web/i18n.js';
 import * as be from './backend.js';
 import { mac, wheelSource } from '@dotany/web/gestures.js';
 import { used } from '@dotany/web/keys.js';
-import { neighbour } from '@dotany/web/backend.js';
+import { handOver, neighbour } from '@dotany/web/backend.js';
 
 const boot = window.__DOTANY__ || {};
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${LUCIDE[n]}</svg>`;
@@ -89,7 +89,6 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽视频至此',
   fileKind: '视频文件',
-  soundNote: '触发按钮操作时播放提示音，视频播放期间自动静默。',
   // a quiet readout before Settings: the picture's size and the file's (shell.setCount)
   count: true,
   money,
@@ -257,6 +256,12 @@ function loop() {
 const kick = () => {
   if (!raf) raf = requestAnimationFrame(loop);
 };
+// its tab was shut and is kept for a moment
+addEventListener('dotany-kept', () => {
+  if (!film || !film.playing) return;
+  film.pause();
+  syncPlay();
+});
 function togglePlay() {
   if (!film) return;
   if (film.playing) {
@@ -1400,8 +1405,10 @@ async function subtitlesBeside(f) {
 async function dropped(paths) {
   const p = paths[0];
   if ((await be.canOpen(p)) === 'subtitle') {
-    if (film) loadSubs(p);
-    else say('暂不支持该文件格式。');
+    if (film) return loadSubs(p);
+    // with no film to go with, it is a text file
+    if (!(await handOver([p], true)).length) return;
+    say('暂不支持该文件格式。');
     return;
   }
   shell.openFiles(paths);

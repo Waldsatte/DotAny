@@ -320,12 +320,18 @@ fn restore_old(
 fn end_hub(roots: &[&Path]) -> bool {
     let mut ended = false;
     for root in roots {
-        for (pid, path) in system::running_under(root) {
+        let there = system::running_under(root);
+        // the tools it keeps ready go with it; one that hasn't is ended after it
+        let idle: Vec<u32> = there.iter().map(|(pid, _)| *pid).filter(|pid| system::is_idle(*pid)).collect();
+        for (pid, path) in there {
             if path.file_name().map(|n| n.eq_ignore_ascii_case(HUB)).unwrap_or(false) {
                 // asked to close first (its page has nothing unsaved), then ended with its WebView2
                 system::end(pid, std::time::Duration::from_secs(5));
                 ended = true;
             }
+        }
+        for pid in idle.into_iter().filter(|pid| system::is_running(*pid)) {
+            system::end(pid, std::time::Duration::from_secs(5));
         }
     }
     ended
@@ -648,7 +654,8 @@ pub struct Removed {
 }
 
 /// The programs open from `root` that have to be closed by the person first, by file name (dotany-text.exe), once
-/// each: the hub (no unsaved work, ended by the commit) and this program are left out.
+/// each: the hub (no unsaved work, ended by the commit), the tools it keeps ready out of sight and this program are left
+/// out.
 pub fn open_programs(root: &Path) -> Vec<String> {
     let me = std::process::id();
     let mut files: Vec<String> = system::running_under(root)
@@ -659,6 +666,7 @@ pub fn open_programs(root: &Path) -> Vec<String> {
                     .file_name()
                     .map(|n| n.eq_ignore_ascii_case(HUB) || n.eq_ignore_ascii_case(UNINSTALLER))
                     .unwrap_or(false)
+                && !system::is_idle(*pid)
         })
         .filter_map(|(_, path)| path.file_name().map(|n| n.to_string_lossy().to_string()))
         .collect();

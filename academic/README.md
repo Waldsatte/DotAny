@@ -140,7 +140,7 @@ session (`$SHELL -i -l -c`) and prepends it ahead of the process `PATH`. When Te
 `bibtex` resolve from `PATH` order (honoring custom overrides); when discovered outside `PATH`, the distribution's own
 binaries are used.
 
-Detected local engines are active by default and can be toggled off under `Settings › Typesetting`
+Detected local engines are active by default and can be toggled off under `Settings › General`
 (`dotany-academic-own: "off"` in `settings.json`). `engines::needed` downloads only the missing parts of the kit (none
 if both TeX and Typst are installed; engine archive only if TeX alone is installed; full kit if only Typst is
 installed). Turning off local engines later downloads any remaining kit components seamlessly.

@@ -54,7 +54,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。": "Questo formato è di sola lettura; salvare come XLSX per modificare. Le macro non vengono mai eseguite e vengono omesse dal nuovo file.",
   "可编辑的新文档，原文件不变。": "Copia modificabile. File originale invariato.",
   "表格中包含当前字符编码无法表示的文字，未能保存。请尝试切换为 UTF-8，当前编辑仍完整保留在此窗口中。": "Contiene caratteri non supportati da questa codifica di testo. Passare a UTF-8 per salvare: le modifiche restano in questa finestra.",
-  "触发按钮操作时播放提示音。": "Riproduce un feedback sonoro al clic sui pulsanti.",
   "XLS、ODS": "XLS, ODS",
   "显示 {shown} / {all} 行 · 清除": "Visualizzazione di {shown} su {all} · Cancella",
   "{rows} 行 · {cols} 列": "{rows, plural, one {# riga} other {# righe}} · {cols, plural, one {# colonna} other {# colonne}}",

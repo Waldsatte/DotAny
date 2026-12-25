@@ -5,10 +5,11 @@
 // columns with their +/− buttons, a row's height dragged at the bottom edge of its number, and the print settings panel.
 // What each action does to the sheet is fmt-actions.js; this module asks the window (main.js) for the selection and
 // puts every change in its history, one step to undo each.
-import { el, icon, sound, root, LUCIDE } from '@dotany/web/shared.js';
+import { el, icon, sideways, sound, root, LUCIDE } from '@dotany/web/shared.js';
 import { T, lang } from '@dotany/web/i18n.js';
 import { os } from '@dotany/web/keys.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
+import { learnFonts } from '@dotany/web/heavier.js';
 import { customColour } from '@dotany/web/colour-picker.js';
 import { chips, toggleRow } from '@dotany/web/parts.js';
 import { formatValue } from './numfmt.js';
@@ -179,6 +180,7 @@ addEventListener(
 const bar = el('div', 'bar');
 bar.setAttribute('role', 'toolbar');
 bar.setAttribute('aria-label', '格式工具栏');
+sideways(bar);
 const grp = (...kids) => {
   const g = el('div', 'grp');
   g.append(...kids);
@@ -534,6 +536,16 @@ function systemFonts() {
   }
   return listed;
 }
+// which fonts have a bold face, asked once, when the first bold words in a font of their own are drawn; then `redraw`
+let boldAsked = false;
+export function learnBold(redraw) {
+  if (boldAsked) return;
+  boldAsked = true;
+  systemFonts().then((l) => {
+    learnFonts(l);
+    redraw();
+  });
+}
 let fontList = [];
 const shownName = (name) => {
   const f = name && fontList.find((x) => x.name.toLowerCase() === name.toLowerCase());
@@ -547,6 +559,7 @@ const bodyFont = () => ((book().styles || [])[0] || {}).font || { name: 'Calibri
 async function fontMenu() {
   if (!C.opened()) return;
   fontList = await systemFonts();
+  learnFonts(fontList);
   const now = here().font || {},
     body = bodyFont().name,
     cur = now.name && now.name !== body ? now.name : null;

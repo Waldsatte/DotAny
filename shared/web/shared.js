@@ -52,6 +52,19 @@ export const store = {
   },
 };
 
+// A row wider than its room scrolls sideways: a mouse's wheel, which only turns up and down, moves it too.
+export function sideways(row) {
+  row.addEventListener(
+    'wheel',
+    (e) => {
+      if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      row.scrollLeft += e.deltaY;
+    },
+    { passive: false }
+  );
+}
+
 // one sound, off until someone turns it on
 // and a button's sound never lands on top of what the tool is playing: a tool that plays sets app.quiet
 export const sound = () => {

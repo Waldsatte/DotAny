@@ -26,7 +26,6 @@
   "高": "Cao",
   "极高": "Tối đa",
   "音频编码": "Mã hóa",
-  "触发按钮操作时播放提示音，录音期间保持静默。": "Phát âm báo khi thao tác nút, giữ im lặng trong lúc ghi âm.",
   "未检测到可用的麦克风设备。": "Không phát hiện thấy micrô.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "Micrô đã ngắt kết nối. Phần âm thanh đã ghi trước đó đã được lưu.",
   "未检测到 DotAny Audio 组件。": "Chưa cài đặt DotAny Audio.",

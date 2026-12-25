@@ -59,7 +59,6 @@
   "目标路径缺少写入权限，无法完成解压。": "Brak uprawnień. Nie można zapisać w folderze docelowym.",
   "集成至系统右键菜单": "Dodaj do menu kontekstowego systemu Windows",
   "集成至访达快速操作": "Dodaj do Szybkich czynności w Finderze",
-  "在文件资源管理器的右键菜单中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」（仅对当前账户生效）。": "Dodaje polecenia „Otwórz w DotAny Archive” i „Kompresuj w DotAny Archive” do menu kontekstowego Eksploratora plików dla bieżącego użytkownika.",
   "使用 DotAny Archive 打开": "Otwórz w DotAny Archive",
   "使用 DotAny Archive 压缩": "Kompresuj w DotAny Archive",
   "无法更新系统右键菜单设置。": "Nie udało się zaktualizować ustawień menu kontekstowego.",
@@ -77,6 +76,5 @@
   "在 {who} 中打开": "Otwórz w {who}",
   "{n} 个文件已损坏": "{n, plural, one {# uszkodzony plik} few {# uszkodzone pliki} many {# uszkodzonych plików} other {# uszkodzonego pliku}}",
   " · 跳过 {n} 个": " · {n, plural, one {pominięto #} few {pominięto #} many {pominięto #} other {pominięto #}}",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Dodaj polecenia „Otwórz w DotAny Archive” i „Kompresuj w DotAny Archive” do Szybkich czynności w Finderze.",
   "当前为临时副本；修改不会写回原压缩包。": "Otwarto jako kopię tymczasową; zmiany nie są zapisywane z powrotem w archiwum."
 }

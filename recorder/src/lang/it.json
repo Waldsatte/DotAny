@@ -26,7 +26,6 @@
   "高": "Alta",
   "极高": "Massima",
   "音频编码": "Codifica",
-  "触发按钮操作时播放提示音，录音期间保持静默。": "Riproduce un segnale acustico per le azioni, restando silenzioso durante la registrazione.",
   "未检测到可用的麦克风设备。": "Nessun microfono rilevato.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "Microfono disconnesso. L'audio registrato fino a quel momento è stato salvato.",
   "未检测到 DotAny Audio 组件。": "DotAny Audio non è installato.",

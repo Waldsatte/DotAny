@@ -227,6 +227,9 @@ pub fn set_frame(window: WebviewWindow, dark: bool) {
 
 #[tauri::command]
 pub fn window_control(window: WebviewWindow, action: String) {
+    if crate::tabs::control(window.label(), &action) {
+        return;
+    }
     let _ = match action.as_str() {
         "minimize" => window.minimize(),
         "toggle" if window.is_maximized().unwrap_or(false) => window.unmaximize(),
@@ -307,6 +310,10 @@ pub fn window_ready(window: WebviewWindow) {
     }
     // a file the Mac handed this window before its page could hear it
     crate::page_ready(tauri::Manager::app_handle(&window), window.label());
+    // one of DotAny's tabs shows when it is its turn
+    if crate::tabs::ready(window.label()) {
+        return;
+    }
     // a window that came back after its WebView went stays where it was, behind the others
     if crate::webview::stays_behind(window.label()) {
         return;
@@ -347,6 +354,9 @@ pub fn print_window(window: WebviewWindow) {
 #[tauri::command]
 pub fn close_window(window: WebviewWindow, state: State<Base>) {
     lock(&state.closing).insert(window.label().to_string());
+    if crate::tabs::leave(&window) {
+        return;
+    }
     let _ = window.destroy();
 }
 

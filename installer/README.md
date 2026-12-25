@@ -93,7 +93,8 @@ uninstall.exe --quiet [--remove-settings] [--to-store] [--log <file>]
   currently running, `5` other error. `--log` writes structured JSON output.
 - **Update mode (`--update`)**: Invoked by the hub after verifying `DotAny-Setup.exe` against signed `SHA256SUMS.txt`.
   Updates all currently installed tools (and adds any listed in `--tools`), preserves login startup preferences, prompts
-  to close open tools (or exits with code `4` in `--quiet` mode), restarts the hub, and exits automatically.
+  to close open tools (or exits with code `4` in `--quiet` mode), restarts the hub, and exits automatically. Tools the
+  hub keeps ready out of sight don't count as open; they end with it.
 - **Uninstall**: `uninstall.exe` copies itself to `%TEMP%` so it can remove its own installation directory. It refuses
   to proceed while any tool is running, removes only entries recorded in `install.json` plus hub/Archive context-menu
   keys, restores prior HKCU file associations, and preserves user-created files and `%APPDATA%\DotAny` unless

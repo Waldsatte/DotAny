@@ -43,7 +43,7 @@ export { morph } from './shell/morph.js';
  * Every other switch is read by the part that does it, and explained at the top of that part: shell/window.js (count,
  * focus), state.js (dirty, saveInPlace), side.js (sideMorph), save-as.js (the card's), notices.js, leaving.js (discard,
  * beforeGuard), opening.js (open, show, clear, newFile, keys, …), file-menu.js (print, fileItems), drop.js, settings.js
- * (soundNote, licences, notices) and begin.js (beforeShow, startup). shared/README.md lists them.
+ * (licences, notices) and begin.js (beforeShow, startup). shared/README.md lists them.
  */
 export function createShell(cfg) {
   tool.name = cfg.name;

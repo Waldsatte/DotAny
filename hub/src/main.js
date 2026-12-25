@@ -60,6 +60,23 @@ const APP_ICON = {
     '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/><circle class="dot" cx="12" cy="12" r="2.88"/>',
 };
 for (const [k, v] of Object.entries(APP_ICON)) LUCIDE['app-' + k] = v;
+// the kinds of file (New, the recent files) have the icon of the tool that opens them, as its tabs do
+for (const [k, t] of Object.entries({
+  doc: 'text',
+  sheet: 'sheets',
+  slide: 'slides',
+  image: 'image',
+  film: 'video',
+  music: 'audio',
+  archive: 'archive',
+  box: 'model',
+  hexagon: 'molecule',
+  braces: 'academic',
+  book: 'books',
+  pdf: 'pdf',
+  mic: 'recorder',
+}))
+  LUCIDE[k] = APP_ICON[t];
 tool.name = 'DotAny';
 const boot = window.__DOTANY__ || {};
 const t0 = performance.now();
@@ -460,6 +477,7 @@ function drawNew(dir) {
     const b = el('button', 'new-row');
     b.type = 'button';
     b.append(el('span', '', T(f.label)), el('span', 'new-ext', f.ext));
+    warmOn(b, () => toolOf(f.tool));
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.addEventListener('click', () => {
       sound();
@@ -531,6 +549,16 @@ newWrap.addEventListener('pointerdown', (e) => {
   }
 });
 
+// what is pressed is about to be opened: its tool starts with the press. Not sooner: a pointer on its way over the page
+// would start one program after another
+const warm = (t) => {
+  if (tabsOn && t && t.state !== 'off') hub.warm(t.key);
+};
+const warmOn = (e, t) =>
+  e.addEventListener('pointerdown', (p) => {
+    if (p.button === 0) warm(t());
+  });
+
 // a tool's window opens on its own: DotAny only starts it. One that isn't here asks to be installed first
 const couldNotStart = (t) => T('未能打开 DotAny {name}。', { name: t.name });
 async function makeIn(toolKey, ext) {
@@ -547,16 +575,14 @@ async function makeIn(toolKey, ext) {
   } else if (r !== 'ok') say(couldNotStart(t));
 }
 async function openWith(path, toolKey) {
-  const t = toolOf(toolKey) || toolOf(EXT_TOOL[extOf(path)]);
-  if (!t) {
-    say(T('暂不支持该文件格式。'));
-    return;
-  }
-  if (t.state === 'off') {
+  // a kind no tool lists may still be text (code, a log), which DotAny looks at: Text opens it
+  const known = toolOf(toolKey) || toolOf(EXT_TOOL[extOf(path)]),
+    t = known || toolOf('text');
+  if (known && t.state === 'off') {
     askInstall(t);
     return;
   }
-  const r = await hub.open(path, t.key);
+  const r = await hub.open(path, known ? t.key : '');
   if (r === 'missing') {
     say(T('未找到该文件，可能已被移动或删除。'));
     await reloadRecents();
@@ -615,6 +641,7 @@ function recentRow(r, picking) {
     if (picking) startConvert([asFile(r)]);
     else openWith(r.path, r.tool);
   };
+  if (!picking && !r.gone) warmOn(row, () => t);
   row.addEventListener('click', open);
   row.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') open();
@@ -663,6 +690,7 @@ function drawHome() {
     const t = toolOf(m.tool);
     b.innerHTML = icon(m.ic);
     b.append(el('b', '', T(m.title)), el('small', '', t.state === 'off' ? T('待安装') : `DotAny ${t.name}`));
+    warmOn(b, () => toolOf(m.tool));
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.addEventListener('click', () => {
       sound();
@@ -1220,26 +1248,28 @@ addEventListener('focus', async () => {
 });
 
 // ---------- settings: for every tool at once ----------
-let startSection = null,
-  menuSection = null,
+let systemSection = null,
   autoStart = false,
   menuOn = false,
-  autoDown = false;
+  autoDown = false,
+  tabsOn = platform !== 'mac';
+if (tabsOn) hub.tabs().then((on) => (tabsOn = on));
 function switchRow(id, run) {
   const r = el('button', 'row');
   r.type = 'button';
   r.id = id;
   r.setAttribute('role', 'switch');
-  r.innerHTML = '<span class="row-t"><b class="dyn"></b><small class="dyn"></small></span><i class="tog"></i>';
+  r.innerHTML = '<span class="row-t"><b class="dyn"></b></span><i class="tog"></i>';
   r.addEventListener('mousedown', (e) => e.preventDefault());
   r.addEventListener('click', run);
   return r;
 }
+const switchOf = (id) => general.querySelector('#' + id) || systemSection.querySelector('#' + id);
 function drawSettings() {
-  if (!startSection) {
-    // the Mac's own name for what starts at login (System Settings › General › Login Items)
-    startSection = mk(os({ windows: '启动', mac: '登录项' }));
-    startSection.appendChild(
+  if (!systemSection) {
+    // what reaches past DotAny's own window: starting with the computer, updates, the file manager's menu, the network
+    systemSection = mk('系统');
+    systemSection.appendChild(
       switchRow('autoStart', async () => {
         sound();
         const want = !autoStart;
@@ -1254,7 +1284,7 @@ function drawSettings() {
     // a new version downloads by itself and waits for Update; this turns the download off. The Microsoft Store's
     // DotAny is updated by the Store, so it has no such switch
     if (!boot.packaged)
-      startSection.appendChild(
+      systemSection.appendChild(
         switchRow('autoDownload', async () => {
           sound();
           autoDown = !autoDown;
@@ -1263,52 +1293,44 @@ function drawSettings() {
           syncSwitches();
         })
       );
+    if (platform !== 'mac')
+      general.appendChild(
+        switchRow('tabsOn', async () => {
+          sound();
+          tabsOn = !tabsOn;
+          syncSwitches();
+          tabsOn = await hub.tabs(tabsOn);
+          syncSwitches();
+        })
+      );
     // Windows' right-click menu is the Finder's Quick Actions on the Mac
-    menuSection = mk(os({ windows: '系统右键菜单', mac: '快速操作' }));
-    menuSection.appendChild(
-      switchRow('shellMenu', async () => {
-        sound();
-        const want = !menuOn;
-        menuOn = want;
-        syncSwitches();
-        const now = await hub.shellMenu(want, T('使用 DotAny 转换'));
-        if (now !== want) say(T(os({ windows: '无法更新系统右键菜单设置。', mac: '无法更新快速操作设置。' })));
-        menuOn = now;
-        syncSwitches();
-      })
-    );
+    // The Microsoft Store's DotAny has no such switch: a packaged program's registry writes land in the package's
+    // private copy of the registry, which File Explorer never reads, so it would turn on and change nothing
+    if (!boot.packaged)
+      systemSection.appendChild(
+        switchRow('shellMenu', async () => {
+          sound();
+          const want = !menuOn;
+          menuOn = want;
+          syncSwitches();
+          const now = await hub.shellMenu(want, T('使用 DotAny 转换'));
+          if (now !== want) say(T(os({ windows: '无法更新系统右键菜单设置。', mac: '无法更新快速操作设置。' })));
+          menuOn = now;
+          syncSwitches();
+        })
+      );
+    systemSection.appendChild(offlineRow);
   }
-  const words = (s, b, small) => {
-    const r = s.querySelector('.row');
-    r.querySelector('b').textContent = T(b);
-    r.querySelector('small').textContent = T(small);
+  const says = (id, title) => {
+    const r = switchOf(id);
+    if (r) r.querySelector('b').textContent = T(title);
   };
-  words(
-    startSection,
-    os({ windows: '开机时自动启动 DotAny', mac: '登录时打开 DotAny' }),
-    // the same Chinese; a language whose Windows sentence names Windows says it without on the Mac
-    os({
-      windows: '随系统在后台常驻就绪，以加快各工具启动速度。',
-      mac: '随系统在后台常驻就绪，以加快各工具启动速度。::Mac',
-    })
-  );
-  const down = startSection.querySelector('#autoDownload');
-  if (down) {
-    down.querySelector('b').textContent = T('自动下载更新');
-    down.querySelector('small').textContent = T('检测到新版本时在后台自动下载。');
-  }
-  words(
-    menuSection,
-    os({ windows: '集成至系统右键菜单', mac: '集成至访达快速操作' }),
-    os({
-      windows: '在文件资源管理器的右键菜单中添加「使用 DotAny 转换」（仅对当前账户生效）。',
-      mac: '在访达的「快速操作」中添加「使用 DotAny 转换」。',
-    })
-  );
+  says('autoStart', os({ windows: '开机时自动启动 DotAny', mac: '登录时打开 DotAny' }));
+  says('autoDownload', '自动下载更新');
+  says('tabsOn', '以标签页打开文件');
+  says('shellMenu', os({ windows: '集成至系统右键菜单', mac: '集成至访达快速操作' }));
   syncSwitches();
-  // the Microsoft Store's DotAny has no right-click switch: a packaged program's registry writes land in the package's
-  // private copy of the registry, which File Explorer never reads, so the switch would turn on and change nothing
-  const list = [appearance, soundPage, language, startSection, networkPage, ...(boot.packaged ? [] : [menuSection])];
+  const list = [general, systemSection];
   list.forEach((s) => {
     s.hidden = false;
     translate(s);
@@ -1324,11 +1346,12 @@ function drawSettings() {
   });
 }
 function syncSwitches() {
-  if (!startSection) return;
-  startSection.querySelector('.row').setAttribute('aria-checked', String(autoStart));
-  menuSection.querySelector('.row').setAttribute('aria-checked', String(menuOn));
-  const down = startSection.querySelector('#autoDownload');
-  if (down) down.setAttribute('aria-checked', String(autoDown));
+  if (!systemSection) return;
+  const set = (id, on) => switchOf(id)?.setAttribute('aria-checked', String(on));
+  set('tabsOn', tabsOn);
+  set('autoStart', autoStart);
+  set('shellMenu', menuOn);
+  set('autoDownload', autoDown);
 }
 
 // the old content fades out first; then the box takes its new height while the new content fades in. A newer swap cancels an older one
@@ -2419,14 +2442,11 @@ function drawAbout() {
 // ---------- files from outside: two places to put them ----------
 // what can be opened goes to its tool; the picker shows every kind of file the family opens
 async function openChosen(paths) {
-  const p = paths[0];
-  if (!p) return;
-  if (!EXT_TOOL[extOf(p)]) {
-    say(T('暂不支持该文件格式。'));
-    return;
-  }
-  openWith(p, '');
+  // tabs: every file is one; without them, a window for the first
+  for (const p of tabsOn ? paths : paths.slice(0, 1)) await openWith(p, '');
 }
+// a tool was given a file whose own tool isn't installed
+be.on('open-file', (p) => openWith(p, ''));
 async function pickOpen() {
   const p = await hub.pick(T('文件'), false);
   if (p.length) openChosen(p);
@@ -2457,17 +2477,26 @@ const dropAt = (k) => {
 // Windows hands the files over, not the page: the window says where they are while they come
 const sideOf = (p) =>
   p && p.position ? (p.position.x / devicePixelRatio < innerWidth / 2 ? 'open' : 'convert') : null;
+// over the tabs' line, letting go puts the files into the tab they are on, or opens them
+const overTabs = (type, p) => {
+  const on = window.__DOTANY_TABS__?.carried?.(type, p) || false;
+  drop2.classList.toggle('on', type !== 'leave' && type !== 'drop' && !on);
+  return on;
+};
 be.onWebview('tauri://drag-enter', (p) => {
   dropAt(place === 'convert' ? 'convert' : 'open');
-  drop2.classList.add('on');
+  overTabs('enter', p);
+  const path = p && p.paths && p.paths[0];
+  if (path) warm(toolOf(EXT_TOOL[extOf(path)]));
 });
 be.onWebview('tauri://drag-over', (p) => {
+  if (overTabs('over', p)) return;
   const s = sideOf(p);
   if (s) dropAt(s);
 });
-be.onWebview('tauri://drag-leave', () => drop2.classList.remove('on'));
+be.onWebview('tauri://drag-leave', () => overTabs('leave'));
 be.onWebview('tauri://drag-drop', async (p) => {
-  drop2.classList.remove('on');
+  if (overTabs('drop', p)) return;
   const paths = (p && p.paths) || [];
   if (!paths.length) return;
   if (dropPair.dataset.at === 'convert') startConvert(await hub.files(paths));
@@ -2491,7 +2520,7 @@ const mk = (title) => {
   p.appendChild(el('h2', '', title));
   return p;
 };
-const appearance = mk('外观'),
+const general = mk('通用'),
   cards = el('div', 'cards');
 const themeCards = [
   ['system', '跟随系统'],
@@ -2513,7 +2542,7 @@ const themeCards = [
   cards.appendChild(b);
   return b;
 });
-appearance.appendChild(cards);
+general.appendChild(cards);
 // the colour scheme, under the cards
 const schemeLine = schemeRow({
   pick: (v) =>
@@ -2524,28 +2553,22 @@ const schemeLine = schemeRow({
     }),
   openPop: openLangMenu,
 });
-appearance.appendChild(schemeLine.row);
-const soundPage = mk('声音'),
-  soundRow = el('button', 'row');
+const soundRow = el('button', 'row');
 soundRow.type = 'button';
 soundRow.setAttribute('role', 'switch');
 soundRow.id = 'soundRow';
-soundRow.innerHTML =
-  '<span class="row-t"><b>交互音效</b><small>触发按钮操作时播放提示音。</small></span><i class="tog"></i>';
+soundRow.innerHTML = '<span class="row-t"><b>交互音效</b></span><i class="tog"></i>';
 soundRow.addEventListener('click', () => {
   store.set('dotany-sound', store.get('dotany-sound') === 'on' ? null : 'on');
   sound();
   syncSet();
 });
-soundPage.appendChild(soundRow);
-// Settings › Network: offline mode, which every tool follows
-const networkPage = mk('网络'),
-  offlineRow = el('button', 'row');
+// offline mode, which every tool follows
+const offlineRow = el('button', 'row');
 offlineRow.type = 'button';
 offlineRow.setAttribute('role', 'switch');
 offlineRow.id = 'offlineRow';
-offlineRow.innerHTML =
-  '<span class="row-t"><b>内网模式</b><small>DotAny 及全部工具不连接互联网；检查更新、发送反馈等联网功能停用。</small></span><i class="tog"></i>';
+offlineRow.innerHTML = '<span class="row-t"><b>内网模式</b></span><i class="tog"></i>';
 offlineRow.addEventListener('mousedown', (e) => e.preventDefault());
 offlineRow.addEventListener('click', () => {
   sound();
@@ -2553,9 +2576,7 @@ offlineRow.addEventListener('click', () => {
   syncSet();
   showUpdate(upd);
 });
-networkPage.appendChild(offlineRow);
-// Settings › Language (语言): one row and the family's menu, as every tool's settings have it (shared/web/parts.js)
-const language = mk('语言');
+// the language: one row and the family's menu, as every tool's settings have it (shared/web/parts.js)
 const langMenu = el('div', 'pop');
 langMenu.id = 'langMenu';
 document.body.appendChild(langMenu);
@@ -2627,7 +2648,7 @@ const langRow = languageRow({
   },
   openPop: openLangMenu,
 });
-language.appendChild(langRow.row);
+general.append(schemeLine.row, langRow.row, soundRow);
 const about = el('section', 'set-pg'),
   aboutMain = el('div'),
   aboutLic = el('div');
@@ -2810,7 +2831,7 @@ function applyLang() {
       if (lang === want) applyLang();
     });
   }
-  [rail, winBox, drop2, ask, appearance, soundPage, networkPage, language, about, langMenu].forEach(translate);
+  [rail, winBox, drop2, ask, general, about, langMenu].forEach(translate);
   if (!solo && platform !== 'mac')
     hub.trayWords({
       open: T('打开 DotAny'),
@@ -2819,7 +2840,7 @@ function applyLang() {
       quit: T('退出 DotAny'),
       ready: T('新版本已就绪'),
     });
-  if (startSection) [startSection, menuSection].forEach(translate);
+  if (systemSection) translate(systemSection);
   renderAbout();
   syncReady();
   if (shownLang && shownLang !== lang && place === 'settings' && !reduce)
@@ -2839,7 +2860,7 @@ function applyLang() {
   // the right-click menu speaks the language on screen
   if (changed && menuOn && !boot.packaged) hub.shellMenu(true, T('使用 DotAny 转换'));
 }
-// appearance, sound and language are the family's: a change in any tool reaches DotAny at once, and the other way round
+// General is the family's: a change in any tool reaches DotAny at once, and the other way round
 const tookShared = (values) => {
   const was = store.get('dotany-lang');
   Object.entries(values).forEach(([k, v]) => store.took(k, v));
@@ -2931,6 +2952,8 @@ addEventListener('resize', () => {
   await fontsChosen;
   // a window Windows started quietly stays out of sight until someone opens DotAny
   if (!boot.hidden) await be.windowReady();
+  // DotAny was started for a file whose tool isn't installed
+  if (boot.open) openWith(boot.open, '');
   // the layout check shows the window in a made-up language and back, whatever is stored
   if (boot.test)
     window.__lang = async (code) => {

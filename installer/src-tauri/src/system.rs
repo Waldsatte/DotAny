@@ -211,6 +211,28 @@ fn descendants(pid: u32) -> Vec<(u32, String)> {
     out
 }
 
+/// A tool DotAny keeps ready with nothing in it, its window never seen (the property is set by shared/rust's tabs.rs).
+/// It has nothing to lose and nobody can close it: it doesn't count as open, and ends with DotAny.
+pub fn is_idle(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetPropW, GetWindowThreadProcessId};
+    struct Look {
+        pid: u32,
+        name: Vec<u16>,
+        idle: bool,
+    }
+    unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> BOOL {
+        let look = &mut *(data as *mut Look);
+        let mut owner = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut owner);
+        look.idle |= owner == look.pid && !GetPropW(hwnd, look.name.as_ptr()).is_null();
+        !look.idle as BOOL
+    }
+    let mut look = Look { pid, name: "DotAny.Idle\0".encode_utf16().collect(), idle: false };
+    unsafe { EnumWindows(Some(each), &mut look as *mut Look as LPARAM) };
+    look.idle
+}
+
 /// Asks a DotAny program's windows to close, as their close button does: the program then ends by itself, its
 /// WebView2 with it. Answers how many windows were asked.
 fn ask_to_close(pid: u32) -> usize {

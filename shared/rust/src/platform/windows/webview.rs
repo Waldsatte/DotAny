@@ -8,14 +8,16 @@ use std::sync::Arc;
 use tauri::WebviewWindow;
 use tauri::webview::WebviewWindowBuilder;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, COREWEBVIEW2_PROCESS_FAILED_KIND,
-    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
-    ICoreWebView2_8, ICoreWebView2_19,
+    COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED, ICoreWebView2_8, ICoreWebView2_19,
 };
 use webview2_com::{
-    ExecuteScriptCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ProcessFailedEventHandler,
+    CapturePreviewCompletedHandler, ExecuteScriptCompletedHandler, IsDocumentPlayingAudioChangedEventHandler,
+    ProcessFailedEventHandler,
 };
+use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
 use windows::core::{BOOL, HSTRING, Interface};
 
 /// wry's own defaults (no mini menu over selected text, no SmartScreen), written out here so that no program can
@@ -136,6 +138,48 @@ pub fn rest(
     if sent.is_err() {
         answer(false);
     }
+}
+
+/// The page as it looks now, as a JPEG; None when there is none to be had. `done` runs on the main thread.
+pub fn picture(window: &WebviewWindow, done: impl FnOnce(Option<Vec<u8>>) + Send + 'static) {
+    #[link(name = "shlwapi")]
+    unsafe extern "system" {
+        fn SHCreateMemStream(init: *const u8, len: u32) -> *mut core::ffi::c_void;
+    }
+    let _ = window.with_webview(move |w| unsafe {
+        let raw = SHCreateMemStream(std::ptr::null(), 0);
+        let Ok(core) = w.controller().CoreWebView2() else { return done(None) };
+        if raw.is_null() {
+            return done(None);
+        }
+        let stream = IStream::from_raw(raw);
+        let (kept, done) = (stream.clone(), std::cell::RefCell::new(Some(done)));
+        let done = std::rc::Rc::new(done);
+        let then = done.clone();
+        let taken = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+            let mut bytes = Vec::new();
+            if result.is_ok() && kept.Seek(0, STREAM_SEEK_SET, None).is_ok() {
+                let mut part = vec![0u8; 1 << 16];
+                loop {
+                    let mut n = 0;
+                    let _ = kept.Read(part.as_mut_ptr().cast(), part.len() as u32, Some(&mut n));
+                    if n == 0 {
+                        break;
+                    }
+                    bytes.extend_from_slice(&part[..n as usize]);
+                }
+            }
+            if let Some(done) = then.borrow_mut().take() {
+                done((!bytes.is_empty()).then_some(bytes));
+            }
+            Ok(())
+        }));
+        if core.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, &stream, &taken).is_err() {
+            if let Some(done) = done.borrow_mut().take() {
+                done(None);
+            }
+        }
+    });
 }
 
 /// Back to WebView2's normal memory level.

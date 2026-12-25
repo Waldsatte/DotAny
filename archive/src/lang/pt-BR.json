@@ -59,7 +59,6 @@
   "目标路径缺少写入权限，无法完成解压。": "Sem permissão de gravação no destino; não foi possível concluir a extração.",
   "集成至系统右键菜单": "Adicionar ao menu de contexto do Windows",
   "集成至访达快速操作": "Integrar às Ações Rápidas do Finder",
-  "在文件资源管理器的右键菜单中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」（仅对当前账户生效）。": "Adiciona “Abrir com DotAny Archive” e “Compactar com DotAny Archive” ao menu de contexto do Explorador de Arquivos (somente para a conta atual).",
   "使用 DotAny Archive 打开": "Abrir com DotAny Archive",
   "使用 DotAny Archive 压缩": "Compactar com DotAny Archive",
   "无法更新系统右键菜单设置。": "Não foi possível atualizar a configuração do menu de contexto.",
@@ -77,6 +76,5 @@
   "在 {who} 中打开": "Abrir com {who}",
   "{n} 个文件已损坏": "{n, plural, one {# arquivo danificado} other {# arquivos danificados}}",
   " · 跳过 {n} 个": " · {n, plural, one {# ignorado} other {# ignorados}}",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Adicionar \"Abrir com o DotAny Archive\" e \"Comprimir com o DotAny Archive\" às Ações Rápidas do Finder.",
   "当前为临时副本；修改不会写回原压缩包。": "Aberto como cópia temporária; as alterações não são gravadas de volta no arquivo compactado."
 }

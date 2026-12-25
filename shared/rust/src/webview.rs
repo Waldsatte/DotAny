@@ -159,7 +159,7 @@ fn make_again(window: &WebviewWindow) {
             .map(|(p, s)| (p, PhysicalSize::new(s.width.saturating_sub(frame.0), s.height.saturating_sub(frame.1))))
     } else {
         match (window.outer_position(), window.inner_size()) {
-            (Ok(p), Ok(s)) => Some((p, s)),
+            (Ok(p), Ok(s)) => Some((p, crate::tabs::whole(&label).map_or(s, |(w, h)| PhysicalSize::new(w, h)))),
             _ => None,
         }
     };

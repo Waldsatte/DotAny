@@ -383,7 +383,8 @@ mod tests {
         assert_eq!(from_langid(0x0412), "ko");
         assert_eq!(from_langid(0x040c), "fr");
         assert_eq!(from_langid(0x0407), "de");
-        assert_eq!(from_langid(0x0419), "en"); // ru: no table, English
+        assert_eq!(from_langid(0x0419), "ru");
+        assert_eq!(from_langid(0x0408), "en"); // el: no table, English
     }
 
     #[test]

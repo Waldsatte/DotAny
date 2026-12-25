@@ -34,7 +34,6 @@
   "无法播放该视频的声音，系统可能缺少相应的音频解码器。": "Nie można odtworzyć dźwięku tego wideo. W systemie może brakować wymaganego kodeka audio.",
   "该视频的编码结构不支持关键帧无损裁剪。": "Struktura kodowania tego pliku nie obsługuje bezstratnego przycinania do klatek kluczowych.",
   "未在该字幕文件中解析出有效内容。": "Nie znaleziono prawidłowych napisów w tym pliku.",
-  "触发按钮操作时播放提示音，视频播放期间自动静默。": "Odtwarzaj dźwięk przy działaniach, wyciszając go podczas odtwarzania.",
   "视频文件": "Pliki wideo",
   "字幕文件": "Pliki napisów",
   "图像": "Obrazy",

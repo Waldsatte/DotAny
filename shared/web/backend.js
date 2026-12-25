@@ -15,6 +15,8 @@ export const canOpen = (path) => invoke('can_open', { path });
 export const pickOpen = (label) => invoke('pick_open', { label });
 // several files chosen at once: their paths, [] for none
 export const pickOpenMany = (label) => invoke('pick_open_many', { label });
+// files another tool opens go to it; the answer is the ones left for this window. refused: this tool can't open them
+export const handOver = (paths, refused) => invoke('hand_over', { paths, refused });
 // files each opened in a window of its own, this window staying as it is
 export const openApart = (paths) => invoke('open_apart', { paths });
 // the file chosen in a window of Explorer or the Finder showing its folder

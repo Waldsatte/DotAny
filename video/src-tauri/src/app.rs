@@ -603,6 +603,8 @@ pub fn run() {
         .manage(AppState { windows: PerWindow::default(), gens: AtomicU64::new(0) })
         // the family's commands, but Video answers `can_open` itself (a subtitle file goes to the film), so it lists them here
         .invoke_handler(tauri::generate_handler![
+            dotany_base::tabs::tabs_say,
+            dotany_base::members::hand_over,
             dotany_base::commands::set_setting,
             dotany_base::commands::forget_recent,
             dotany_base::commands::rename_open,

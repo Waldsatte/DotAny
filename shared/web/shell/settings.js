@@ -1,8 +1,8 @@
-// Settings: the family's panel (Appearance, Interface, Sound, Language, About and its licences), a tool's own pages and
+// Settings: the family's panel (General, then About and its licences), a tool's own pages and
 // rows, and settings changed in another window. Then New's panel, which lies after it in the page.
 // Appearance, sound and language are the family's (shared/rust/src/family.rs): set here or anywhere, every window follows.
 // cfg read here:
-// - soundNote: the sound row's line; name: About's name, and the licence list's first row, the program itself
+// - name: About's name, and the licence list's first row, the program itself
 // - licence: the program's own licence on that row, when it isn't the family's MIT (Books: GPL-3.0-or-later; the same
 //   as its LICENSE, which shared/scripts/own-licence.mjs prints at the top of the long text)
 // - licences: [[name, role, licence, where], …], the tool's own rows: where 'font' (with the fonts), 'core' (before
@@ -10,7 +10,7 @@
 // - notices: () => import('./notices.generated.js'), the long list of every library, loaded when the licences are opened
 // - focus: the settings panel never takes the focus from the work (Text's caret).
 // - newFile.groups: New's panel (opening.js).
-// shell.settingsPage(key, title, before): a settings page of the tool's own, before the page named (Text's Save).
+// shell.settingsPage(key, title, before): a settings page of the tool's own, before the page named (Text's Editing).
 // shell.settingRow(page, { … }): a switch of the tool's own at the end of a page.
 import * as be from '../backend.js';
 import { el, root, reduce, store, sound, EASE, icon, restingRect } from '../shared.js';
@@ -52,7 +52,7 @@ export function settings(ctx) {
     p.appendChild(el('h2', '', title));
     return p;
   };
-  const appearance = mk('外观'),
+  const general = mk('通用'),
     cards = el('div', 'cards');
   const themeCards = [
     ['system', '跟随系统'],
@@ -75,7 +75,7 @@ export function settings(ctx) {
     cards.appendChild(b);
     return b;
   });
-  appearance.appendChild(cards);
+  general.appendChild(cards);
   // the colour scheme, under the cards
   const schemeLine = schemeRow({
     pick: (v) =>
@@ -86,46 +86,39 @@ export function settings(ctx) {
       }),
     openPop,
   });
-  appearance.appendChild(schemeLine.row);
-  const iface = mk('界面'),
-    labelRow = el('button', 'row');
+  // one row and the family's menu: System, then every language, each named in its own language
+  const langRow = languageRow({
+    LANGS,
+    get: () => store.get('dotany-lang'),
+    pick: (v) => {
+      store.set('dotany-lang', v);
+      applyLang();
+      syncSet();
+    },
+    openPop,
+  });
+  general.append(schemeLine.row, langRow.row);
+  const labelRow = el('button', 'row');
   labelRow.type = 'button';
   labelRow.setAttribute('role', 'switch');
   labelRow.id = 'labelsRow';
-  labelRow.innerHTML =
-    '<span class="row-t"><b>显示顶栏按钮标签</b><small>顶栏图标旁常驻文字标签；关闭后仅显示图标，悬停时显示名称。</small></span><i class="tog"></i>';
+  labelRow.innerHTML = '<span class="row-t"><b>显示顶栏按钮标签</b></span><i class="tog"></i>';
   labelRow.addEventListener('click', () => {
     const off = !root.classList.contains('no-labels');
     root.classList.toggle('no-labels', off);
     store.set('dotany-labels', off ? 'off' : null);
     syncSet();
   });
-  iface.appendChild(labelRow);
-  const soundPage = mk('声音'),
-    soundRow = el('button', 'row');
+  const soundRow = el('button', 'row');
   soundRow.type = 'button';
   soundRow.setAttribute('role', 'switch');
   soundRow.id = 'soundRow';
-  soundRow.innerHTML = '<span class="row-t"><b>交互音效</b><small></small></span><i class="tog"></i>';
-  soundRow.querySelector('small').textContent = cfg.soundNote || '触发按钮操作或完成保存时播放提示音。';
+  soundRow.innerHTML = '<span class="row-t"><b>交互音效</b></span><i class="tog"></i>';
   soundRow.addEventListener('click', () => {
     store.set('dotany-sound', store.get('dotany-sound') === 'on' ? null : 'on');
     syncSet();
   });
-  soundPage.appendChild(soundRow);
-  // one row and the family's menu: System, then every language, each named in its own language
-  const language = mk('语言'),
-    langRow = languageRow({
-      LANGS,
-      get: () => store.get('dotany-lang'),
-      pick: (v) => {
-        store.set('dotany-lang', v);
-        applyLang();
-        syncSet();
-      },
-      openPop,
-    });
-  language.appendChild(langRow.row);
+  general.append(labelRow, soundRow);
   const about = el('section', 'set-pg'),
     aboutMain = el('div'),
     aboutLic = el('div');
@@ -232,10 +225,7 @@ export function settings(ctx) {
   });
   licBack.addEventListener('click', () => showLicences(false));
   const PAGES = [
-    ['appearance', '外观', appearance],
-    ['interface', '界面', iface],
-    ['sound', '声音', soundPage],
-    ['language', '语言', language],
+    ['general', '通用', general],
     ['about', '关于', about],
   ];
   const navTab = ([k, t]) => {
@@ -251,9 +241,9 @@ export function settings(ctx) {
     pagesEl.appendChild(pg[2]);
     return b;
   });
-  /** A page of the tool's own, before the page named (Text's Save goes before Language). Returns the
+  /** A page of the tool's own, before the page named (Text's Editing goes before About). Returns the
    *  page; settingRow(key, …) puts rows on it. */
-  function settingsPage(key, title, before = 'language') {
+  function settingsPage(key, title, before = 'about') {
     const pg = mk(title),
       at = PAGES.findIndex((x) => x[0] === before),
       entry = [key, title, pg],
@@ -266,7 +256,7 @@ export function settings(ctx) {
     translate(pg);
     return pg;
   }
-  let curPage = 'appearance',
+  let curPage = 'general',
     setOpen = false;
   function placeNav() {
     const on = navBtns[PAGES.findIndex((p) => p[0] === curPage)],
@@ -325,20 +315,20 @@ export function settings(ctx) {
     placeNav();
     fitPages();
   }
-  /** A switch row of the tool's own at the end of a settings page ('appearance', 'interface', 'sound', 'language'), as
-   *  the family's rows are made: { id, title, note, get, set }. get() answers on or off (or a promise of it); set(on)
+  /** A switch row of the tool's own at the end of a settings page ('general', or one of its own), as the family's rows
+   *  are made: a title alone, so it has to say the whole thing. { id, title, get, set }: get() answers on or off (or a promise of it); set(on)
    *  makes it so, and the row then shows what get() says. With choices ([[value, words], …]) it is one of several
-   *  instead, as Language is: a button naming the choice, and the family's menu from it; get() answers a value. */
+   *  instead, as the language is: a button naming the choice, and the family's menu from it, over the page's switches; get()
+   *  answers a value. */
   const ownRows = [];
-  function settingRow(page, { id, title, note, get, set, choices }) {
-    if (choices) return choiceRow(page, { id, title, note, get, set, choices });
+  function settingRow(page, { id, title, get, set, choices }) {
+    if (choices) return choiceRow(page, { id, title, get, set, choices });
     const row = el('button', 'row');
     row.type = 'button';
     row.setAttribute('role', 'switch');
     if (id) row.id = id;
-    row.innerHTML = '<span class="row-t"><b></b><small></small></span><i class="tog"></i>';
+    row.innerHTML = '<span class="row-t"><b></b></span><i class="tog"></i>';
     row.querySelector('b').textContent = title;
-    row.querySelector('small').textContent = note || '';
     const sync = async () => {
       row.setAttribute('aria-checked', String(!!(await get())));
     };
@@ -353,15 +343,14 @@ export function settings(ctx) {
     if (setOpen) fitPages();
     return row;
   }
-  function choiceRow(page, { id, title, note, get, set, choices }) {
+  function choiceRow(page, { id, title, get, set, choices }) {
     const row = el('div', 'row lang-row'),
       btn = el('button', 'btn soft lang-pick'),
       // what it says is the choice's words in the language on screen, set by sync (which a language change runs)
       now = el('span', 'dyn');
     if (id) row.id = id;
-    row.innerHTML = '<span class="row-t"><b></b><small></small></span>';
+    row.innerHTML = '<span class="row-t"><b></b></span>';
     row.querySelector('b').textContent = title;
-    row.querySelector('small').textContent = note || '';
     btn.type = 'button';
     btn.append(now);
     btn.insertAdjacentHTML('beforeend', icon('chevron'));
@@ -384,7 +373,8 @@ export function settings(ctx) {
       );
     });
     row.append(btn);
-    PAGES.find((x) => x[0] === page)[2].appendChild(row);
+    const pg = PAGES.find((x) => x[0] === page)[2];
+    pg.insertBefore(row, pg.querySelector(':scope > .row[role="switch"]'));
     ownRows.push(sync);
     sync();
     translate(row);

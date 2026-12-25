@@ -49,7 +49,6 @@
   "仅保留标题与列表等基础结构；颜色、字号与行距将被移除。": "Behält nur die Grundstruktur bei; Farben, Schriftgrößen und Zeilenabstände werden entfernt.",
   "仅导出纯文本内容；图片、表格与排版样式将被移除。": "Exportiert nur Klartext; Bilder, Tabellen und Formatierungen werden entfernt.",
   "固定版式文档（PDF）；适用于查阅与打印，不支持二次编辑。": "Dokument mit festem Layout (PDF); geeignet zum Anzeigen und Drucken, nicht zur Weiterbearbeitung.",
-  "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "Beim Klicken auf Schaltflächen und nach dem Speichern einen Ton wiedergeben. Beim Tippen bleibt es still.",
   "文档": "Dokumente",
   "代码": "Code",
   "数据与配置": "Daten und Konfiguration",
@@ -108,7 +107,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 Word 文档。脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Dieses Format ist schreibgeschützt; zum Bearbeiten als Word-Dokument speichern. Fußnoten, Textfelder und ähnliche Elemente werden weder angezeigt noch übernommen.",
   "可编辑的新文档，原文件不变。": "Neues, bearbeitbares Dokument. Die Originaldatei bleibt unverändert.",
   "实时自动保存": "Automatisch speichern",
-  "开启后，停止输入片刻即自动保存至本地；关闭后，需使用 {Mod+S} 手动保存。": "Wenn aktiviert, werden Änderungen kurz nach einer Tipppause automatisch in die lokale Datei geschrieben. Wenn deaktiviert, wird mit {Mod+S} manuell gespeichert.",
   "共 {n} 行": "von {n}",
   "第 {n} 行有语法错误": "Syntaxfehler in Zeile {n}",
   "第 {n} 行": "Zeile {n}",
@@ -135,7 +133,6 @@
   "匿名": "Anonym",
   "此批注位于暂不支持编辑的区域，仅支持查看。": "Dieser Kommentar steht in einem nicht bearbeitbaren Bereich und lässt sich nur ansehen.",
   "批注署名": "Name für Kommentare",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Neue Kommentare und Antworten erhalten diesen Namen. Leer lassen, um den Kontonamen zu verwenden.",
   "说明::提示框": "Hinweis",
   "提示::提示框": "Tipp",
   "重要::提示框": "Wichtig",
@@ -248,5 +245,9 @@
   "文件加密": "Dateiverschlüsselung",
   "阅读模式": "Lesemodus",
   "阅读模式 · {Mod+E}": "Lesemodus · {Mod+E}",
-  "当前为阅读模式；按 Esc 返回编辑。": "Lesemodus; zum Bearbeiten Esc drücken."
+  "当前为阅读模式；按 Esc 返回编辑。": "Lesemodus; zum Bearbeiten Esc drücken.",
+  "默认字体": "Standardschrift",
+  "默认字体「{name}」未安装，此文档暂用 DotAny 默认字体。": "Die Standardschrift „{name}“ ist nicht installiert. Dieses Dokument nutzt den DotAny-Standard.",
+  "默认字体（未安装）": "Standardschrift (nicht installiert)",
+  "编辑": "Bearbeiten"
 }

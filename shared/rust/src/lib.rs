@@ -31,6 +31,7 @@ pub mod links;
 pub mod locks;
 #[cfg(target_os = "macos")]
 mod mac_print;
+pub mod members;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod platform;
@@ -42,6 +43,11 @@ pub mod settings;
 #[cfg(target_os = "macos")]
 mod smart_zoom;
 pub mod sysfonts;
+#[cfg(windows)]
+pub mod tabs;
+#[cfg(not(windows))]
+#[path = "tabs_none.rs"]
+pub mod tabs;
 #[cfg(target_os = "macos")]
 mod testdrive;
 // the test driver's rules for who may reach it: plain functions, so they are tested on every system
@@ -715,6 +721,11 @@ pub(crate) fn open_window_at(
     }
     #[allow(unused_mut)]
     let mut script = format!("window.__DOTANY__={boot};");
+    // one of DotAny's tabs: its page draws the row, and its window shows when DotAny says so
+    let tab = !job::running() && tabs::takes(spec.label);
+    if tab {
+        script.push_str(&tabs::script(tool.name));
+    }
     // the Mac's test driver hears the page's errors (testdrive.rs; WebView2 has DevTools for that)
     #[cfg(target_os = "macos")]
     if testdrive::port().is_some() {
@@ -757,7 +768,7 @@ pub(crate) fn open_window_at(
     .inner_size(size.0, size.1)
     .min_inner_size(spec.min_size.0, spec.min_size.1)
     // the window appears at once in the right colour; the work follows
-    .visible(spec.visible && !job::running())
+    .visible(spec.visible && !job::running() && !(tab && tabs::starts_hidden()))
     .background_color(bg)
     .initialization_script(&script);
     if let Some(p) = place {
@@ -767,6 +778,11 @@ pub(crate) fn open_window_at(
             .inner_size(p.size.0, p.size.1)
             .maximized(p.maximized)
             .focused(p.focused);
+    }
+    // The family's windows share one WebView2, and Windows gives all of them one line for the mouse and the keyboard: a
+    // window that asks for the focus as it is made takes it from the one in use, seen or not
+    if tab && tabs::starts_hidden() {
+        builder = builder.focused(false);
     }
     if READS_CLIPBOARD.get().is_some() {
         builder = builder.enable_clipboard_access();
@@ -781,6 +797,9 @@ pub(crate) fn open_window_at(
     };
     platform::paint_frame(&window, dark);
     platform::prepare_frame(&window);
+    if tab {
+        tabs::prepare(&window);
+    }
     webview::watch(&window, spec.page, spec.size, spec.min_size, kept, spec.visible);
     state
         .window_shown_ms
@@ -826,7 +845,8 @@ fn frame_state(window: &tauri::Window) -> serde_json::Value {
     let full = platform::full_screen(window).unwrap_or(false);
     #[cfg(not(target_os = "macos"))]
     let full = window.is_fullscreen().unwrap_or(false);
-    serde_json::json!({ "maximized": window.is_maximized().unwrap_or(false), "full": full })
+    let maximized = tabs::maximized(window.label()).unwrap_or_else(|| window.is_maximized().unwrap_or(false));
+    serde_json::json!({ "maximized": maximized, "full": full })
 }
 
 /// The tool's builder with the family already in it: the font address, the shared state, asking before closing, the
@@ -860,6 +880,10 @@ fn start(
     open: impl Fn(&AppHandle, Option<String>) -> tauri::Result<()> + Send + 'static,
 ) -> tauri::Builder<tauri::Wry> {
     let boot = Instant::now();
+    tabs::join();
+    if tabs::hand_off(tool) {
+        std::process::exit(0);
+    }
     fonts::start_reading();
     let since_process_start_ms = platform::ms_since_process_start();
     let data_dir = settings::data_dir(tool);
@@ -914,6 +938,11 @@ fn start(
             let label = window.label();
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
+                    // a window with tabs closes with all of them, one after another, as DotAny asks each
+                    if tabs::close_all(label) {
+                        api.prevent_close();
+                        return;
+                    }
                     // the Mac's Quit learns whether this is its own request or the person closing a window (`quit`)
                     platform::close_requested(label);
                     let state = window.state::<Base>();
@@ -1325,6 +1354,7 @@ macro_rules! handler {
             ::dotany_base::commands::startup_done, ::dotany_base::commands::close_window, ::dotany_base::commands::print_window,
             ::dotany_base::commands::set_menu_words, ::dotany_base::commands::set_edited,
             ::dotany_base::commands::open_update, ::dotany_base::commands::rename_open,
+            ::dotany_base::tabs::tabs_say, ::dotany_base::members::hand_over,
             ::dotany_base::job::job_done, ::dotany_base::job::job_failed, ::dotany_base::job::job_write,
             $($cmd),*
         ]

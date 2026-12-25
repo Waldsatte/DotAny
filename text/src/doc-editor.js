@@ -1,6 +1,6 @@
 // The article view: ProseMirror with the drawn caret, the bars over a selection and a table, and A4 sheets for Word.
 import { DOMParser as PMParser, Fragment, Slice } from 'prosemirror-model';
-import { EditorState, Plugin, PluginKey, TextSelection, AllSelection } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, Selection, TextSelection, AllSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { baseKeymap, toggleMark, chainCommands } from 'prosemirror-commands';
 import { history, undo, redo } from 'prosemirror-history';
@@ -38,12 +38,13 @@ import {
   bordersDom,
 } from './schema.js';
 import { docFindPlugin } from './doc-find.js';
-import { picturesToRead, filePath } from './doc-edit.js';
+import { picturesToRead, filePath, restyle, keepStored } from './doc-edit.js';
 import { commentsPlugin, canComment, startComment, changeSigner } from './doc-comments.js';
 import { linkRanges } from './markdown.js';
 import { setupEquations, MathView, mathForWord, COPY_EQ, COPIED_EQ } from './equations.js';
 import { setupNotes } from './notes.js';
 import { setupFonts } from './fonts.js';
+import { heavierPlugin, fontsListed } from './heavier.js';
 import { setupMargins } from './margins.js';
 import { setupToc } from './toc.js';
 import { outlinePlugin } from './outline.js';
@@ -103,16 +104,16 @@ const setBlock = (kind) => (view) => {
     const type = target === 'p' ? N.paragraph : N.heading;
     if (!parent.canReplaceWith(index, index + 1, type)) return;
     const base = { align: n.attrs.align, lh: n.attrs.lh };
-    tr.setNodeMarkup(pos, type, target === 'p' ? base : { ...base, level: +target[1] });
+    restyle(tr, pos, type, target === 'p' ? base : { ...base, level: +target[1] });
   });
-  if (tr.docChanged) view.dispatch(tr);
+  if (tr.docChanged) view.dispatch(keepStored(state, tr));
   return true;
 };
 const setBlockAttr = (key, value) => (view) => {
   const { state } = view,
     tr = state.tr;
   eachBlock(state, (n, pos) => tr.setNodeMarkup(pos, null, { ...n.attrs, [key]: value }));
-  if (tr.docChanged) view.dispatch(tr);
+  if (tr.docChanged) view.dispatch(keepStored(state, tr));
   return true;
 };
 // where Markdown can keep a line break: in a paragraph (a list item's too), not in a heading or a table cell
@@ -156,7 +157,8 @@ const inList = (state, type) => {
   return false;
 };
 const toggleList = (type) => (view) => {
-  const { state, dispatch } = view;
+  const { state } = view,
+    dispatch = (tr) => view.dispatch(keepStored(state, tr));
   if (inList(state, type)) return liftListItem(N.list_item)(state, dispatch);
   if (inList(state, type === N.bullet_list ? N.ordered_list : N.bullet_list)) {
     let done = false;
@@ -324,6 +326,32 @@ async function settlePastedPictures(v) {
   // it finishes the paste: undoing the paste takes the pictures with it
   if (tr.docChanged) v.dispatch(tr.setMeta('addToHistory', false));
 }
+// Pictures put in from files, each below the one before: under `after`, a part of the page, or at the document's end. The
+// page stays where it is when the place is one that is seen.
+app.putPictures = async (paths, after) => {
+  if (!RICH.includes(app.kind) || !view.editable) return;
+  let at = null;
+  if (after && after.isConnected && after.parentNode === view.dom) {
+    let pos = 0;
+    for (let i = 0; i < view.state.doc.childCount; i++) {
+      const size = view.state.doc.child(i).nodeSize;
+      if (view.nodeDOM(pos) === after) at = pos + size;
+      pos += size;
+    }
+  }
+  const seen = at != null;
+  for (const p of paths) {
+    const url = await be.pastePicture(p).catch(() => null);
+    const pic = url && (await keepablePicture(url));
+    if (!pic) continue;
+    const place = Math.min(at ?? Infinity, view.state.doc.content.size),
+      image = N.image.create({ src: pic.src, alt: p.split(/[\\/]/).pop(), w: pic.w, h: pic.h });
+    const tr = view.state.tr.insert(place, image);
+    // where the next one goes
+    at = tr.mapping.map(place, 1);
+    view.dispatch(seen ? tr : tr.setSelection(Selection.atEnd(tr.doc)).scrollIntoView());
+  }
+};
 // pictures alone on the clipboard (a screenshot, a browser's Copy Image): put in as the toolbar puts one
 async function pastePictureFiles(v, files) {
   for (const f of files) {
@@ -600,7 +628,12 @@ const bSize = makeBtn('tb', '<span>12</span>', '字号大小', '字号', (b) => 
 });
 const bColor = makeBtn('tb', ICON.color, '文字色彩', '文字色彩', openColor);
 // a Word document's fonts: the computer's own, as PDF lists them
-const fonts = setupFonts({ getView: () => view, font: M.font, bodyFont: getBodyFont });
+const fonts = setupFonts({
+  getView: () => view,
+  font: M.font,
+  bodyFont: getBodyFont,
+  onList: (list) => fontsListed(view, list),
+});
 const bFont = fonts.button;
 const bAlign = makeBtn('tb', ALIGN_ICONS.left, '对齐方式', '对齐方式', (b) =>
   openPop(b, ALIGNS, curAlign(), (v) => setBlockAttr('align', v === 'left' ? null : v)(view))
@@ -1402,12 +1435,15 @@ const tasksPlugin = new Plugin({
 });
 // Enter in a Word document carries the words' looks on into the new line, as Word does (its paragraph mark keeps
 // them): a size, font or colour set at the end of a line is still set on the next. A link, a comment or a tracked
-// change doesn't carry on
+// change doesn't carry on, nor does a heading's size to the body text after it
 const LOOKS = new Set([M.strong, M.em, M.underline, M.strike, M.vert, M.hl, M.font, M.size, M.color]);
 const keepLooks = (cmd) => (state, dispatch, view) => {
   if (!WORD.includes(app.kind)) return cmd(state, dispatch, view);
   const { $from, $to } = state.selection;
-  const looks = (state.storedMarks || ($to.parentOffset ? $from.marks() : [])).filter((m) => LOOKS.has(m.type));
+  const leaving = $from.parent.type === N.heading && $to.parentOffset === $to.parent.content.size;
+  const looks = (state.storedMarks || ($to.parentOffset ? $from.marks() : [])).filter(
+    (m) => LOOKS.has(m.type) && !(leaving && m.type === M.size)
+  );
   if (!looks.length || !dispatch) return cmd(state, dispatch, view);
   return cmd(state, (tr) => dispatch(tr.ensureMarks(looks)), view);
 };
@@ -1563,6 +1599,7 @@ view = new EditorView(editorHost, {
       ...notes.plugins,
       ...margins.plugins,
       ...toc.plugins,
+      heavierPlugin,
     ],
   }),
 });

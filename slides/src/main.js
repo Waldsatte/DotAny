@@ -41,7 +41,7 @@ import {
   setMainType,
   dropMacros,
 } from './edit.js';
-import { paintSlide, slideWords } from './paint.js';
+import { paintSlide, slideWords, weigh } from './paint.js';
 import { exportPng, pngPaths, slidePng } from './picture.js';
 import { slideMarkdown, cardChoices, editPlan, replacePieces } from './jobs.js';
 import { JobError } from '@dotany/web/job.js';
@@ -126,7 +126,6 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽演示文稿至此',
   fileKind: '演示文稿',
-  soundNote: '触发按钮操作时播放提示音。',
   licences: [
     ['fflate', '解压缩', 'MIT'],
     ['RustCrypto', '文件加密', 'MIT / Apache-2.0'],
@@ -144,6 +143,11 @@ const shell = createShell({
   cantOpen: { damaged: '文件已损坏，或并非有效的演示文稿。', encrypted: '此演示文稿的加密方式暂不支持。' },
   failWords: { picture: '导出幻灯片图像失败。' },
   open: openDeck,
+  // pictures let go on this deck's tab or on its page go on the slide
+  putIn: async (paths) => {
+    if (!opened || locked || showing) return;
+    for (const p of paths) await insertPath(p);
+  },
   show() {
     if (pending) {
       const p = pending;
@@ -2234,6 +2238,7 @@ function applyToText(attrs) {
       if (k === 'b') {
         s.dataset.b = v;
         s.style.fontWeight = v === '1' ? 700 : 400;
+        weigh(s);
       } else if (k === 'i') {
         s.dataset.i = v;
         s.style.fontStyle = v === '1' ? 'italic' : 'normal';
@@ -2583,13 +2588,15 @@ const IMG_EXT = /\.(png|jpe?g|gif|bmp)$/i,
 const BY_SYSTEM = /^(wmv|avi|wma|asf)$/i;
 async function pickIn(kind) {
   const path = await own.pickInsert(kind, T(kind === 'image' ? '图像' : '音视频'));
-  if (!path) return;
+  if (path) insertPath(path);
+}
+async function insertPath(path) {
   const bytes = await own.readInsert(path).catch(() => null);
   if (!bytes) {
     say('无法读取该文件。');
     return;
   }
-  insertBytes(path.split(/[\\/]/).pop(), new Uint8Array(bytes));
+  await insertBytes(path.split(/[\\/]/).pop(), new Uint8Array(bytes));
 }
 async function insertFile(f) {
   insertBytes(f.name, new Uint8Array(await f.arrayBuffer()));
@@ -2898,6 +2905,8 @@ async function playBySystem(e, ext, bytes, line) {
   f.play();
   if (!reduce && f.width) f.el.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
 }
+// its tab was shut and is kept for a moment
+addEventListener('dotany-kept', () => stopMedia());
 function stopMedia() {
   if (!playing) return;
   const { host, el: m, line } = playing,

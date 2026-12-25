@@ -643,6 +643,7 @@ pub fn run() {
         media_open,
         media_control,
         media_close,
+        dotany_base::commands::installed_fonts,
         media_count,
         media_repack,
         presenter_open,
@@ -664,6 +665,7 @@ pub fn run() {
         media_open,
         media_control,
         media_close,
+        dotany_base::commands::installed_fonts,
         media_count
     ]);
     builder.run_family(tauri::generate_context!()).expect("error while running DotAny Slides");

@@ -104,7 +104,6 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽音频至此',
   fileKind: '音频',
-  soundNote: '触发按钮操作时播放提示音，音频播放期间自动静默。',
   licences: [
     ['Symphonia', '音频解码', 'MPL-2.0'],
     ['LAME', '音频编码', 'LGPL-2.0-or-later'],
@@ -483,6 +482,8 @@ function syncPlay() {
   playBtn.dataset.tip = label;
   paint();
 }
+// its tab was shut and is kept for a moment
+addEventListener('dotany-kept', () => player.playing && togglePlay());
 function togglePlay() {
   if (!doc) return;
   if (player.playing) player.pause();

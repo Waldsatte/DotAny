@@ -26,7 +26,6 @@
   "高": "Tinggi",
   "极高": "Maksimum",
   "音频编码": "Pengodean",
-  "触发按钮操作时播放提示音，录音期间保持静默。": "Putar umpan balik suara untuk tindakan, tetap senyap saat merekam.",
   "未检测到可用的麦克风设备。": "Tidak ada mikrofon terdeteksi.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "Mikrofon terputus. Audio yang telah direkam hingga saat itu telah disimpan.",
   "未检测到 DotAny Audio 组件。": "DotAny Audio tidak terinstal.",

@@ -54,7 +54,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。": "Ten format służy wyłącznie do podglądu; zapisz jako XLSX, aby edytować. Makra nigdy nie są uruchamiane i nie trafiają do nowego pliku.",
   "可编辑的新文档，原文件不变。": "Kopia do edycji. Oryginał pozostaje bez zmian.",
   "表格中包含当前字符编码无法表示的文字，未能保存。请尝试切换为 UTF-8，当前编辑仍完整保留在此窗口中。": "Zawiera znaki nieobsługiwane przez to kodowanie tekstu. Przełącz na UTF-8, aby zapisać — wprowadzone zmiany pozostają w tym oknie.",
-  "触发按钮操作时播放提示音。": "Odtwarzaj dźwięk po kliknięciu przycisków.",
   "XLS、ODS": "XLS, ODS",
   "显示 {shown} / {all} 行 · 清除": "Wyświetlono {shown} z {all} · Wyczyść",
   "{rows} 行 · {cols} 列": "{rows, plural, one {# wiersz} few {# wiersze} many {# wierszy} other {# wiersza}} · {cols, plural, one {# kolumna} few {# kolumny} many {# kolumn} other {# kolumny}}",

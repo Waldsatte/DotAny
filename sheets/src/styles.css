@@ -359,6 +359,12 @@
 .grp { display: flex; gap: 2px; flex: none; }
 .bar .sep { height: 20px; margin: 0 8px; }
 .bar .tb[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+/* a window narrower than the bar: it scrolls sideways, from its first button */
+@media (max-width: 760px) {
+  .bar { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .bar .sep { margin: 0 6px; }
+  .bar [data-tip]::after { display: none; }
+}
 .tb .ink { position: relative; display: grid; place-items: center; }
 .tb .ink::after { content: ""; position: absolute; left: 2px; right: 2px; bottom: -3px; height: 3px; border-radius: 2px; background: var(--c); }
 .tb .ink svg.i { margin-bottom: 2px; }

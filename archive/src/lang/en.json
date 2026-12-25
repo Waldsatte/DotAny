@@ -59,7 +59,6 @@
   "目标路径缺少写入权限，无法完成解压。": "Permission denied. Cannot write to the destination folder.",
   "集成至系统右键菜单": "Add to Windows context menu",
   "集成至访达快速操作": "Integrate into Finder Quick Actions",
-  "在文件资源管理器的右键菜单中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」（仅对当前账户生效）。": "Adds \"Open with DotAny Archive\" and \"Compress with DotAny Archive\" to File Explorer's right-click menu for the current user.",
   "使用 DotAny Archive 打开": "Open with DotAny Archive",
   "使用 DotAny Archive 压缩": "Compress with DotAny Archive",
   "无法更新系统右键菜单设置。": "Couldn't update the context menu settings.",
@@ -77,6 +76,5 @@
   "在 {who} 中打开": "Open in {who}",
   "{n} 个文件已损坏": "{n} damaged",
   " · 跳过 {n} 个": " · {n} skipped",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Add \"Open with DotAny Archive\" and \"Compress with DotAny Archive\" to Finder Quick Actions.",
   "当前为临时副本；修改不会写回原压缩包。": "Opened as a temporary copy; changes are not written back to the archive."
 }

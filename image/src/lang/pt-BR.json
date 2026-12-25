@@ -79,7 +79,6 @@
   "翻页顺序": "Ordem de navegação",
   "按时间": "Por data",
   "按名称": "Por nome",
-  "同一文件夹内切换上一张、下一张的顺序。按时间排序时优先使用拍摄时间，否则使用修改时间。": "Ordem da imagem anterior e da próxima dentro da pasta. Por data usa a data em que foi tirada ou, se não houver, a data de modificação.",
   "已移至回收站": "Movido para a Lixeira",
   "已移至废纸篓": "Movido para o Lixo",
   "未能移至回收站。": "Não foi possível mover para a Lixeira.",

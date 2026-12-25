@@ -78,8 +78,6 @@
   "下一个": "Nächster Treffer",
   "文件已损坏，或并非有效的 PDF 文档。": "Die Datei ist beschädigt oder kein gültiges PDF-Dokument.",
   "页面随深色模式变暗": "Seiten im dunklen Modus abdunkeln",
-  "深色模式下调暗页面文字与线条，图片保持原色。": "Im dunklen Modus werden Text und Linien der Seiten abgedunkelt; Bilder behalten ihre Originalfarben.",
-  "触发按钮操作时播放提示音。": "Beim Klicken auf Schaltflächen einen Ton wiedergeben.",
   "此 PDF 受密码保护": "Dieses PDF ist kennwortgeschützt",
   "密码": "Kennwort",
   "解锁": "Entsperren",

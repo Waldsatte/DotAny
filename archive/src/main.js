@@ -2407,17 +2407,12 @@ function onKey(e) {
 }
 
 // ---------- the family's parts, switched on for this tool ----------
-// the right-click menu: a switch on the family's Interface page, for this user only, off until turned on
+// the right-click menu: a switch on the family's General page, for this user only, off until turned on
 const menuLabels = () => [T('使用 DotAny Archive 打开'), T('使用 DotAny Archive 压缩')];
-const menuRow = shell.settingRow('interface', {
+const menuRow = shell.settingRow('general', {
   id: 'shellMenuRow',
   // the Finder's Quick Actions on the Mac
   title: os({ windows: '集成至系统右键菜单', mac: '集成至访达快速操作' }),
-  note: os({
-    windows:
-      '在文件资源管理器的右键菜单中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」（仅对当前账户生效）。',
-    mac: '在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。',
-  }),
   get: () => own.shellMenu(),
   set: async (on) => {
     if (!(await own.setShellMenu(on, ...menuLabels())))

@@ -4,7 +4,8 @@ import { app, el, root, sound, store } from '@dotany/web/shared.js';
 import { T } from './i18n.js';
 import { icon, LUCIDE } from './icons.js';
 import * as be from './backend.js';
-import { setImageResolver, setBodyFont, setBodySize, getBodySize, pxOfPt } from './schema.js';
+import { setImageResolver, setBodyFont, setBodySize, getBodySize, fontStack, pxOfPt } from './schema.js';
+import { newFontName, fontGone, fontHere } from './doc-font.js';
 import { baseName, dirOf, isAbsolute, isRemotePath, joinPath, onSameShare } from '@dotany/web/paths.js';
 import { parseMarkdown, serializeMarkdown, parseText, serializeText } from './markdown.js';
 import { blocksToDoc, docToBlocks, assignListNumbers, commentsOf, marginsOf } from './docx-view.js';
@@ -382,11 +383,18 @@ function resetChrome() {
   cur.readOnly = false;
   cur.source = null;
   showBodySize(0);
+  showBodyFont(null);
 }
 // text that names no size is drawn at the Word file's body size; a Markdown or text file at the editor's usual one
 function showBodySize(sz) {
   setBodySize(sz);
   root.style.setProperty('--body-size', pxOfPt(getBodySize() / 2) + 'px');
+}
+// a document made in a font chosen for new ones is drawn in it, headings too; any other body is drawn in the family's face
+function showBodyFont(font, drawn) {
+  setBodyFont(font, drawn);
+  if (drawn) root.style.setProperty('--doc-font', fontStack(drawn));
+  else root.style.removeProperty('--doc-font');
 }
 // a new file not saved yet keeps the name the program gave it in the language on screen: 未命名.md, Untitled.md
 export function renameUntitled() {
@@ -467,7 +475,7 @@ function presentWord(r) {
   cur.nextComment = r.next_comment || 0;
   showBodySize(r.base_sz);
   // before the words are drawn: words in the body font are drawn as the rest of the body
-  setBodyFont(r.body_font);
+  showBodyFont(r.body_font, r.drawn_font);
   showDoc(blocksToDoc(r.blocks, T, r.comments || [], { header: r.header, footer: r.footer }));
   setNextNote(r.next_note || 1);
   app.comments.reset(cur.nextComment);
@@ -475,7 +483,8 @@ function presentWord(r) {
   if (cur.readOnly) {
     setLocked(true);
     showNotice(cur.source ? (r.has_locked ? 'formatPartial' : 'formatReadOnly') : 'wordReadOnly');
-  } else if (app.tracking) showNotice('wordTracking');
+  } else if (r.missing_font && fontGone(r.missing_font)) showNotice('fontGone');
+  else if (app.tracking) showNotice('wordTracking');
   else if (r.has_locked) {
     const kind = onlyObjects(r.blocks) ? 'wordObjects' : 'wordPartial';
     // with DotAny Molecule beside Text, a ChemDraw structure is edited there: the notice says how, not that it can't be
@@ -622,6 +631,7 @@ export async function createInHere(f) {
   cur.password = null;
   if (f.kind === 'doc') {
     const o = await be.newWordDocument();
+    if (o.drawn_font) fontHere();
     presentWord({ ...o, name: T('未命名') + f.ext });
     shell.opened({ status: 'ok', path: null, name: cur.name, dir: null });
     return;
@@ -798,6 +808,12 @@ const notices = {
   wordStructures: {
     icon: 'info',
     text: () => T('文档包含 ChemDraw 结构式，双击即可在 DotAny Molecule 中编辑。'),
+    actions: [['知道了', null]],
+  },
+  // a new document couldn't be made in the font set for new ones: said once for each time a font goes
+  fontGone: {
+    icon: 'info',
+    text: () => T('默认字体「{name}」未安装，此文档暂用 DotAny 默认字体。', { name: newFontName() }),
     actions: [['知道了', null]],
   },
   wordTracking: {

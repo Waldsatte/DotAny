@@ -1,0 +1,252 @@
+/* The tabs' line (tabs.js), put into the page of every window that is one of DotAny's tabs. Colours, sizes and motion
+   are the family's (family.css). */
+
+/* the line lies over the page's own top bar: the tabs at the left, the tool's own buttons and the window's at the right */
+.top { position: fixed; z-index: 7; inset: 0 0 auto; height: 52px; pointer-events: none; }
+/* over DotAny's own page there is no bar of a tool: the line is a part of the frame, and moves the window */
+.top.bare { background: var(--tool); pointer-events: auto; }
+/* Everything in the row stands where tabs.js says and moves in one time on one curve */
+.tabs { position: absolute; left: 12px; top: 10px; height: 32px; overflow: hidden; border-radius: 7px; pointer-events: none; }
+.tabs > * { pointer-events: auto; }
+.tabs, .tab, .tabs .pl, .tabs .add { transition: padding var(--t-3) var(--e-out), transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out); }
+.tabs.still, .tabs.still .tab, .tabs.still .pl, .tabs.still .add, .tabs .still, .tab.held { transition: none; }
+.tabs .pl, .tab, .tabs .add { position: absolute; left: 0; top: 0; height: 32px; }
+.tabs .pl { z-index: 3; width: 0; border-radius: 7px; background: color-mix(in srgb, var(--text) 11%, transparent); pointer-events: none; }
+.tab { z-index: 1; box-sizing: border-box; padding: 0 30px 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--muted); white-space: nowrap; overflow: hidden; cursor: default; user-select: none; }
+.tab > * { transition: color var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+/* from one tab to another in a row that stays as it is: shorter than when tabs come and go, and all of it together */
+.top .tabs.quick:not(.still), .top .tabs.quick:not(.still) :is(.tab:not(.held), .pl:not(.still), .add) { transition-duration: var(--t-2); }
+.tab::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 7px; background: var(--glass-hover); opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.tab:not(.on):hover::before { opacity: .6; }
+.tab.on, .tab:hover { color: var(--text); }
+.tab.out { opacity: 0; padding: 0; pointer-events: none; }
+.tab.held { z-index: 2; background: var(--tool); }
+/* DotAny's sign, over its column: its name while no file is open, and its icon beside tabs. Never both: next to the name
+   the icon reads as one more entry of the column. The icon comes in from the left and pushes the name out under the tab,
+   and the same way back. The column shows where one is, so the sign keeps no pill */
+.tab.home { z-index: 4; width: 38px; padding: 0 10px; }
+.tab.home svg.i { position: absolute; left: 10px; top: 7px; }
+.tab.home .nm { flex: none; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1.2; -webkit-mask-image: none; mask-image: none; }
+.tab.home :is(svg.i, .nm) { transition: transform var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out), color var(--t-2) var(--e-out); }
+.tab.home .nm { transform: translateX(28px); opacity: 0; }
+.lone .tab.home .nm { transform: none; opacity: 1; }
+.lone .tab.home svg.i { transform: translateX(-28px); opacity: 0; }
+/* the pill goes all the way to the sign and is gone once it is there; and it is there again before it sets out */
+.top.home .tabs:not(.mate) .pl { opacity: 0; }
+.top.home:not(.lone) .tabs.quick:not(.still, .mate) .pl { transition-delay: 0s, 0s, 0s, var(--t-1); }
+.top:not(.home) .tabs.quick:not(.still, .mate) .pl { transition-duration: var(--t-2), var(--t-2), var(--t-2), 0s; }
+.tabs .add { z-index: 5; width: 34px; display: grid; place-items: center end; }
+.tabs .add .tb { color: var(--body); }
+/* more tabs than fit pass behind the sign and the plus */
+.tabs.full .add { background: var(--tool); }
+.tabs.slid::before { content: ""; position: absolute; z-index: 2; left: 0; top: 0; width: 38px; height: 32px; background: var(--tool); }
+.tab svg.i { flex: none; }
+:is(.tab, .tabs-pop, .shut-card, .peek) svg .dot { visibility: visible; width: auto; height: auto; fill: currentColor; stroke: none; }
+/* one orange dot, and it says where one is: in the tab in front, of the half in use, of the window in use. All other
+   tabs keep to the colour of their words. Only the colour changes */
+.tab svg.i .dot { transition: fill var(--t-2) var(--e-out); }
+.tab svg.i .ink { transition: stroke var(--t-2) var(--e-out); }
+.top.front .tab.on svg.i .dot { fill: var(--accent); }
+.top.front .tab.on svg.i .ink { stroke: var(--accent); }
+.tab .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; line-height: 1.4; --fade: 0px; -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--fade)); mask-image: linear-gradient(to left, transparent, #000 var(--fade)); transition: color var(--t-2) var(--e-out), opacity var(--t-2) var(--e-out); }
+.tab:not(.on, .home):hover > :is(.nm, svg.i) { transition-duration: var(--t-1); }
+.tab.cut .nm { flex: 1 1 0; --fade: 14px; }
+.tab.thin .nm { opacity: 0; }
+/* one after the other, so that the arrow is never over the cross: the name makes way, then the arrow shows in its place;
+   and the arrow goes before the name takes the room back */
+.tab .menu { flex: none; display: grid; margin: 0 0 0 -4px; opacity: 0; transition: opacity var(--t-1) var(--e-out), margin var(--t-1) var(--e-out) var(--t-1); }
+.tab.on .menu { transition: opacity var(--t-1) var(--e-out) var(--t-1), margin var(--t-2) var(--e-out); }
+@starting-style { .tab.on .menu { opacity: 0; } }
+.top .tabs .tab:not(.on, .held) { transition-delay: var(--t-1), 0s, 0s, 0s; }
+.tab .menu svg.i { width: 14px; height: 14px; transition: transform var(--t-2) var(--e-out); }
+.tab.on .menu { opacity: .74; }
+.tab.opened .menu svg.i { transform: rotate(180deg); }
+/* the end of a tab: a dot for unsaved work, and a cross while the pointer is on the tab. It keeps its place in the
+   corner at every width; what changes is how much of the name makes way for it */
+.tab .end { position: absolute; right: 6px; top: 6px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; color: inherit; transition: transform var(--t-3) var(--e-out), background-color var(--t-1) var(--e-out), opacity var(--t-1) var(--e-out); }
+.tabs.quick .tab .end { transition-duration: var(--t-2), var(--t-1), var(--t-1); }
+.tab .end:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.tab .end svg.i { width: 14px; height: 14px; opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.tab.on .end svg.i, .tab:hover .end svg.i { opacity: .74; }
+.tab.on .end svg.i { transition: opacity var(--t-1) var(--e-out) var(--t-1); }
+.tab .end::before { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: currentColor; transform: scale(0); transition: transform var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out); }
+.tab.edited .end::before { transform: none; }
+.tab.fresh .end::before { background: var(--accent); }
+.tab.edited:not(:hover) .end svg.i { opacity: 0; }
+.tab.edited:hover .end::before { transform: scale(0); }
+/* a name that is cut, in a tab that is not showing, takes the room of the arrow and the cross */
+.tab.cut:not(.on) { padding-right: 10px; }
+.tab.cut:not(.on) .menu { margin-right: -18px; }
+.tab.cut:not(.on):hover .nm, .tab.cut.edited:not(.on) .nm { -webkit-mask-image: linear-gradient(to left, transparent 18px, #000 32px); mask-image: linear-gradient(to left, transparent 18px, #000 32px); }
+/* a short tab gives its room to the name; the cross comes over the name's end */
+.tab.small { padding-right: 10px; }
+.tab.small .menu { display: none; }
+.tab.small:not(:hover) .end svg.i { opacity: 0; }
+.tab.small:hover .nm, .tab.small.edited .nm { -webkit-mask-image: linear-gradient(to left, transparent 18px, #000 32px); mask-image: linear-gradient(to left, transparent 18px, #000 32px); }
+/* the icon alone, with the dot at its corner */
+.tab.thin .end { transform: translate(5px, -5px); pointer-events: none; }
+.tab.thin .end svg.i, .tab.thin:hover .end svg.i { opacity: 0; }
+.tab.thin.edited:hover .end::before { transform: none; }
+.tabs-pop { transform-origin: 0 0; }
+
+/* what tabs.js knows by that the page has been drawn */
+.top .probe { position: absolute; left: 2px; top: 2px; font-size: 10px; line-height: 1; color: var(--tool); }
+
+/* A file opens: the page there now gives way under this sheet, the file's window comes up with the same sheet over it, so
+   nothing is seen to change, and the file comes in as the sheet goes */
+.veil { position: fixed; z-index: 2147483000; inset: 52px 0 0; background: var(--bg); opacity: 0; pointer-events: none; transition: opacity var(--t-2) var(--e-out); }
+.veil.on { opacity: 1; transition-duration: var(--t-1); }
+.veil.now { transition: none; }
+html.in-tabs .head .meta > :not(.win-btn, .win-sep) { transition: opacity var(--t-2) var(--e-out); }
+html.in-tabs.veiled .head .meta > :not(.win-btn, .win-sep) { opacity: 0; transition-duration: var(--t-1); }
+html.in-tabs.veiled-now .head .meta > :not(.win-btn, .win-sep) { transition: none; }
+
+/* the page of a window of its own, or in full screen: its own top bar, as without tabs */
+html:not(.in-tabs) .top { display: none; }
+
+/* DotAny's own page: the sign says what it is, so its column needs no name. The column and the tabs' line above it are
+   one frame; the page stands in it, with an edge and a corner of its own */
+html.in-tabs.is-hub body { box-sizing: border-box; padding-top: 52px; }
+html.in-tabs.is-hub .rail-name { display: none; }
+html.in-tabs.is-hub .rail { padding-top: 6px; border-right: 0; }
+html.in-tabs.is-hub body { background: var(--tool); }
+html.in-tabs.is-hub .rail ~ .main { background: var(--bg); border: solid var(--glass-edge); border-width: 1px 0 0 1px; border-top-left-radius: 10px; }
+/* a narrow window folds the column to its icons and keeps it at the left: as a row under the tabs it would be a third
+   line across the top */
+@media (max-width: 760px) {
+  html.in-tabs.is-hub #app { grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  html.in-tabs.is-hub .rail { flex-direction: column; align-items: stretch; padding: 6px 10px 10px; border: 0; }
+  html.in-tabs.is-hub .nav { flex-direction: column; }
+  html.in-tabs.is-hub .nav .rail-gap { display: block; }
+  html.in-tabs.is-hub .nav-i { flex: none; }
+}
+
+/* a tool: its own top bar is the tabs' line. The file's name steps out of sight under its own tab, where its menu and
+   its cards still open from */
+html.in-tabs .head { background: var(--tool); }
+html.in-tabs .chrome { transform: none !important; opacity: 1 !important; }
+html.in-tabs .head .where { position: relative; left: var(--tab-x, 0px); pointer-events: none; }
+html.in-tabs .head .where > * { opacity: 0; pointer-events: none; }
+/* renaming happens in the tab: the field takes the tab's place, and its width */
+html.in-tabs .head .where > .rename { opacity: 1; pointer-events: auto; width: calc(var(--tab-w, 208px) - 8px); }
+html.in-tabs:has(.head .where > .rename) .tab.on { opacity: 0 !important; pointer-events: none; }
+/* what a file keeps beside its name (a workbook's sheets, the folders inside an archive) stands at the lower left */
+html.in-tabs .head .where > :is(.sh-tabs, .crumbs) { position: fixed; z-index: 30; left: 14px; top: var(--extra-y, calc(100vh - 56px)); max-width: calc(var(--dock-x, 100vw) - 26px); overflow-x: auto; opacity: 1; pointer-events: auto; background: color-mix(in srgb, var(--text) 9%, var(--bg)); scrollbar-width: none; }
+/* a tool of its own drops it from a narrow top bar; here it has a place at any width */
+html.in-tabs .head .where > :is(.sh-tabs:not([hidden]), .crumbs:not(:empty)) { display: flex; }
+html.in-tabs .head .where > .crumbs { padding: 4px 10px 4px 6px; border-radius: 10px; }
+/* the tool's words fold into their icons when the tabs need the room */
+html.in-tabs.tight .head .meta .lab { max-width: 0; opacity: 0; margin-left: -5px; }
+html.in-tabs .head .meta .count { max-width: 16em; overflow: hidden; white-space: nowrap; transition: max-width var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out), margin var(--t-3) var(--e-out); }
+html.in-tabs.tight .head .meta .count { max-width: 0; margin: 0 -4px 0 0; opacity: 0; }
+/* two files side by side: a hair between them to take hold of. The window's buttons are over the right one, and the pill
+   is lighter in the half that is not in use */
+.tabs.mate :is(.home, .add) { display: none; }
+.tabs .pl { transition: padding var(--t-3) var(--e-out), transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out), opacity var(--t-2) var(--e-out), background-color var(--t-2) var(--e-out); }
+.top.aside .tabs .pl { background: color-mix(in srgb, var(--text) 6%, transparent); }
+html.in-left :is(.win-btn, .win-sep, .meta.win) { display: none !important; }
+html.in-left .head { padding-right: 12px; }
+.seam { position: fixed; z-index: 70; top: 0; bottom: 0; width: 6px; cursor: col-resize; touch-action: none; display: none; }
+html.in-left .seam { display: block; right: 0; }
+html.in-right .seam { display: block; left: 0; box-shadow: inset 1px 0 0 var(--glass-edge); }
+.seam::after { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; background: color-mix(in srgb, var(--text) 34%, transparent); opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+html.in-left .seam::after { right: 0; }
+html.in-right .seam::after { left: 0; }
+.seam:hover::after, html.in-right.seam-held .seam::after { opacity: 1; }
+html.seam-held.in-left .seam::after { opacity: 0; }
+html.seam-held, html.seam-held * { cursor: col-resize !important; }
+html:is(.in-left, .in-right) body { transition: opacity var(--t-1) var(--e-out); }
+html.going body { opacity: .4; }
+/* what two of a kind do together: a small bar at the seam */
+.knob { position: fixed; z-index: 40; left: 14px; bottom: 20px; display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); cursor: default; white-space: nowrap; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity var(--t-2) var(--e-out), transform var(--t-3) var(--e-out); --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+.knob:is(.high, .above) { bottom: 88px; }
+.knob.on { opacity: 1; pointer-events: auto; transform: none; }
+.knob .tb { width: auto; padding: 0 10px 0 8px; gap: 6px; color: var(--body); font-size: 13px; }
+.knob .tb[aria-pressed="true"] { color: var(--bg); }
+.knob .count { padding: 0 6px 0 10px; }
+.knob .count svg.i { width: 14px; height: 14px; }
+.knob .count:disabled { padding-right: 10px; color: var(--muted); pointer-events: none; }
+/* what stands at the lower left of a workbook makes room for it */
+html.in-right:has(.knob.on) .head .where > :is(.sh-tabs, .crumbs) { top: calc(var(--extra-y, 100vh - 56px) - 52px); }
+.sh-c.differs { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--c-blue) 18%, transparent); }
+::highlight(differs) { background-color: color-mix(in srgb, var(--c-blue) 24%, transparent); }
+
+/* files held over the window: what letting go does, as its picture over its words */
+.drop-view.part { inset: 52px 0 0; overflow: hidden; }
+.drop-view.part.at-l { right: 50%; }
+.drop-view.part.at-r { left: 50%; }
+.drop-to { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 24px; text-align: center; }
+.drop-to svg.i { width: 32px; height: 32px; }
+.drop-to .drop-text { transform: none; }
+.drop-view.zones::before { display: none; }
+.zone { position: absolute; top: 12px; bottom: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 2px solid var(--glass-edge); border-radius: 12px; transition: right var(--t-3) var(--e-out), width var(--t-3) var(--e-out), border-color var(--t-2) var(--e-out); }
+.zone.open { left: 12px; right: calc(var(--side) + 24px); border-color: var(--accent); }
+.zone.beside { right: 12px; width: var(--side); box-sizing: border-box; }
+.zone .drop-to { flex: none; padding: 0; white-space: nowrap; color: var(--text); transition: transform var(--t-3) var(--e-out), color var(--t-2) var(--e-out); }
+.zones:not(.to-side) .beside .drop-to, .zones.to-side .open .drop-to { transform: scale(.625); color: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+.zones.to-side .open { right: max(50% + 6px, var(--side) + 24px); border-color: var(--glass-edge); }
+.zones.to-side .beside { width: max(50% - 18px, var(--side)); border-color: var(--accent); }
+/* over the tabs: the ones that can take them stay as they are, the one under them has the drop's own edge */
+.carrying .tab:not(.takes) :is(svg.i, .nm) { opacity: .34; }
+.carrying .tab :is(.menu, .end) { opacity: 0; }
+.tabs .add .tb { position: relative; }
+.tab::after, .add .tb::after { content: ""; position: absolute; inset: 0; border-radius: 7px; border: 2px solid var(--accent); opacity: 0; transform: scale(1.06); pointer-events: none; transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.tab.hot::after, .add.hot .tb::after { opacity: 1; transform: none; }
+.tab.hot { color: var(--text); }
+.put { position: fixed; z-index: 60; top: 0; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; transition: opacity var(--t-1) var(--e-out), transform var(--t-1) var(--e-out); }
+.put.on { opacity: 1; }
+
+/* a look at a tab */
+.peek { position: fixed; z-index: 2147483000; left: 0; top: 0; width: 264px; box-sizing: border-box; display: grid; padding: 6px 6px 10px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); pointer-events: none; opacity: 0; transition: opacity var(--t-1) var(--e-out); }
+.peek.on { opacity: 1; transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.peek .pic { display: grid; place-items: center; overflow: hidden; border-radius: 7px; background: var(--bg); color: color-mix(in srgb, var(--text) 34%, transparent); }
+.peek .pic svg.i { width: 24px; height: 24px; }
+.peek .shot { width: 100%; height: 100%; background-repeat: no-repeat; animation: shot-in var(--t-1) var(--e-out); }
+@keyframes shot-in { from { opacity: 0; } }
+.peek b { margin: 9px 6px 0; font-size: 13px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.peek > span { margin: 1px 6px 0; font-size: 12px; line-height: 1.5; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* while the page is pictured for that, only what is in the file shows */
+html.peeked :is(.top, .top *, .chrome, .chrome *, .dock-row, .dock-row *, .pill, .pill *, .rail, .rail *, .side, .side *, .bin, .bin *, .knob, .seam) { visibility: hidden !important; transition: none !important; }
+
+/* shut by mistake */
+.bin { position: fixed; z-index: 59; left: 0; right: 0; bottom: 0; height: 0; pointer-events: none; }
+.bin.high { bottom: 62px; }
+html:not(.in-tabs) .bin { display: none; }
+.toast.shut-card { position: absolute; left: auto; top: auto; right: 16px; bottom: 16px; width: max-content; box-sizing: border-box; max-width: min(344px, calc(100% - 32px)); background: linear-gradient(var(--glass-float), var(--glass-float)), var(--bg); display: flex; align-items: center; gap: 0; padding: 8px 10px 8px 8px; pointer-events: auto; opacity: 0; transform: translateY(20px) scale(.97); transform-origin: 50% 0; transition: opacity var(--t-2) var(--e-out), transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out); }
+.toast.shut-card.on { opacity: 1; }
+.toast.shut-card.still { transition: none; }
+.shut-card > * { flex: none; transition: opacity var(--t-2) var(--e-out); }
+.shut-card.back > * { opacity: 0; }
+.shut-card .pic { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.shut-card .said { flex: 1 1 auto; min-width: 0; margin: 0 20px 0 10px; display: grid; }
+.shut-card b { font-size: 13px; font-weight: 500; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shut-card small { font-size: 12px; line-height: 1.35; color: var(--muted); }
+.shut-card .x { width: 28px; height: 28px; margin-left: 4px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out), opacity var(--t-2) var(--e-out); }
+.shut-card .x:hover { background: var(--glass-hover); color: var(--text); }
+.shut-card .x svg.i { width: 14px; height: 14px; }
+
+/* half a window: DotAny Image's four tools step down to their icons, and its bar shows from end to end */
+@media (max-width: 720px) {
+  html.in-tabs .dock-row { justify-content: center; }
+  html.in-tabs .dock-row .pill { flex: 0 1 auto; }
+}
+/* and every tool's bar is as wide as what is in it, in the middle of its page */
+@media (max-width: 640px) {
+  html.in-tabs .pill { justify-content: safe center; width: fit-content !important; max-width: calc(100% - 16px); margin-inline: auto; }
+  html.in-tabs .pill .tool { width: 36px; padding: 0; gap: 0; font-size: 0; }
+  html.in-tabs .pill .sep { margin: 0 4px; }
+  html.in-tabs .pill .tb { min-width: 36px; }
+}
+@media (max-width: 720px) { html.in-tabs .dock-row .pill { left: auto; right: auto; max-width: 100%; margin-inline: 0; } }
+/* narrower than its bar, a page lets the bar be pushed sideways; nothing stands out over its edge */
+@media (max-width: 480px) {
+  html.in-tabs .pill, html.in-tabs .pill-row { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; justify-content: safe center; }
+  html.in-tabs .pill > *, html.in-tabs .pill-row > * { flex-shrink: 0; }
+  html.in-tabs .pill > .pill-row { flex-shrink: 1; max-width: 100%; }
+  html.in-tabs .pill:has(.tool), html.in-tabs .pill:has(.tool) > * { gap: 0; }
+  html.in-tabs .pill:has(.tool) :is(.tool, .tb) { flex: none; width: 32px; min-width: 32px; padding: 0; }
+  html.in-tabs .pill:has(.tool) .sep { margin: 0 2px; }
+  html.in-tabs .pill:has(.tool) .pct { display: none; }
+}
+html.sizing .head *, html.sizing .top * { transition: none !important; }
+@media (prefers-reduced-motion: reduce) { :is(.top, .peek, .bin, .knob, .zones) :is(*, *::before, *::after), .peek, .knob { transition: none !important; animation: none !important; } }

@@ -15,7 +15,18 @@ import { colName, formatNumber, FormulaError } from '../sheet.js';
 import { formatValue, general } from '../numfmt.js';
 import { styleIdAt } from '../style.js';
 import { axis } from './geometry.js';
-import { lum, fontOf, baseFont, fontString, textWidth, lineCount, edge, borderValue, BASE_PX } from './look.js';
+import {
+  lum,
+  fontOf,
+  needsHeavier,
+  baseFont,
+  fontString,
+  textWidth,
+  lineCount,
+  edge,
+  borderValue,
+  BASE_PX,
+} from './look.js';
 import { cfStats, cfLook } from './cf.js';
 import { chartSvg } from './chart.js';
 import { hooks } from '../hooks.js';
@@ -53,6 +64,7 @@ const keyOf = (r, c) => r + ',' + c;
  *   widthOf(c), cellRaw(s, r, c), valueOf(s, r, c) (throws for an error), headerRow(s)
  *   unhide(isRow, from, to), follow(link, r, c), pick(r, c, value), selection() -> { r1, r2, c1, c2, one, r, c }
  *   openPop(btn, items, pick)
+ *   boldFonts(): bold words in a font of their own are being drawn, so which fonts have a bold is wanted (heavier.js)
  */
 export function createGrid(ctx) {
   const { stage, gridEl, headEl, lettersEl, frozenEl, bodyEl, rowsEl, NO, LH, RH } = ctx;
@@ -383,7 +395,8 @@ export function createGrid(ctx) {
       e.style.bottom = 'auto';
     }
     const b = base(),
-      f = st ? fontOf(k && k.font ? { ...st, font: { ...(st.font || {}), ...k.font } } : st, b.base) : null;
+      look = k && k.font ? { ...st, font: { ...((st && st.font) || {}), ...k.font } } : st,
+      f = st ? fontOf(look, b.base) : null;
     let text = sh.text;
     let h = st && st.h && H_ALIGN[st.h];
     if (!h)
@@ -411,6 +424,8 @@ export function createGrid(ctx) {
       if (f.px !== BASE_PX) e.style.fontSize = f.px + 'px';
       if (f.family) e.style.fontFamily = f.family;
       if (f.b) e.style.fontWeight = '700';
+      if (f.b && f.family) ctx.boldFonts();
+      if (needsHeavier(f, look.font?.name, sh.text)) e.classList.add('heavier');
       if (f.i) e.style.fontStyle = 'italic';
       const deco = [f.u && 'underline', f.s && 'line-through'].filter(Boolean).join(' ');
       if (deco) {
@@ -1203,6 +1218,8 @@ export function createGrid(ctx) {
           if (f.px !== BASE_PX) td.style.fontSize = Math.round(f.px * 0.92 * 10) / 10 + 'px';
           if (f.family) td.style.fontFamily = f.family;
           if (f.b) td.style.fontWeight = '700';
+          if (f.b && f.family) ctx.boldFonts();
+          if (needsHeavier(f, st.font?.name, sh.text)) td.classList.add('heavier');
           if (f.i) td.style.fontStyle = 'italic';
           const deco = [f.u && 'underline', f.s && 'line-through'].filter(Boolean).join(' ');
           if (deco) td.style.textDecorationLine = deco;

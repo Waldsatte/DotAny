@@ -5,7 +5,8 @@
 import { schema } from './schema.js';
 import { parseMarkdown, parseText } from './markdown.js';
 
-const N = schema.nodes;
+const N = schema.nodes,
+  M = schema.marks;
 
 // what stands for an inline node that isn't words, when a search treats it as a character (see `leaves`)
 const OBJECT = '￼';
@@ -147,6 +148,84 @@ export function appendNodes(tr, nodes) {
   if (only && only.type === N.paragraph && only.content.size === 0) tr.replaceWith(0, doc.content.size, nodes);
   else tr.insert(doc.content.size, nodes);
   return nodes.length;
+}
+
+// ---------- a paragraph made a heading, or a heading body text ----------
+const sizeOf = (marks) => {
+  const m = M.size.isInSet(marks);
+  return m ? m.attrs.px : null;
+};
+/** The size every word of a block is set in, in px; null when they name none or differ. */
+function oneSize(block) {
+  let size = null,
+    first = true,
+    same = true;
+  block.forEach((n) => {
+    if (!n.isText) return;
+    const px = sizeOf(n.marks);
+    if (first) size = px;
+    else if (px !== size) same = false;
+    first = false;
+  });
+  return same ? size : null;
+}
+/** The size this level's headings are set in: the nearest one with words before `pos`, else the first after it. */
+function headingSize(doc, level, pos) {
+  let near = null;
+  doc.descendants((n, at) => {
+    if (near && at >= pos) return false;
+    if (n.type === N.heading && n.attrs.level === level && at !== pos && n.textContent) near = n;
+    return !n.isTextblock;
+  });
+  return near ? oneSize(near) : null;
+}
+/**
+ * The block at `pos` made a `type` with `attrs`. Its words take the new kind's size, as Word applies a style: a size set
+ * on most of them goes, one set on a few of them stays. A heading takes the size the document's other headings of its
+ * level were given, so that a level looks the same all through. An empty block has the size ready for what is typed.
+ */
+export function restyle(tr, pos, type, attrs) {
+  const was = tr.doc.nodeAt(pos);
+  if (was.type === type && was.attrs.level === attrs.level) return;
+  const from = pos + 1,
+    to = from + was.content.size;
+  let sized = 0,
+    all = 0;
+  was.forEach((n) => {
+    if (!n.isText) return;
+    all += n.text.length;
+    if (sizeOf(n.marks) != null) sized += n.text.length;
+  });
+  const px = type === N.heading ? headingSize(tr.doc, attrs.level, pos) : null;
+  tr.setNodeMarkup(pos, type, attrs);
+  if (sized * 2 > all) tr.removeMark(from, to, M.size);
+  if (px == null) return;
+  const plain = [];
+  tr.doc.nodesBetween(from, to, (n, at) => {
+    if (n.isInline && sizeOf(n.marks) == null) plain.push([at, at + n.nodeSize]);
+  });
+  for (const [a, b] of plain) tr.addMark(a, b, M.size.create({ px }));
+}
+/**
+ * The looks chosen for what is typed next (a font picked on an empty line), kept through a change of the paragraph they
+ * wait in: a step drops them. A paragraph that became a heading, or body text again, has its new kind's size instead.
+ */
+export function keepStored(state, tr) {
+  const { $from, empty } = state.selection,
+    now = tr.selection.$from.parent;
+  if (!empty) return tr;
+  const kind = (n) => n.type.name + (n.attrs.level || '');
+  const changed = kind(now) !== kind($from.parent);
+  let marks = state.storedMarks;
+  if (changed) {
+    if (marks) marks = M.size.removeFromSet(marks);
+    const px =
+      now.type === N.heading && !now.content.size
+        ? headingSize(tr.doc, now.attrs.level, tr.selection.$from.before())
+        : null;
+    if (px != null) marks = M.size.create({ px }).addToSet(marks || []);
+  }
+  return marks ? tr.setStoredMarks(marks) : tr;
 }
 
 // The pictures in pasted words that the document can't keep as they are: any but a data URL, a picture of the Word

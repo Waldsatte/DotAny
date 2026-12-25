@@ -49,7 +49,11 @@ in whichever tool opened it last.
   (falling back to English, then Chinese). Each can carry emoji reactions and, sometimes, a poll with two to four
   options; results show after voting, and a vote can be changed until the poll closes. A count beside Broadcast shows
   how many are new.
-- **Settings**: Configure launch at login, OS context menu / Finder Quick Action integration, automatic update
+- **Tabs (Windows)**: Files open as tabs in DotAny's window, each in its own tool, also when they are opened from File
+  Explorer. A tab can be dragged out into a window of its own, or to a side of the window to show two files side by
+  side; a tab that was just closed can be brought back for a few seconds. On by default; Settings turns it off, and every
+  file then has its own window.
+- **Settings**: Configure launch at login, tabs, OS context menu / Finder Quick Action integration, automatic update
   downloads, theme and color scheme, interface sounds, display language, and Offline Mode (shared across the entire
   suite).
 - **Contact Us**: Displays the support email with a copy button and a feedback form that posts to `dotany.app` only
@@ -83,6 +87,8 @@ fallback order, and feedback submission against local loopback servers.
   - `notice.rs`: the Broadcast page: fetching and checking the list, sending reactions and votes, and what this computer keeps
     (`notices/feed.json`, `notices/mine.json`).
   - `convert.rs`: maps frontend options to `dotany-convert` calls.
+  - `tabs.rs`: the list of tabs and what each window does: which one shows, two side by side, dragging, closing and
+    bringing back, and the tools kept ready for the next file. The tools' side of it is `../shared/rust/src/tabs.rs`.
   - `system/windows.rs` & `system/macos.rs`: OS integration (registry, single-instance mutex, PE version resources,
     login items, Finder Quick Actions, Launch Services, `Info.plist` version lookup, and running-process detection).
 - **Frontend (`src/`)**:
@@ -100,6 +106,11 @@ fallback order, and feedback submission against local loopback servers.
   macOS). Versions are read from PE version resources or `Info.plist`. Opening a file launches the tool with the file
   path (via `open` on macOS so running instances reuse themselves); creating a new file passes `--new=<ext>` (or opens
   `dotany-<tool>://new?format=<ext>` on macOS).
+- **Tabs**: Every tab is its tool's own process with its own window, so a tool that crashes or hangs takes no other file
+  with it. The windows of a group share one place and size, and only the one in front (or two, side by side) shows. When
+  the hub itself goes, each file stays open in a window of its own. A tool started by File Explorer with one file hands
+  it to the hub (starting it if needed) and ends. Closing the window closes the tabs one after another, each asking about
+  unsaved work, and leaves DotAny in the notification area.
 - **Single instance**: On Windows, a per-data-dir mutex enforces one hub instance; secondary launches write arguments
   (`--convert` and file paths) to an inbox directory and wake the primary instance. `--autostart` initializes the hub
   in the background without showing a window. On macOS, AppKit maintains a single `DotAny.app` process.
@@ -145,7 +156,7 @@ The hub makes only these network requests (all blocked when Offline Mode is on):
   `{ "id", "emoji", "on" }`, picking a poll option sends `POST /notices/vote` `{ "id", "option", "from" }`, each only on
   that press and with nothing that identifies the person or computer. Which emoji and option were chosen is kept only
   in `notices/mine.json`. Pictures arrive as SVG and are shown only as images (`<img>`), so nothing in them runs.
-- **Offline Mode**: Configured under **Settings › Network** (`dotany-offline`), blocking update checks, downloads,
+- **Offline Mode**: Configured under **Settings › System** (`dotany-offline`), blocking update checks, downloads,
   notices, and feedback across all tools. Already downloaded and verified updates can still be installed.
 
 ## Platform Notes (Windows & macOS)

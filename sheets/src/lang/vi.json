@@ -54,7 +54,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 XLSX 工作簿。原文件中的宏脚本不会执行，亦不会写入新文档。": "Định dạng này chỉ hỗ trợ xem; hãy lưu thành XLSX để chỉnh sửa. Macro không bao giờ được chạy và sẽ không có trong tệp mới.",
   "可编辑的新文档，原文件不变。": "Bản sao có thể chỉnh sửa. Tệp gốc không thay đổi.",
   "表格中包含当前字符编码无法表示的文字，未能保存。请尝试切换为 UTF-8，当前编辑仍完整保留在此窗口中。": "Chứa ký tự không được bảng mã này hỗ trợ. Hãy chuyển sang UTF-8 để lưu—các chỉnh sửa vẫn được giữ trong cửa sổ này.",
-  "触发按钮操作时播放提示音。": "Phát âm thanh phản hồi khi nhấp nút.",
   "XLS、ODS": "XLS, ODS",
   "显示 {shown} / {all} 行 · 清除": "Hiển thị {shown} / {all} · Xóa",
   "{rows} 行 · {cols} 列": "{rows} hàng · {cols} cột",

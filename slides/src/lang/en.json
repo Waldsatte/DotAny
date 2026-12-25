@@ -109,7 +109,6 @@
   "删除 · ⌫": "Delete · ⌫",
   "视频与音频": "Video & Audio",
   "页面版式": "Layout",
-  "触发按钮操作时播放提示音。": "Play audio feedback on button clicks.",
   "解压缩": "Decompression",
   "当前格式仅支持阅览与放映；如需修改，请另存为 PPTX。": "This format is view-only; save as PPTX to edit.",
   "当前格式仅支持阅览与放映；如需修改，请另存为 PPTX。原文件中的宏脚本不会执行，亦不会写入新文档。": "This format is view-only; save as PPTX to edit. Macros are never executed and are omitted from the new file.",

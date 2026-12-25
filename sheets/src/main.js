@@ -4,7 +4,7 @@
 // it, from the top bar to settings and save as, is shared/web. Reading and writing files is xlsx.js, sheet.js and the
 // Rust side.
 import { createShell } from '@dotany/web/shell.js';
-import { el, root, reduce, sound, icon, EASE } from '@dotany/web/shared.js';
+import { el, root, reduce, sideways, sound, icon, EASE } from '@dotany/web/shared.js';
 import { T, lang, num, size as sizeText } from '@dotany/web/i18n.js';
 import { system } from './numfmt.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
@@ -93,7 +93,6 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽表格至此',
   fileKind: '电子表格',
-  soundNote: '触发按钮操作时播放提示音。',
   licences: [
     ['fflate', 'XLSX', 'MIT'],
     ['calamine', 'XLS、ODS', 'MIT'],
@@ -549,17 +548,8 @@ tabSeg.id = 'tabs';
 tabSeg.hidden = true;
 tabSeg.appendChild(tabPill);
 where.insertBefore(tabSeg, stateEl);
-// a row of sheets wider than its room scrolls sideways (styles.css): a mouse's wheel, which only turns up and down,
-// moves it too
-tabSeg.addEventListener(
-  'wheel',
-  (e) => {
-    if (tabSeg.scrollWidth <= tabSeg.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-    e.preventDefault();
-    tabSeg.scrollLeft += e.deltaY;
-  },
-  { passive: false }
-);
+// a row of sheets wider than its room (styles.css)
+sideways(tabSeg);
 const countEl = el('span', 'count dyn');
 countEl.id = 'count';
 metaEl.insertBefore(countEl, metaEl.firstChild);
@@ -680,6 +670,7 @@ const grid = createGrid({
   unhide: (isRow, from, to) => unhide(isRow, from, to),
   follow: (link, r, c) => followLink(link, r, c),
   readRef: (ref) => readRef(ref),
+  boldFonts: () => fmt.learnBold(() => opened && paint(true)),
 });
 function paint(full) {
   grid.paint(full);

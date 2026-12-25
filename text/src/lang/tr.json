@@ -49,7 +49,6 @@
   "仅保留标题与列表等基础结构；颜色、字号与行距将被移除。": "Yalnızca temel yapıyı korur; renkler, yazı tipi boyutları ve satır aralıkları kaldırılır.",
   "仅导出纯文本内容；图片、表格与排版样式将被移除。": "Yalnızca düz metin dışa aktarılır; görseller, tablolar ve biçimlendirme kaldırılır.",
   "固定版式文档（PDF）；适用于查阅与打印，不支持二次编辑。": "Sabit düzen belgesi (PDF); görüntüleme ve yazdırma için uygundur, yeniden düzenlenemez.",
-  "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "İşlemler ve kaydetme için sesli geri bildirim çalar, yazarken sessiz kalır.",
   "文档": "Belgeler",
   "代码": "Kod",
   "数据与配置": "Veri ve yapılandırma",
@@ -108,7 +107,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 Word 文档。脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Bu biçim yalnızca görüntülenebilir; düzenlemek için Word belgesi olarak kaydedin. Dipnotlar, metin kutuları ve benzeri öğeler görüntülenemez veya kaydedilemez.",
   "可编辑的新文档，原文件不变。": "Düzenlenebilir kopya. Özgün dosya korunur.",
   "实时自动保存": "Otomatik kaydetme",
-  "开启后，停止输入片刻即自动保存至本地；关闭后，需使用 {Mod+S} 手动保存。": "Yazmayı durdurduktan kısa bir süre sonra değişiklikleri diske otomatik kaydeder. Kapalıyken elle kaydetmek için {Mod+S} tuşlarına basın.",
   "共 {n} 行": "/ {n}",
   "第 {n} 行有语法错误": "{n}. satırda sözdizimi hatası",
   "第 {n} 行": "Satır {n}",
@@ -135,7 +133,6 @@
   "匿名": "Anonim",
   "此批注位于暂不支持编辑的区域，仅支持查看。": "Bu yorum düzenlenemeyen bir alanda yer alıyor ve yalnızca görüntülenebilir.",
   "批注署名": "Yorum yazarı",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Yeni yorumlar ve yanıtlar bu adla imzalanır. Sistem hesap adını kullanmak için boş bırakın.",
   "说明::提示框": "Not",
   "提示::提示框": "İpucu",
   "重要::提示框": "Önemli",
@@ -248,5 +245,9 @@
   "文件加密": "Dosya şifreleme",
   "阅读模式": "Okuma modu",
   "阅读模式 · {Mod+E}": "Okuma modu · {Mod+E}",
-  "当前为阅读模式；按 Esc 返回编辑。": "Okuma modu; düzenlemeye dönmek için Esc."
+  "当前为阅读模式；按 Esc 返回编辑。": "Okuma modu; düzenlemeye dönmek için Esc.",
+  "默认字体": "Varsayılan Yazı Tipi",
+  "默认字体「{name}」未安装，此文档暂用 DotAny 默认字体。": "Varsayılan yazı tipi “{name}” yüklü değil. Bu belge DotAny varsayılanını kullanır.",
+  "默认字体（未安装）": "Varsayılan Yazı Tipi (Yüklü Değil)",
+  "编辑": "Düzenleme"
 }

@@ -49,7 +49,6 @@
   "仅保留标题与列表等基础结构；颜色、字号与行距将被移除。": "Zachowuje wyłącznie podstawową strukturę; kolory, rozmiary czcionek i interlinia zostaną usunięte.",
   "仅导出纯文本内容；图片、表格与排版样式将被移除。": "Eksportuje wyłącznie zwykły tekst; obrazy, tabele i formatowanie zostaną usunięte.",
   "固定版式文档（PDF）；适用于查阅与打印，不支持二次编辑。": "Dokument o stałym układzie (PDF); odpowiedni do przeglądania i drukowania, nie do ponownej edycji.",
-  "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "Odtwarzaj sygnały dźwiękowe dla akcji i zapisu, bez dźwięków podczas pisania.",
   "文档": "Dokumenty",
   "代码": "Kod",
   "数据与配置": "Dane i konfiguracja",
@@ -108,7 +107,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 Word 文档。脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Ten format służy wyłącznie do podglądu; zapisz jako dokument Word, aby edytować. Przypisy, pola tekstowe i podobne elementy nie mogą być wyświetlane ani zapisywane.",
   "可编辑的新文档，原文件不变。": "Edytowalna kopia. Oryginał pozostaje bez zmian.",
   "实时自动保存": "Autozapis",
-  "开启后，停止输入片刻即自动保存至本地；关闭后，需使用 {Mod+S} 手动保存。": "Automatycznie zapisuje zmiany na dysku chwilę po przerwaniu pisania. Gdy jest wyłączone, naciśnij {Mod+S}, aby zapisać ręcznie.",
   "共 {n} 行": "z {n}",
   "第 {n} 行有语法错误": "Błąd składni w wierszu {n}",
   "第 {n} 行": "Wr {n}",
@@ -135,7 +133,6 @@
   "匿名": "Anonimowy",
   "此批注位于暂不支持编辑的区域，仅支持查看。": "Ten komentarz znajduje się w obszarze nieedytowalnym i służy wyłącznie do podglądu.",
   "批注署名": "Autor komentarza",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Nowe komentarze i odpowiedzi będą podpisywane tą nazwą. Pozostaw puste, aby użyć nazwy konta.",
   "说明::提示框": "Uwaga",
   "提示::提示框": "Wskazówka",
   "重要::提示框": "Ważne",
@@ -248,5 +245,9 @@
   "文件加密": "Szyfrowanie pliku",
   "阅读模式": "Tryb czytania",
   "阅读模式 · {Mod+E}": "Tryb czytania · {Mod+E}",
-  "当前为阅读模式；按 Esc 返回编辑。": "Tryb czytania; klawisz Esc przywraca edycję."
+  "当前为阅读模式；按 Esc 返回编辑。": "Tryb czytania; klawisz Esc przywraca edycję.",
+  "默认字体": "Domyślna czcionka",
+  "默认字体「{name}」未安装，此文档暂用 DotAny 默认字体。": "Domyślna czcionka „{name}” nie jest zainstalowana. Ten dokument używa domyślnej DotAny.",
+  "默认字体（未安装）": "Domyślna czcionka (niezainstalowana)",
+  "编辑": "Edycja"
 }

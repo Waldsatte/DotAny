@@ -317,6 +317,8 @@ pub fn set_snap_button(window: &WebviewWindow, x: i32, y: i32, w: i32, h: i32) {
         if snap.is_null() {
             return;
         }
+        // over the right one of two files the button is the whole window's, and the layouts would be of the half alone
+        let (w, h) = if crate::tabs::half::is_right() { (0, 0) } else { (w, h) };
         SetWindowPos((*snap).cover, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
     });
 }
@@ -388,6 +390,10 @@ pub fn cascade(window: &WebviewWindow, _from: &WebviewWindow) {
 /// opened while the window holds a file: `commands::open_apart`).
 pub fn open_another(path: &Path) {
     if let Ok(me) = std::env::current_exe() {
+        // the same tool, whatever the file is called: it has looked at it
+        if crate::tabs::open(path, me.file_stem().and_then(OsStr::to_str)) {
+            return;
+        }
         let _ = std::process::Command::new(me).arg(path).spawn();
     }
 }
@@ -522,6 +528,9 @@ pub fn sibling_tool(name: &str) -> Option<PathBuf> {
 
 /// Starts a program on a file and lets it go.
 pub fn launch(program: &Path, file: &Path) -> bool {
+    if crate::tabs::open(file, program.file_stem().and_then(OsStr::to_str)) {
+        return true;
+    }
     std::process::Command::new(program).arg(file).spawn().is_ok()
 }
 

@@ -7,6 +7,8 @@ export const forget = (path) => invoke('hub_forget', { path });
 export const clear = () => invoke('hub_clear');
 export const open = (path, tool) => invoke('hub_open', { path, tool: tool || '' });
 export const make = (tool, ext) => invoke('hub_new', { tool, ext: ext || '' });
+// the pointer is on something this tool opens: DotAny has it ready beforehand (tabs, Windows)
+export const warm = (tool) => invoke('hub_warm', { tool });
 export const pick = (label, many) => invoke('hub_pick', { label, many });
 export const files = (paths) => invoke('hub_files', { paths });
 export const targets = (files) => invoke('convert_targets', { files });
@@ -43,6 +45,8 @@ export const trayWords = (words) => invoke('hub_tray_words', { words });
 export const toTray = () => invoke('hub_to_tray');
 /** Once per version, while an update is ready: the system's notification, in these words. */
 export const updateNotify = (title, body) => invoke('update_notify', { title, body });
+// files open as tabs in DotAny's window (Windows)
+export const tabs = (on) => (on == null ? invoke('tabs_get') : invoke('tabs_set', { on }));
 export const autoDownload = (on) => (on == null ? invoke('auto_download_get') : invoke('auto_download_set', { on }));
 // Notices (src-tauri/src/notice.rs): the list as kept, with what this person did (fetched again in the background when
 // `fetch`; that list comes as the 'notices' event); an emoji pressed or taken back, an option picked, the newest seen

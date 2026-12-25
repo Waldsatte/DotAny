@@ -59,7 +59,6 @@ const shell = createShell({
   words: WORDS,
   notices: () => import('./notices.generated.js'),
   fileKind: '音频',
-  soundNote: '触发按钮操作时播放提示音，录音期间保持静默。',
   licences: [
     ['LAME', '音频编码', 'LGPL-2.0-or-later'],
     ['libFLAC', '音频编码', 'BSD-3-Clause'],

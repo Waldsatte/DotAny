@@ -3,7 +3,7 @@
 // createShell); everything inside it is here. The pages come from the program's TeX and Typst engine (src-tauri,
 // engine/), reached through backend.js; LaTeX.js (typeset.js) stands in where the engine isn't there.
 import { createShell } from '@dotany/web/shell.js';
-import { el, icon, root, reduce, sound, store } from '@dotany/web/shared.js';
+import { el, icon, root, reduce, sideways, sound, store } from '@dotany/web/shared.js';
 import { toggleRow } from '@dotany/web/parts.js';
 import { T, num } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
@@ -168,7 +168,6 @@ const shell = createShell({
   icons: { ...LUCIDE, ...OWN_ICONS },
   words: WORDS,
   notices: () => import('./notices.generated.js'),
-  soundNote: '触发按钮操作时播放提示音。',
   licences: [
     ['JetBrains Mono', '代码字体', 'SIL OFL 1.1', 'font'],
     ['Computer Modern Unicode', '排版预览', 'SIL OFL 1.1', 'font'],
@@ -224,6 +223,7 @@ const shell = createShell({
   },
   // the program decides on opening: a folder is opened too, as the paper it holds
   canOpen: () => 'ok',
+  anyName: true,
   open: (path) => openPaper(path),
   show: (r) => hold(r.paper),
   clear: () => letGo(),
@@ -301,6 +301,7 @@ pageBtn.previousElementSibling.before(findBtn);
 });
 // Text's format bar under the top line: built further down, once what it does is
 const bar = el('div', 'bar');
+sideways(bar);
 bar.setAttribute('role', 'toolbar');
 bar.setAttribute('aria-label', '格式工具栏');
 head.after(bar);
@@ -2094,17 +2095,15 @@ shell.onSettings(() => {
 
 // ---------- a TeX distribution and a Typst installed on the computer ----------
 // The program finds them when it starts (src-tauri/src/app.rs, `typesetter`) and sets papers with them, downloading
-// only what of the kit they leave. When it finds any, a page of Academic's own in the settings has a switch for them,
+// only what of the kit they leave. When it finds any, General in the settings has a switch for them,
 // on unless turned off; off, the kit's engines set every paper, and whatever of the kit is missing comes down.
 const OWN_KEY = 'dotany-academic-own';
 be.typesetter().then(
   (t) => {
     if (!t || (!t.tex && !t.typst)) return;
-    shell.settingsPage('typesetting', '排版', 'language');
-    shell.settingRow('typesetting', {
+    shell.settingRow('general', {
       id: 'ownTools',
       title: '使用本机已安装的 TeX 与 Typst',
-      note: '使用本机的 TeX Live、MiKTeX 或 Typst 及其宏包排版；关闭则改用内置组件。',
       get: () => store.get(OWN_KEY) !== 'off',
       set: async (on) => {
         store.set(OWN_KEY, on ? null : 'off');

@@ -81,7 +81,9 @@ This runs `node scripts/build.mjs` (bundling JetBrains Mono and Unscii fonts unl
   - Views: `doc-editor.js` (ProseMirror), `code-mode.js` + `latex.js` (CodeMirror), `long-scroll.js`, `art-view.js` +
     `ansi.js`, `reading.js` (Markdown reading mode, drawn by `md-read.js`).
   - Word/Markdown modules: `markdown.js`, `docx-view.js`, `equation.js`, `equations.js`, `notes.js`, `fonts.js`,
-    `margins.js`, `toc.js`, `table-format.js`, `changes.js`, `track.js`, `structures.js`, `doc-find.js`, `doc-edit.js`,
+    `doc-font.js` (the font new Word documents are made in), `author-row.js` (the name comments are signed with),
+    `heavier.js` (bold in fonts without a bold face), `margins.js`, `toc.js`, `table-format.js`, `changes.js`, `track.js`,
+    `structures.js`, `doc-find.js`, `doc-edit.js`,
     `edit-job.js` (for headless `dotany edit` CLI jobs).
 
 ## Implementation Details & Guarantees

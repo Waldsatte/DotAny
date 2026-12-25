@@ -26,7 +26,6 @@
   "高": "Yüksek",
   "极高": "En yüksek",
   "音频编码": "Kodlama",
-  "触发按钮操作时播放提示音，录音期间保持静默。": "İşlemlerde sesli geri bildirim çal, kayıt sırasında sessiz kal.",
   "未检测到可用的麦克风设备。": "Mikrofon algılanmadı.",
   "麦克风连接已断开，此前录制的音频已自动保存。": "Mikrofon bağlantısı kesildi. O ana kadar alınan ses kaydedildi.",
   "未检测到 DotAny Audio 组件。": "DotAny Audio yüklü değil.",

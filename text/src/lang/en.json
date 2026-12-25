@@ -49,7 +49,6 @@
   "仅保留标题与列表等基础结构；颜色、字号与行距将被移除。": "Preserves basic structure only; colors, font sizes, and line spacing are removed.",
   "仅导出纯文本内容；图片、表格与排版样式将被移除。": "Exports plain text only; images, tables, and styling are removed.",
   "固定版式文档（PDF）；适用于查阅与打印，不支持二次编辑。": "Fixed-layout document (PDF); suited for viewing and printing, not re-editing.",
-  "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "Play audio feedback for actions and saves, keeping typing silent.",
   "文档": "Documents",
   "代码": "Code",
   "数据与配置": "Data & Config",
@@ -108,7 +107,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 Word 文档。脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "This format is view-only; save as a Word document to edit. Footnotes, text boxes, and similar elements cannot be displayed or saved.",
   "可编辑的新文档，原文件不变。": "Editable copy. Original untouched.",
   "实时自动保存": "Auto-Save",
-  "开启后，停止输入片刻即自动保存至本地；关闭后，需使用 {Mod+S} 手动保存。": "Automatically saves changes to disk a moment after you pause typing. When off, press {Mod+S} to save manually.",
   "共 {n} 行": "of {n}",
   "第 {n} 行有语法错误": "Syntax error on line {n}",
   "第 {n} 行": "Ln {n}",
@@ -135,7 +133,6 @@
   "匿名": "Anonymous",
   "此批注位于暂不支持编辑的区域，仅支持查看。": "This comment is in an uneditable area and is view-only.",
   "批注署名": "Comment Author",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "New comments and replies are signed with this name. Leave it empty to use your account name.",
   "说明::提示框": "Note",
   "提示::提示框": "Tip",
   "重要::提示框": "Important",
@@ -248,5 +245,9 @@
   "文件加密": "File Encryption",
   "阅读模式": "Reading Mode",
   "阅读模式 · {Mod+E}": "Reading Mode · {Mod+E}",
-  "当前为阅读模式；按 Esc 返回编辑。": "Reading mode; press Esc to edit."
+  "当前为阅读模式；按 Esc 返回编辑。": "Reading mode; press Esc to edit.",
+  "默认字体": "Default Font",
+  "默认字体「{name}」未安装，此文档暂用 DotAny 默认字体。": "The default font “{name}” isn’t installed. Using DotAny’s default font instead.",
+  "默认字体（未安装）": "Default Font (Not Installed)",
+  "编辑": "Editing"
 }

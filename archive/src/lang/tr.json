@@ -59,7 +59,6 @@
   "目标路径缺少写入权限，无法完成解压。": "İzin reddedildi. Hedef klasöre yazılamıyor.",
   "集成至系统右键菜单": "Windows bağlam menüsüne ekle",
   "集成至访达快速操作": "Finder Hızlı İşlemler’e ekle",
-  "在文件资源管理器的右键菜单中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」（仅对当前账户生效）。": "Geçerli kullanıcı için Dosya Gezgini’nin sağ tıklama menüsüne “DotAny Archive ile aç” ve “DotAny Archive ile sıkıştır” seçeneklerini ekler.",
   "使用 DotAny Archive 打开": "DotAny Archive ile aç",
   "使用 DotAny Archive 压缩": "DotAny Archive ile sıkıştır",
   "无法更新系统右键菜单设置。": "Bağlam menüsü ayarları güncellenemedi.",
@@ -77,6 +76,5 @@
   "在 {who} 中打开": "{who} ile aç",
   "{n} 个文件已损坏": "{n, plural, one {# dosya hasarlı} other {# dosya hasarlı}}",
   " · 跳过 {n} 个": " · {n, plural, one {# atlandı} other {# atlandı}}",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Finder Hızlı İşlemler’e “DotAny Archive ile aç” ve “DotAny Archive ile sıkıştır” seçeneklerini ekler.",
   "当前为临时副本；修改不会写回原压缩包。": "Geçici kopya olarak açıldı; değişiklikler arşive geri yazılmaz."
 }

@@ -59,9 +59,11 @@ pub fn set_words(app: &AppHandle, words: Words) {
     });
 }
 
-/// Whether the window can go to the notification area: the icon is there to bring it back.
+/// Whether the window can go to the notification area: the icon is there to bring it back. A test's desktop has no
+/// notification area: `DOTANY_TEST_TRAY` says it had one.
 pub fn is_shown(app: &AppHandle) -> bool {
     app.state::<Tray>().icon.lock().unwrap().is_some()
+        || (dotany_base::testing() && std::env::var_os("DOTANY_TEST_TRAY").is_some())
 }
 
 /// The person closing the main window from outside the page (Alt+F4, the taskbar's Close, the window menu's Close)
@@ -99,6 +101,11 @@ unsafe extern "system" fn close_proc(
     match msg {
         // the low four bits of the command are Windows' own
         WM_SYSCOMMAND if (w & 0xFFF0) == SC_CLOSE as usize && is_shown(window.app_handle()) => {
+            // its tabs close first
+            if crate::tabs::on() {
+                crate::tabs::leave(false);
+                return 0;
+            }
             // through Tauri, so its own record of the window being shown stays true and `show_main` brings it back;
             // once this message is answered, not from inside it
             let hidden = window.clone();
@@ -132,7 +139,7 @@ fn build(app: &AppHandle) {
                 let app = app.clone();
                 std::thread::spawn(move || crate::app::tray_update(&app));
             }
-            QUIT => app.exit(0),
+            QUIT => crate::app::quit(app),
             _ => {}
         })
         .on_tray_icon_event(|icon, event| match event {

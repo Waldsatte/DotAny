@@ -1,5 +1,6 @@
 // A cell's look as the grid draws it: the file's font, colours, borders and alignment turned into a few CSS variables
 // and classes (styles.css adapts the colours to the dark page), text measured for overflow, "###" and wrapped heights.
+import { madeUpRuns } from '@dotany/web/heavier.js';
 import { borderWidth } from '../style.js';
 
 /** How light a '#rrggbb' colour is, 0 to 1 (0.5 for anything else). */
@@ -95,6 +96,8 @@ export function fontOf(style, base) {
     color: f.color && !/^#?0{6}$/i.test(f.color) ? f.color : null,
   };
 }
+/** Whether a cell's words are bold in a font without a bold face, which the page draws heavier itself (`.heavier`). */
+export const needsHeavier = (f, name, text) => !!(f.b && f.family && madeUpRuns(String(text), [name]).length);
 /** The workbook's default font (style 0's), the yardstick for every other size. */
 export function baseFont(styles) {
   const f = (styles && styles[0] && styles[0].font) || {};

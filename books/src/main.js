@@ -84,7 +84,6 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽电子书至此',
   fileKind: '电子书',
-  soundNote: '触发按钮操作时播放提示音，翻页时保持静默。',
   // Books is under the GPL (books/LICENSE), because DjVu.js inside it is
   licence: 'GPL-3.0-or-later',
   licences: [

@@ -1,6 +1,8 @@
 // drawing a slide as real elements: 1 unit is 1 point, and the page scales the whole thing. Text stays text, so it can be selected and found
 import { kids, kid, num, str, unwrap, phOf, paraText } from './deck.js';
 import { drawChart } from './chart.js';
+import { installedFonts } from './backend.js';
+import { learnFonts, madeUpRuns } from '@dotany/web/heavier.js';
 
 const EMU = 12700,
   SVGNS = 'http://www.w3.org/2000/svg';
@@ -870,6 +872,42 @@ function fontStack(ctx, latin, ea) {
     .join(',');
 }
 
+// Bold words in a font without a bold face are drawn heavier by the page (@dotany/web/heavier.js). Which fonts those are
+// is asked when the first bold words are drawn; words drawn before the answer wait for it here.
+let waiting = [],
+  asked = false;
+async function askFonts() {
+  asked = true;
+  learnFonts(await installedFonts().catch(() => null));
+  const drawn = waiting;
+  waiting = null;
+  drawn.forEach(weigh);
+}
+/** Marks a run's element, or unmarks it, by its weight, fonts and words as they are now. */
+export function weigh(s) {
+  const bold = s.style.fontWeight === '700';
+  if (bold && waiting) {
+    waiting.push(s);
+    if (!asked) askFonts();
+    return;
+  }
+  // one element has one weight of line: where another font with a bold of its own draws part of the run, it is left alone
+  let on = false;
+  if (bold) {
+    const names = s.style.fontFamily.split(',').map((n) => n.trim().replace(/^["']|["']$/g, '')),
+      text = s.textContent,
+      runs = madeUpRuns(text, names);
+    let rest = '',
+      at = 0;
+    for (const r of runs) {
+      rest += text.slice(at, r.from);
+      at = r.to;
+    }
+    on = runs.length > 0 && !/[\p{L}\p{N}]/u.test(rest + text.slice(at));
+  }
+  s.classList.toggle('heavier', on);
+}
+
 function drawRun(ctx, runEl, pPr, chain, scale, phColor) {
   const rPr = kid(runEl, 'rPr'),
     list = [rPr, ...defRs(chain)],
@@ -1101,6 +1139,7 @@ function drawBody(host, shape, body, ctx, phInfo, phColor, box) {
       if (c.localName === 'r' || c.localName === 'fld') {
         const { el } = drawRun(ctx, c, pPr, chain, scale, phColor);
         el.textContent = c.localName === 'fld' ? fieldText(ctx, c) : kid(c, 't') ? kid(c, 't').textContent : '';
+        weigh(el);
         para.appendChild(el);
         any = true;
       } else if (c.localName === 'br') {
@@ -1738,7 +1777,9 @@ function drawTable(tbl, host, ctx, box) {
         inner.style.display = 'block';
         if (bold)
           cell.querySelectorAll('span').forEach((sp) => {
-            if (!sp.style.fontWeight) sp.style.fontWeight = 700;
+            if (sp.style.fontWeight) return;
+            sp.style.fontWeight = 700;
+            if (!sp.classList.contains('x-bu')) weigh(sp);
           });
         td.appendChild(cell);
       }

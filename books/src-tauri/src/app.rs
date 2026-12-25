@@ -383,6 +383,8 @@ pub fn run() {
         .manage(Docs::default())
         // the family's commands, but Books answers `set_setting` itself (dotany_base::handler! would list the family's)
         .invoke_handler(tauri::generate_handler![
+            dotany_base::tabs::tabs_say,
+            dotany_base::members::hand_over,
             set_setting,
             commands::forget_recent,
             commands::rename_open,

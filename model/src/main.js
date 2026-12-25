@@ -252,6 +252,8 @@ function pickGroup(opts, idp, pick, extra = '') {
       pl.style.transition = '';
     }
   };
+  // the chips are closer together in a narrow window (styles.css)
+  new ResizeObserver(place).observe(box);
   return {
     box,
     place,

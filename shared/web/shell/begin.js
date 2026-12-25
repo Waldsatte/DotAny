@@ -2,10 +2,11 @@
 // says the window is ready.
 // cfg read here:
 // - beforeShow(), startup(): awaited before the window shows (Text: its fonts), and more for the start-up measures.
+// - taking(): a window kept ready with nothing in it is about to open its first file, as if started with it.
 // Started with --new (DotAny's New), a tool with newFile runs it as the window opens; --new=csv passes 'csv' to run.
 import * as be from '../backend.js';
 import { fontsChosen } from '../fonts.js';
-import { app, root, sound } from '../shared.js';
+import { app, root, sound, store } from '../shared.js';
 import { lang, langReady, loadLang, testLanguage } from '../i18n.js';
 import { setWindowTitle, syncFrame } from '../window-frame.js';
 import { fitChips } from '../parts.js';
@@ -205,7 +206,7 @@ export function makeShell(ctx) {
         };
       changed();
       applyLang();
-      showPage('appearance');
+      showPage('general');
       nameEl.textContent = cfg.name;
       if (document.fonts && document.fonts.ready)
         document.fonts.ready.then(() => {
@@ -253,26 +254,39 @@ export function makeShell(ctx) {
           await runJob(boot.job, cfg, openDoc);
           return;
         }
-        if (boot.start) {
-          root.classList.remove('is-empty');
-          const opened = await openPath(boot.start);
-          if (!opened) {
-            const why = toast.textContent;
-            goEmpty();
-            if (why) say(why);
+        const first = async (path, kind) => {
+          if (path) {
+            root.classList.remove('is-empty');
+            const opened = await openPath(path);
+            if (!opened) {
+              const why = toast.textContent;
+              goEmpty();
+              if (why) say(why);
+            }
+            return;
           }
-        } else {
           goEmpty();
           // started from DotAny's New (--new, or --new=csv): a tool that makes new files starts one; one that asks
           // which kind shows its panel, or makes the kind named
-          if (boot.new != null && NF) {
+          if (kind != null && NF) {
             if (ctx.panelNew) {
-              const f = boot.new && ctx.panelNew.byId(boot.new);
+              const f = kind && ctx.panelNew.byId(kind);
               if (f) await NF.create(f);
               else ctx.panelNew.open();
-            } else NF.run(boot.new);
+            } else NF.run(kind);
           }
-        }
+        };
+        // one of DotAny's tabs may be kept ready with nothing in it; it gets its file later, and says so again once
+        // that is there
+        if (window.__DOTANY_TABS__)
+          await be.on('tabs-take', async ({ path, new: kind, settings }) => {
+            if (cfg.taking) cfg.taking();
+            if (Object.entries(settings).some(([k, v]) => store.get(k) !== v)) tookSettings(settings);
+            await first(path, kind);
+            await be.windowReady();
+            focusWork();
+          });
+        await first(boot.start, boot.new);
         // a language whose table loads when chosen is in before the window shows (Chinese and English always are)
         if (!langReady()) {
           await loadLang();

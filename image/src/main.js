@@ -64,6 +64,8 @@ const NOTES = {
 const PASTED = '\u0000pasted';
 const shell = createShell({
   fullScreen: true,
+  // the first file of a window kept ready is waited for as the one a window starts with
+  taking: () => (started = false),
   name: 'DotAny Image',
   icons: LUCIDE,
   notices: () => import('./notices.generated.js'),
@@ -2417,12 +2419,11 @@ async function trashPicture() {
     trashing = false;
   }
 }
-// Previous and Next go by when each picture was taken (folder.rs), unless the settings say by name: Interface's last row.
+// Previous and Next go by when each picture was taken (folder.rs), unless the settings say by name.
 // The backend reads the same stored value
-shell.settingRow('interface', {
+shell.settingRow('general', {
   id: 'orderRow',
   title: '翻页顺序',
-  note: '同一文件夹内切换上一张、下一张的顺序。按时间排序时优先使用拍摄时间，否则使用修改时间。',
   choices: [
     ['time', '按时间'],
     ['name', '按名称'],

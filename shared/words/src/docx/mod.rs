@@ -469,6 +469,10 @@ pub struct Opened {
     /// The fonts of body text that names none of its own (the document default, then the default paragraph style).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body_font: Option<Font>,
+    /// Of those, the ones the document was made to be set in (`blank_in`), which the editor draws as they are; it draws
+    /// any other body font in the editor's own face.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawn_font: Option<Font>,
     /// The header and footer of the document's pages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header: Option<Margin>,
@@ -767,6 +771,7 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
     let next_note = docx.notes.next_id();
     let base_sz = styles.base_sz.unwrap_or(WORD_DEFAULT_SZ);
     let body_font = styles.body_font.clone();
+    let drawn_font = drawn_font(&settings, body_font.as_ref());
     let (header, footer) = (Some(margins.header()), Some(margins.footer()));
     let opened = Opened {
         header,
@@ -782,6 +787,7 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
         next_note,
         base_sz,
         body_font,
+        drawn_font,
     };
     Ok((docx, opened))
 }
@@ -790,6 +796,35 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
 pub fn blank() -> Result<(Docx, Opened), String> {
     let bytes = write::blank_package()?;
     open(bytes).map_err(|_| "blank package".to_string())
+}
+
+/// A blank document whose body text is set in `font`, whichever of its two fonts it names. Word finds them as the
+/// document's default fonts; the document variable `BODY_FONT_DRAWN` says they were chosen, and Word keeps it.
+pub fn blank_in(font: &Font) -> Result<(Docx, Opened), String> {
+    let bytes = write::blank_package_in(font)?;
+    open(bytes).map_err(|_| "blank package".to_string())
+}
+
+/// The document variable of a document made in a chosen font: `latin`, `east` or `both`, the fonts that were chosen.
+pub(crate) const BODY_FONT_DRAWN: &str = "DotAnyBodyFont";
+
+/// The body fonts the document was made in, if it says so.
+fn drawn_font(settings: &str, body: Option<&Font>) -> Option<Font> {
+    if !settings.contains(BODY_FONT_DRAWN) {
+        return None;
+    }
+    let root = xml::parse(settings)?;
+    let var = root
+        .child("w:docVars")?
+        .els()
+        .find(|v| v.name == "w:docVar" && v.attr("w:name").as_deref() == Some(BODY_FONT_DRAWN))?
+        .attr("w:val")?;
+    let body = body?;
+    let font = Font {
+        latin: body.latin.clone().filter(|_| var == "latin" || var == "both"),
+        east: body.east.clone().filter(|_| var == "east" || var == "both"),
+    };
+    (!font.is_empty()).then_some(font)
 }
 
 /// A part as text, without the byte-order mark some producers put first.

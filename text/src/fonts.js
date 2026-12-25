@@ -13,27 +13,30 @@ import { cssFamily } from './schema.js';
 // up (the backend reads the font folders again once its list is 20 s old)
 let listed = null,
   listedAt = 0;
-function systemFonts() {
+export function systemFonts() {
   if (!listed || Date.now() - listedAt > 20000) {
     listedAt = Date.now();
     listed = installedFonts().catch(() => []);
   }
   return listed;
 }
+export const localName = ({ name, local }) => {
+  const l = local || {};
+  return l[lang] || (lang === 'zh' ? l['zh-Hant'] : lang === 'zh-Hant' ? l.zh : '') || name;
+};
 // a family's name in the language on screen, where the font has one (微软雅黑 for Microsoft YaHei)
-const shownName = (list, name) => {
+export const shownName = (list, name) => {
   const f = name && list.find((x) => x.name.toLowerCase() === name.toLowerCase());
   if (!f) return name || '';
-  const l = f.local || {};
-  return l[lang] || (lang === 'zh' ? l['zh-Hant'] : lang === 'zh-Hant' ? l.zh : '') || f.name;
+  return localName(f);
 };
 const EAST = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 /**
  * The bar's font button. `getView` gives the editor, `font` its font mark type, `bodyFont` the document's body font
- * (`{ latin, east }` or null).
+ * (`{ latin, east }` or null); `onList` hears the computer's fonts whenever they are read.
  */
-export function setupFonts({ getView, font, bodyFont }) {
+export function setupFonts({ getView, font, bodyFont, onList }) {
   // an icon alone, as bold and italic are, so the bar keeps its width as the caret moves between fonts; the font's name
   // is in its tip and ticked in its menu
   const btn = makeBtn('tb', ICON.font, '字体', '字体', () => openMenu());
@@ -63,6 +66,7 @@ export function setupFonts({ getView, font, bodyFont }) {
   };
   systemFonts().then((l) => {
     list = l;
+    onList(l);
     sync();
   });
 
@@ -93,103 +97,126 @@ export function setupFonts({ getView, font, bodyFont }) {
   }
 
   async function openMenu() {
-    list = await systemFonts();
+    const l = await systemFonts();
+    if (l !== list) onList(l);
+    list = l;
     const h = here(),
       v = getView();
     // Chinese, Japanese or Korean words at the caret: the fonts that have their characters first
     const text = v.state.doc.textBetween(v.state.selection.$from.start(), v.state.selection.$from.end());
     const east = EAST.test(text);
-    const fonts = [...list].sort(
-      (a, b) => (east ? b.cjk - a.cjk : 0) || shownName(list, a.name).localeCompare(shownName(list, b.name), lang)
-    );
+    const fonts = inOrder(list, east);
     const r = btn.getBoundingClientRect();
-    openPop(btn, (box) => {
-      const wrap = el('div', 'font-pick'),
-        search = el('label', 'new-search font-search'),
-        field = el('span', 'fi'),
-        input = document.createElement('input'),
-        scroll = el('div', 'new-list font-list');
-      input.type = 'text';
-      input.placeholder = T('搜索字体');
-      input.spellcheck = false;
-      input.autocomplete = 'off';
-      field.appendChild(input);
-      search.innerHTML = icon(LUCIDE.search);
-      search.appendChild(field);
-      // as tall as the room below allows
-      scroll.style.maxHeight = Math.max(120, Math.min(336, innerHeight - r.bottom - 8 - 16 - 52)) + 'px';
-      wrap.append(search, scroll);
-      box.appendChild(wrap);
-      inkfall(input);
-      let rows = [],
-        active = -1;
-      const row = (label, f, on) => {
-        const b = el('button', 'new-row');
-        b.type = 'button';
-        b.append(label);
-        if (on) b.setAttribute('aria-pressed', 'true');
-        b.addEventListener('mousedown', (e) => e.preventDefault());
-        b.addEventListener('click', () => {
-          sound();
+    openPop(btn, (box) =>
+      fontPicker(box, {
+        list,
+        fonts,
+        room: innerHeight - r.bottom - 8 - 16,
+        first: { label: T('正文字体'), hint: h.body && shownName(list, h.body), on: !h.name },
+        current: h.name,
+        pick: (f) => {
           closePop();
-          apply(f);
+          apply(f || { name: null });
           sync();
-        });
-        rows.push(b);
-        return b;
-      };
-      const mark = (center) => {
-        rows.forEach((b, i) => b.classList.toggle('on', i === active));
-        const b = rows[active] || (center && scroll.querySelector('[aria-pressed="true"]'));
-        if (b) b.scrollIntoView({ block: center ? 'center' : 'nearest' });
-      };
-      const draw = () => {
-        const q = input.value.trim().toLowerCase();
-        scroll.textContent = '';
-        rows = [];
-        if (!q) {
-          const b = row(el('span', 'font-n', T('正文字体')), { name: null }, !h.name);
-          if (h.body) {
-            const ext = el('span', 'new-ext dyn', shownName(list, h.body));
-            b.appendChild(ext);
-          }
-          scroll.append(b, el('i', 'pop-sep'), el('span', 'pop-title', T('本机字体')));
-        }
-        const shown = q
-          ? fonts.filter((f) => [f.name, ...Object.values(f.local || {})].some((n) => n.toLowerCase().includes(q)))
-          : fonts;
-        for (const f of shown) {
-          const name = el('span', 'font-n dyn', shownName(list, f.name));
-          name.style.fontFamily = cssFamily(f.name) + ', var(--font-text)';
-          scroll.appendChild(row(name, f, !!h.name && h.name.toLowerCase() === f.name.toLowerCase()));
-        }
-        if (q && !shown.length) scroll.appendChild(el('p', 'new-none', T('未找到匹配的字体。')));
-        // with a search, Enter takes the first result at once
-        active = q && shown.length ? 0 : -1;
-        mark(!q);
-      };
-      input.addEventListener('input', draw);
-      input.addEventListener('keydown', (e) => {
-        e.stopPropagation();
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          if (!rows.length) return;
-          const d = e.key === 'ArrowDown' ? 1 : -1;
-          active = active < 0 ? (d > 0 ? 0 : rows.length - 1) : (active + d + rows.length) % rows.length;
-          mark();
-        } else if (e.key === 'Enter') {
-          e.preventDefault();
-          if (rows[active]) rows[active].click();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
+        },
+        leave: () => {
           closePop();
           getView().focus();
-        }
-      });
-      draw();
-      setTimeout(() => input.focus(), 30);
-    });
+        },
+      })
+    );
   }
 
   return { button: btn, sync };
+}
+
+/** The computer's fonts in the order a menu lists them: by the names shown, those with Chinese, Japanese and Korean
+ *  characters first when `east`. */
+export const inOrder = (list, east) =>
+  [...list].sort((a, b) => (east ? b.cjk - a.cjk : 0) || localName(a).localeCompare(localName(b), lang));
+
+/**
+ * Fills a menu with the fonts to pick from: a search, a first row that stands for no font (`first`: its label, a hint
+ * at its end, whether it is the one in use), and `fonts`, each in its own face. `room` is the height there is for it.
+ * `pick` gets the font, or null for the first row; `leave` is Escape.
+ */
+export function fontPicker(box, { list, fonts, room, first, current, pick, leave }) {
+  const wrap = el('div', 'font-pick'),
+    search = el('label', 'new-search font-search'),
+    field = el('span', 'fi'),
+    input = document.createElement('input'),
+    scroll = el('div', 'new-list font-list');
+  input.type = 'text';
+  input.placeholder = T('搜索字体');
+  input.spellcheck = false;
+  input.autocomplete = 'off';
+  field.appendChild(input);
+  search.innerHTML = icon(LUCIDE.search);
+  search.appendChild(field);
+  // as tall as the room below allows, with the search over it
+  scroll.style.maxHeight = Math.max(120, Math.min(336, room - 52)) + 'px';
+  wrap.append(search, scroll);
+  box.appendChild(wrap);
+  inkfall(input);
+  let rows = [],
+    active = -1;
+  const row = (label, f, on) => {
+    const b = el('button', 'new-row');
+    b.type = 'button';
+    b.append(label);
+    if (on) b.setAttribute('aria-pressed', 'true');
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      sound();
+      pick(f);
+    });
+    rows.push(b);
+    return b;
+  };
+  const mark = (center) => {
+    rows.forEach((b, i) => b.classList.toggle('on', i === active));
+    const b = rows[active] || (center && scroll.querySelector('[aria-pressed="true"]'));
+    if (b) b.scrollIntoView({ block: center ? 'center' : 'nearest' });
+  };
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    scroll.textContent = '';
+    rows = [];
+    if (!q) {
+      const b = row(el('span', 'font-n', first.label), null, first.on);
+      if (first.hint) b.appendChild(el('span', 'new-ext dyn', first.hint));
+      scroll.append(b, el('i', 'pop-sep'), el('span', 'pop-title', T('本机字体')));
+    }
+    const shown = q
+      ? fonts.filter((f) => [f.name, ...Object.values(f.local || {})].some((n) => n.toLowerCase().includes(q)))
+      : fonts;
+    for (const f of shown) {
+      const name = el('span', 'font-n dyn', shownName(list, f.name));
+      name.style.fontFamily = cssFamily(f.name) + ', var(--font-text)';
+      scroll.appendChild(row(name, f, !!current && current.toLowerCase() === f.name.toLowerCase()));
+    }
+    if (q && !shown.length) scroll.appendChild(el('p', 'new-none', T('未找到匹配的字体。')));
+    // with a search, Enter takes the first result at once
+    active = q && shown.length ? 0 : -1;
+    mark(!q);
+  };
+  input.addEventListener('input', draw);
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!rows.length) return;
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      active = active < 0 ? (d > 0 ? 0 : rows.length - 1) : (active + d + rows.length) % rows.length;
+      mark();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (rows[active]) rows[active].click();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      leave();
+    }
+  });
+  draw();
+  setTimeout(() => input.focus(), 30);
 }

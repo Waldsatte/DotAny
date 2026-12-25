@@ -470,6 +470,8 @@ pub fn run() {
         .manage(AppState { windows: PerWindow::default(), temp })
         // the family's commands, but Audio answers `can_open` and `keep_mine` itself (dotany_base::handler! would list the family's)
         .invoke_handler(tauri::generate_handler![
+            dotany_base::tabs::tabs_say,
+            dotany_base::members::hand_over,
             dotany_base::commands::set_setting,
             dotany_base::commands::forget_recent,
             dotany_base::commands::rename_open,

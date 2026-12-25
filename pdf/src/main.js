@@ -150,7 +150,6 @@ const shell = createShell({
   notices: () => import('./notices.generated.js'),
   dropTitle: '拖拽 PDF 至此',
   fileKind: 'PDF 文档',
-  soundNote: '触发按钮操作时播放提示音。',
   licences: [['PDF.js', 'PDF 渲染引擎', 'Apache-2.0']],
   formats: FORMATS,
   // the card always opens on PDF, at the size the file has; a snapshot's card is for its PNG alone
@@ -6090,11 +6089,10 @@ function keyDown(e) {
   }
 }
 
-// ---------- settings: one row of its own, on the family's Appearance page ----------
-shell.settingRow('appearance', {
+// ---------- settings: one row of its own, on the family's General page ----------
+shell.settingRow('general', {
   id: 'dimPaper',
   title: '页面随深色模式变暗',
-  note: '深色模式下调暗页面文字与线条，图片保持原色。',
   get: () => dimPaper,
   set: (on) => {
     dimPaper = on;

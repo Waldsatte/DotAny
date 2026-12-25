@@ -11,6 +11,7 @@ use crate::update::Problem;
 use crate::update::{self, Status};
 use crate::{convert, feedback, notice, system};
 use dotany_base::RunFamily;
+use dotany_base::members::{FAMILY, Member, ext_of, member, member_for, member_for_ext};
 use dotany_base::{Base, Tool, WindowSpec, family, file_name};
 use serde::Serialize;
 use serde_json::json;
@@ -25,113 +26,6 @@ fn any_bytes(_: &Path) -> bool {
 }
 
 fn nothing(_: &AppHandle) {}
-
-/// One of the family's programs, as DotAny knows it: its exe beside DotAny's, its settings folder (the name it writes on
-/// the shared recent list), and the kinds of file it opens.
-pub struct Member {
-    pub key: &'static str,
-    pub name: &'static str,
-    pub exe: &'static str,
-    pub folder: &'static str,
-    /// The kinds of file it opens that Default Apps lists, one chip each.
-    pub exts: &'static [&'static str],
-    /// The rare formats it opens too (each also in its `formats` in installer/payload.json): a dropped or chosen file
-    /// goes to it, and the open dialog offers them, but Default Apps has no chip for them.
-    pub rare: &'static [&'static str],
-}
-
-pub const FAMILY: &[Member] = &[
-    Member {
-        key: "text",
-        name: "Text",
-        exe: "dotany-text",
-        folder: "Text",
-        exts: &["docx", "doc", "rtf", "odt", "md", "txt", "json", "srt"],
-        rare: &["nfo", "diz", "ans"],
-    },
-    Member {
-        key: "image",
-        name: "Image",
-        exe: "dotany-image",
-        folder: "Image",
-        exts: &["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp", "tiff", "ico"],
-        rare: &["tga", "qoi", "pbm", "pgm", "ppm", "pnm", "pam", "ff", "farbfeld", "pcx", "iff", "ilbm", "lbm"],
-    },
-    Member {
-        key: "video",
-        name: "Video",
-        exe: "dotany-video",
-        folder: "Video",
-        exts: &["mp4", "mkv", "mov", "webm", "avi", "wmv"],
-        rare: &[],
-    },
-    Member {
-        key: "audio",
-        name: "Audio",
-        exe: "dotany-audio",
-        folder: "Audio",
-        exts: &["mp3", "flac", "wav", "aiff", "ogg", "m4a"],
-        rare: &["mod", "xm", "s3m", "it", "au", "snd", "voc"],
-    },
-    Member { key: "pdf", name: "PDF", exe: "dotany-pdf", folder: "PDF", exts: &["pdf"], rare: &[] },
-    Member {
-        key: "archive",
-        name: "Archive",
-        exe: "dotany-archive",
-        folder: "Archive",
-        exts: &["zip", "7z", "rar", "tar", "gz"],
-        rare: &["tgz", "bz2", "tbz2", "tbz", "xz", "txz", "zst", "tzst", "lzh", "lha", "cpio", "ar", "deb", "rpm"],
-    },
-    Member {
-        key: "sheets",
-        name: "Sheets",
-        exe: "dotany-sheets",
-        folder: "Sheets",
-        exts: &["xlsx", "csv", "tsv", "xls", "ods"],
-        rare: &["xlsm", "xlsb", "fods", "dbf", "sqlite", "sqlite3", "db"],
-    },
-    Member {
-        key: "slides",
-        name: "Slides",
-        exe: "dotany-slides",
-        folder: "Slides",
-        exts: &["pptx", "ppsx", "potx"],
-        rare: &["pptm", "ppsm", "potm"],
-    },
-    Member { key: "recorder", name: "Recorder", exe: "dotany-recorder", folder: "Recorder", exts: &[], rare: &[] },
-    Member {
-        key: "books",
-        name: "Books",
-        exe: "dotany-books",
-        folder: "Books",
-        exts: &["epub", "fb2", "cbz", "djvu", "mobi"],
-        rare: &["azw3", "cbt", "cb7", "fbz"],
-    },
-    Member {
-        key: "model",
-        name: "3D",
-        exe: "dotany-model",
-        folder: "3D",
-        exts: &["glb", "gltf", "obj", "stl", "fbx", "3mf"],
-        rare: &["ply", "off", "gcode", "gco", "vox"],
-    },
-    Member {
-        key: "molecule",
-        name: "Molecule",
-        exe: "dotany-molecule",
-        folder: "Molecule",
-        exts: &["pdb", "cif", "sdf", "mol", "mol2", "xyz", "cdxml"],
-        rare: &["ent", "pdbqt", "mmcif", "sd", "cdx"],
-    },
-    Member {
-        key: "academic",
-        name: "Academic",
-        exe: "dotany-academic",
-        folder: "Academic",
-        exts: &["tex", "typ", "bib"],
-        rare: &["ltx"],
-    },
-];
 
 /// Every name the family's files go by; the converter decides which of them it takes. Not "db": the converter takes a
 /// SQLite .db dropped on it, but Thumbs.db and many programs' own .db files would get a right-click entry too.
@@ -155,18 +49,6 @@ fn convertible() -> &'static [&'static str] {
 
 fn can_convert(path: &str) -> bool {
     convert::targets(&[PathBuf::from(path)]).is_ok()
-}
-
-fn member(key: &str) -> Option<&'static Member> {
-    FAMILY.iter().find(|m| m.key == key)
-}
-
-fn ext_of(p: &str) -> String {
-    Path::new(p).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
-}
-
-fn member_for_ext(ext: &str) -> Option<&'static Member> {
-    FAMILY.iter().find(|m| m.exts.contains(&ext)).or_else(|| FAMILY.iter().find(|m| m.rare.contains(&ext)))
 }
 
 static ALL_EXTS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
@@ -200,7 +82,11 @@ fn test_tools_dir() -> Option<PathBuf> {
 #[cfg(windows)]
 fn exe_of(m: &Member) -> Option<PathBuf> {
     let p = tools_dir().join(format!("{}.exe", m.exe));
-    p.is_file().then_some(p)
+    // one that can't be looked at right now (a virus scanner has it) is there all the same
+    match std::fs::metadata(&p) {
+        Ok(f) => f.is_file().then_some(p),
+        Err(e) => (e.kind() != std::io::ErrorKind::NotFound).then_some(p),
+    }
 }
 
 /// The Mac: the tool's `.app` in DotAny's folder, or its program beside DotAny's in a build (the family's
@@ -270,7 +156,29 @@ fn act(app: &AppHandle, args: &[String]) {
     } else {
         tauri::ActivationPolicy::Regular
     });
+    #[cfg(windows)]
+    let files: Vec<String> = args
+        .iter()
+        .filter(|a| !a.starts_with("--") && !a.starts_with(system::TOOLS_LINK) && Path::new(a).is_file())
+        .map(|a| std::path::absolute(a).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| a.clone()))
+        .collect();
+    // the program a file was opened with, when a tool was started on it and handed it over (dotany-base's tabs.rs)
+    #[cfg(windows)]
+    let program = args.iter().find_map(|a| a.strip_prefix(dotany_base::tabs::OPENED_WITH)).map(str::to_string);
     if let Some(w) = app.get_webview_window("main") {
+        // whichever tab is showing comes forward, with the files that came as tabs beside it
+        #[cfg(windows)]
+        if crate::tabs::on() || !files.is_empty() {
+            if !files.is_empty() {
+                crate::tabs::open(files, program);
+            } else if let Some(p) = place {
+                crate::tabs::home();
+                let _ = w.emit("go", p);
+            } else if !quiet {
+                crate::tabs::raise();
+            }
+            return;
+        }
         if !quiet {
             let _ = w.show();
             let _ = w.unminimize();
@@ -282,6 +190,28 @@ fn act(app: &AppHandle, args: &[String]) {
         }
         return;
     }
+    // started for a file: its tab is the window that shows. One whose tool isn't installed is for DotAny's page to say
+    #[cfg(windows)]
+    let (files, missing): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| {
+        let named = program.as_deref().and_then(|p| FAMILY.iter().find(|m| m.exe == p));
+        named.or_else(|| member_for(f)).and_then(exe_of).is_some()
+    });
+    #[cfg(windows)]
+    let (hidden, missing) = (quiet || !files.is_empty(), missing.into_iter().next());
+    #[cfg(not(windows))]
+    let (hidden, missing) = (quiet, None::<String>);
+    let opened = open_main(app, hidden, place, missing);
+    #[cfg(windows)]
+    if opened && !files.is_empty() {
+        crate::tabs::open(files, program);
+    }
+    #[cfg(not(windows))]
+    let _ = opened;
+}
+
+/// Makes DotAny's own window; `hidden`: ready, but out of sight. `place`: the page it starts on. `open`: a file whose
+/// tool isn't installed, for the page to say so. False when it can't be made, or is there already.
+fn open_main(app: &AppHandle, hidden: bool, place: Option<&str>, open: Option<String>) -> bool {
     let opened = dotany_base::open_window_as(
         app,
         WindowSpec {
@@ -289,16 +219,15 @@ fn act(app: &AppHandle, args: &[String]) {
             page: "index.html",
             size: TOOL.size,
             min_size: TOOL.min_size,
-            visible: !quiet,
-            extra: json!({ "view": "main", "hidden": quiet, "place": place, "packaged": packaged() }),
+            visible: !hidden,
+            extra: json!({ "view": "main", "hidden": hidden, "place": place, "packaged": packaged(), "open": open }),
         },
     );
     #[cfg(windows)]
     if let Ok(w) = &opened {
         tray::keep_on_close(w);
     }
-    #[cfg(not(windows))]
-    let _ = opened;
+    opened.is_ok()
 }
 
 /// DotAny's window brought back (the notification area's icon or its Open DotAny, a tool's Update), on its Tools page
@@ -310,15 +239,26 @@ pub(crate) fn show_main(app: &AppHandle, tools: Option<()>) {
 
 /// Windows: the main window's close button puts DotAny in the notification area (it keeps running; the icon's Quit
 /// DotAny ends it). False when it can't (the converter's window, the Mac, no icon yet): then the window closes as before.
-/// Alt+F4 and the taskbar's Close do the same (`tray::keep_on_close`); an installer ending DotAny to update it still ends it.
+/// With files open as tabs, they close first, each asking about what isn't saved, as from any tab. Alt+F4 and the
+/// taskbar's Close do the same (`tray::keep_on_close`); an installer ending DotAny to update it still ends it.
 #[tauri::command]
 fn hub_to_tray(window: WebviewWindow) -> bool {
     #[cfg(windows)]
     if window.label() == "main" && tray::is_shown(window.app_handle()) {
+        if crate::tabs::on() {
+            crate::tabs::leave(false);
+            return true;
+        }
         return window.hide().is_ok();
     }
     let _ = window;
     false
+}
+
+/// The notification area's Quit DotAny: files open as tabs close first, asking about what isn't saved.
+#[cfg(windows)]
+pub(crate) fn quit(app: &AppHandle) {
+    if crate::tabs::on() { crate::tabs::leave(true) } else { app.exit(0) }
 }
 
 /// The notification area's words, in the person's language: the page sends them as it starts and when the language
@@ -474,10 +414,16 @@ fn hub_open(path: String, tool: String) -> &'static str {
     if !Path::new(&path).is_file() {
         return "missing";
     }
-    let Some(m) = member(&tool).or_else(|| member_for_ext(&ext_of(&path))) else { return "refused" };
+    let Some(m) = member(&tool).or_else(|| member_for(&path)) else { return "refused" };
     let Some(exe) = exe_of(m) else { return "uninstalled" };
+    // a tab in DotAny's window
     #[cfg(windows)]
-    let started = std::process::Command::new(exe).arg(&path).spawn().is_ok();
+    let started = if crate::tabs::on() {
+        crate::tabs::open(vec![path], None);
+        true
+    } else {
+        std::process::Command::new(exe).arg(&path).spawn().is_ok()
+    };
     // the Mac: an .app is opened the system's way (`open -a`), so a tool already open takes the file
     #[cfg(not(windows))]
     let started = dotany_base::platform::launch(&exe, Path::new(&path));
@@ -493,8 +439,54 @@ fn hub_new(tool: String, ext: String) -> &'static str {
     if let Some(started) = new_on_mac(m, &exe, &ext) {
         return if started { "ok" } else { "failed" };
     }
+    #[cfg(windows)]
+    if crate::tabs::on() {
+        crate::tabs::make(&tool, &ext);
+        return "ok";
+    }
     let arg = if ext.is_empty() { "--new".to_string() } else { format!("--new={}", ext.trim_start_matches('.')) };
     if std::process::Command::new(exe).arg(arg).spawn().is_ok() { "ok" } else { "failed" }
+}
+
+/// The tabs, told which tool opens what.
+#[cfg(windows)]
+fn start_tabs(app: &AppHandle) {
+    fn with_exe(m: &'static Member) -> Option<(&'static str, PathBuf)> {
+        exe_of(m).map(|e| (m.key, e))
+    }
+    let on = tabs_on(app);
+    let (app, page, recent, tray, own) = (app.clone(), app.clone(), app.clone(), app.clone(), app.clone());
+    let family = crate::tabs::Family {
+        tool_for: |path, program| {
+            let named = program.and_then(|p| FAMILY.iter().find(|m| m.exe == p));
+            named.or_else(|| member_for(path)).and_then(with_exe)
+        },
+        tool: |key| member(key).and_then(with_exe),
+        exts: || FAMILY.iter().flat_map(|m| m.exts.iter().chain(m.rare.iter()).copied()).collect(),
+        likely: Box::new(move || {
+            let files = family::recents(&recent.state::<Base>().family_dir).files;
+            let mut keys: Vec<&'static str> = Vec::new();
+            let used = files.iter().filter_map(|r| FAMILY.iter().find(|m| m.folder == r.tool)).map(|m| m.key);
+            used.chain(["text"]).for_each(|k| {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            });
+            keys
+        }),
+        page: Box::new(move || {
+            let app = own.clone();
+            std::thread::spawn(move || open_main(&app, true, None, None));
+        }),
+        missing: Box::new(move |path| {
+            let _ = page.emit_to("main", "open-file", path);
+        }),
+        aside: Box::new(move || {
+            tray::is_shown(&tray) && tray.get_webview_window("main").is_some_and(|w| w.hide().is_ok())
+        }),
+        end: Box::new(move || app.exit(0)),
+    };
+    crate::tabs::start(family, on);
 }
 
 /// The system's open dialog, for any kind of file the family opens.
@@ -969,6 +961,38 @@ fn auto_download_set(app: AppHandle, on: bool) -> bool {
     auto_download(&app)
 }
 
+/// Files open as tabs in DotAny's window: on unless turned off.
+fn tabs_on(app: &AppHandle) -> bool {
+    dotany_base::members::tabs_on(&app.state::<Base>().settings.lock().unwrap().values)
+}
+
+#[tauri::command(async)]
+fn tabs_get(app: AppHandle) -> bool {
+    tabs_on(&app)
+}
+
+/// Something `tool` opens is pressed, or a file it opens is carried in: it is started beforehand, for a tab.
+#[tauri::command(async)]
+fn hub_warm(tool: String) {
+    #[cfg(windows)]
+    crate::tabs::warm(&tool);
+    #[cfg(not(windows))]
+    let _ = tool;
+}
+
+#[tauri::command(async)]
+fn tabs_set(app: AppHandle, on: bool) -> bool {
+    {
+        let state = app.state::<Base>();
+        let mut settings = state.settings.lock().unwrap();
+        settings.values.insert(dotany_base::members::TABS.into(), if on { "1" } else { "0" }.into());
+        dotany_base::settings::store(&state.data_dir, &settings);
+    }
+    #[cfg(windows)]
+    crate::tabs::set_on(on);
+    tabs_on(&app)
+}
+
 /// Offline mode (`family::OFFLINE`, set on the Settings page and followed by every tool): no check, no download. An
 /// update already downloaded and checked can still go in: that needs nothing from the internet.
 fn offline(app: &AppHandle) -> bool {
@@ -1437,6 +1461,8 @@ pub fn run() {
             system::listen_for_notices(app);
             #[cfg(target_os = "macos")]
             first_start(app);
+            #[cfg(windows)]
+            start_tabs(app);
             recall(app);
             daily_check(app);
             daily_notices(app);
@@ -1510,7 +1536,10 @@ pub fn run() {
         hub_to_tray,
         hub_tray_words,
         auto_download_get,
-        auto_download_set
+        auto_download_set,
+        hub_warm,
+        tabs_get,
+        tabs_set
     ])
     .run_family_with(tauri::generate_context!(), |app, paths| {
         // files handed to DotAny itself on the Mac (dropped on its Dock icon, or the converter's Quick Action) go to the

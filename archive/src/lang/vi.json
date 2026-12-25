@@ -59,7 +59,6 @@
   "目标路径缺少写入权限，无法完成解压。": "Bị từ chối quyền. Không thể ghi vào thư mục đích.",
   "集成至系统右键菜单": "Thêm vào menu ngữ cảnh Windows",
   "集成至访达快速操作": "Tích hợp vào Tác vụ nhanh của Finder",
-  "在文件资源管理器的右键菜单中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」（仅对当前账户生效）。": "Thêm “Mở bằng DotAny Archive” và “Nén bằng DotAny Archive” vào menu nhấp chuột phải của File Explorer cho người dùng hiện tại.",
   "使用 DotAny Archive 打开": "Mở bằng DotAny Archive",
   "使用 DotAny Archive 压缩": "Nén bằng DotAny Archive",
   "无法更新系统右键菜单设置。": "Không thể cập nhật cài đặt menu ngữ cảnh.",
@@ -77,6 +76,5 @@
   "在 {who} 中打开": "Mở trong {who}",
   "{n} 个文件已损坏": "{n} tệp bị hỏng",
   " · 跳过 {n} 个": " · đã bỏ qua {n}",
-  "在访达的「快速操作」中添加「使用 DotAny Archive 打开」与「使用 DotAny Archive 压缩」。": "Thêm “Mở bằng DotAny Archive” và “Nén bằng DotAny Archive” vào Tác vụ nhanh của Finder.",
   "当前为临时副本；修改不会写回原压缩包。": "Đang mở dưới dạng bản sao tạm; các thay đổi sẽ không được ghi lại vào tệp nén gốc."
 }

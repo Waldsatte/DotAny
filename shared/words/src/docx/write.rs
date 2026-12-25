@@ -3,7 +3,9 @@
 
 use super::comments::{CommentIn, Mark};
 use super::xml::{self, El, Node, escape_attr, escape_text};
-use super::{Block, Cell, Docx, ListRef, Merge, Para, Rev, Row, Run, Stored, Styles, WML, package};
+use super::{
+    BODY_FONT_DRAWN, Block, Cell, Docx, Font, ListRef, Merge, Para, Rev, Row, Run, Stored, Styles, WML, package,
+};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -1820,15 +1822,36 @@ fn picture_bytes(src: &str, base_dir: Option<&Path>) -> Option<(Vec<u8>, String)
 // ---------- a new document ----------
 
 pub fn blank_package() -> Result<Vec<u8>, String> {
+    blank_package_in(&Font::default())
+}
+
+/// The package of a blank document whose body text is set in `font` (`docx::blank_in`); a font it doesn't name is the
+/// usual one.
+pub(crate) fn blank_package_in(font: &Font) -> Result<Vec<u8>, String> {
+    let latin = xml::escape_attr(font.latin.as_deref().unwrap_or("Calibri"));
+    let east = xml::escape_attr(font.east.as_deref().unwrap_or("Microsoft YaHei"));
+    let chosen = match (&font.latin, &font.east) {
+        (Some(_), Some(_)) => Some("both"),
+        (Some(_), None) => Some("latin"),
+        (None, Some(_)) => Some("east"),
+        (None, None) => None,
+    };
+    let (settings_type, settings_rel) = match chosen {
+        Some(_) => (
+            "<Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>",
+            "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>",
+        ),
+        None => ("", ""),
+    };
     let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
     let types = format!(
-        "{head}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/></Types>"
+        "{head}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>{settings_type}</Types>"
     );
     let rels = format!(
         "{head}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
     );
     let doc_rels = format!(
-        "{head}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>"
+        "{head}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>{settings_rel}</Relationships>"
     );
     let document = format!(
         "{head}<w:document xmlns:w=\"{WML}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body><w:p/><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>"
@@ -1840,18 +1863,25 @@ pub fn blank_package() -> Result<Vec<u8>, String> {
         )
     };
     let styles = format!(
-        "{head}<w:styles xmlns:w=\"{WML}\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:eastAsia=\"Microsoft YaHei\" w:cs=\"Calibri\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"160\" w:line=\"276\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>{}{}{}</w:styles>",
+        "{head}<w:styles xmlns:w=\"{WML}\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"{latin}\" w:hAnsi=\"{latin}\" w:eastAsia=\"{east}\" w:cs=\"{latin}\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"160\" w:line=\"276\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>{}{}{}</w:styles>",
         heading(1, 48),
         heading(2, 32),
         heading(3, 26)
     );
-    package::create(&[
+    let mut parts = vec![
         ("[Content_Types].xml", types.into_bytes()),
         ("_rels/.rels", rels.into_bytes()),
         ("word/document.xml", document.into_bytes()),
         ("word/_rels/document.xml.rels", doc_rels.into_bytes()),
         ("word/styles.xml", styles.into_bytes()),
-    ])
+    ];
+    if let Some(which) = chosen {
+        let settings = format!(
+            "{head}<w:settings xmlns:w=\"{WML}\"><w:docVars><w:docVar w:name=\"{BODY_FONT_DRAWN}\" w:val=\"{which}\"/></w:docVars></w:settings>"
+        );
+        parts.push(("word/settings.xml", settings.into_bytes()));
+    }
+    package::create(&parts)
 }
 
 #[allow(unused)]

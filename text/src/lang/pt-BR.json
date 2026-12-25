@@ -49,7 +49,6 @@
   "仅保留标题与列表等基础结构；颜色、字号与行距将被移除。": "Preserva apenas a estrutura básica; cores, tamanhos de fonte e espaçamento são removidos.",
   "仅导出纯文本内容；图片、表格与排版样式将被移除。": "Exporta apenas texto simples; imagens, tabelas e formatação são removidos.",
   "固定版式文档（PDF）；适用于查阅与打印，不支持二次编辑。": "Documento de layout fixo (PDF); indicado para visualização e impressão, não editável.",
-  "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "Reproduz um som ao clicar em botões ou ao salvar, sem nenhum som durante a digitação.",
   "文档": "Documentos",
   "代码": "Código",
   "数据与配置": "Dados e configuração",
@@ -108,7 +107,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 Word 文档。脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Este formato é somente leitura; salve como documento do Word para editar. Notas de rodapé, caixas de texto e elementos semelhantes não são exibidos nem salvos.",
   "可编辑的新文档，原文件不变。": "Novo documento editável; o original não muda.",
   "实时自动保存": "Salvamento automático",
-  "开启后，停止输入片刻即自动保存至本地；关闭后，需使用 {Mod+S} 手动保存。": "Quando ativado, as alterações são gravadas no arquivo local logo após uma pausa na digitação. Quando desativado, é preciso salvar manualmente com {Mod+S}.",
   "共 {n} 行": "de {n}",
   "第 {n} 行有语法错误": "Erro de sintaxe na linha {n}",
   "第 {n} 行": "Ln {n}",
@@ -135,7 +133,6 @@
   "匿名": "Anônimo",
   "此批注位于暂不支持编辑的区域，仅支持查看。": "Este comentário está em uma área não editável e só pode ser visualizado.",
   "批注署名": "Autor dos comentários",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Novos comentários e respostas são assinados com este nome. Deixe em branco para usar o nome da sua conta.",
   "说明::提示框": "Nota",
   "提示::提示框": "Dica",
   "重要::提示框": "Importante",
@@ -248,5 +245,9 @@
   "文件加密": "Criptografia de arquivos",
   "阅读模式": "Modo de leitura",
   "阅读模式 · {Mod+E}": "Modo de leitura · {Mod+E}",
-  "当前为阅读模式；按 Esc 返回编辑。": "Modo de leitura; pressionar Esc para editar."
+  "当前为阅读模式；按 Esc 返回编辑。": "Modo de leitura; pressionar Esc para editar.",
+  "默认字体": "Fonte padrão",
+  "默认字体「{name}」未安装，此文档暂用 DotAny 默认字体。": "A fonte padrão “{name}” não está instalada. Este documento usa a do DotAny.",
+  "默认字体（未安装）": "Fonte padrão (não instalada)",
+  "编辑": "Edição"
 }

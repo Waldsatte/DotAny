@@ -49,7 +49,6 @@
   "仅保留标题与列表等基础结构；颜色、字号与行距将被移除。": "Conserve uniquement la structure de base ; les couleurs, tailles de police et interlignes sont supprimés.",
   "仅导出纯文本内容；图片、表格与排版样式将被移除。": "Exporte uniquement le texte brut ; les images, tableaux et mises en forme sont supprimés.",
   "固定版式文档（PDF）；适用于查阅与打印，不支持二次编辑。": "Document à mise en page fixe (PDF) ; adapté à la lecture et à l’impression, non rééditable.",
-  "触发按钮操作或完成保存时播放提示音，打字输入过程保持静默。": "Émettre un son lors d’un clic sur un bouton ou d’un enregistrement ; la saisie reste silencieuse.",
   "文档": "Documents",
   "代码": "Code",
   "数据与配置": "Données et configuration",
@@ -108,7 +107,6 @@
   "当前格式仅支持阅览；如需修改，请另存为 Word 文档。脚注、文本框等复杂元素无法显示，亦不会写入新文档。": "Ce format est en lecture seule ; enregistrer en document Word pour modifier. Les notes de bas de page, zones de texte et éléments similaires ne sont ni affichés ni enregistrés.",
   "可编辑的新文档，原文件不变。": "Nouveau document modifiable ; le fichier d’origine reste inchangé.",
   "实时自动保存": "Enregistrement automatique",
-  "开启后，停止输入片刻即自动保存至本地；关闭后，需使用 {Mod+S} 手动保存。": "Une fois activé, les modifications sont écrites dans le fichier peu après chaque pause de saisie. Une fois désactivé, l’enregistrement se fait manuellement avec {Mod+S}.",
   "共 {n} 行": "sur {n}",
   "第 {n} 行有语法错误": "Erreur de syntaxe à la ligne {n}",
   "第 {n} 行": "Ligne {n}",
@@ -135,7 +133,6 @@
   "匿名": "Anonyme",
   "此批注位于暂不支持编辑的区域，仅支持查看。": "Ce commentaire se trouve dans une zone non modifiable : il peut seulement être consulté.",
   "批注署名": "Auteur des commentaires",
-  "新添加的批注与回复将以此名称署名；留空时使用系统账户名称。": "Les nouveaux commentaires et réponses sont signés de ce nom. Laissez vide pour utiliser le nom de votre compte.",
   "说明::提示框": "Remarque",
   "提示::提示框": "Astuce",
   "重要::提示框": "Important",
@@ -248,5 +245,9 @@
   "文件加密": "Chiffrement des fichiers",
   "阅读模式": "Mode lecture",
   "阅读模式 · {Mod+E}": "Mode lecture · {Mod+E}",
-  "当前为阅读模式；按 Esc 返回编辑。": "Mode lecture ; appuyer sur Échap pour modifier."
+  "当前为阅读模式；按 Esc 返回编辑。": "Mode lecture ; appuyer sur Échap pour modifier.",
+  "默认字体": "Police par défaut",
+  "默认字体「{name}」未安装，此文档暂用 DotAny 默认字体。": "La police par défaut « {name} » n’est pas installée. Ce document utilise celle de DotAny.",
+  "默认字体（未安装）": "Police par défaut (non installée)",
+  "编辑": "Édition"
 }

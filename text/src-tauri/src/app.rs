@@ -114,6 +114,9 @@ enum Opened {
         size: u64,
         #[serde(flatten)]
         doc: docx::Opened,
+        /// The font set for new documents, when this one was to be made in it and it isn't installed.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        missing_font: Option<String>,
     },
     /// DOS text art (.nfo, .diz, .ans), read from code page 437: shown, never written back (`art`).
     Art {
@@ -244,10 +247,18 @@ fn open_into(app: &AppHandle, state: &AppState, label: &str, path: PathBuf, pass
             new_doc.password = password.map(str::to_string);
         }
         // an empty file, as Explorer's New > Word document makes, is a blank document; it's written as a whole one when saved
-        let opened = if bytes.is_empty() { docx::blank().map_err(|_| ()) } else { docx::open(bytes).map_err(|_| ()) };
+        let mut missing_font = None;
+        let opened = if bytes.is_empty() {
+            blank_word(app).map(|(word, doc, missing)| {
+                missing_font = missing;
+                (word, doc)
+            })
+        } else {
+            docx::open(bytes).map_err(|_| String::new())
+        };
         let Ok((word, doc)) = opened else { return Opened::Damaged };
         new_doc.docx = Some(word);
-        reply = Opened::Docx { path: path_text.clone(), name, size, doc };
+        reply = Opened::Docx { path: path_text.clone(), name, size, doc, missing_font };
     } else if let Some(ext) = read_only_format(&path) {
         let bytes = match fs::read(&path) {
             Ok(b) => b,
@@ -258,7 +269,7 @@ fn open_into(app: &AppHandle, state: &AppState, label: &str, path: PathBuf, pass
         };
         new_doc.docx = Some(word);
         new_doc.source = Some(bytes);
-        reply = Opened::Docx { path: path_text.clone(), name, size, doc };
+        reply = Opened::Docx { path: path_text.clone(), name, size, doc, missing_font: None };
     } else if let Some(kind) = art::kind_of(&path).filter(|_| size <= SIZE_LIMIT) {
         let bytes = match fs::read(&path) {
             Ok(b) => b,
@@ -691,16 +702,55 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 // ---------- Word ----------
 
+/// The setting that names the font new Word documents are set in, as `installed_fonts` names it.
+const NEW_FONT: &str = "dotany-doc-font";
+
+/// What new documents are set in, looked up among the computer's fonts: a font with Chinese, Japanese or Korean
+/// characters sets everything, another only the letters. One that isn't installed any more isn't written into the
+/// document, which would name a font nobody sees: the document is made in the usual fonts and the name is answered, so
+/// the page can say so. The setting stays, and holds again once the font is back.
+fn new_font(name: Option<&str>, installed: &[dotany_base::sysfonts::Listed]) -> (docx::Font, Option<String>) {
+    let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) else { return Default::default() };
+    match installed.iter().find(|f| f.name.eq_ignore_ascii_case(name)) {
+        Some(f) => (docx::Font { latin: Some(f.name.clone()), east: f.cjk.then(|| f.name.clone()) }, None),
+        // no fonts at all is a list that couldn't be read, not fonts that were removed
+        None if installed.is_empty() => Default::default(),
+        None => (docx::Font::default(), Some(name.to_string())),
+    }
+}
+
+/// A blank Word document in the font set for new ones, and that font's name when it isn't installed.
+fn blank_word(app: &AppHandle) -> Result<(Docx, docx::Opened, Option<String>), String> {
+    let name = lock(&app.state::<Base>().settings).values.get(NEW_FONT).cloned();
+    // the fonts are looked at only when one is set
+    let installed = match &name {
+        Some(_) => std::panic::catch_unwind(dotany_base::sysfonts::listing).unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let (font, missing) = new_font(name.as_deref(), &installed);
+    let (word, opened) =
+        if font == docx::Font::default() { docx::blank() } else { docx::blank_in(&font).or_else(|_| docx::blank()) }?;
+    Ok((word, opened, missing))
+}
+
+#[derive(Serialize)]
+struct NewWord {
+    #[serde(flatten)]
+    doc: docx::Opened,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing_font: Option<String>,
+}
+
 #[tauri::command(async)]
-fn new_word_document(window: WebviewWindow, state: State<AppState>) -> Result<docx::Opened, String> {
-    let (word, opened) = docx::blank()?;
+fn new_word_document(app: AppHandle, window: WebviewWindow, state: State<AppState>) -> Result<NewWord, String> {
+    let (word, opened, missing_font) = blank_word(&app)?;
     let slot = state.doc(window.label());
     let mut doc = lock(&slot);
     if let Some(old) = &doc.long {
         old.stop();
     }
     *doc = Doc { docx: Some(word), ..Default::default() };
-    Ok(opened)
+    Ok(NewWord { doc: opened, missing_font })
 }
 
 #[tauri::command(async)]
@@ -1357,6 +1407,14 @@ fn holds_nothing(app: &AppHandle, label: &str) -> bool {
 /// New while a file is open starts a new window.
 #[tauri::command(async)]
 fn new_window(app: AppHandle, format: Option<String>, path: Option<String>) -> Result<(), String> {
+    // one of DotAny's tabs: another file is another tab
+    let tab = match (&path, &format) {
+        (Some(p), _) => dotany_base::tabs::open_path(p),
+        (None, f) => dotany_base::tabs::make("text", f.as_deref().unwrap_or_default()),
+    };
+    if tab {
+        return Ok(());
+    }
     open_window(&app, StartArgs { path, format }, None).map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -1416,6 +1474,8 @@ pub fn run() {
     })
     // the family's window commands; opening, the open dialog, settings and closing a file are Text's own, per window
     .invoke_handler(tauri::generate_handler![
+        dotany_base::tabs::tabs_say,
+        dotany_base::members::hand_over,
         dotany_base::commands::forget_recent,
         rename_document,
         dotany_base::commands::pick_save,
@@ -1501,7 +1561,9 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Opened, base64, names_another_machine, paste_picture, picture_allowed, unlocked, word_bytes};
+    use super::{
+        Opened, base64, docx, names_another_machine, new_font, paste_picture, picture_allowed, unlocked, word_bytes,
+    };
     use std::path::Path;
 
     #[test]
@@ -1642,5 +1704,26 @@ mod tests {
         assert_eq!(paste_picture(r"\\server\share\a.png".into()), None);
         assert_eq!(paste_picture("//server/share/a.png".into()), None);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_font_set_for_new_documents_is_used_only_while_it_is_installed() {
+        let listed = |name: &str, cjk: bool| dotany_base::sysfonts::Listed {
+            name: name.into(),
+            local: Default::default(),
+            cjk,
+            bold: true,
+        };
+        let here = [listed("KaiTi", true), listed("Georgia", false)];
+        let font = |latin: Option<&str>, east: Option<&str>| docx::Font {
+            latin: latin.map(str::to_string),
+            east: east.map(str::to_string),
+        };
+        assert_eq!(new_font(None, &here), (font(None, None), None));
+        assert_eq!(new_font(Some(" "), &here), (font(None, None), None));
+        assert_eq!(new_font(Some("kaiti"), &here), (font(Some("KaiTi"), Some("KaiTi")), None));
+        assert_eq!(new_font(Some("Georgia"), &here), (font(Some("Georgia"), None), None));
+        assert_eq!(new_font(Some("Gone"), &here), (font(None, None), Some("Gone".into())));
+        assert_eq!(new_font(Some("Gone"), &[]), (font(None, None), None), "a list that couldn't be read");
     }
 }

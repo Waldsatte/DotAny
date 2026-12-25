@@ -25,6 +25,8 @@ export const printPng = (paths, width, height, pixels) => invoke('print_png', { 
 export const fullScreen = (on) => invoke('set_full', { on });
 /** A web address a slide links to, in the system's browser. */
 export const openLink = (url) => invoke('open_link', { url });
+/** The fonts installed on this computer: [{ name, local, cjk, bold }]. */
+export const installedFonts = () => invoke('installed_fonts');
 /** The system's open dialog for a picture or a film or sound to put on a slide; then that file's bytes. */
 export const pickInsert = (kind, label) => invoke('pick_insert', { kind, label });
 export const readInsert = (path) => invoke('read_insert', { path });

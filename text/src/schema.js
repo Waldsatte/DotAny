@@ -115,12 +115,20 @@ const withPictures = (text, pics, maths = []) => {
 // the toolbar's colours, and any other a Word file brings; black follows the theme so it stays readable at night
 // A Word document's fonts are drawn as named, except its body font: body text is drawn in the family's own face, so
 // words that name the body font look like the words that don't.
-let bodyFont = null;
-/** The body font of the Word document shown, `{ latin, east }`, or null. */
-export const setBodyFont = (f) => {
+// A document made in a font chosen for new documents is the exception (`drawnFont`): its body is drawn in that font.
+let bodyFont = null,
+  drawnFont = null;
+/** The body font of the Word document shown, `{ latin, east }`, or null; `drawn`, those of its fonts it is drawn in. */
+export const setBodyFont = (f, drawn) => {
   bodyFont = f || null;
+  drawnFont = drawn || null;
 };
 export const getBodyFont = () => bodyFont;
+/** The fonts body text is drawn in when they aren't the family's own, `{ latin, east }`, or null. */
+export const getDrawnFont = () => drawnFont;
+/** Whether a font mark's fonts are the body font: such words are drawn as the words with no font of their own. */
+export const isBodyFont = ({ latin, east }) =>
+  !!bodyFont && (bodyFont.latin || null) === latin && (bodyFont.east || null) === east;
 // The body text size of the Word document shown, in half-points as Word counts sizes: text that names no size is
 // drawn at it. A document made here starts from a blank one whose body is 12 pt.
 export const BLANK_BASE_SZ = 24;
@@ -133,10 +141,14 @@ export const getBodySize = () => bodySz;
 export const cssFamily = (name) => '"' + name.replace(/["\\]/g, '\\$&') + '"';
 // letters in the Latin font, Chinese, Japanese and Korean in the East Asian one, as Word sets them: the family's Latin
 // face has no Chinese characters, so a run naming only an East Asian font keeps the family's letters
-const fontStack = (f) =>
-  [f.latin ? cssFamily(f.latin) : '"Stack Sans Text"', f.east && cssFamily(f.east), 'var(--font-text)']
+// (a font it leaves out is the body's, where the body is drawn in its own)
+export const fontStack = (f) => {
+  const latin = f.latin || (drawnFont && drawnFont.latin),
+    east = f.east || (drawnFont && drawnFont.east);
+  return [latin ? cssFamily(latin) : '"Stack Sans Text"', east && cssFamily(east), 'var(--font-text)']
     .filter(Boolean)
     .join(', ');
+};
 
 // Word's highlighter colours as the file names them; drawn behind the words, see-through so they read in both themes
 export const HIGHLIGHT_CSS = {
@@ -617,8 +629,7 @@ export const schema = new Schema({
         const a = { 'data-font': '' };
         if (latin) a['data-latin'] = latin;
         if (east) a['data-east'] = east;
-        const body = bodyFont && (bodyFont.latin || null) === latin && (bodyFont.east || null) === east;
-        if (!body) a.style = 'font-family:' + fontStack(m.attrs);
+        if (!isBodyFont(m.attrs)) a.style = 'font-family:' + fontStack(m.attrs);
         return ['span', a, 0];
       },
     },

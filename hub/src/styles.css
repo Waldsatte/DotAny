@@ -271,7 +271,12 @@ svg.i circle.dot { fill: currentColor; stroke: none; }
 .main .set-pg h2 { margin: 0 0 14px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 1.2; color: var(--text); }
 .main .cards { max-width: 480px; }
 .main .opts { max-width: 480px; }
-.main .set-pg .row { max-width: 480px; }
+.main .set-pg .row { max-width: 480px; align-items: center; min-height: 32px; }
+.main .set-pg > .row + .row { margin-top: 8px; }
+.main .set-pg > .cards + .row { margin-top: 14px; }
+.main .set-pg > .row b { line-height: 1.2; }
+.main .set-pg > .row .lang-pick { width: 148px; justify-content: space-between; }
+.main .set-pg > .row .lang-pick > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .main .lic-text { max-width: 100%; }
 .set-note { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 
