@@ -10,10 +10,16 @@
 //! - **A window in the background gives back memory.** Minimized or hidden for a few seconds, or behind other windows
 //!   for two minutes, its page goes down to WebView2's low memory level, unless it is playing sound or the page says
 //!   it is busy (`app.quiet`: Video playing, Recorder recording); it is back to normal the moment it comes forward.
+//! - **A page that never begins is asked for again** (Windows). On a busy computer WebView2 now and then never carries
+//!   out a new window's first navigation, and the window stays empty; the same navigation once more works at once.
 
 use crate::{Tool, WindowSpec, open_window_at, platform};
 use std::collections::HashMap;
 use std::path::PathBuf;
+#[cfg(windows)]
+use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow, WindowEvent};
@@ -106,6 +112,30 @@ pub(crate) fn watch(
     REST.lock().unwrap().insert(label, Rest { away_since: Some(Instant::now()), ..Rest::default() });
     // made hidden (DotAny at login): it rests from the start; otherwise once it has stayed behind
     later(window, if visible { AWAY } else { HIDDEN });
+}
+
+/// How long a new window's page has to begin, from one try to the next: on a computer that is only slow, asking again
+/// would start it over.
+#[cfg(windows)]
+const BEGINS: [u64; 4] = [5, 10, 20, 40];
+
+/// Asks for the window's page again when it hasn't begun in time (`begun`: set once it has).
+#[cfg(windows)]
+pub(crate) fn see_it_begin(window: &WebviewWindow, page: &str, begun: Arc<AtomicBool>) {
+    let Ok(url) = tauri::Url::parse("http://tauri.localhost/").and_then(|u| u.join(page)) else { return };
+    // the address Tauri itself opens it at
+    let url = if page == "index.html" { url.join("/").unwrap_or(url) } else { url };
+    let (app, label) = (window.app_handle().clone(), window.label().to_string());
+    std::thread::spawn(move || {
+        for wait in BEGINS {
+            std::thread::sleep(Duration::from_secs(wait));
+            if begun.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(w) = app.get_webview_window(&label) else { return };
+            let _ = w.navigate(url.clone());
+        }
+    });
 }
 
 /// The browser or the page went. Not inside WebView2's own event: the window and its WebView are about to be dropped.

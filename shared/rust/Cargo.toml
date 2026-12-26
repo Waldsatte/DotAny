@@ -55,7 +55,7 @@ libc = "0.2"
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSLocale", "NSUserDefaults", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSObjCRuntime", "NSURL", "NSBundle", "NSObject", "NSNotification", "NSOperation", "NSTimer", "NSRunLoop", "NSDate", "NSFileManager", "block2"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSResponder", "NSWindow", "NSView", "NSEvent", "NSGraphicsContext", "NSApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSRunningApplication", "NSMenu", "NSMenuItem", "NSDocument", "NSDocumentController", "NSPanel", "NSSavePanel", "NSOpenPanel", "NSScreen", "NSControl", "NSButton", "NSWorkspace", "NSPrintInfo", "NSPrintOperation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "NSResponder", "NSWindow", "NSView", "NSEvent", "NSGraphicsContext", "NSApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSRunningApplication", "NSMenu", "NSMenuItem", "NSDocument", "NSDocumentController", "NSPanel", "NSSavePanel", "NSOpenPanel", "NSScreen", "NSControl", "NSButton", "NSWorkspace", "NSPrintInfo", "NSPrintOperation"] }
 # the window's WKWebView (src/platform/macos.rs: no page-wide pinch zoom or swipe back) and the test driver
 # (src/testdrive.rs: run JavaScript, take the page's picture)
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKContentWorld", "WKFrameInfo", "WKSnapshotConfiguration", "WKWebViewConfiguration", "WKPreferences"] }

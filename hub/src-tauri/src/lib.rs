@@ -6,7 +6,6 @@ pub use dotany_base::net;
 pub mod notice;
 mod system;
 // the files open in DotAny's window, each a tab
-#[cfg(windows)]
 mod tabs;
 // the notification area's DotAny
 #[cfg(windows)]

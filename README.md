@@ -26,7 +26,7 @@ An open-source desktop suite for everyday and specialist files.
 
 DotAny is a free, open-source desktop suite for Windows and macOS. It packages 13 standalone native tools, a launcher hub, and the `dotany` CLI/MCP server into a single installer covering 80+ formats (100+ extensions including legacy and specialist types), with built-in offline format conversion.
 
-- **Unified native suite**: 13 standalone tools plus a launcher hub sharing one light/dark interface with four color schemes; tabbed single-window mode on Windows; no ads, and no account wall
+- **Unified native suite**: 13 standalone tools plus a launcher hub sharing one light/dark interface with four color schemes; tabbed single-window mode; no ads, and no account wall
 - **Compact footprint**: ~71 MB Windows installer (~205 MB full install; ~79 MB macOS DMG), fast startup, and optional per-tool selection on Windows
 - **Built-in format conversion**: Convert directly from Save As in each tool, or batch-convert offline via the hub, context menu, or `dotany` CLI
 - **Local-first with Offline Mode**: No accounts, no telemetry, and no cloud uploads. Network access is limited to optional update checks, the hub's Broadcast notices, Contact Us messages you choose to send, Academic's on-demand typesetting kit/package/DOI requests, and pasted web images in Text; turning on **Offline Mode** under **Settings › System** disables all external requests across every tool and the CLI

@@ -1150,6 +1150,10 @@ pub fn quitting() -> bool {
 /// the rest are still open; Cancel in any stops the quit there with every other window as it was (`crate::quit`).
 /// Then the rest close, and the program ends after the last.
 pub fn quit(app: &AppHandle) {
+    // with files open as tabs DotAny closes them all, one after another, and then itself
+    if crate::tabs::quit() {
+        return;
+    }
     if app.webview_windows().is_empty() {
         app.exit(0);
         return;
@@ -1203,6 +1207,11 @@ fn answer_system(yes: bool) {
     }
 }
 
+/// The program ends now, everything having been asked; as the system's own quit, when it is that one that waits.
+pub fn end(app: &AppHandle) {
+    if SYSTEM_WAITS.load(std::sync::atomic::Ordering::Relaxed) { answer_system(true) } else { app.exit(0) }
+}
+
 /// A quit that comes from outside the program (the Dock icon's Quit, logging out, restarting, `quit app` from a script)
 /// goes the way ⌘Q goes: AppKit asks the program's delegate first; while a window is open the answer is "later"
 /// (`NSTerminateLater`, what an NSDocument program such as TextEdit answers while it asks about unsaved documents), and
@@ -1240,6 +1249,7 @@ pub fn guard_system_quit(app: &AppHandle) {
             c"Q@:@".as_ptr(),
         );
     }
+    pass_menu_on();
     // AppKit learns what its delegate answers when the delegate is set: set again, it asks
     let ns_app = objc2_app_kit::NSApplication::sharedApplication(mtm);
     if let Some(delegate) = ns_app.delegate() {
@@ -1263,6 +1273,40 @@ pub fn close_given_up(label: &str) {
     if crate::lock(&QUIT).given_up(label) {
         answer_system(false);
     }
+    crate::tabs::stay();
+}
+
+/// A tab's question was answered Cancel: none of DotAny's programs ends now, and a logout is called off.
+pub fn quit_called_off() {
+    answer_system(false);
+}
+
+/// The actions of the menu bar that AppKit sends to whatever has the keyboard. With a tool's window in front DotAny's
+/// menu bar is the one showing, and DotAny has nothing that takes them: they come to its delegate, last in AppKit's
+/// order, which hands them to the tool (`tabs::menu`).
+const SENT_ON: [&std::ffi::CStr; 7] =
+    [c"cut:", c"copy:", c"paste:", c"selectAll:", c"performClose:", c"performMiniaturize:", c"performZoom:"];
+
+fn pass_menu_on() {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    unsafe extern "C-unwind" fn chosen(_this: &AnyObject, sel: Sel, _sender: *mut AnyObject) {
+        crate::tabs::menu(&sel.name().to_string_lossy());
+    }
+    unsafe extern "C-unwind" fn offered(_this: &AnyObject, _sel: Sel, _item: *mut AnyObject) -> Bool {
+        Bool::new(crate::tabs::menu_goes_on())
+    }
+    let Some(class) = AnyClass::get(c"TaoAppDelegateParent") else { return };
+    let class = class as *const AnyClass as *mut AnyClass;
+    // SAFETY: each function has its method's signature, as its type string says
+    unsafe {
+        let run: Imp = std::mem::transmute(chosen as unsafe extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject));
+        for name in SENT_ON {
+            objc2::ffi::class_addMethod(class, Sel::register(name), run, c"v@:@".as_ptr());
+        }
+        let may: Imp =
+            std::mem::transmute(offered as unsafe extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> Bool);
+        objc2::ffi::class_addMethod(class, objc2::sel!(validateMenuItem:), may, c"B@:@".as_ptr());
+    }
 }
 
 /// A window has gone: if it was the one the quit asked, the next is asked.
@@ -1271,6 +1315,9 @@ pub fn window_gone(app: &AppHandle, label: &str) {
     let next = crate::lock(&QUIT).gone(label);
     if next {
         ask_next(app, Some(label));
+    } else if crate::tabs::member() && app.webview_windows().keys().all(|l| l == label) {
+        // a tab's program: DotAny closed it, and there is no other window to ask
+        answer_system(true);
     }
 }
 
@@ -1302,7 +1349,21 @@ fn key_window(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn menu_chosen(app: &AppHandle, event: MenuEvent) {
-    match event.id().as_ref() {
+    let id = event.id().as_ref();
+    // DotAny's own page says what DotAny is, whichever tab is in front
+    if id == "about" && crate::tabs::home() {
+        crate::tell_page(app, crate::files::MAIN, "app-menu", "about".into());
+        return;
+    }
+    if !matches!(id, "about" | "quit") && crate::tabs::menu(id) {
+        return;
+    }
+    menu_item(app, id);
+}
+
+/// One of the family's own items, by its id: chosen in this program's menu bar, or in DotAny's for a tab.
+pub(crate) fn menu_item(app: &AppHandle, id: &str) {
+    match id {
         "quit" => quit(app),
         // the window in front only: with none in front there is nothing to undo, as in any Mac program
         id @ ("undo" | "redo") => {
@@ -1403,7 +1464,7 @@ fn test_answer(var: &str) -> Option<Option<PathBuf>> {
 }
 
 /// The NSWindow of a window, on the main thread.
-fn ns_of(window: &WebviewWindow) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+pub(crate) fn ns_of(window: &WebviewWindow) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
     let ptr = window.ns_window().ok()? as *mut objc2_app_kit::NSWindow;
     // SAFETY: Tauri hands out the window's own NSWindow, alive while the window is
     unsafe { objc2::rc::Retained::retain(ptr) }
@@ -1655,7 +1716,7 @@ pub fn refresh_menu(app: &AppHandle) {
     let full = front.as_ref().is_some_and(|w| w.is_fullscreen().unwrap_or(false));
     let (enter, leave) = crate::lock(said).clone();
     let _ = item.set_text(if full { leave } else { enter });
-    let _ = item.set_enabled(front.is_some());
+    let _ = item.set_enabled(front.is_some() || crate::tabs::menu_goes_on());
 }
 
 /// The page's words for the menu bar, by item id (`WORDS`), in its language. `new` comes only from a tool that makes new
@@ -1831,6 +1892,9 @@ pub fn to_trash(path: &Path) -> bool {
 }
 
 pub fn open_another(path: &Path) {
+    if crate::tabs::open_path(&path.to_string_lossy()) {
+        return;
+    }
     let Ok(me) = std::env::current_exe() else { return };
     match bundle_of(&me) {
         Some(app) => drop(std::process::Command::new("/usr/bin/open").arg("-n").arg("-a").arg(app).arg(path).spawn()),
@@ -1841,6 +1905,9 @@ pub fn open_another(path: &Path) {
 /// DotAny (the hub) beside this program, started with `--update`. An `.app` is started the system's way: `--args` reaches
 /// a DotAny that starts now; one already running only comes forward, and its own window shows the update waiting.
 pub fn start_hub_update() -> bool {
+    if crate::tabs::update() {
+        return true;
+    }
     let Some(hub) = sibling_tool("dotany") else { return false };
     if hub.extension().is_some_and(|e| e == "app") {
         return std::process::Command::new("/usr/bin/open")
@@ -1857,6 +1924,12 @@ pub fn start_hub_update() -> bool {
 /// Starts a program on a file and lets it go. A `.app` is started the system's way, so a second start reaches the
 /// one already open.
 pub fn launch(program: &Path, file: &Path) -> bool {
+    let named = crate::members::FAMILY.iter().map(|m| m.exe).find(|exe| {
+        program.join("Contents").join("MacOS").join(exe).is_file() || program.file_name().is_some_and(|n| n == *exe)
+    });
+    if crate::tabs::open(file, named) {
+        return true;
+    }
     if program.extension().is_some_and(|e| e == "app") {
         return std::process::Command::new("/usr/bin/open").arg("-a").arg(program).arg(file).spawn().is_ok();
     }

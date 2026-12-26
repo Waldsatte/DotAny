@@ -5,7 +5,8 @@
 //! rest of it, exactly on the frame's inside. Neither window owns the other, for Windows ends an owned window with its
 //! owner, and with it unsaved work: they keep together by placing each other, side by side in the order of windows.
 
-use super::{Place, say, seen, tell};
+pub use super::common::{Half, LEAST, Side, WIDE, cut, place};
+use super::{say, seen, tell};
 use crate::lock;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,44 +27,8 @@ unsafe extern "system" {
     fn IsWindowArranged(hwnd: HWND) -> i32;
 }
 
-/// The least a half is, in the page's pixels.
-pub const LEAST: f64 = 290.0;
-/// The least the window is for two halves.
-pub const WIDE: f64 = 2.0 * LEAST + 20.0;
 /// Windows 11's corner.
 const CORNER: f64 = 8.0;
-
-#[derive(Clone, Copy, PartialEq, Default, Debug)]
-pub enum Side {
-    #[default]
-    Whole,
-    Left,
-    Right,
-}
-
-#[derive(Clone, Copy, PartialEq, Default, Debug)]
-pub struct Half {
-    pub side: Side,
-    /// the other half's window
-    pub other: isize,
-    /// how much of the width is the left one's
-    pub k: f64,
-}
-
-impl Half {
-    pub fn json(self) -> Value {
-        json!({ "side": match self.side { Side::Whole => "", Side::Left => "l", Side::Right => "r" }, "other": self.other as i64, "k": self.k })
-    }
-
-    fn read(v: &Value) -> Half {
-        let side = match v["side"].as_str() {
-            Some("l") => Side::Left,
-            Some("r") => Side::Right,
-            _ => Side::Whole,
-        };
-        Half { side, other: v["other"].as_i64().unwrap_or(0) as isize, k: v["k"].as_f64().unwrap_or(0.5) }
-    }
-}
 
 static HALF: Mutex<Half> = Mutex::new(Half { side: Side::Whole, other: 0, k: 0.5 });
 /// The page is in full screen: the halves stand still until it is back.
@@ -90,13 +55,6 @@ pub fn maximized() -> Option<bool> {
 pub fn scale(hwnd: HWND) -> f64 {
     let dpi = unsafe { GetDpiForWindow(hwnd) };
     if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 }
-}
-
-/// Where the left half ends, from the left, of `width`.
-pub fn cut(width: i32, k: f64, scale: f64) -> i32 {
-    let least = LEAST * scale;
-    let w = width as f64;
-    if w < 2.0 * least { (w / 2.0) as i32 } else { (w * k).round().clamp(least, w - least) as i32 }
 }
 
 /// The right half of a window, on the screen, as `INSIDE` will have it once that window is cut.
@@ -389,31 +347,4 @@ fn follow(hwnd: HWND, h: Half) {
     }
     let x = l + cut(r - l, h.k, scale(hwnd));
     ask(h.other, Ask::Move([x, t, r, b]));
-}
-
-/// The place of a right half, for a window that is about to be one.
-pub fn place(r: [i32; 4]) -> Place {
-    Place { normal: r, rect: r, max: false }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_half_is_never_too_narrow_for_a_page() {
-        assert_eq!(cut(1000, 0.5, 1.0), 500);
-        assert_eq!(cut(1000, 0.1, 1.0), 290);
-        assert_eq!(cut(1000, 0.9, 1.0), 710);
-        assert_eq!(cut(1500, 0.1, 1.5), 435);
-        // no room for two: the same for both
-        assert_eq!(cut(400, 0.9, 1.0), 200);
-    }
-
-    #[test]
-    fn a_half_reads_as_it_was_said() {
-        let h = Half { side: Side::Left, other: -42, k: 0.37 };
-        assert_eq!(Half::read(&h.json()), h);
-        assert_eq!(Half::read(&Value::Null).side, Side::Whole);
-    }
 }

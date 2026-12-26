@@ -5,7 +5,7 @@
 //! page.
 
 use dotany_base::tabs::half::{self, Half, Side};
-use dotany_base::tabs::{ENV, HUB_CLASS, Place, heard, host, pointer};
+use dotany_base::tabs::{Place, host, pointer};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,9 +13,11 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+/// What is each system's own: the windows of other programs, starting and ending them, memory, the hands.
+#[cfg_attr(windows, path = "tabs/windows.rs")]
+#[cfg_attr(not(windows), path = "tabs/macos.rs")]
+mod sys;
 
 enum Event {
     /// A tab says something.
@@ -32,10 +34,14 @@ enum Event {
     /// DotAny's own page is wanted.
     Home,
     /// The window is closed: every tab, one after another. `true`: DotAny ends too, rather than going to the
-    /// notification area.
+    /// notification area. (On the Mac it is DotAny's page that says so.)
+    #[cfg_attr(not(windows), allow(dead_code))]
     Leave(bool),
     /// Tabs turned on, or off: every file in a window of its own.
     Mode(bool),
+    /// The programs nobody sees end, and none is started for a while. Answered once they were told to.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Clear(Sender<()>),
 }
 
 /// How a file, or a new one, is opened: by the caller, who knows the family.
@@ -50,6 +56,8 @@ pub struct Family {
     pub page: Box<dyn Fn() + Send>,
     /// A file whose tool isn't installed: DotAny's page says so.
     pub missing: Box<dyn Fn(&str) + Send>,
+    /// DotAny's page goes to its tools.
+    pub tools: Box<dyn Fn() + Send>,
     /// The last tab has closed with the window: DotAny's own goes to the notification area. False when it can't.
     pub aside: Box<dyn Fn() -> bool + Send>,
     /// DotAny ends.
@@ -65,6 +73,13 @@ static FRONT: AtomicIsize = AtomicIsize::new(0);
 /// Windows whose programs don't answer: nothing is asked of them until they do again.
 static STUCK: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
+fn in_front(hwnd: isize) {
+    FRONT.store(hwnd, Ordering::SeqCst);
+    // the menu bar and the Dock are DotAny's, and what is chosen there the tool's in front
+    #[cfg(target_os = "macos")]
+    dotany_base::tabs::front(hwnd);
+}
+
 fn stuck(hwnd: isize) -> bool {
     dotany_base::lock(&STUCK).contains(&hwnd)
 }
@@ -77,20 +92,15 @@ fn tell(hwnd: isize, msg: &Value) -> bool {
 /// more until it answers. Its window stays where it is, for Windows to say that it isn't responding and to end it: the
 /// WebViews' one browser ties the windows' input together, so another window brought over it would wait for it too.
 fn listen() {
-    let answers = |hwnd: isize| unsafe {
-        let mut out = 0usize;
-        IsWindow(hwnd as HWND) == 0
-            || SendMessageTimeoutW(hwnd as HWND, WM_NULL, 0, 0, SMTO_NORMAL, 1000, &mut out) != 0
-    };
     let mut silent = 0;
     loop {
         std::thread::sleep(Duration::from_millis(1000));
         let known = dotany_base::lock(&STUCK).clone();
-        for hwnd in known.into_iter().filter(|h| answers(*h)) {
+        for hwnd in known.into_iter().filter(|h| sys::answers(*h)) {
             dotany_base::lock(&STUCK).retain(|h| *h != hwnd);
         }
         let hwnd = FRONT.load(Ordering::SeqCst);
-        if hwnd == 0 || stuck(hwnd) || answers(hwnd) {
+        if hwnd == 0 || stuck(hwnd) || sys::answers(hwnd) {
             silent = 0;
             continue;
         }
@@ -145,7 +155,17 @@ pub fn home() {
     send(Event::Home);
 }
 
+/// The tools kept ready and the tabs that could still be brought back end: an update of the Mac's programs waits until
+/// the person has closed the tools that are open, and these can't be closed by anyone.
+#[cfg(target_os = "macos")]
+pub fn clear() {
+    let (done, wait) = channel();
+    send(Event::Clear(done));
+    let _ = wait.recv_timeout(Duration::from_secs(1));
+}
+
 /// Closes the window with all its tabs, asking about what isn't saved; `ends`: DotAny ends after it.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn leave(ends: bool) {
     send(Event::Leave(ends));
 }
@@ -157,61 +177,11 @@ pub fn start(family: Family, on: bool) {
         return;
     }
     let (ready, inbox) = channel();
-    std::thread::spawn(move || receive(ready));
+    std::thread::spawn(move || sys::receive(ready));
     let _ = INBOX.set(inbox.recv().unwrap_or(0));
     host(on, |id, msg| send(Event::From(id, msg)));
     std::thread::spawn(listen);
     std::thread::spawn(move || Tabs::new(family).run(rx));
-}
-
-/// The window the tools' messages come to, on a thread of its own: nothing the hub is busy with holds a tool up.
-fn receive(ready: Sender<isize>) {
-    unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-        if msg == WM_COPYDATA {
-            if let Some(mut v) = unsafe { heard(l) } {
-                // a file opened from outside: its program ends once this has been said, or shows it itself
-                if let Some(path) = v["msg"]["outside"].as_str() {
-                    if !on() {
-                        return 0;
-                    }
-                    let program = v["msg"]["program"].as_str().map(str::to_string);
-                    send(Event::Open(vec![path.to_string()], program));
-                    return 1;
-                }
-                send(Event::From(v["from"].as_u64().unwrap_or(0) as u32, v["msg"].take()));
-                return 1;
-            }
-        }
-        unsafe { DefWindowProcW(hwnd, msg, w, l) }
-    }
-    unsafe {
-        let class: Vec<u16> = HUB_CLASS.encode_utf16().chain([0]).collect();
-        let mut info: WNDCLASSW = std::mem::zeroed();
-        info.lpfnWndProc = Some(proc);
-        info.hInstance = GetModuleHandleW(std::ptr::null());
-        info.lpszClassName = class.as_ptr();
-        RegisterClassW(&info);
-        let none = std::ptr::null_mut();
-        let hwnd = CreateWindowExW(
-            0,
-            class.as_ptr(),
-            std::ptr::null(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            HWND_MESSAGE,
-            none,
-            info.hInstance,
-            none,
-        );
-        let _ = ready.send(hwnd as isize);
-        let mut m: MSG = std::mem::zeroed();
-        while GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
-            DispatchMessageW(&m);
-        }
-    }
 }
 
 #[derive(Default)]
@@ -264,21 +234,18 @@ enum Spare {
 /// How many stand ready: for the tools used last, and those asked for in passing. More where there is memory to spare.
 const LIKELY: (usize, usize) = (2, 4);
 const POINTED: (usize, usize) = (1, 2);
-const AMPLE: u64 = 6 << 30;
 fn likely() -> usize {
-    if free_memory() < AMPLE { LIKELY.0 } else { LIKELY.1 }
+    if sys::free_memory() < sys::AMPLE { LIKELY.0 } else { LIKELY.1 }
 }
 fn spares() -> usize {
-    if free_memory() < AMPLE { LIKELY.0 + POINTED.0 } else { LIKELY.1 + POINTED.1 }
+    if sys::free_memory() < sys::AMPLE { LIKELY.0 + POINTED.0 } else { LIKELY.1 + POINTED.1 }
 }
 /// The new spares wait until what was asked for is done.
 const QUIET: Duration = Duration::from_millis(1500);
 /// And until the mouse and the keyboard have been still for this long: a program that starts is felt.
 const STILL: Duration = Duration::from_millis(800);
-/// With less memory free than this, none: those that stand ready go as well, one at a look.
-const ROOM: u64 = 3 << 30;
-/// And none is started below this: one that went doesn't come back at once.
-const MAKE: u64 = 4 << 30;
+/// After an update that had to wait: time enough to close what is open and ask for it again.
+const CLEARED: Duration = Duration::from_secs(60);
 /// Not kept ready: starting them does something by itself (Academic gets its typesetting kit, Recorder looks for
 /// microphones).
 const NEVER: [&str; 2] = ["academic", "recorder"];
@@ -326,9 +293,8 @@ enum Way {
     Right,
 }
 
-/// The window's top line, in the page's pixels, and the room of the window's buttons at its right.
+/// The window's top line, in the page's pixels.
 const STRIP: f64 = 52.0;
-const BUTTONS: f64 = 124.0;
 /// A tool that isn't ready by then shows as it is.
 const PATIENCE: Duration = Duration::from_millis(1500);
 /// A tool that didn't answer when it was given a file is tried again after this.
@@ -370,8 +336,13 @@ struct Tabs {
     changed: u64,
     /// how long the window coming up now takes: the one before it stays that long
     fade: u64,
+    /// the one that is to show has been under the one before it all along, which goes from over it (the Mac's)
+    back: bool,
     /// when to have the spares there again
     refill: Option<Instant>,
+    /// the tools whose first start is still to be got over with (`sys::touch`), and when the last one was
+    untouched: Vec<&'static str>,
+    touched: Instant,
     /// the file in the right half, and whether its window is there yet
     mate: Option<u32>,
     there: bool,
@@ -423,7 +394,10 @@ impl Tabs {
             before: Value::Null,
             changed: 0,
             fade: 0,
+            back: false,
             refill: Some(Instant::now() + QUIET),
+            untouched: dotany_base::members::FAMILY.iter().map(|m| m.key).collect(),
+            touched: Instant::now(),
             mate: None,
             there: false,
             k: 0.5,
@@ -477,6 +451,12 @@ impl Tabs {
             Event::New(tool, ext) => self.make(&tool, &ext),
             Event::Warm(tool) => self.warm(&tool, true),
             Event::Gone(id) => self.gone(id),
+            Event::Clear(done) => {
+                self.spares().into_iter().for_each(|id| self.dismiss(id));
+                self.empty_bin();
+                self.refill = Some(Instant::now() + CLEARED);
+                let _ = done.send(());
+            }
             Event::Raise if self.away() => self.show(self.active),
             Event::Raise => {
                 tell(self.hwnd(self.front), &json!({ "do": "raise" }));
@@ -532,7 +512,9 @@ impl Tabs {
                 self.show(id);
             }
         } else if let Some(n) = msg["front"].as_u64() {
+            self.back = msg["back"].as_bool().unwrap_or(false);
             self.fronted(id, n);
+            self.back = false;
         } else if let Some(f) = msg.get("file") {
             if let Some(t) = self.tabs.get_mut(&id) {
                 t.edited = f["edited"].as_bool().unwrap_or(false);
@@ -597,6 +579,22 @@ impl Tabs {
         } else if let Some(t) = which("join") {
             self.settle();
             self.join(t);
+        } else if has("lone") && !self.all().is_empty() {
+            // Close on DotAny's own page, with files open beside it: there is nothing to close
+        } else if has("raise") {
+            self.event(Event::Raise);
+        } else if has("update") {
+            self.settle();
+            self.activate(0);
+            (self.family.tools)();
+        } else if has("stay") {
+            // a question about unsaved work was answered Cancel. The system may be waiting to hear it from any program
+            if self.quit {
+                for id in std::iter::once(0).chain(self.all()) {
+                    tell(self.hwnd(id), &json!({ "do": "stay" }));
+                }
+            }
+            self.settle();
         } else if has("quit") {
             self.leave(msg["end"].as_bool().unwrap_or(false));
         } else if has("closing") {
@@ -640,6 +638,15 @@ impl Tabs {
             }
         } else if has("middle") {
             self.glide = self.mate.map(|_| (self.k, Instant::now()));
+        } else if let Some(k) = msg["cut"].as_f64().filter(|k| *k > 0.0 && *k < 1.0) {
+            // the two have seen to it themselves; the ones out of sight are where they will be needed
+            if self.mate == Some(id) {
+                self.k = k;
+                let left = json!({ "do": "half", "half": self.left_half().json() });
+                for id in std::iter::once(0).chain(self.order.iter().copied()).filter(|i| *i != self.front) {
+                    tell(self.hwnd(id), &left);
+                }
+            }
         } else if has("refit") {
             self.halves(true);
         } else if let Some(what) = msg["control"].as_str() {
@@ -753,7 +760,7 @@ impl Tabs {
 
     /// Nothing of the group shows: DotAny is in the notification area, or was started without its window.
     fn away(&self) -> bool {
-        self.front == 0 && unsafe { IsWindowVisible(self.hwnd(0) as HWND) } == 0
+        self.front == 0 && !sys::visible(self.hwnd(0))
     }
 
     fn where_now(&mut self) -> Option<Place> {
@@ -840,7 +847,7 @@ impl Tabs {
         // way first
         let far = (id == 0) != (self.front == 0) && !self.away();
         let fade = match () {
-            _ if covered.is_some() || under != 0 || still() => 0,
+            _ if covered.is_some() || under != 0 || sys::still() => 0,
             _ if far => FADE_FAR,
             _ => FADE,
         };
@@ -849,7 +856,7 @@ impl Tabs {
             "do": "show", "show": self.n, "place": place, "under": under as i64, "scroll": self.scroll,
             "state": self.state(id), "before": self.before, "changed": self.changed,
             "covered": covered.is_some(), "hold": covered.unwrap_or_default().as_millis() as u64,
-            "fade": fade, "half": self.left_half().json(),
+            "fade": fade, "from": self.hwnd(self.front) as i64, "half": self.left_half().json(),
         });
         tell(self.hwnd(id), &msg);
         if fade == FADE_FAR {
@@ -885,7 +892,7 @@ impl Tabs {
         if id != self.active {
             // overtaken: another tab was asked for meanwhile
             if id != self.front {
-                hide(self.hwnd(id), 0);
+                hide(self.hwnd(id));
             }
             if self.front == self.active {
                 tell(self.hwnd(self.active), &json!({ "do": "raise" }));
@@ -899,9 +906,10 @@ impl Tabs {
         let away = self.away();
         let before = std::mem::replace(&mut self.front, id);
         // DotAny's own page is this program: there is nothing to ask
-        FRONT.store(if id == 0 { 0 } else { self.hwnd(id) }, Ordering::SeqCst);
-        let after = if self.fade > 0 { self.fade + 40 } else { 0 };
+        in_front(if id == 0 { 0 } else { self.hwnd(id) });
+        let after = if self.fade > 0 { self.fade + 40 } else { sys::OVERLAP };
         let goes = self.lifting.as_ref().is_some_and(|(up, _)| *up == before);
+        let mut under = self.back;
         if before != id
             && !goes
             && self.tabs.get(&before).is_some_and(|t| !t.apart)
@@ -910,13 +918,22 @@ impl Tabs {
             && !away
         {
             if after > 0 {
-                put_below(self.hwnd(before), self.hwnd(id));
+                sys::put_below(self.hwnd(before), self.hwnd(id));
             }
-            hide(self.hwnd(before), after);
+            if std::mem::take(&mut under) {
+                let ms = if sys::still() { 0 } else { self.fade.max(FADE) };
+                tell(self.hwnd(before), &json!({ "do": "back", "fade": ms, "to": self.hwnd(id) as i64 }));
+            } else {
+                hide_for(self.hwnd(before), after, self.fade > 0);
+            }
+        }
+        // nothing goes from over it that would tell it so: it comes up by itself
+        if under {
+            tell(self.hwnd(id), &json!({ "do": "alone-there" }));
         }
         for t in std::mem::take(&mut self.leaving) {
             if after > 0 {
-                put_below(self.hwnd(t), self.hwnd(id));
+                sys::put_below(self.hwnd(t), self.hwnd(id));
             }
             self.let_go(t, after);
         }
@@ -973,7 +990,7 @@ impl Tabs {
         if let Some(old) = self.mate.take() {
             self.there = false;
             self.put_back(old);
-            hide(self.hwnd(old), 0);
+            hide(self.hwnd(old));
         }
         if let Some((old, stays, _)) = self.parting.take() {
             self.part(old, stays);
@@ -1011,7 +1028,7 @@ impl Tabs {
         self.there = false;
         let msg = json!({
             "do": "show", "show": self.n, "place": half::place(r).json(), "under": 0, "state": state,
-            "fade": if still() { 0 } else { FADE_FAR }, "half": half.json(),
+            "fade": if sys::still() { 0 } else { FADE_FAR }, "half": half.json(),
         });
         tell(self.hwnd(id), &msg);
     }
@@ -1059,13 +1076,13 @@ impl Tabs {
         if !stays {
             self.let_go(id, 0);
         } else if self.front != id && self.active != id && self.mate != Some(id) {
-            hide(self.hwnd(id), 0);
+            hide(self.hwnd(id));
         }
     }
 
     fn glide(&mut self) {
         let Some((from, since)) = self.glide else { return };
-        let p = if still() { 1.0 } else { (since.elapsed().as_secs_f64() / GLIDE.as_secs_f64()).min(1.0) };
+        let p = if sys::still() { 1.0 } else { (since.elapsed().as_secs_f64() / GLIDE.as_secs_f64()).min(1.0) };
         self.k = from + (0.5 - from) * (1.0 - (1.0 - p).powi(3));
         if p >= 1.0 {
             self.glide = None;
@@ -1115,7 +1132,7 @@ impl Tabs {
     /// The side of the group's window the pointer is over, where a window it holds could stand.
     fn side_under(&self) -> Option<bool> {
         let hwnd = self.hwnd(self.front);
-        if hwnd == 0 || unsafe { IsIconic(hwnd as HWND) } != 0 || !self.wide_enough() {
+        if hwnd == 0 || sys::minimized(hwnd) || !self.wide_enough() {
             return None;
         }
         let [l, t, r, b] = Place::of(hwnd)?.rect;
@@ -1170,7 +1187,7 @@ impl Tabs {
         if self.on_card(id) {
             tell(self.hwnd(id), &json!({ "do": "hide", "after": after, "keep": true }));
         } else {
-            tell(self.hwnd(id), &json!({ "do": "go" }));
+            tell(self.hwnd(id), &json!({ "do": "go", "after": after }));
         }
     }
 
@@ -1320,7 +1337,7 @@ impl Tabs {
 
     fn launch(&mut self, key: &str, exe: &Path, arg: &str, name: String, path: Option<String>, from: Option<u32>) {
         if !on() {
-            let _ = std::process::Command::new(exe).arg(arg).spawn();
+            sys::run_alone(exe, arg);
             return;
         }
         if let Some(id) = self.start(key, exe, Some(arg), Spare::No) {
@@ -1337,21 +1354,7 @@ impl Tabs {
         let kept = !matches!(spare, Spare::No) as u8;
         let [l, t, r, b] = self.where_now().map(|p| p.rect).unwrap_or_default();
         let tab = format!("{}:{}:{id}:{kept}:{l}:{t}:{r}:{b}", inbox as i64, std::process::id());
-        let pid = if kept == 1 {
-            start_quietly(exe, &tab, move || send(Event::Gone(id)))?
-        } else {
-            // a virus scanner may hold a program back for a moment
-            let mut child = (0..4).find_map(|n| {
-                std::thread::sleep(Duration::from_millis(150 * n));
-                std::process::Command::new(exe).args(arg).env(ENV, &tab).spawn().ok()
-            })?;
-            let pid = child.id();
-            std::thread::spawn(move || {
-                let _ = child.wait();
-                send(Event::Gone(id));
-            });
-            pid
-        };
+        let pid = sys::run(exe, arg, &tab, kept == 1, move || send(Event::Gone(id)))?;
         self.tabs.insert(id, Tab { tool: key.to_string(), pid, spare, ..Tab::default() });
         self.refill = Some(Instant::now() + QUIET);
         Some(id)
@@ -1411,7 +1414,7 @@ impl Tabs {
             || none_kept()
             || NEVER.contains(&key)
             || self.spare_of(key).is_some()
-            || free_memory() < MAKE
+            || sys::free_memory() < sys::MAKE
         {
             return;
         }
@@ -1431,7 +1434,7 @@ impl Tabs {
 
     fn dismiss(&mut self, id: u32) {
         if let Some(t) = self.tabs.remove(&id) {
-            end_program(t.pid);
+            sys::end_program(t.pid);
         }
     }
 
@@ -1459,7 +1462,7 @@ impl Tabs {
         self.tabs.values_mut().filter(|t| !t.apart).for_each(|t| t.path = None);
         (self.front, self.active, self.showing, self.covered) = (0, 0, None, None);
         self.seen.clear();
-        FRONT.store(0, Ordering::SeqCst);
+        in_front(0);
         self.tell_state();
     }
 
@@ -1469,7 +1472,7 @@ impl Tabs {
             // its page isn't there yet to be asked, or doesn't answer
             let pid = t.pid;
             self.closing(id);
-            end_program(pid);
+            sys::end_program(pid);
             return;
         }
         // a question about unsaved work is asked where it can be seen
@@ -1598,12 +1601,7 @@ impl Tabs {
     // ---------- a window of its own, and back ----------
 
     fn scale(&self, hwnd: isize) -> f64 {
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn GetDpiForWindow(hwnd: HWND) -> u32;
-        }
-        let dpi = unsafe { GetDpiForWindow(hwnd as HWND) };
-        if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 }
+        sys::scale(hwnd)
     }
 
     /// Where a tab's own window goes: a little smaller than the group's, beside its corner.
@@ -1702,7 +1700,7 @@ impl Tabs {
         self.active = 0;
         self.tell_state();
         for id in back {
-            hide(self.hwnd(id), 0);
+            hide(self.hwnd(id));
         }
     }
 
@@ -1729,13 +1727,13 @@ impl Tabs {
     /// Whether the pointer is on the group's row (with `slack` around it), and how far from the window's left edge.
     fn on_row(&self, slack: f64) -> Option<i32> {
         let hwnd = self.hwnd(self.front);
-        if hwnd == 0 || unsafe { IsIconic(hwnd as HWND) } != 0 {
+        if hwnd == 0 || sys::minimized(hwnd) {
             return None;
         }
         let [l, t, r, _] = Place::of(hwnd)?.rect;
         let (x, y, _) = pointer();
         let s = self.scale(hwnd);
-        let (near, tall, buttons) = ((slack * s) as i32, (STRIP * s) as i32, (BUTTONS * s) as i32);
+        let (near, tall, buttons) = ((slack * s) as i32, (STRIP * s) as i32, (sys::BUTTONS * s) as i32);
         let right = if slack > 0.0 { r + near } else { r - buttons };
         (x > l - near && x < right && y > t - near && y < t + tall + near).then_some(x - l)
     }
@@ -1798,17 +1796,7 @@ impl Tabs {
                 return;
             }
             let hwnd = self.hwnd(id);
-            unsafe {
-                SetWindowPos(
-                    hwnd as HWND,
-                    std::ptr::null_mut(),
-                    x - dx,
-                    y - dy,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
-                );
-            }
+            sys::shift(hwnd, x - dx, y - dy);
             let side = self.side_under();
             if self.drag.as_ref().is_some_and(|d| d.side != side) {
                 self.drag.as_mut().unwrap().side = side;
@@ -1868,7 +1856,7 @@ impl Tabs {
 
     fn look(&mut self) {
         // other programs need the memory more than a file needs to open sooner
-        if free_memory() < ROOM && !none_kept() {
+        if sys::free_memory() < sys::ROOM && !none_kept() {
             if let Some(id) = self.spares().first().copied() {
                 self.dismiss(id);
             }
@@ -1876,7 +1864,7 @@ impl Tabs {
         if self.refill.is_some_and(|at| Instant::now() >= at)
             && self.showing.is_none()
             && self.drag.is_none()
-            && hands_still()
+            && sys::hands_still()
         {
             self.refill = None;
             let keys = (self.family.likely)();
@@ -1888,6 +1876,22 @@ impl Tabs {
                     break;
                 }
             }
+        }
+        // the tools used last come first
+        if self.refill.is_none()
+            && !self.untouched.is_empty()
+            && self.touched.elapsed() > QUIET
+            && self.showing.is_none()
+            && self.drag.is_none()
+            && sys::hands_still()
+        {
+            let used = (self.family.likely)();
+            let at = used.iter().find_map(|k| self.untouched.iter().position(|u| u == k)).unwrap_or(0);
+            let key = self.untouched.remove(at);
+            if let Some((_, exe)) = (self.family.tool)(key) {
+                sys::touch(&exe);
+            }
+            self.touched = Instant::now();
         }
         let tried = |t: &Tab| t.owed.as_ref().is_some_and(|(_, at)| at.elapsed() > AGAIN);
         let owed = self.tabs.iter_mut().find(|(_, t)| tried(t)).map(|(id, t)| (*id, t.owed.take()));
@@ -1917,122 +1921,21 @@ impl Tabs {
     }
 }
 
-/// The window that is to go lies under the one that comes, which would else come up unseen behind it: Windows doesn't
-/// let every program bring its window to the top, but any window may be moved down.
-fn put_below(hwnd: isize, over: isize) {
-    if hwnd == 0 || over == 0 || hwnd == over {
-        return;
-    }
-    let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
-    unsafe { SetWindowPos(hwnd as HWND, over as HWND, 0, 0, 0, 0, flags) };
-}
-
 /// Hides a window without waiting for its program; `after`: the milliseconds the one over it takes to be all there,
-/// after which it is pictured too.
-fn hide(hwnd: isize, after: u64) {
-    if !tell(hwnd, &json!({ "do": "hide", "after": after, "look": after > 0 })) {
-        unsafe { ShowWindowAsync(hwnd as HWND, SW_HIDE) };
+/// after which it goes; `look`: it is pictured first.
+fn hide_for(hwnd: isize, after: u64, look: bool) {
+    if !tell(hwnd, &json!({ "do": "hide", "after": after, "look": look })) {
+        sys::hide_now(hwnd);
     }
 }
 
-/// Windows' own setting: no motion.
-fn still() -> bool {
-    let mut on = 1i32;
-    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) != 0 && on == 0 }
+fn hide(hwnd: isize) {
+    hide_for(hwnd, 0, false);
 }
 
 /// A test that counts windows has no spares.
 fn none_kept() -> bool {
     dotany_base::TEST_BUILD && std::env::var_os("DOTANY_TABS_NO_SPARES").is_some()
-}
-
-/// Nobody has moved the mouse or pressed a key for a moment. A test that says where the pointer is has no hands.
-fn hands_still() -> bool {
-    #[repr(C)]
-    struct LastInput {
-        size: u32,
-        at: u32,
-    }
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn GetLastInputInfo(info: *mut LastInput) -> i32;
-    }
-    if dotany_base::TEST_BUILD && std::env::var_os("DOTANY_TABS_POINTER").is_some() {
-        return true;
-    }
-    let mut last = LastInput { size: std::mem::size_of::<LastInput>() as u32, at: 0 };
-    let now = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount() };
-    unsafe { GetLastInputInfo(&mut last) == 0 || now.wrapping_sub(last.at) as u128 >= STILL.as_millis() }
-}
-
-/// Starts a program nobody has asked for yet, without the ring Windows puts beside the pointer while one starts. `gone`
-/// is told when it has ended.
-fn start_quietly(exe: &Path, tab: &str, gone: impl FnOnce() + Send + 'static) -> Option<u32> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{
-        CREATE_UNICODE_ENVIRONMENT, CreateProcessW, INFINITE, PROCESS_INFORMATION, STARTF_FORCEOFFFEEDBACK,
-        STARTUPINFOW, WaitForSingleObject,
-    };
-    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
-    let program = wide(exe.as_os_str());
-    let mut line: Vec<u16> = [34].into_iter().chain(exe.as_os_str().encode_wide()).chain([34, 0]).collect();
-    // this program's own surroundings, and the tab it is to be
-    let mut around: Vec<u16> = Vec::new();
-    for (k, v) in std::env::vars_os().filter(|(k, _)| k != ENV) {
-        around.extend(k.encode_wide().chain([61]).chain(v.encode_wide()).chain([0]));
-    }
-    around.extend(format!("{ENV}={tab}").encode_utf16().chain([0, 0]));
-    let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
-    let ok = unsafe {
-        let mut start: STARTUPINFOW = std::mem::zeroed();
-        start.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
-        start.dwFlags = STARTF_FORCEOFFFEEDBACK;
-        let none = std::ptr::null();
-        CreateProcessW(
-            program.as_ptr(),
-            line.as_mut_ptr(),
-            none,
-            none,
-            0,
-            CREATE_UNICODE_ENVIRONMENT,
-            around.as_ptr().cast(),
-            std::ptr::null(),
-            &start,
-            &mut info,
-        )
-    };
-    if ok == 0 {
-        return None;
-    }
-    unsafe { CloseHandle(info.hThread) };
-    let process = info.hProcess as isize;
-    std::thread::spawn(move || {
-        unsafe {
-            WaitForSingleObject(process as _, INFINITE);
-            CloseHandle(process as _);
-        }
-        gone();
-    });
-    Some(info.dwProcessId)
-}
-
-fn free_memory() -> u64 {
-    // a test says how much there is, in MB, in this file
-    if dotany_base::TEST_BUILD {
-        let said = std::env::var_os("DOTANY_TABS_MEMORY").and_then(|f| std::fs::read_to_string(f).ok());
-        if let Some(mb) = said.and_then(|t| t.trim().parse::<u64>().ok()) {
-            return mb << 20;
-        }
-    }
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    unsafe {
-        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
-        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        // what programs may still ask for (memory and page file together) can run out while much of the memory itself
-        // is free: a game asks for far more than it uses. Then programs fail, whoever asks next
-        if GlobalMemoryStatusEx(&mut m) == 0 { 0 } else { m.ullAvailPhys.min(m.ullAvailPageFile) }
-    }
 }
 
 fn now_ms() -> u64 {
@@ -2046,16 +1949,4 @@ fn held_from() -> (i32, i32) {
 
 fn same(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b) || dotany_base::same_file(Path::new(a), Path::new(b))
-}
-
-fn end_program(pid: u32) {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
-    unsafe {
-        let p = OpenProcess(PROCESS_TERMINATE, 0, pid);
-        if !p.is_null() {
-            TerminateProcess(p, 0);
-            CloseHandle(p);
-        }
-    }
 }

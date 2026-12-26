@@ -156,18 +156,15 @@ fn act(app: &AppHandle, args: &[String]) {
     } else {
         tauri::ActivationPolicy::Regular
     });
-    #[cfg(windows)]
     let files: Vec<String> = args
         .iter()
         .filter(|a| !a.starts_with("--") && !a.starts_with(system::TOOLS_LINK) && Path::new(a).is_file())
         .map(|a| std::path::absolute(a).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| a.clone()))
         .collect();
     // the program a file was opened with, when a tool was started on it and handed it over (dotany-base's tabs.rs)
-    #[cfg(windows)]
     let program = args.iter().find_map(|a| a.strip_prefix(dotany_base::tabs::OPENED_WITH)).map(str::to_string);
     if let Some(w) = app.get_webview_window("main") {
         // whichever tab is showing comes forward, with the files that came as tabs beside it
-        #[cfg(windows)]
         if crate::tabs::on() || !files.is_empty() {
             if !files.is_empty() {
                 crate::tabs::open(files, program);
@@ -191,22 +188,15 @@ fn act(app: &AppHandle, args: &[String]) {
         return;
     }
     // started for a file: its tab is the window that shows. One whose tool isn't installed is for DotAny's page to say
-    #[cfg(windows)]
     let (files, missing): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| {
         let named = program.as_deref().and_then(|p| FAMILY.iter().find(|m| m.exe == p));
         named.or_else(|| member_for(f)).and_then(exe_of).is_some()
     });
-    #[cfg(windows)]
     let (hidden, missing) = (quiet || !files.is_empty(), missing.into_iter().next());
-    #[cfg(not(windows))]
-    let (hidden, missing) = (quiet, None::<String>);
     let opened = open_main(app, hidden, place, missing);
-    #[cfg(windows)]
     if opened && !files.is_empty() {
         crate::tabs::open(files, program);
     }
-    #[cfg(not(windows))]
-    let _ = opened;
 }
 
 /// Makes DotAny's own window; `hidden`: ready, but out of sight. `place`: the page it starts on. `open`: a file whose
@@ -416,17 +406,14 @@ fn hub_open(path: String, tool: String) -> &'static str {
     }
     let Some(m) = member(&tool).or_else(|| member_for(&path)) else { return "refused" };
     let Some(exe) = exe_of(m) else { return "uninstalled" };
-    // a tab in DotAny's window
-    #[cfg(windows)]
+    // a tab in DotAny's window. Otherwise a window of its own; on the Mac an .app is opened the system's way (`open -a`),
+    // so a tool already open takes the file
     let started = if crate::tabs::on() {
         crate::tabs::open(vec![path], None);
         true
     } else {
-        std::process::Command::new(exe).arg(&path).spawn().is_ok()
+        dotany_base::platform::launch(&exe, Path::new(&path))
     };
-    // the Mac: an .app is opened the system's way (`open -a`), so a tool already open takes the file
-    #[cfg(not(windows))]
-    let started = dotany_base::platform::launch(&exe, Path::new(&path));
     if started { "ok" } else { "failed" }
 }
 
@@ -435,27 +422,31 @@ fn hub_open(path: String, tool: String) -> &'static str {
 fn hub_new(tool: String, ext: String) -> &'static str {
     let Some(m) = member(&tool) else { return "refused" };
     let Some(exe) = exe_of(m) else { return "uninstalled" };
-    #[cfg(not(windows))]
-    if let Some(started) = new_on_mac(m, &exe, &ext) {
-        return if started { "ok" } else { "failed" };
-    }
-    #[cfg(windows)]
     if crate::tabs::on() {
         crate::tabs::make(&tool, &ext);
         return "ok";
+    }
+    #[cfg(not(windows))]
+    if let Some(started) = new_on_mac(m, &exe, &ext) {
+        return if started { "ok" } else { "failed" };
     }
     let arg = if ext.is_empty() { "--new".to_string() } else { format!("--new={}", ext.trim_start_matches('.')) };
     if std::process::Command::new(exe).arg(arg).spawn().is_ok() { "ok" } else { "failed" }
 }
 
 /// The tabs, told which tool opens what.
-#[cfg(windows)]
 fn start_tabs(app: &AppHandle) {
     fn with_exe(m: &'static Member) -> Option<(&'static str, PathBuf)> {
-        exe_of(m).map(|e| (m.key, e))
+        // the Mac: a tab is started as the program it is, inside its .app, for it to hear whose tab it is
+        let inside = |e: PathBuf| match e.extension() {
+            Some(x) if x == "app" => e.join("Contents").join("MacOS").join(m.exe),
+            _ => e,
+        };
+        exe_of(m).map(|e| (m.key, inside(e)))
     }
     let on = tabs_on(app);
-    let (app, page, recent, tray, own) = (app.clone(), app.clone(), app.clone(), app.clone(), app.clone());
+    let (page, recent, aside, own, tools) = (app.clone(), app.clone(), app.clone(), app.clone(), app.clone());
+    let app = app.clone();
     let family = crate::tabs::Family {
         tool_for: |path, program| {
             let named = program.and_then(|p| FAMILY.iter().find(|m| m.exe == p));
@@ -481,9 +472,20 @@ fn start_tabs(app: &AppHandle) {
         missing: Box::new(move |path| {
             let _ = page.emit_to("main", "open-file", path);
         }),
-        aside: Box::new(move || {
-            tray::is_shown(&tray) && tray.get_webview_window("main").is_some_and(|w| w.hide().is_ok())
+        tools: Box::new(move || {
+            let _ = tools.emit_to("main", "go", "tools");
         }),
+        aside: Box::new(move || {
+            // the Mac: DotAny stays in the Dock without a window, as every program there does
+            #[cfg(windows)]
+            if !tray::is_shown(&aside) {
+                return false;
+            }
+            aside.get_webview_window("main").is_some_and(|w| w.hide().is_ok())
+        }),
+        #[cfg(target_os = "macos")]
+        end: Box::new(move || dotany_base::platform::end(&app)),
+        #[cfg(not(target_os = "macos"))]
         end: Box::new(move || app.exit(0)),
     };
     crate::tabs::start(family, on);
@@ -974,10 +976,7 @@ fn tabs_get(app: AppHandle) -> bool {
 /// Something `tool` opens is pressed, or a file it opens is carried in: it is started beforehand, for a tab.
 #[tauri::command(async)]
 fn hub_warm(tool: String) {
-    #[cfg(windows)]
     crate::tabs::warm(&tool);
-    #[cfg(not(windows))]
-    let _ = tool;
 }
 
 #[tauri::command(async)]
@@ -988,7 +987,6 @@ fn tabs_set(app: AppHandle, on: bool) -> bool {
         settings.values.insert(dotany_base::members::TABS.into(), if on { "1" } else { "0" }.into());
         dotany_base::settings::store(&state.data_dir, &settings);
     }
-    #[cfg(windows)]
     crate::tabs::set_on(on);
     tabs_on(&app)
 }
@@ -1362,7 +1360,19 @@ fn install_with(app: &AppHandle, add: &[String]) -> Status {
                 set_status(app, Status { state: "installing".into(), ..was.clone() });
                 let root = hub.parent().unwrap_or(Path::new("/"));
                 let name = hub.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let done = update::mac::install(&got, root, &name, &system::open_from);
+                crate::tabs::clear();
+                // those take a moment to be gone from the system's list
+                let still_open = |apps: &[PathBuf]| {
+                    let since = std::time::Instant::now();
+                    loop {
+                        let open = system::open_from(apps);
+                        if open.is_empty() || since.elapsed() > std::time::Duration::from_millis(1500) {
+                            return open;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                };
+                let done = update::mac::install(&got, root, &name, &still_open);
                 // in or not, what was downloaded goes (a failed one is fetched again next time); kept while tools that
                 // it would replace are open, for Update once they are closed
                 if !matches!(done, Err(Problem::Open(_))) {
@@ -1461,7 +1471,6 @@ pub fn run() {
             system::listen_for_notices(app);
             #[cfg(target_os = "macos")]
             first_start(app);
-            #[cfg(windows)]
             start_tabs(app);
             recall(app);
             daily_check(app);

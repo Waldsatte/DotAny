@@ -69,10 +69,11 @@ on this foundation so individual tools only implement their domain workspace, pa
   `dotany` CLI/MCP without showing a window, touching settings/recents, or exceeding the watchdog timeout.
 - **Platform abstraction (`platform`)**: Encapsulates all OS-specific code (atomic replacement, locking, data folders,
   window chrome, menus, browser launch, and `sibling_tool`/`launch`).
-- **Tabs (`tabs`, `tabs/half.rs`, Windows)**: A tool started by the hub is one tab of the hub's window. It stays its own
+- **Tabs (`tabs`, `tabs/half.rs`)**: A tool started by the hub is one tab of the hub's window. It stays its own
   process with its own window; the hub decides which one shows, and the hidden ones keep the same place and size.
-  `half.rs` lays two of these windows side by side. Programs talk over `WM_COPYDATA` with JSON messages. `tabs_none.rs`
-  is the empty version for other systems.
+  `half.rs` lays two of these windows side by side. Programs talk in JSON messages, over `WM_COPYDATA` on
+  Windows and a Unix socket in the user's temporary folder on macOS (`tabs_mac.rs`, `tabs/half_mac.rs`).
+  `tabs/common.rs` is what both share.
 
 ### Frontend (`@dotany/web`)
 

@@ -49,8 +49,8 @@ in whichever tool opened it last.
   (falling back to English, then Chinese). Each can carry emoji reactions and, sometimes, a poll with two to four
   options; results show after voting, and a vote can be changed until the poll closes. A count beside Broadcast shows
   how many are new.
-- **Tabs (Windows)**: Files open as tabs in DotAny's window, each in its own tool, also when they are opened from File
-  Explorer. A tab can be dragged out into a window of its own, or to a side of the window to show two files side by
+- **Tabs**: Files open as tabs in DotAny's window, each in its own tool, also when they are opened from File Explorer
+  or Finder. A tab can be dragged out into a window of its own, or to a side of the window to show two files side by
   side; a tab that was just closed can be brought back for a few seconds. On by default; Settings turns it off, and every
   file then has its own window.
 - **Settings**: Configure launch at login, tabs, OS context menu / Finder Quick Action integration, automatic update
@@ -88,7 +88,9 @@ fallback order, and feedback submission against local loopback servers.
     (`notices/feed.json`, `notices/mine.json`).
   - `convert.rs`: maps frontend options to `dotany-convert` calls.
   - `tabs.rs`: the list of tabs and what each window does: which one shows, two side by side, dragging, closing and
-    bringing back, and the tools kept ready for the next file. The tools' side of it is `../shared/rust/src/tabs.rs`.
+    bringing back, and the tools kept ready for the next file. `tabs/windows.rs` and
+    `tabs/macos.rs` hold what differs per system. The tools' side of it is `../shared/rust/src/tabs.rs`
+    (`tabs_mac.rs` on macOS).
   - `system/windows.rs` & `system/macos.rs`: OS integration (registry, single-instance mutex, PE version resources,
     login items, Finder Quick Actions, Launch Services, `Info.plist` version lookup, and running-process detection).
 - **Frontend (`src/`)**:
@@ -108,9 +110,10 @@ fallback order, and feedback submission against local loopback servers.
   `dotany-<tool>://new?format=<ext>` on macOS).
 - **Tabs**: Every tab is its tool's own process with its own window, so a tool that crashes or hangs takes no other file
   with it. The windows of a group share one place and size, and only the one in front (or two, side by side) shows. When
-  the hub itself goes, each file stays open in a window of its own. A tool started by File Explorer with one file hands
-  it to the hub (starting it if needed) and ends. Closing the window closes the tabs one after another, each asking about
-  unsaved work, and leaves DotAny in the notification area.
+  the hub itself goes, each file stays open in a window of its own. A tool started by File Explorer or Finder with a file
+  hands it to the hub (starting it if needed) and ends. Closing the window closes the tabs one after another, each asking about
+  unsaved work, and leaves DotAny in the notification area (in the Dock on macOS). On macOS the tools in tabs have no Dock
+  icon or menu bar of their own: DotAny's shows, and passes what is chosen there to the tab in front.
 - **Single instance**: On Windows, a per-data-dir mutex enforces one hub instance; secondary launches write arguments
   (`--convert` and file paths) to an inbox directory and wake the primary instance. `--autostart` initializes the hub
   in the background without showing a window. On macOS, AppKit maintains a single `DotAny.app` process.

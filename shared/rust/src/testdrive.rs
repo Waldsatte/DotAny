@@ -508,9 +508,9 @@ fn program(app: &AppHandle, method: &str, params: &Value) -> Option<Value> {
         // has open in it, and the sheet on it if any (an open or save panel)
         "DotAny.windows" => {
             let state = app.state::<crate::Base>();
-            let sheets: HashMap<String, Value> = on_app(app, |mtm| {
+            let of_system: HashMap<String, (Value, f64)> = on_app(app, |mtm| {
                 let app = NSApplication::sharedApplication(mtm);
-                app.windows().iter().map(|w| (w.windowNumber().to_string(), sheet_of(&w))).collect()
+                app.windows().iter().map(|w| (w.windowNumber().to_string(), (sheet_of(&w), w.alphaValue()))).collect()
             })
             .unwrap_or_default();
             let mut list: Vec<(u64, Value)> = app
@@ -525,8 +525,9 @@ fn program(app: &AppHandle, method: &str, params: &Value) -> Option<Value> {
                         w.inner_size().map(|s| (s.width as f64 / scale, s.height as f64 / scale)).unwrap_or_default();
                     let born = crate::lock(&state.files).born(w.label());
                     let number = number_of(w);
-                    let sheet = number.and_then(|n| sheets.get(&n.to_string()).cloned()).unwrap_or(Value::Null);
-                    (born, json!({ "label": w.label(), "title": w.title().unwrap_or_default(), "visible": w.is_visible().unwrap_or(false), "minimized": w.is_minimized().unwrap_or(false), "full": w.is_fullscreen().unwrap_or(false), "zoomed": w.is_maximized().unwrap_or(false), "focused": w.is_focused().unwrap_or(false), "x": at.0, "y": at.1, "w": size.0, "h": size.1, "inner": [inner.0, inner.1], "file": state.current_in(w.label()), "sheet": sheet }))
+                    let (sheet, alpha) =
+                        number.and_then(|n| of_system.get(&n.to_string()).cloned()).unwrap_or((Value::Null, 1.0));
+                    (born, json!({ "label": w.label(), "title": w.title().unwrap_or_default(), "visible": w.is_visible().unwrap_or(false), "alpha": alpha, "minimized": w.is_minimized().unwrap_or(false), "full": w.is_fullscreen().unwrap_or(false), "zoomed": w.is_maximized().unwrap_or(false), "focused": w.is_focused().unwrap_or(false), "x": at.0, "y": at.1, "w": size.0, "h": size.1, "inner": [inner.0, inner.1], "file": state.current_in(w.label()), "sheet": sheet }))
                 })
                 .collect();
             list.sort_by_key(|(born, _)| *born);

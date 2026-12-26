@@ -1252,8 +1252,8 @@ let systemSection = null,
   autoStart = false,
   menuOn = false,
   autoDown = false,
-  tabsOn = platform !== 'mac';
-if (tabsOn) hub.tabs().then((on) => (tabsOn = on));
+  tabsOn = true;
+hub.tabs().then((on) => (tabsOn = on));
 function switchRow(id, run) {
   const r = el('button', 'row');
   r.type = 'button';
@@ -1293,16 +1293,15 @@ function drawSettings() {
           syncSwitches();
         })
       );
-    if (platform !== 'mac')
-      general.appendChild(
-        switchRow('tabsOn', async () => {
-          sound();
-          tabsOn = !tabsOn;
-          syncSwitches();
-          tabsOn = await hub.tabs(tabsOn);
-          syncSwitches();
-        })
-      );
+    general.appendChild(
+      switchRow('tabsOn', async () => {
+        sound();
+        tabsOn = !tabsOn;
+        syncSwitches();
+        tabsOn = await hub.tabs(tabsOn);
+        syncSwitches();
+      })
+    );
     // Windows' right-click menu is the Finder's Quick Actions on the Mac
     // The Microsoft Store's DotAny has no such switch: a packaged program's registry writes land in the package's
     // private copy of the registry, which File Explorer never reads, so it would turn on and change nothing
@@ -2474,9 +2473,10 @@ const dropAt = (k) => {
   zOpen.classList.toggle('on', k === 'open');
   zConv.classList.toggle('on', k === 'convert');
 };
-// Windows hands the files over, not the page: the window says where they are while they come
+// Windows hands the files over, not the page: the window says where they are while they come, in the screen's pixels (on
+// the Mac in points, which are the page's)
 const sideOf = (p) =>
-  p && p.position ? (p.position.x / devicePixelRatio < innerWidth / 2 ? 'open' : 'convert') : null;
+  p && p.position ? (p.position.x / (mac ? 1 : devicePixelRatio) < innerWidth / 2 ? 'open' : 'convert') : null;
 // over the tabs' line, letting go puts the files into the tab they are on, or opens them
 const overTabs = (type, p) => {
   const on = window.__DOTANY_TABS__?.carried?.(type, p) || false;
@@ -2906,6 +2906,8 @@ addEventListener('resize', () => {
   placePill();
   if (files.length && place === 'convert') placeDial();
 });
+// the column also changes its width with the window as it is: tabs turned on or off
+new ResizeObserver(placePill).observe(navBox);
 
 // ---------- begin ----------
 (async () => {

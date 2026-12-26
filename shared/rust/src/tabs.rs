@@ -9,9 +9,13 @@
 //! nobody: a message to it is given up after a moment. If the hub ends while a tool is still in the group, the tool's
 //! window shows by itself, so nothing unsaved is ever left in a window nobody can reach.
 
+mod common;
 pub mod half;
 
+pub use common::{ENV, OPENED_WITH, Place};
+
 use crate::{lock, platform};
+use common::{Hear, base64, ease, page_script};
 use serde_json::{Value, json};
 use std::ffi::c_void;
 use std::path::Path;
@@ -30,11 +34,6 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseC
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, ExtractIconExW, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-/// The variable a tool started as a tab gets: `<the hub's receiving window>:<the hub's process>:<the tab>:<1 for one
-/// kept ready with nothing in it>:<left>:<top>:<right>:<bottom>`, the last four where the group's window is.
-pub const ENV: &str = "DOTANY_TABS";
-/// What a tool starts the hub with, before the file it was started on: `--opened-with=dotany-text`.
-pub const OPENED_WITH: &str = "--opened-with=";
 /// A property on the window of a tool kept ready with nothing in it: the installer ends such a program itself, rather
 /// than asking the person to close a window they can't see (installer/src-tauri/src/system.rs).
 const IDLE: &str = "DotAny.Idle";
@@ -50,9 +49,6 @@ const GROUP: &str = "DotAny.Tabs";
 /// The class of the hub's receiving window.
 pub const HUB_CLASS: &str = "DotAnyTabs";
 
-const SCRIPT: &str = include_str!("../../web/tabs/tabs.js");
-const STYLE: &str = include_str!("../../web/tabs/tabs.css");
-
 /// WM_COPYDATA's COPYDATASTRUCT.
 #[repr(C)]
 struct CopyData {
@@ -60,8 +56,6 @@ struct CopyData {
     len: u32,
     data: *const c_void,
 }
-
-type Hear = Box<dyn Fn(u32, Value) + Send + Sync>;
 
 enum Side {
     /// A tool in a tab: where the hub hears it, and which tab it is.
@@ -103,29 +97,7 @@ static FADING: AtomicBool = AtomicBool::new(false);
 /// The tool's own icon, while its window has DotAny's.
 static OWN_ICON: AtomicIsize = AtomicIsize::new(0);
 
-/// Where a window is and is to be, as Windows keeps it: its place when neither maximized nor minimized, and where it is
-/// now (they differ while it is snapped).
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Place {
-    pub normal: [i32; 4],
-    pub rect: [i32; 4],
-    pub max: bool,
-}
-
 impl Place {
-    pub fn json(self) -> Value {
-        json!({ "normal": self.normal, "rect": self.rect, "max": self.max })
-    }
-
-    fn read(v: &Value) -> Option<Place> {
-        let four = |k: &str| -> Option<[i32; 4]> {
-            let a = v.get(k)?.as_array()?;
-            let n = |i: usize| a.get(i).and_then(Value::as_i64).map(|x| x as i32);
-            Some([n(0)?, n(1)?, n(2)?, n(3)?])
-        };
-        Some(Place { normal: four("normal")?, rect: four("rect")?, max: v["max"].as_bool().unwrap_or(false) })
-    }
-
     /// Another window's place (minimized: where it comes back to).
     pub fn of(hwnd: isize) -> Option<Place> {
         unsafe {
@@ -299,14 +271,7 @@ pub(crate) fn starts_hidden() -> bool {
 
 /// What the tab's page runs before its own scripts.
 pub(crate) fn script(name: &str) -> String {
-    // a test build can take them from a folder, so a change to them needs no new build
-    let from = |file: &str, own: &str| {
-        let dir = if crate::TEST_BUILD { std::env::var_os("DOTANY_TABS_PAGE") } else { None };
-        dir.and_then(|d| std::fs::read_to_string(Path::new(&d).join(file)).ok()).unwrap_or_else(|| own.to_string())
-    };
-    let boot =
-        json!({ "id": my_id(), "name": name, "off": !GROUPED.load(Ordering::SeqCst), "css": from("tabs.css", STYLE) });
-    format!("window.__DOTANY_TABS__={boot};{}", from("tabs.js", SCRIPT))
+    page_script(my_id(), name, !GROUPED.load(Ordering::SeqCst))
 }
 
 // ---------- talking ----------
@@ -836,17 +801,6 @@ fn sheer(hwnd: HWND, alpha: Option<u8>) {
     }
 }
 
-/// The family's curve, cubic-bezier(.2, .7, .2, 1): how far a movement is at `t` of its time.
-fn ease(t: f64) -> f64 {
-    let at = |a: f64, b: f64, s: f64| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);
-    let (mut lo, mut hi) = (0.0, 1.0);
-    for _ in 0..24 {
-        let mid = (lo + hi) / 2.0;
-        if at(0.2, 0.2, mid) < t { lo = mid } else { hi = mid }
-    }
-    at(0.7, 1.0, (lo + hi) / 2.0)
-}
-
 /// The window over this one is all there: this one hides, after its page has been pictured for a look at its tab.
 fn step_back(window: &WebviewWindow, hwnd: HWND) {
     unsafe { KillTimer(hwnd, HIDE) };
@@ -885,19 +839,6 @@ fn picture(window: &WebviewWindow, mut msg: Value) {
             step_back(&w, hwnd);
         }
     });
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let byte = |i: usize| chunk.get(i).copied().unwrap_or(0) as u32;
-        let n = byte(0) << 16 | byte(1) << 8 | byte(2);
-        for i in 0..4 {
-            out.push(if i <= chunk.len() { ABC[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
-        }
-    }
-    out
 }
 
 /// A window the person doesn't see yet, while its page draws: shown, for a page in a hidden window draws nothing, but
@@ -1082,25 +1023,5 @@ pub fn pointer() -> (i32, i32, bool) {
         GetCursorPos(&mut p);
         let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
         (p.x, p.y, GetAsyncKeyState(key as i32) as u16 & 0x8000 != 0)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_curve_starts_ends_and_only_rises() {
-        let steps: Vec<f64> = (0..=20).map(|i| ease(i as f64 / 20.0)).collect();
-        assert!(steps[0] < 0.001 && steps[20] > 0.999);
-        assert!(steps.windows(2).all(|w| w[1] > w[0]));
-    }
-
-    #[test]
-    fn base64_as_everyone_writes_it() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"M"), "TQ==");
-        assert_eq!(base64(b"Ma"), "TWE=");
-        assert_eq!(base64(b"Man"), "TWFu");
     }
 }

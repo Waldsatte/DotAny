@@ -145,7 +145,8 @@ function firstClickBar(head) {
     queued = 0;
   const onTop = (x, y) => {
     const e = document.elementFromPoint(x, y);
-    return !!e && head.contains(e);
+    // (the tabs' line, tabs/tabs.js, lies over the bar and is as good as it)
+    return !!e && (head.contains(e) || !!e.closest('.top'));
   };
   const report = () => {
     queued = 0;

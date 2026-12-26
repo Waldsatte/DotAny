@@ -108,9 +108,14 @@
     const T1 = 140,
       T2 = 240,
       T3 = 420;
-    const STRIP_X = 12,
-      WINS = 124,
-      HOME_W = 38,
+    // The Mac draws the window's buttons itself, at the left: the row starts after them, and nothing of the window's is at
+    // its right. A page that is the right half has none
+    const mac = /mac/i.test(navigator.platform),
+      stripX = () => (mac && halfOf() !== 'r' ? 86 : 12),
+      inset = () => (mac && halfOf() !== 'r' ? 76 : 0),
+      // DotAny and the system count the Mac's screen as the page does, whatever its scale
+      scale = () => (mac ? 1 : devicePixelRatio);
+    const HOME_W = 38,
       PLUS = 34,
       GAP = 2,
       LEAST = 92,
@@ -289,7 +294,7 @@
       cards(now);
       tie();
     }
-    const wins = () => (halfOf() === 'l' ? 0 : WINS);
+    const wins = () => (mac || halfOf() === 'l' ? 0 : 124);
     function measure() {
       const wide = innerWidth,
         files = tabs.filter((t) => t.id !== 0),
@@ -299,7 +304,7 @@
       from = half === 'r' ? 0 : sign + GAP;
       // the tools' own buttons keep the same room for all the tabs: that of the tool with most of them
       const right = Math.max(127, ...files.map((t) => t.tight));
-      const most = Math.max(LEAST, wide - STRIP_X - wins() - right - 20 - from - (half === 'r' ? 0 : PLUS));
+      const most = Math.max(LEAST, wide - stripX() - wins() - right - 20 - from - (half === 'r' ? 0 : PLUS));
       let left = most - files.length * GAP,
         n = files.length;
       view = most;
@@ -370,6 +375,7 @@
       strip.classList.toggle('full', all > view);
       const width = from + view + (halfOf() === 'r' ? 0 : PLUS);
       strip.style.width = width + 'px';
+      strip.style.left = stripX() + 'px';
       add.style.transform = `translateX(${from + view}px)`;
       tabs.forEach((t) => {
         const x = held && held.id === t.id ? held.x : seat(t);
@@ -387,8 +393,11 @@
         // this page's own bar: whether its buttons keep their words, and where its name lies
         const quiet = now || first;
         if (quiet) root.classList.add('sizing');
-        root.classList.toggle('tight', !state.apart && !full && width + (meta || 300) + 32 > innerWidth - wins());
-        root.style.setProperty('--tab-x', STRIP_X + x - 20 + 28 + 'px');
+        root.classList.toggle(
+          'tight',
+          !state.apart && !full && width + (meta || 300) + stripX() + 20 > innerWidth - wins()
+        );
+        root.style.setProperty('--tab-x', stripX() + x - 20 - inset() + 28 + 'px');
         root.style.setProperty('--tab-w', t.w + 'px');
         if (quiet) {
           void root.offsetWidth;
@@ -402,6 +411,12 @@
     // browser reports when a new element was there to be seen, so one is put in: a dot in the row's own colour.
     let probe = null;
     function onScreen(done) {
+      // WebKit doesn't report that. There a frame begins once the one before it has been handed over, and a page in a
+      // window that is out of sight gets none
+      if (!window.PerformanceElementTiming) {
+        requestAnimationFrame(() => requestAnimationFrame(() => done()));
+        return;
+      }
       probe?.remove();
       const mine = (probe = el('span', 'probe', '.'));
       mine.setAttribute('elementtiming', 'dotany-tabs');
@@ -462,7 +477,7 @@
         grab = d.at == null ? Math.min(60, t.w / 2) : d.at;
         held = { id: t.id, x: 0 };
       }
-      held.x = Math.max(from, Math.min(d.x / devicePixelRatio - STRIP_X - grab, from + view - t.w));
+      held.x = Math.max(from, Math.min(d.x / scale() - stripX() - grab, from + view - t.w));
       const mid = () => held.x + scroll;
       let i = tabs.indexOf(t);
       const swap = (j) => {
@@ -864,7 +879,7 @@
       }
       const c = held_;
       if (!c || !p?.position) return false;
-      const to = over(p.position.x / devicePixelRatio, p.position.y / devicePixelRatio);
+      const to = over(p.position.x / scale(), p.position.y / scale());
       if (type !== 'drop') return !!to;
       const files = p.paths?.length ? p.paths : c.files;
       letGo();
@@ -1593,18 +1608,20 @@
         'keydown',
         (e) => {
           if (e.key === 'Escape') shut();
-          if (state.apart || !e.ctrlKey || e.altKey) return;
+          // the Mac: Control-Tab as everywhere, Shift-Command-T, and Command-W is the menu bar's
+          const t = e.key.toLowerCase() === 't';
+          if (state.apart || !(mac && t ? e.metaKey : e.ctrlKey) || e.altKey || (mac && full)) return;
           const at = tabs.findIndex((t) => t.id === state.active);
           if (e.key === 'Tab') {
             hidePeek();
             e.preventDefault();
             e.stopPropagation();
             say({ activate: tabs[(at + (e.shiftKey ? tabs.length - 1 : 1)) % tabs.length].id, scroll });
-          } else if (e.key.toLowerCase() === 'w' && !e.shiftKey) {
+          } else if (e.key.toLowerCase() === 'w' && !e.shiftKey && !mac) {
             e.preventDefault();
             e.stopPropagation();
             if (me !== 0) say({ close: me });
-          } else if (e.key.toLowerCase() === 't' && e.shiftKey && state.shut?.length) {
+          } else if (t && e.shiftKey && state.shut?.length) {
             e.preventDefault();
             e.stopPropagation();
             say({ reopen: null });
@@ -1613,6 +1630,18 @@
         true
       );
       if (me !== 0) meet();
+      // the Mac: a click on the row of a window that isn't in front does what it says at once, as in a tool's top bar
+      else if (mac) {
+        const event = 'dotany-first-click',
+          tell = () =>
+            I.invoke('plugin:event|emit', {
+              event,
+              payload: { label, rects: root.classList.contains('in-tabs') ? [[0, 0, innerWidth, STRIP]] : [] },
+            });
+        new MutationObserver(tell).observe(root, { attributes: true, attributeFilter: ['class'] });
+        addEventListener('resize', tell);
+        tell();
+      }
       document.fonts.ready.then(() => layout(true));
       // in another language
       new MutationObserver(() => {

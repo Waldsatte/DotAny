@@ -111,6 +111,11 @@ html.in-tabs.is-hub .rail-name { display: none; }
 html.in-tabs.is-hub .rail { padding-top: 6px; border-right: 0; }
 html.in-tabs.is-hub body { background: var(--tool); }
 html.in-tabs.is-hub .rail ~ .main { background: var(--bg); border: solid var(--glass-edge); border-width: 1px 0 0 1px; border-top-left-radius: 10px; }
+/* the Mac: without tabs the column is a card of its own around the window's buttons (DotAny's styles.css). Here they
+   stand in the tabs' line, and the column is a part of the frame */
+html.in-tabs.is-hub[data-platform="mac"] .rail { margin: 0; border: 0; border-radius: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+/* the right half of a window has none of the window's buttons */
+html.in-right { --frame-inset-left: 0px !important; }
 /* a narrow window folds the column to its icons and keeps it at the left: as a row under the tabs it would be a third
    line across the top */
 @media (max-width: 760px) {

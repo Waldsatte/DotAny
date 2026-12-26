@@ -45,8 +45,8 @@ mod smart_zoom;
 pub mod sysfonts;
 #[cfg(windows)]
 pub mod tabs;
-#[cfg(not(windows))]
-#[path = "tabs_none.rs"]
+#[cfg(target_os = "macos")]
+#[path = "tabs_mac.rs"]
 pub mod tabs;
 #[cfg(target_os = "macos")]
 mod testdrive;
@@ -787,6 +787,18 @@ pub(crate) fn open_window_at(
     if READS_CLIPBOARD.get().is_some() {
         builder = builder.enable_clipboard_access();
     }
+    #[cfg(windows)]
+    let begun = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(windows)]
+    {
+        let begun = begun.clone();
+        builder = builder.on_page_load(move |_, page| {
+            // (a navigation given up is Finished as well)
+            if page.event() == tauri::webview::PageLoadEvent::Started && page.url().scheme() != "about" {
+                begun.store(true, Ordering::SeqCst);
+            }
+        });
+    }
     let window = match builder.build() {
         Ok(w) => w,
         Err(e) => {
@@ -800,6 +812,8 @@ pub(crate) fn open_window_at(
     if tab {
         tabs::prepare(&window);
     }
+    #[cfg(windows)]
+    webview::see_it_begin(&window, spec.page, begun);
     webview::watch(&window, spec.page, spec.size, spec.min_size, kept, spec.visible);
     state
         .window_shown_ms
@@ -824,7 +838,8 @@ fn room(app: &AppHandle) -> Option<(f64, f64)> {
 #[cfg(target_os = "macos")]
 fn keep_size(window: &tauri::Window) {
     let state = window.state::<Base>();
-    if !lock(&state.sized).contains(window.label()) {
+    // a tab has the size of DotAny's window
+    if !lock(&state.sized).contains(window.label()) || tabs::here() {
         return;
     }
     let left_as_is = !window.is_maximized().unwrap_or(true)
@@ -968,11 +983,17 @@ fn start(
                     {
                         keep_size(window);
                         platform::refresh_menu(window.app_handle());
+                        tabs::moved(label);
                     }
                 }
+                #[cfg(target_os = "macos")]
+                WindowEvent::Moved(_) => tabs::moved(label),
                 // the Mac's Enter Full Screen says what it does to the window in front
                 #[cfg(target_os = "macos")]
-                WindowEvent::Focused(_) => platform::refresh_menu(window.app_handle()),
+                WindowEvent::Focused(on) => {
+                    platform::refresh_menu(window.app_handle());
+                    tabs::focused(window, *on);
+                }
                 WindowEvent::Destroyed => {
                     // the window's row and the tool's own state for it go with it; first, as a window made again where it
                     // was (its WebView went: `webview` below) starts a row of its own
@@ -1017,6 +1038,14 @@ fn start(
             // the trackpad's smart zoom reaches the page (smart_zoom.rs)
             #[cfg(target_os = "macos")]
             smart_zoom::watch(app.handle());
+            // started by the Finder on files that become tabs of DotAny's: this program has nothing to show
+            #[cfg(target_os = "macos")]
+            {
+                let early = lock(&app.state::<Base>().early).clone().unwrap_or_default();
+                if tabs::outside(tool, &early) {
+                    std::process::exit(0);
+                }
+            }
             open(app.handle(), start_text.clone())?;
             #[cfg(target_os = "macos")]
             {
@@ -1098,7 +1127,15 @@ fn run(
     let _ = ARRIVE.set(std::sync::Arc::new(arrive));
     #[cfg(not(target_os = "macos"))]
     let _ = arrive;
-    let app = builder.build(context)?;
+    // a tab has no place of its own in the Dock, and starts without taking the keyboard
+    #[cfg(target_os = "macos")]
+    let builder = if tabs::member() { builder.activate_ignoring_other_apps(false) } else { builder };
+    #[allow(unused_mut)]
+    let mut app = builder.build(context)?;
+    #[cfg(target_os = "macos")]
+    if tabs::member() {
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
     app.run(move |app, event| match event {
         // files opened in Finder or from the Dock icon's menu, and the tool's own address (DotAny's New)
         #[cfg(target_os = "macos")]
@@ -1119,7 +1156,7 @@ fn run(
         tauri::RunEvent::Ready => platform::use_bundle_icon(),
         #[cfg(target_os = "macos")]
         tauri::RunEvent::ExitRequested { code: None, api, .. }
-            if platform::STAYS_WITHOUT_WINDOWS && !platform::quitting() =>
+            if platform::STAYS_WITHOUT_WINDOWS && !platform::quitting() && !tabs::member() =>
         {
             api.prevent_exit()
         }
@@ -1186,6 +1223,9 @@ pub(crate) fn hand_files(app: &AppHandle, paths: Vec<PathBuf>) {
             return;
         }
     }
+    if tabs::pass_on(state.tool, &paths) {
+        return;
+    }
     let Some(arrive) = ARRIVE.get().cloned() else { return };
     if platform::on_main_thread() {
         arrive(app, paths);
@@ -1232,6 +1272,10 @@ fn start_new(app: &AppHandle, format: String) {
     let state = app.state::<Base>();
     if lock(&state.early).is_some() {
         lock(&state.early_new).push(format);
+        return;
+    }
+    // asked of a tab: another tab
+    if tabs::new_one(state.tool, &format) {
         return;
     }
     if state.per_window() {
@@ -1323,6 +1367,9 @@ pub(crate) fn page_ready(app: &AppHandle, label: &str) {
 /// out of the Dock) comes forward instead, and the program takes its place in the Dock.
 #[cfg(target_os = "macos")]
 fn reopen(app: &AppHandle) {
+    if tabs::reopened(app.state::<Base>().tool) {
+        return;
+    }
     if let Some(w) = app.webview_windows().into_values().find(|w| !w.is_visible().unwrap_or(true)) {
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         let _ = w.show();
