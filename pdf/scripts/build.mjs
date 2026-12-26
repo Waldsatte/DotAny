@@ -1,6 +1,7 @@
 // Builds the page into dist/ with the family's build: shared/scripts/build.mjs. Only what is this tool's own is here:
-// PDF.js's worker beside the page, with HTJ2K turned off in it (src/jpx-guard.js), and PDF.js's character maps and
-// standard fonts, which it reads when a file doesn't carry its own.
+// PDF.js's worker beside the page, with HTJ2K turned off in it (src/jpx-guard.js) and the pages of a flat page tree found
+// quicker (src/flat-pages.js), and PDF.js's character maps and standard fonts, which it reads when a file doesn't carry
+// its own.
 import { buildTool, fromTool } from '../../shared/scripts/build.mjs';
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -28,6 +29,7 @@ await buildTool({
     redact: 'eye-off',
     capture: 'scan',
     pipette: 'pipette',
+    spread: 'book-open',
     undo: 'undo-2',
     redo: 'redo-2',
     prev: 'chevron-left',
@@ -78,6 +80,20 @@ worker =
   + '\n    if (dotanyIsHtj2k(data)) throw new JpxError("HTJ2K (JPEG 2000 Part 15) is turned off");'
   + worker.slice(at + ANCHOR.length);
 worker = guard + '\n' + worker;
+// and a quicker way to a page where a file lists all of them in one node (src/flat-pages.js)
+const FIND = 'async getPageDict(pageIndex) {';
+if (worker.split(FIND).length !== 2)
+  throw new Error('PDF.js changed: Catalog.getPageDict not found once in the worker');
+const flat = text(join(root, 'src/flat-pages.js')).replace('export function flatPages(', 'function dotanyFlatPages(');
+if (!flat.includes('function dotanyFlatPages(')) throw new Error('src/flat-pages.js changed: flatPages not found');
+worker = worker.replace(
+  FIND,
+  () =>
+    FIND
+    + '\n    const dotanyFlat = await dotanyFlatPages(this, { Ref, Dict, isName });'
+    + '\n    if (dotanyFlat?.[pageIndex]) return dotanyFlat[pageIndex];'
+);
+worker = flat + '\n' + worker;
 const { build } = await fromTool(root, 'esbuild');
 const out = await build({
   stdin: { contents: worker, loader: 'js', resolveDir: join(pdfjs, 'build') },

@@ -123,6 +123,8 @@ struct Show {
     after: Instant,
     /// a window this one comes up under, without taking the keyboard (0: it comes to the front)
     under: isize,
+    /// The tab's window it comes over.
+    from: isize,
     /// how long it takes to come up over the one before it
     fade: u32,
 }
@@ -607,7 +609,8 @@ fn handle(window: &WebviewWindow, hwnd: HWND, msg: Value) {
             }
             let hold = msg["hold"].as_u64().unwrap_or(0);
             let fade = msg["fade"].as_u64().unwrap_or(0) as u32;
-            *lock(&NEXT) = Some(Show { n, after: Instant::now() + Duration::from_millis(hold), under, fade });
+            let from = msg["from"].as_i64().unwrap_or(0) as isize;
+            *lock(&NEXT) = Some(Show { n, after: Instant::now() + Duration::from_millis(hold), under, from, fade });
             DRAWING.store(n, Ordering::SeqCst);
             unsafe { SetTimer(hwnd, PRESENT, 300 + hold as u32, None) };
             page(&msg);
@@ -621,6 +624,7 @@ fn handle(window: &WebviewWindow, hwnd: HWND, msg: Value) {
         }
         // without giving the keyboard to the window under it, which may be one that hangs and would hold this one up
         "hide" => {
+            pass_on(hwnd, msg["to"].as_i64().unwrap_or(0) as isize);
             let after = msg["after"].as_u64().unwrap_or(0) as u32;
             if msg["keep"].as_bool().unwrap_or(false) {
                 KEPT.store(true, Ordering::SeqCst);
@@ -738,6 +742,7 @@ fn present(window: &WebviewWindow) {
                 }
                 cloak(hwnd, false);
                 let _ = inner.set_focus();
+                over(hwnd, next.from);
             } else {
                 put_under(hwnd, next.under);
                 let _ = inner.show();
@@ -893,6 +898,41 @@ fn stand(hwnd: HWND, p: Place, under: isize) {
 fn put(hwnd: HWND, r: [i32; 4], under: isize) {
     let flags = SWP_NOACTIVATE | if under == 0 { SWP_NOZORDER } else { 0 };
     unsafe { SetWindowPos(hwnd, under as HWND, r[0], r[1], r[2] - r[0], r[3] - r[1], flags) };
+}
+
+/// Windows may refuse to bring a window to the front: the leave to do so ends with the next key or click. This one then
+/// stays where it last was among all windows, perhaps under another program's that came in between, and that program would
+/// show once `from`, the tab before it, goes. So it takes the place of `from`, which goes right under it.
+fn over(hwnd: HWND, from: isize) {
+    let from = from as HWND;
+    unsafe {
+        if from.is_null() || from == hwnd || IsWindowVisible(from) == 0 || IsIconic(from) != 0 || is_above(hwnd, from) {
+            return;
+        }
+        let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
+        SetWindowPos(hwnd, from, 0, 0, 0, 0, flags);
+        SetWindowPos(from, hwnd, 0, 0, 0, 0, flags | SWP_ASYNCWINDOWPOS);
+    }
+}
+
+fn is_above(hwnd: HWND, other: HWND) -> bool {
+    let mut at = other;
+    loop {
+        at = unsafe { GetWindow(at, GW_HWNDPREV) };
+        if at.is_null() || at == hwnd {
+            return at == hwnd;
+        }
+    }
+}
+
+/// The window that goes gives the keyboard to the one that comes, when that one couldn't take it: the program in front
+/// is always let. Without it Windows would choose the next window itself, and that may be another program's.
+fn pass_on(hwnd: HWND, to: isize) {
+    unsafe {
+        if to != 0 && GetForegroundWindow() == hwnd {
+            SetForegroundWindow(to as HWND);
+        }
+    }
 }
 
 fn put_under(hwnd: HWND, under: isize) {

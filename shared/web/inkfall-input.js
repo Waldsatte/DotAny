@@ -104,6 +104,11 @@ export function inkfall(input) {
         if (wrap.classList.contains('is-inkfall')) draw();
       }, FRESH + 20);
   }
+  // how much larger a transform around the field shows it (words on a page of a PDF): what is measured on the screen has
+  // that in it, and the caret, which stands inside the transform, would have it twice
+  function grown() {
+    return input.offsetWidth ? input.getBoundingClientRect().width / input.offsetWidth || 1 : 1;
+  }
   function target() {
     if (input.selectionStart !== input.selectionEnd) return null; // a selection: no caret, like Word
     let off = input.selectionStart ?? value.length,
@@ -115,12 +120,12 @@ export function inkfall(input) {
         const r = document.createRange();
         r.setStart(node, off);
         r.setEnd(node, off);
-        x = r.getBoundingClientRect().left - tx.getBoundingClientRect().left;
+        x = (r.getBoundingClientRect().left - tx.getBoundingClientRect().left) / grown();
         break;
       }
       off -= node.length;
     }
-    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width;
+    if (!node && tx.lastChild) x = tx.getBoundingClientRect().width / grown();
     const h = Math.min(box.h, box.fs * 1.25);
     return { x: box.left + x - input.scrollLeft, y: box.top + (box.h - h) / 2, h };
   }

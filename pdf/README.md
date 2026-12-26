@@ -21,13 +21,15 @@ still renders safely. Embedded PDF JavaScript never executes, external links req
 
 ## Features
 
-- **Reading & navigation**: Zoom, page jump, table of contents (nested bookmarks fold and unfold, starting as the
-  file lists them, and follow the page being read), full-text find, `Space` / `Shift+Space` viewport
-  scrolling, document info (including full font embedding/installation status), print dialog, and automatic last-page
-  resume.
-- **Annotations & signing**: Form filling, text highlighting, pressure/velocity-sensitive freehand ink pen (with stroke
-  smoothing, tapered tips, stroke eraser, and Clear All Drawings), text notes using any installed system font (subset
-  embedded on save, respecting font embedding permissions), and drawn or image signatures.
+- **Reading & navigation**: One page below the other or two side by side (optionally with the cover alone in the first
+  row), zoom, page jump, table of contents (nested bookmarks fold and unfold, starting as the file lists them, and
+  follow the page being read; entries folded by hand stay folded; the pages move over for it unless that is turned off
+  in Settings), full-text find that lists every match, `Page Up` / `Page Down` page turning, `Space` / `Shift+Space` viewport scrolling,
+  document info (including full font embedding/installation status), print dialog, and automatic last-page resume.
+- **Annotations & signing**: Form filling, text highlighting in four preset colors or any custom one,
+  pressure/velocity-sensitive freehand ink pen (with stroke smoothing, tapered tips, stroke eraser, and Clear All
+  Drawings), text notes using any installed system font (subset embedded on save, respecting font embedding
+  permissions), and drawn or image signatures.
 - **In-place paragraph editing**: Click any detected paragraph to edit text directly while preserving font matching,
   size, color, spacing, alignment, and searchability/copyability. Multi-line paragraphs preserve width; standalone
   single lines (headings, labels, table cells) expand rightward to the page margin before wrapping.
@@ -54,9 +56,9 @@ npm ci
 npx tauri build --no-bundle
 ```
 
-This runs `node scripts/build.mjs` (copying the PDF.js worker with the HTJ2K guard, CMaps, standard fonts, and
-OpenJPEG/Carlito licenses; generating `src/icons.js` and `src/notices.generated.js`) and builds `dotany-pdf.exe` in
-`release/` under `CARGO_TARGET_DIR` (or `src-tauri/target`).
+This runs `node scripts/build.mjs` (copying the PDF.js worker with the HTJ2K guard and the quicker page lookup, CMaps,
+standard fonts, and OpenJPEG/Carlito licenses; generating `src/icons.js` and `src/notices.generated.js`) and builds
+`dotany-pdf.exe` in `release/` under `CARGO_TARGET_DIR` (or `src-tauri/target`).
 
 ## Code Layout
 
@@ -72,7 +74,7 @@ OpenJPEG/Carlito licenses; generating `src/icons.js` and `src/notices.generated.
   - `main.js`: viewer, editing tools, search, bookmarks, Edit Pages view, save plan builder, and headless `dotany` CLI
     jobs.
   - `bookmarks.js`, `jobs.js`, `backend.js`, `paragraphs.js`, `links.js`, `pictures.js`, `region.js`, `ink.js`,
-    `jpx-guard.js`, `lang/`.
+    `spread.js`, `find.js`, `jpx-guard.js`, `flat-pages.js`, `lang/`.
 - **Shared dependencies**: `dotany-base` (`../shared/rust`) and `@dotany/web` (`../shared/web`).
 
 ## Architecture & Implementation Details
@@ -94,6 +96,17 @@ OpenJPEG/Carlito licenses; generating `src/icons.js` and `src/notices.generated.
 - **Canvas memory management**: Keeps full canvases only for pages near the viewport (~16M pixel budget) and releases
   distant canvases to lightweight thumbnails. Base canvases cap at 4 device pixels/pt; deeper zoom renders a
   viewport-sized high-DPI overlay after scrolling stops.
+- **Files of thousands of pages**: Zooming, changing the layout, and opening a panel lay the pages out once, then move
+  only the ones in view there with a transform animation. Pages far from the view skip layout and painting
+  (`content-visibility`), and form fields and links are read a few pages at a time, visible pages first. Where a file
+  lists all its pages in one page-tree node, `src/flat-pages.js` reads that list once instead of walking it again for
+  every page.
+- **Words over the pages**: The selectable text layer of a page near the viewport is built once scrolling stops, since a
+  scan's recognized text can be one element per character.
+- **Search**: Reads each page's text from PDF.js without building the page, from the current page to the end and on from
+  the start, and lists every match (its surrounding words and page) as it goes; only the rows in view exist. Case, line
+  breaks, and the gaps recognized text has between Chinese characters are ignored (`src/find.js`). Where a match stands
+  on the page is worked out when that page's text layer is there.
 - **Word export**: Extracts paragraphs in reading order with size, weight, and color, locating embedded images via the
   PDF operator list (`src/pictures.js`) and cropping them from the rendered page; image-only scan pages embed whole.
 - **Printing**: Rasterizes each page with all annotations, form values, and redactions at 200 DPI (150 DPI if restricted

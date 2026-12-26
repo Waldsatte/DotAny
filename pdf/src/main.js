@@ -8,12 +8,14 @@ import { T, size as sizeText, lang } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { openLink as askLink } from '@dotany/web/link-ask.js';
 import { slider as familySlider } from '@dotany/web/parts.js';
-import { colourState, swatchRow } from '@dotany/web/colour-picker.js';
+import { colourState, customColour, swatchRow } from '@dotany/web/colour-picker.js';
 import { pixelHex } from '@dotany/web/colour.js';
 import { fileSrc, on as hear, printWindow } from '@dotany/web/backend.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { isWebAddress } from './links.js';
+import { around, fold, matchesIn, wordsOf } from './find.js';
+import { LAYOUTS, rowAt, rowStep, rowsWidth } from './spread.js';
 import { linesOf, paragraphs } from './paragraphs.js';
 import { pictureBoxes } from './pictures.js';
 import { INK, redactFill, paintRedact, keptColour, captureRect, captureScale, canvasSpot } from './region.js';
@@ -118,6 +120,22 @@ let zoom = 1,
   nowAt = 0,
   pickedPages = new Set(),
   pagesMode = false;
+// how the pages stand while reading (spread.js): one below the other, or two side by side; kept for every file
+let layout = LAYOUTS.includes(store.get('dotany-pdf-layout')) ? store.get('dotany-pdf-layout') : 'one';
+const rowOfPage = (i) => rowAt(i, pages.length, layout);
+// a page's place among the pages, -1 for one that isn't there: pages.indexOf, without a walk through thousands of pages
+// for each of thousands of bookmarks. The list is made again when the pages change (every change makes a new array or
+// changes how many there are).
+let placeOfPage = new Map(),
+  placedPages = null;
+function indexOfPage(p) {
+  if (placedPages !== pages || placeOfPage.size !== pages.length) {
+    placedPages = pages;
+    placeOfPage = new Map(pages.map((x, i) => [x, i]));
+  }
+  const i = placeOfPage.get(p);
+  return i == null ? -1 : i;
+}
 // what the file allows (an encrypted file's permissions); everything, for a file without them
 const ALL = {
   encrypted: false,
@@ -326,6 +344,20 @@ const zoomIsle = group(
   ],
   'zoom-grp read-only'
 );
+const layoutBtn = barBtn('pageLayout', 'spread', '页面布局', () =>
+  shell.openPop(
+    layoutBtn,
+    [
+      ['one', '单页'],
+      ['two', '双页'],
+      ['cover', '双页（封面独立）'],
+    ].map(([value, text]) => ({ value, label: text, on: value === layout, id: 'layout-' + value })),
+    setLayout,
+    { up: true }
+  )
+);
+layoutBtn.classList.add('read-only');
+layoutBtn.setAttribute('aria-haspopup', 'menu');
 const pickInfo = el('span', 'pick-info dyn');
 const rotL = barBtn('pageRotL', 'rotateL', '向左旋转', () => rotatePicked(-90)),
   rotR = barBtn('pageRotR', 'rotateR', '向右旋转', () => rotatePicked(90)),
@@ -392,12 +424,14 @@ pillRow.append(
   pageBox,
   el('i', 'sep read-only'),
   zoomIsle,
+  el('i', 'sep read-only'),
+  layoutBtn,
   el('i', 'sep pages-only'),
   group([rotL, rotR, delPages, extract], 'pages-only')
 );
 pill.append(pagesHead, pillRow);
-const navPrev = barBtn('prevPage', 'prev', '上一页', () => goPage(nowAt - 1)),
-  navNext = barBtn('nextPage', 'next', '下一页', () => goPage(nowAt + 1));
+const navPrev = barBtn('prevPage', 'prev', '上一页', () => turnPage(-1)),
+  navNext = barBtn('nextPage', 'next', '下一页', () => turnPage(1));
 navPrev.classList.add('pic-nav');
 navNext.classList.add('pic-nav');
 const dockRow = el('div', 'dock-row');
@@ -405,12 +439,14 @@ dockRow.append(navPrev, pill, navNext);
 const rail = el('div', 'rail'),
   side = el('aside', 'side right'),
   tocPanel = el('aside', 'side left'),
+  hitPanel = el('aside', 'side right hits'),
   ring = el('div', 'ring');
 side.id = 'sidePanel';
 tocPanel.id = 'tocPanel';
+hitPanel.id = 'hitPanel';
 const selBar = el('div', 'sel-bar');
 selBar.id = 'selBar';
-shell.place(rail, tocPanel, side, dockRow, ring, selBar);
+shell.place(rail, tocPanel, side, hitPanel, dockRow, ring, selBar);
 shell.translates(dockRow, rail);
 
 // ---------- pages: each sits at its own size, and everything on it scales together ----------
@@ -434,6 +470,8 @@ const seenIO = new IntersectionObserver(
   (list_) => {
     list_.forEach((e) => {
       e.target.__pg.seen = e.isIntersecting;
+      e.target.classList.toggle('far', !e.isIntersecting);
+      if (e.isIntersecting) fieldsNow(e.target.__pg);
     });
     pump();
   },
@@ -449,7 +487,7 @@ function makePage(src, w, h, vt) {
     vt: vt || [1, 0, 0, -1, 0, h],
     rot: 0,
     marks: [],
-    el: el('div', 'pg'),
+    el: el('div', 'pg far'),
     inner: el('div', 'pg-in'),
     canvas: null,
     canvasZ: 0,
@@ -477,11 +515,43 @@ function makePage(src, w, h, vt) {
   pg.el.append(pg.inner, pg.no);
   seenIO.observe(pg.el);
   // a file opened right after this one ends it: what its fields were is no longer asked for (the document is destroyed)
-  if (src.doc)
-    pg.fieldsRead = readFields(pg).catch((e) => {
-      if (!pg.gone) throw e;
+  if (src.doc) {
+    pg.fieldsRead = new Promise((ok, no) => {
+      pg.readFields = () => {
+        pg.readFields = null;
+        return readFields(pg).then(ok, (e) => (pg.gone ? ok() : no(e)));
+      };
+      pg.skipFields = ok;
     });
+    unread.push(pg);
+    readOn();
+  }
   return pg;
+}
+// Every page's form fields and links are read, but a few pages at a time, and a page coming into view before its turn:
+// asking for thousands at once would keep PDF.js's worker from drawing the page being looked at until all were answered.
+const unread = [],
+  READING = 4;
+let readers = 0;
+function readOn() {
+  while (readers < READING && unread.length) {
+    const pg = unread.shift();
+    if (!pg.readFields) continue;
+    if (pg.gone) {
+      pg.skipFields();
+      continue;
+    }
+    readers++;
+    // what went wrong is fieldsRead's to tell
+    pg.readFields().finally(() => {
+      readers--;
+      readOn();
+    });
+  }
+}
+function fieldsNow(pg) {
+  if (pg.readFields && !pg.gone) pg.readFields();
+  return pg.fieldsRead;
 }
 const nightDim = () => isNight() && dimPaper;
 // off unless turned on: a PDF's page is the file's own, shown as it is; dimming it is a reading aid
@@ -501,7 +571,7 @@ const restartPump = () => {
 const needZ = (pg) => Math.min(zFor(pg) * (devicePixelRatio || 1), 4);
 const paperKey = () => (nightDim() ? 'dim' : 'day');
 // While the zoom moves, a drawing within a tenth of the sharpness asked for stays, so the pages aren't drawn again at
-// every step; once it has stopped (layoutAll's moment), a page drawn any less sharp than the screen asks is drawn again,
+// every step; once it has stopped (settleSoon's moment), a page drawn any less sharp than the screen asks is drawn again,
 // or the canvas would be stretched by those few per cent and every edge softened
 let settled = true;
 function wants(pg) {
@@ -540,6 +610,17 @@ function nearby() {
     });
   return out;
 }
+// The words over a page can be as many elements as it has characters (a scan's recognised text), and building them in the
+// middle of a scroll holds the scroll up. Nothing is selected while the pages move: they are built once those stand
+// still. Only a page with something found on it doesn't wait, for that is marked by them.
+let scrolledAt = -1e9;
+const WORDS_WAIT = 140;
+const rolling = () => performance.now() - scrolledAt < WORDS_WAIT;
+function wordsSoon() {
+  scrolledAt = performance.now();
+  clearTimeout(wordsSoon.t);
+  wordsSoon.t = setTimeout(pump, WORDS_WAIT + 10);
+}
 async function pump() {
   if (pumping) return;
   pumping = true;
@@ -553,7 +634,9 @@ async function pump() {
       // a thousand of them: their words are built only for reading, once the page is drawn
       for (const p of texted) if (pagesMode || (!keep.has(p) && !p.seen)) dropText(p);
       const todo = near.filter(wants),
-        words = pagesMode ? null : near.find((p) => p.canvas && p.src.doc && !p.tlDone && !p.gone);
+        words = pagesMode
+          ? null
+          : near.find((p) => p.canvas && p.src.doc && !p.tlDone && !p.gone && (foundOn.has(p) || !rolling()));
       if (!todo.length && !words) break;
       if (!todo.length) {
         try {
@@ -664,8 +747,6 @@ async function draw(pg) {
       pageColors: key === 'dim' && !mac ? NIGHT_PAPER : null,
     }).promise;
     if (key === 'dim' && mac) nightPaper(c);
-    // the words to select and find are the file's own, not the preview's
-    if (!pg.tlDone && !pagesMode) await buildText(pg, pv ? await pg.src.doc.getPage(pg.src.n) : page);
   }
   // another file was opened while this page was being drawn: its drawing is dropped, the page and its file are gone
   if (pg.gone) {
@@ -927,9 +1008,15 @@ function forgetPages() {
 }
 // The words over a page, for selecting, copying and find. A page's words are a few thousand elements (about 2 MB), so a
 // page far from the view lets them go too, unless the selection runs through them, and builds them again when it's back.
-async function buildText(pg, page) {
-  if (pg.tlDone) return;
+function buildText(pg, page) {
+  // asked for again while they are being built: ready when they are
+  if (pg.tlDone) return pg.tlJob;
   pg.tlDone = true;
+  const job = layWords(pg, page);
+  pg.tlJob = job.catch(() => {});
+  return job;
+}
+async function layWords(pg, page) {
   page = page || (await pg.src.doc.getPage(pg.src.n));
   const t = new pdfjs.TextLayer({
     textContentSource: page.streamTextContent({ includeMarkedContent: true, disableNormalization: true }),
@@ -948,6 +1035,8 @@ async function buildText(pg, page) {
   texted.add(pg);
   // words a replaced paragraph covers stay unselectable when the words are built again
   syncGone(pg);
+  // where the words found stand on the page is read from here
+  if (foundOn.has(pg)) drawMarks(pg);
 }
 const inSelection = (pg) => {
   const s = getSelection();
@@ -966,13 +1055,17 @@ function layoutAll() {
     place(p);
     p.no.textContent = i + 1;
   });
-  clearTimeout(layoutAll.t);
+  settleSoon();
+}
+/** The pages are drawn as sharp as they now show once they have stood still for a moment, `after` a move of that long. */
+function settleSoon(after = 0) {
+  clearTimeout(settleSoon.t);
   settled = false;
-  layoutAll.t = setTimeout(() => {
+  settleSoon.t = setTimeout(() => {
     settled = true;
     pump();
-  }, 160);
-  sharpenSoon();
+    sharpenSoon();
+  }, after + 160);
 }
 function setList() {
   list.replaceChildren(...pages.map((p) => p.el), addTile);
@@ -981,54 +1074,113 @@ function setList() {
 
 // ---------- zoom: around the pointer, easing, and sharp again when it settles ----------
 const gutter = () => stage.offsetWidth - stage.clientWidth;
-const padL = () =>
-  tocPanel.classList.contains('on') ? 280 : root.classList.contains('has-rail') && !pagesMode ? 86 : 0;
-const padR = () => (side.classList.contains('on') ? Math.max(0, 280 - gutter()) : 0);
+// The window is wide enough for the contents and the tools side by side; in a narrower one the contents take the tools'
+// place (the same width as in styles.css)
+const roomForBoth = () => innerWidth >= 1100;
+const tocOn = () => tocPanel.classList.contains('on');
+// whether the pages move over for the contents, or stay where they are with the contents over them
+let tocPushes = store.get('dotany-pdf-toc-push') !== 'off';
+const padL = () => {
+  const tools = root.classList.contains('has-rail') && !pagesMode ? 86 : 0;
+  if (!tocOn() || !tocPushes) return tools;
+  return tools && roomForBoth() ? 276 + tools : 280;
+};
+const padR = () =>
+  side.classList.contains('on') || hitPanel.classList.contains('on') ? Math.max(0, 280 - gutter()) : 0;
+const PAGE_GAP = 16;
 function fitZ() {
-  const big = Math.max(...pages.map((p) => (((p.rot % 360) + 360) % 180 ? p.h : p.w)), 1);
-  return clamp((stage.clientWidth - padL() - padR() - 48) / big, 0.25, 1.5);
+  const wide = rowsWidth(
+      pages.map((p) => (((p.rot % 360) + 360) % 180 ? p.h : p.w)),
+      layout
+    ),
+    gap = layout === 'one' ? 0 : PAGE_GAP;
+  return clamp((stage.clientWidth - padL() - padR() - 48 - gap) / wide, 0.25, 1.5);
 }
 const syncPct = () => {
   pct.textContent = Math.round(zoom * 0.75 * 100) + '%';
 };
-let zoomRaf = 0;
+// The pages near the view, found from page `i` outwards; `more` px past the view's edges count as near.
+function pagesNear(i, more) {
+  const box = stage.getBoundingClientRect(),
+    out = [];
+  // two misses in a row end a walk: beside a long page, a short one can already be out of view
+  for (const d of [1, -1])
+    for (let k = d > 0 ? i : i - 1, missed = 0; pages[k] && missed < 2; k += d) {
+      const r = pages[k].el.getBoundingClientRect(),
+        gone = d > 0 ? r.top > box.bottom + more : r.bottom < box.top - more;
+      if (gone) missed++;
+      else out.push([pages[k], r]);
+    }
+  return out;
+}
+// The pages move to where `change` puts them: laid out once, then the ones in view travel there from where they were
+// (FLIP), which the compositor does on its own. Laying out thousands of pages again at every frame can't keep up.
+let moving = [];
+function movePages(change, timing) {
+  const was = new Map(reduce ? [] : pagesNear(nowAt, stage.clientHeight * 2));
+  moving.forEach((a) => a.cancel());
+  moving = [];
+  change();
+  if (!reduce)
+    for (const [p, b] of pagesNear(nowAt, 60)) {
+      const a = was.get(p);
+      if (!a) {
+        moving.push(p.el.animate([{ opacity: 0 }, { opacity: 1 }], timing));
+        continue;
+      }
+      if (Math.abs(a.left - b.left) < 0.5 && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.width - b.width) < 0.5)
+        continue;
+      moving.push(
+        p.el.animate(
+          [
+            {
+              transformOrigin: '0 0',
+              transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`,
+            },
+            { transformOrigin: '0 0', transform: 'none' },
+          ],
+          timing
+        )
+      );
+    }
+  settleSoon(reduce ? 0 : timing.duration);
+}
+// The pages at another zoom (or in another layout, `more` changing it), the point of the page at (cx, cy) in the view
+// staying where it is. A page jumped to that still stands at the top stays at the top.
+function rezoom(z, cx, cy, more) {
+  const under = pages[pageAtY(stage.scrollTop + cy)];
+  if (!under) return;
+  const held = heldTop != null && Math.abs(stage.scrollTop - heldTop) < 2 && more,
+    box = stage.getBoundingClientRect(),
+    r0 = under.el.getBoundingClientRect(),
+    x = box.left + cx,
+    y = box.top + cy,
+    ax = (x - r0.left) / r0.width,
+    ay = (y - r0.top) / r0.height;
+  zoom = z;
+  if (more) more();
+  pages.forEach((p) => place(p));
+  if (held) {
+    stage.scrollTop = pages[nowAt].el.offsetTop - topGap() + heldY * zoom;
+    heldTop = stage.scrollTop;
+    return;
+  }
+  const r = under.el.getBoundingClientRect();
+  stage.scrollTop += r.top + ay * r.height - y;
+  stage.scrollLeft += r.left + ax * r.width - x;
+}
 // `now`: at once, with no easing (the Mac's pinch, which the pages follow as the fingers move)
 function zoomTo(z, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2, keepFit = false, now = false) {
+  if (!pages.length) return;
   z = clamp(z, 0.25, 6);
   fitted = keepFit;
-  settled = false;
-  cancelAnimationFrame(zoomRaf);
-  const box = stage.getBoundingClientRect(),
-    x = box.left + cx,
-    y = box.top + cy;
-  const under =
-    pages.find((p) => {
-      const r = p.el.getBoundingClientRect();
-      return y >= r.top - 8 && y <= r.bottom + 8;
-    }) || pages[nowAt];
-  if (!under) return;
-  const r0 = under.el.getBoundingClientRect(),
-    ax = (x - r0.left) / r0.width,
-    ay = (y - r0.top) / r0.height,
-    from = zoom,
-    t0 = performance.now(),
-    dur = reduce || now ? 0 : 240;
-  const frame = (t) => {
-    const k = dur ? Math.min(1, (t - t0) / dur) : 1,
-      e = 1 - Math.pow(1 - k, 3);
-    zoom = from * Math.pow(z / from, e);
-    pages.forEach((p) => place(p));
-    const r = under.el.getBoundingClientRect();
-    stage.scrollTop += r.top + ay * r.height - y;
-    stage.scrollLeft += r.left + ax * r.width - x;
-    syncPct();
-    if (k < 1) zoomRaf = requestAnimationFrame(frame);
-    else {
-      layoutAll();
-    }
-  };
-  if (now) frame(t0);
-  else zoomRaf = requestAnimationFrame(frame);
+  if (now) {
+    moving.forEach((a) => a.cancel());
+    moving = [];
+    rezoom(z, cx, cy);
+    settleSoon();
+  } else movePages(() => rezoom(z, cx, cy), MOVE);
+  syncPct();
 }
 const zoomBy = (k) => zoomTo(zoom * k);
 function fitNow() {
@@ -1071,19 +1223,42 @@ if (mac)
       beforeFit = 0;
     } else zoomTo(zoom * 2, x - b.left, y - b.top);
   });
-function syncPads() {
-  syncPadsOnly();
-  if (fitted && pages.length && !pagesMode) fitNow();
+// the room the panels take changed: the pages move over once, and fit the room left when they were fitted
+function syncPads(timing = GROW) {
+  if (!pages.length || pagesMode || !opened) return syncPadsOnly();
+  if (!padsChanged()) return;
+  movePages(() => {
+    if (fitted) rezoom(fitZ(), stage.clientWidth / 2, stage.clientHeight / 2, syncPadsOnly);
+    else syncPadsOnly();
+  }, timing);
+  syncPct();
 }
+/** Pages one below the other, or two side by side; the page being read stays in view. */
+function setLayout(v) {
+  if (v === layout || !LAYOUTS.includes(v)) return;
+  layout = v;
+  store.set('dotany-pdf-layout', v === 'one' ? null : v);
+  if (!pages.length || pagesMode) return syncLayout();
+  movePages(() => rezoom(fitted ? fitZ() : zoom, stage.clientWidth / 2, stage.clientHeight / 2, syncLayout), MOVE);
+  syncPct();
+  syncPageNo();
+}
+function syncLayout() {
+  root.classList.toggle('two-pages', layout !== 'one');
+  root.classList.toggle('cover-alone', layout === 'cover');
+}
+syncLayout();
 new ResizeObserver(() => {
   const on = innerWidth > 720;
   if (on !== root.classList.contains('has-rail')) placeTools();
+  // no longer wide enough for both: the contents stay, the tool in hand is put down
+  if (tool && tocOn() && !roomForBoth()) setTool('');
   if (fitted && pages.length && !pagesMode) {
-    zoom = fitZ();
-    pages.forEach((p) => place(p));
+    // what is being read stays in view while the pages grow and shrink with the window
+    rezoom(fitZ(), stage.clientWidth / 2, stage.clientHeight / 2, syncPadsOnly);
     syncPct();
-    layoutAll();
-  }
+    settleSoon();
+  } else if (!pagesMode && padsChanged()) syncPadsOnly();
   syncSeg();
   sharpenSoon();
 }).observe(shell.app);
@@ -1110,22 +1285,38 @@ function syncSeg() {
 
 // ---------- where you are ----------
 const syncPageNo = () => {
-  pageNo.textContent = `${nowAt + 1} / ${pages.length}`;
+  const [a, b] = pages.length ? rowOfPage(nowAt) : [0, 0];
+  pageNo.textContent = `${a === b ? nowAt + 1 : `${a + 1}–${b + 1}`} / ${pages.length}`;
 };
+// The page at a height in the scrolled pages (the first of its row), or the one nearest to it. The rows go down the
+// page in order, so it is found by halving, not by asking every page where it is.
+function pageAtY(y) {
+  if (!pages.length) return -1;
+  let lo = 0,
+    hi = pages.length - 1;
+  while (lo < hi) {
+    const m = (lo + hi + 1) >> 1;
+    if (pages[m].el.offsetTop <= y) lo = m;
+    else hi = m - 1;
+  }
+  const [a, b] = rowOfPage(lo),
+    foot = Math.max(...[a, b].map((i) => pages[i].el.offsetTop + pages[i].el.offsetHeight));
+  return b + 1 < pages.length && pages[b + 1].el.offsetTop - y < y - foot ? b + 1 : a;
+}
+// After a jump the page jumped to is the one being read, though a short one may leave the middle of the view to the
+// next: where the jump ended (heldTop), and how far down that page it went (heldY), until the pages are scrolled on.
+let heldTop = null,
+  heldY = 0;
 function whereAmI() {
   if (!pages.length || pagesMode) return;
-  const mid = stage.getBoundingClientRect().top + stage.clientHeight / 2;
-  let best = 0,
-    gap = Infinity;
-  pages.forEach((p, i) => {
-    const r = p.el.getBoundingClientRect(),
-      d = mid < r.top ? r.top - mid : mid > r.bottom ? mid - r.bottom : 0;
-    if (d < gap) {
-      gap = d;
-      best = i;
-    }
-  });
-  if (best !== nowAt) {
+  if (heldTop != null && Math.abs(stage.scrollTop - heldTop) < 2) {
+    rememberSoon();
+    return;
+  }
+  heldTop = null;
+  const best = pageAtY(stage.scrollTop + stage.clientHeight / 2);
+  // either page of the row being read is the one being read
+  if (rowOfPage(best)[0] !== rowOfPage(nowAt)[0]) {
     nowAt = best;
     syncPageNo();
     letGoRows();
@@ -1136,53 +1327,83 @@ function whereAmI() {
 stage.addEventListener(
   'scroll',
   () => {
-    whereAmI();
+    // the pages passed on the way to a page are not being read: neither the number nor the contents follow them
+    if (!gliding) whereAmI();
     hideSelBar();
     pump();
+    wordsSoon();
     sharpenSoon();
   },
   { passive: true }
 );
-let scrollRaf = 0;
-function glideTo(top) {
+let scrollRaf = 0,
+  gliding = false;
+/** The pages scrolled to `top`, gliding there. From further than a view and a half away, only the last half view is
+ *  glided: the pages in between would go by too fast to be seen, and none of them would be drawn in time. `hold`: a
+ *  page was jumped to (see heldTop); `now`: at once. */
+function glideTo(top, { hold = false, now = false } = {}) {
   cancelAnimationFrame(scrollRaf);
-  if (reduce) {
+  heldTop = null;
+  const end = () => {
+    gliding = false;
+    if (hold) heldTop = stage.scrollTop;
+    whereAmI();
+  };
+  if (reduce || now) {
     stage.scrollTop = top;
+    end();
     return;
   }
+  top = clamp(top, 0, Math.max(0, stage.scrollHeight - stage.clientHeight));
+  gliding = true;
+  const view = stage.clientHeight,
+    way = top - stage.scrollTop;
+  if (Math.abs(way) > view * 1.5) stage.scrollTop = top - Math.sign(way) * view * 0.5;
   const from = stage.scrollTop,
     t0 = performance.now();
   const frame = (t) => {
-    const k = Math.min(1, (t - t0) / 420),
+    const k = clamp((t - t0) / 420, 0, 1),
       e = 1 - Math.pow(1 - k, 3);
     stage.scrollTop = from + (top - from) * e;
     if (k < 1) scrollRaf = requestAnimationFrame(frame);
+    else end();
   };
   scrollRaf = requestAnimationFrame(frame);
 }
-stage.addEventListener('wheel', () => cancelAnimationFrame(scrollRaf), { passive: true });
+stage.addEventListener(
+  'wheel',
+  () => {
+    cancelAnimationFrame(scrollRaf);
+    gliding = false;
+  },
+  { passive: true }
+);
 const topGap = () => (shell.chrome.offsetHeight || 53) + 16;
-function goPage(i, y = 0) {
+function goPage(i, y = 0, now = false) {
   i = clamp(i, 0, pages.length - 1);
   const p = pages[i];
   if (!p) return;
   nowAt = i;
+  heldY = y;
   syncPageNo();
   markToc();
-  glideTo(p.el.offsetTop - topGap() + y * zFor(p));
+  glideTo(p.el.offsetTop - topGap() + y * zFor(p), { hold: true, now });
 }
+// the next row of pages (one page, or two side by side) or the one before
+const turnPage = (d, now) => goPage(rowStep(nowAt, d, pages.length, layout), 0, now);
 // Space (Shift+Space back): a page taller than the window is read a screen at a time, never past its own edge;
 // one that fits, or whose edge is already in view, gives way to the next page
 function spaceStep(d) {
   const p = pages[nowAt];
   if (!p) return;
-  const r = p.el.getBoundingClientRect(),
+  const [a, b] = rowOfPage(nowAt).map((i) => pages[i].el.getBoundingClientRect()),
+    r = { top: a.top, bottom: Math.max(a.bottom, b.bottom) },
     s = stage.getBoundingClientRect(),
     top = s.top + topGap(),
     step = Math.max(80, s.bottom - top - 48);
   if (d > 0 && r.bottom > s.bottom + 1) glideTo(stage.scrollTop + Math.min(step, r.bottom - s.bottom + 16));
   else if (d < 0 && r.top < top - 1) glideTo(stage.scrollTop - Math.min(step, top - r.top));
-  else goPage(nowAt + d);
+  else turnPage(d);
 }
 pageNo.addEventListener('click', () => {
   sound();
@@ -1388,6 +1609,9 @@ const pageAt = (e) => {
 const HL = { red: 'var(--c-red)', blue: 'var(--c-blue)', green: 'var(--c-green)', gray: 'var(--c-gray)' };
 // the same four, as the day's colours, for the file: a highlight on paper is the day's
 const HL_HEX = { red: '#B3261E', blue: '#1F4FA8', green: '#2C6E49', gray: '#75716B' };
+// a highlight's colour is one of those names, or the custom colour's '#RRGGBB'
+const hlFill = (c) => HL[c] || c,
+  hlHex = (c) => HL_HEX[c] || c;
 const smooth = (a) => {
   if (a.length < 4) return `M${a[0]} ${a[1]}h.01`;
   let d = `M${a[0]} ${a[1]}`;
@@ -1429,7 +1653,7 @@ function drawMarks(pg) {
       m.rects.forEach((r) =>
         svgEl(
           'rect',
-          { x: r[0], y: r[1], width: r[2], height: r[3], rx: 1, class: 'm-hl', style: `fill:${HL[m.color]}` },
+          { x: r[0], y: r[1], width: r[2], height: r[3], rx: 1, class: 'm-hl', style: `fill:${hlFill(m.color)}` },
           pg.svg
         )
       );
@@ -1510,16 +1734,24 @@ function drawMarks(pg) {
     const k = hoverBlock.src;
     svgEl('rect', { x: k.x - 3, y: k.y - 2, width: k.w + 6, height: k.h + 4, rx: 2, class: 'm-pick' }, pg.svg);
   }
-  const hits = findHits.filter((h) => h.pg === pg);
-  hits.forEach((h) =>
-    h.rects.forEach((r) =>
-      svgEl(
-        'rect',
-        { x: r[0], y: r[1], width: r[2], height: r[3], rx: 1, class: h === findHits[findAt] ? 'm-hit cur' : 'm-hit' },
-        pg.svg
+  const f = foundOn.get(pg);
+  if (f)
+    placesOf(f).forEach((rects, k) =>
+      rects.forEach((r) =>
+        svgEl(
+          'rect',
+          {
+            x: r[0],
+            y: r[1],
+            width: r[2],
+            height: r[3],
+            rx: 1,
+            class: hitAt && hitAt.f === f && hitAt.k === k ? 'm-hit cur' : 'm-hit',
+          },
+          pg.svg
+        )
       )
-    )
-  );
+    );
   // the snapshot's rectangle, until it is copied, saved or let go
   if (capture && capture.pg === pg)
     svgEl('rect', { x: capture.x, y: capture.y, width: capture.w, height: capture.h, class: 'm-cap' }, pg.svg);
@@ -2533,6 +2765,8 @@ function syncEditStyle() {
     fontFamily: noteFace(m),
     color: m.color,
   });
+  // black words are light on the dark paper, as the note is once written
+  editBox.dataset.ink = m.color;
   fitEdit();
 }
 function startEdit(pg, m, isNew) {
@@ -2578,9 +2812,9 @@ editIn.addEventListener('blur', () =>
 );
 
 // ---------- selecting text: a small sheet appears only when there is something to do ----------
-function textRects(range, pg) {
-  const out = [],
-    spans = pg.tl.querySelectorAll('span:not(.markedContent)');
+// `spans`: the pieces of text the range runs through, when they are known
+function textRects(range, pg, spans = pg.tl.querySelectorAll('span:not(.markedContent)')) {
+  const out = [];
   for (const s of spans) {
     if (!range.intersectsNode(s) || !s.firstChild) continue;
     const r = document.createRange();
@@ -2732,7 +2966,8 @@ addEventListener('pointerup', (e) => {
       return;
     }
     const pg = stage.contains(e.target) ? pageAt(e) : null;
-    const m = pg && !tool ? hlAt(pg, toPage(pg, e.clientX, e.clientY)) : null;
+    // with the highlighter in hand too: a click on a highlight, with no words chosen, is about that highlight
+    const m = pg && (!tool || tool === 'hl') ? hlAt(pg, toPage(pg, e.clientX, e.clientY)) : null;
     if (m && rights.annotate)
       showSelBar(e.clientX, e.clientY, [
         [
@@ -2879,7 +3114,7 @@ let history = [],
 const snap = () => ({
   order: pages.slice(),
   rots: pages.map((p) => p.rot),
-  marks: pages.map((p) => structuredClone(p.marks.filter((m) => m !== editing))),
+  marks: pages.map((p) => (p.marks.length ? structuredClone(p.marks.filter((m) => m !== editing)) : [])),
   vals: { ...values },
   // the bookmarks' list is never changed in place (bookmarks.js), so the list itself is the snapshot
   book: outline,
@@ -2957,8 +3192,7 @@ function settleTyping() {
 }
 
 // ---------- the pages view: the same sheets of paper draw back into a grid ----------
-const settleFlip = () =>
-  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('flipping', 'flip-out')));
+const settleFlip = () => requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('flip-out')));
 function ghostOf(e, r) {
   const g = e.cloneNode(true);
   g.classList.add('pg-ghost');
@@ -3058,7 +3292,6 @@ function enterPages() {
   const at = pages[nowAt];
   pickedPages = new Set();
   syncPicked();
-  root.classList.add('flipping');
   morphDock(() => {
     pagesMode = true;
     root.classList.add('pages-mode');
@@ -3083,7 +3316,7 @@ function leavePages(toPageNo) {
         : nowAt;
   nowAt = clamp(at, 0, pages.length - 1);
   syncPageNo();
-  root.classList.add('flipping', 'flip-out');
+  root.classList.add('flip-out');
   const tileWas = addTile.getBoundingClientRect(),
     tileGhost = reduce || !tileWas.width ? null : ghostOf(addTile, tileWas);
   morphDock(() => {
@@ -3100,6 +3333,8 @@ function leavePages(toPageNo) {
     () => {
       pages.forEach((p) => place(p));
       stage.scrollTop = pages[nowAt].el.offsetTop - topGap();
+      heldTop = stage.scrollTop;
+      heldY = 0;
     },
     MOVE,
     null,
@@ -3111,10 +3346,19 @@ function leavePages(toPageNo) {
   layoutAll();
   syncPct();
 }
+// Set on the two that use them, not on the root: styles.css registers them as not inherited, so the thousands of
+// elements in the pages needn't have their styles worked out again
+let padsNow = '';
+const pads = () => [padL(), padR(), gutter()];
+const padsChanged = () => pads().join() !== padsNow;
 function syncPadsOnly() {
-  root.style.setProperty('--pad-l', padL() + 'px');
-  root.style.setProperty('--pad-r', padR() + 'px');
-  root.style.setProperty('--gut', gutter() + 'px');
+  const [l, r, g] = pads();
+  padsNow = [l, r, g].join();
+  for (const e of [stage, dockRow]) {
+    e.style.setProperty('--pad-l', l + 'px');
+    e.style.setProperty('--pad-r', r + 'px');
+    e.style.setProperty('--gut', g + 'px');
+  }
 }
 function syncPicked() {
   pages.forEach((p) => p.el.classList.toggle('on', pickedPages.has(p)));
@@ -3341,7 +3585,8 @@ async function sourcePages(f) {
 // ---------- side panels: the same ones as DotAny Image's ----------
 // the custom colour after the swatches is the family's part (shared/web/colour-picker.js), with the eyedropper; it is
 // kept open across panels
-const customKeep = colourState();
+const customKeep = colourState(),
+  hlCustom = colourState();
 const swatches = (cur, pick) =>
   swatchRow({
     colours: SWATCHES,
@@ -3441,12 +3686,31 @@ function panelHl(body) {
     b.addEventListener('click', () => {
       sound();
       hlColor = k;
-      btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      mark();
+      if (HL_HEX[k]) custom.setFrom(HL_HEX[k]);
     });
     row.appendChild(b);
     return b;
   });
-  c.append(label('色彩'), row);
+  const custom = customColour({
+    state: hlCustom,
+    id: 'hlColor',
+    holdKeys: true,
+    eyedrop: startPicking,
+    eyedropStop: () => stopPicking(),
+    pick: (colour) => {
+      hlColor = colour;
+      mark();
+    },
+  });
+  const mark = () => {
+    btns.forEach((b) => b.setAttribute('aria-pressed', String(b.id === 'hl-' + hlColor)));
+    custom.more.setAttribute('aria-pressed', String(!HL[hlColor]));
+  };
+  row.appendChild(custom.more);
+  custom.setFrom(hlHex(hlColor));
+  mark();
+  c.append(label('色彩'), row, custom.box);
   body.append(c);
 }
 function panelBrush(body) {
@@ -3817,7 +4081,7 @@ tocBtn.addEventListener('click', () => {
   if (pagesMode) leavePages();
   const on = !tocPanel.classList.contains('on');
   shell.closeAll();
-  if (on && tool) setTool('');
+  if (on && tool && !roomForBoth()) setTool('');
   tocPanel.classList.toggle('on', on);
   root.classList.toggle('toc-on', on);
   tocBtn.setAttribute('aria-pressed', String(on));
@@ -3862,7 +4126,8 @@ new MutationObserver(() => {
 // turns down when open), or with Left and Right while the list has the focus. The file says which start folded (a
 // negative /Count); after that, folding is only how the list is looked at (`bmShut`, the ids folded): no change to the
 // file, and a save writes it, as each entry's /Count sign, only along with bookmarks that were edited. The entry for the
-// page being read opens what it is under whenever the page changes or a search jumps.
+// page being read opens what it is under whenever the page changes or a search jumps, unless that was folded by hand:
+// the folded entry then stands for it.
 let tocRows = [],
   tocPill = null,
   tocList = null,
@@ -3872,12 +4137,14 @@ let tocRows = [],
   bmDrag = null,
   bmSerial = 0,
   bmShut = new Set(),
+  // the entries folded by hand: reading on or jumping about leaves them folded
+  bmHeld = new Set(),
   bmSeenAt = -1,
   outlineWas = '';
 const canBook = () => opened && rights.assemble;
 // where a bookmark leads, in the pages as they are now: [page index, how far down]; null for a page that's gone
 const whereOf = (e) => {
-  const i = pages.indexOf(e.key);
+  const i = indexOfPage(e.key);
   return i < 0 ? null : [i, e.y || 0];
 };
 function tocHead() {
@@ -3924,12 +4191,13 @@ function drawToc() {
   const rows = marks
     ? outline.filter((_, i) => shown[i])
     : pages.map((_, i) => ({ title: T('第 {n} 页', { n: i + 1 }), key: pages[i], depth: 0 }));
+  const at = new Map(outline.map((e, i) => [e, i]));
   tocRows = rows.map((t) => {
     const b = el('button', 'toc-row');
     b.type = 'button';
     b.style.paddingLeft = 12 + (t.depth || 0) * 14 + 'px';
     if (marks && nested) {
-      const kids = hasKids(outline, outline.indexOf(t)),
+      const kids = hasKids(outline, at.get(t)),
         fold = el('span', 'toc-fold' + (kids ? '' : ' none') + (kids && !bmShut.has(t.id) ? ' open' : ''));
       fold.setAttribute('aria-hidden', 'true');
       if (kids) {
@@ -3945,7 +4213,7 @@ function drawToc() {
       b.dataset.id = t.id;
       b.setAttribute('role', 'treeitem');
       b.setAttribute('aria-level', t.depth + 1);
-      if (t.key && !pages.includes(t.key)) b.classList.add('gone');
+      if (t.key && indexOfPage(t.key) < 0) b.classList.add('gone');
     }
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.addEventListener('click', (e) => {
@@ -3971,7 +4239,7 @@ function drawToc() {
 }
 const rowOf = (id) => tocRows.find((b) => b.__t.id === id);
 function goTo(t) {
-  const i = pages.indexOf(t.key);
+  const i = indexOfPage(t.key);
   // a little of what is above the place shows too
   if (i >= 0) goPage(i, Math.max(0, (t.y || 0) - 8));
   else if (t.url) askLink(t.url, own.openWebLink);
@@ -4015,7 +4283,7 @@ function letGoRows() {
 function curEntry() {
   let at = -1;
   outline.forEach((e, i) => {
-    const k = pages.indexOf(e.key);
+    const k = indexOfPage(e.key);
     if (k >= 0 && k <= nowAt) at = i;
   });
   return at;
@@ -4036,10 +4304,13 @@ function markToc() {
     on = i >= 0 ? rowOf(outline[i].id) || null : null;
   } else if (!bmPicked.size)
     for (const b of tocRows) {
-      const i = pages.indexOf(b.__t.key);
+      const i = indexOfPage(b.__t.key);
       if (i >= 0 && i <= nowAt) on = b;
     }
-  tocRows.forEach((b) => b.setAttribute('aria-current', String(b === on)));
+  tocRows.forEach((b) => {
+    const v = String(b === on);
+    if (b.getAttribute('aria-current') !== v) b.setAttribute('aria-current', v);
+  });
   placeTocPill();
 }
 function placeTocPill() {
@@ -4053,7 +4324,7 @@ function placeTocPill() {
 }
 // a page deleted in the pages view takes its bookmarks' place away: their rows go grey, and a save leaves them out
 function syncBookRows() {
-  if (outline.length) tocRows.forEach((b) => b.classList.toggle('gone', !!b.__t.key && !pages.includes(b.__t.key)));
+  if (outline.length) tocRows.forEach((b) => b.classList.toggle('gone', !!b.__t.key && indexOfPage(b.__t.key) < 0));
 }
 // the rows as they were, so a change can glide each from there (FLIP): where each sat and how far in
 function rowsNow() {
@@ -4063,10 +4334,15 @@ function rowsNow() {
 }
 function glideRows(was, skip) {
   if (reduce) return;
+  // only the rows in view, before or after: a file can have thousands of bookmarks
+  const box = tocList.getBoundingClientRect(),
+    inView = (y) => y > box.top - 80 && y < box.bottom + 20;
   for (const b of tocRows) {
     const w = was.get(b.__t.id);
     if (!w || b.__t.id === skip) continue;
-    const dy = w[0] - b.getBoundingClientRect().top;
+    const top = b.getBoundingClientRect().top;
+    if (!inView(top) && !inView(w[0])) continue;
+    const dy = w[0] - top;
     if (Math.abs(dy) > 0.5) b.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], MOVE);
     if (w[1] !== b.style.paddingLeft) b.animate([{ paddingLeft: w[1] }, { paddingLeft: b.style.paddingLeft }], MOVE);
   }
@@ -4088,8 +4364,13 @@ function setOutline(next, skip) {
 // rows that weren't there a moment ago (unfolded, or out from under a deleted entry) fade in where they are
 function fadeInRows(before, skip) {
   if (reduce) return;
-  for (const b of tocRows)
-    if (b.__t.id !== skip && !before.has(b.__t.id)) b.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
+  const box = tocList.getBoundingClientRect();
+  for (const b of tocRows) {
+    if (b.__t.id === skip || before.has(b.__t.id)) continue;
+    const r = b.getBoundingClientRect();
+    if (r.top > box.bottom) break;
+    if (r.bottom > box.top) b.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
+  }
 }
 /** Entry `id`'s children folded away (`shut`) or shown again: the rows below glide to their new places, the chevron
  *  turns, and a picked row that folds away hands the pick to the entry it folds under. */
@@ -4101,13 +4382,17 @@ function setFold(id, shut) {
   bmShut = new Set(bmShut);
   if (shut) {
     bmShut.add(id);
+    bmHeld.add(id);
     const under = new Set(outline.slice(i + 1, subtreeEnd(outline, i)).map((e) => e.id));
     if ([...bmPicked].some((x) => under.has(x))) {
       bmPicked = new Set([...bmPicked].filter((x) => !under.has(x)));
       bmPicked.add(id);
       bmAnchor = id;
     }
-  } else bmShut.delete(id);
+  } else {
+    bmShut.delete(id);
+    bmHeld.delete(id);
+  }
   drawToc();
   glideRows(was);
   fadeInRows(before);
@@ -4118,9 +4403,10 @@ function setFold(id, shut) {
       MOVE
     );
 }
-/** The entries `ids` shown, what they are under opened; false when they all showed already. */
+/** The entries `ids` shown, what they are under opened; false when nothing opened. One under an entry folded by hand
+ *  stays hidden. */
 function revealRows(ids) {
-  const next = revealed(outline, bmShut, ids);
+  const next = revealed(outline, bmShut, ids, bmHeld);
   if (next === bmShut) return false;
   const was = rowsNow(),
     before = new Set(tocRows.map((b) => b.__t.id));
@@ -4276,6 +4562,7 @@ function tocKeys(e) {
       sibs = outline.slice(from, to).filter((x) => x.depth === d);
     const was = rowsNow(),
       before = new Set(tocRows.map((b) => b.__t.id));
+    sibs.forEach((x) => bmHeld.delete(x.id));
     bmShut = new Set([...bmShut].filter((id) => !sibs.some((x) => x.id === id)));
     drawToc();
     glideRows(was);
@@ -4569,9 +4856,55 @@ findBox.appendChild(fRow);
 shell.place(findBox);
 shell.translates(findBox);
 inkfall(findIn);
-let findHits = [],
-  findAt = -1,
-  findToken = 0;
+// What was found is kept page by page: { pg, raw, at, n, early, places }, `raw` being the page's text, `at` where each
+// match starts in it folded (find.js) and `n` how many matches there are before this page's. The search goes from the page being read
+// to the end and then on from the start, so the pages before it are found last (`early`) and listed first.
+let foundEarly = [],
+  foundLate = [],
+  foundOn = new Map(),
+  // the match shown: the k-th of a page's
+  hitAt = null,
+  findQ = '',
+  findToken = 0,
+  finding = false,
+  // how many pages have been looked through, of how many
+  findDone = [0, 0];
+const lastN = (a) => (a.length ? a[a.length - 1].n + a[a.length - 1].at.length : 0);
+const hitCount = () => lastN(foundEarly) + lastN(foundLate);
+const hitIndex = ({ f, k }) => (f.early ? 0 : lastN(foundEarly)) + f.n + k;
+function hitOf(i) {
+  const e = lastN(foundEarly),
+    a = i < e ? foundEarly : foundLate,
+    j = i < e ? i : i - e;
+  let lo = 0,
+    hi = a.length - 1;
+  while (lo < hi) {
+    const m = (lo + hi + 1) >> 1;
+    if (a[m].n <= j) lo = m;
+    else hi = m - 1;
+  }
+  return a[lo] ? { f: a[lo], k: j - a[lo].n } : null;
+}
+// each page's words, read the first time a search comes by: from the file, without building the page
+let findWords = new WeakMap();
+async function pageWords(pg) {
+  const kept = findWords.get(pg);
+  // a paragraph edited here stands in the page's words only as they are built over it
+  if (pg.marks.some((m) => m.t === 'edit' && m.text)) {
+    await buildText(pg);
+    const raw = wordsOver(pg).raw;
+    if (!pg.seen && !pg.canvas) dropText(pg);
+    return { raw, text: fold(raw).text };
+  }
+  if (kept) return kept;
+  const page = await pg.src.doc.getPage(pg.src.n),
+    got = await page.getTextContent({ includeMarkedContent: true, disableNormalization: true }),
+    raw = wordsOf(got.items),
+    w = { raw, text: fold(raw).text };
+  findWords.set(pg, w);
+  if (!pg.seen && !pg.canvas) page.cleanup();
+  return w;
+}
 function openFind() {
   if (pagesMode) leavePages();
   if (tool) setTool('');
@@ -4581,32 +4914,41 @@ function openFind() {
   findBox.classList.add('on');
   findBtn.setAttribute('aria-pressed', 'true');
   const s = selected();
-  if (s && s.text.length < 80) {
-    findIn.value = s.text.trim();
-    runFind();
-  }
+  if (s && s.text.length < 80) findIn.value = s.text.trim();
+  // the words of the last search are still there: so is what they find
+  if (findIn.value.trim()) runFind();
   setTimeout(() => {
     findIn.focus();
     findIn.select();
   }, 30);
 }
+function forgetFound() {
+  findToken++;
+  const was = [...foundOn.keys()];
+  foundEarly = [];
+  foundLate = [];
+  foundOn = new Map();
+  hitAt = null;
+  findQ = '';
+  finding = false;
+  hitRows.forEach((b) => b.remove());
+  hitRows.clear();
+  return was;
+}
 function closeFind() {
   if (!findBox.classList.contains('on')) return false;
   findBox.classList.remove('on');
   findBtn.setAttribute('aria-pressed', 'false');
-  findHits = [];
-  findAt = -1;
   findIn.blur();
-  pages.forEach(drawMarks);
+  forgetFound().forEach((pg) => pg.gone || drawMarks(pg));
+  showHits(false);
   return true;
 }
-// Where `q` stands on a page, as find sees it: in the words over the page and in its edited paragraphs, in the order the
-// page reads. Answers one list of rects ([x, y, w, h] in the page's coordinates) per match. `caseless` matches whatever
-// the case (find's way; `q` is then lower case already).
-async function hitsOn(pg, q, caseless = true) {
-  await buildText(pg);
-  const w = document.createTreeWalker(pg.tl, NodeFilter.SHOW_TEXT);
-  let text = '';
+// The words built over a page and in its edited paragraphs, in the order the page reads: the text, and for each of its
+// characters where it stands ([text node or edited paragraph, offset]; null for the end of a line).
+function wordsOver(pg) {
+  const w = document.createTreeWalker(pg.tl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let raw = '';
   const map = [];
   // an edited paragraph's words stand where its old words were (they're gone from the text layer), so a match
   // is found in them in the order the page reads; one whose old words aren't found there comes last
@@ -4615,91 +4957,277 @@ async function hitsOn(pg, q, caseless = true) {
   const putEdit = (m) => {
     put.add(m);
     for (let i = 0; i < m.text.length; i++) map.push([m, i]);
-    text += m.text;
+    raw += m.text;
   };
   for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.nodeType !== Node.TEXT_NODE) {
+      if (n.tagName === 'BR') {
+        map.push(null);
+        raw += '\n';
+      }
+      continue;
+    }
     if (n.parentElement.classList.contains('gone')) {
       const m = put.size < edits.length ? editAt(pg, n.parentElement, edits) : null;
       if (m && !put.has(m)) putEdit(m);
       continue;
     }
     for (let i = 0; i < n.nodeValue.length; i++) map.push([n, i]);
-    text += n.nodeValue;
+    raw += n.nodeValue;
   }
   edits.forEach((m) => put.has(m) || putEdit(m));
-  const hay = caseless ? text.toLowerCase() : text,
-    out = [];
-  for (let at = hay.indexOf(q); q && at >= 0; at = hay.indexOf(q, at + q.length)) {
-    const a = map[at],
-      b = map[at + q.length - 1];
+  return { raw, map };
+}
+// where each match of `q` (folded) stands on a page whose words are built: one list of rects ([x, y, w, h] in the page's
+// coordinates) per match
+function rectsIn(pg, q) {
+  const { raw, map } = wordsOver(pg),
+    { text, at } = fold(raw);
+  return matchesIn(text, q).map((i) => {
+    const from = at[i],
+      to = at[i + q.length - 1],
+      a = map[from],
+      b = map[to];
     if (a[0] instanceof Node && b[0] instanceof Node) {
-      const r = document.createRange();
+      const r = document.createRange(),
+        spans = new Set();
       r.setStart(a[0], a[1]);
       r.setEnd(b[0], b[1] + 1);
-      out.push(textRects(r, pg));
-    } else if (a[0] === b[0]) out.push(editRects(a[0], a[1], b[1] + 1));
-    // a match running from an edited paragraph into the page's own words isn't one
-  }
-  return out;
-}
-async function runFind() {
-  const token = ++findToken,
-    q = findIn.value.trim().toLowerCase();
-  const was = new Set(findHits.map((h) => h.pg));
-  findHits = [];
-  findAt = -1;
-  if (q) {
-    for (const pg of pages) {
-      if (!pg.src.doc) continue;
-      const hits = await hitsOn(pg, q);
-      if (token !== findToken) return;
-      for (const rects of hits) {
-        findHits.push({ pg, rects });
-        was.add(pg);
-      }
-      // what's found is kept as places on the page; the words of a page far from the view needn't stay built
-      if (!pg.seen && !pg.canvas) dropText(pg);
+      for (let j = from; j <= to; j++) if (map[j] && map[j][0] instanceof Node) spans.add(map[j][0].parentElement);
+      return textRects(r, pg, spans);
     }
-    // jump to the first match from where you're reading, not from the start of the file
-    const i = findHits.findIndex((h) => pages.indexOf(h.pg) >= nowAt);
-    findAt = findHits.length ? (i >= 0 ? i : 0) : -1;
-  }
-  was.forEach(drawMarks);
-  showHit();
+    // a match running from an edited paragraph into the page's own words has no place of its own
+    return a[0] === b[0] ? editRects(a[0], a[1], b[1] + 1) : [];
+  });
 }
-function showHit() {
-  const q = findIn.value.trim();
-  findCount.textContent = !q ? '' : findHits.length ? `${findAt + 1}/${findHits.length}` : T('无匹配结果');
-  findBox.classList.toggle('none', !!q && !findHits.length);
-  const h = findHits[findAt];
-  if (!h) return;
+// Where `q` stands on a page, whatever its case, as find sees it.
+async function hitsOn(pg, q) {
+  await buildText(pg);
+  return rectsIn(pg, fold(q).text).filter((r) => r.length);
+}
+// The places of a page's matches, once its words are built (buildText then draws them).
+function placesOf(f) {
+  if (!f.places && texted.has(f.pg)) f.places = rectsIn(f.pg, findQ);
+  return f.places || [];
+}
+// a plain task between two pieces of work, so typing, scrolling and drawing never wait for a long file
+const breathe = () => new Promise((r) => setTimeout(r));
+const AHEAD = 4;
+async function runFind() {
+  const was = forgetFound(),
+    token = findToken,
+    q = fold(findIn.value.trim()).text;
+  findQ = q;
+  was.forEach(drawMarks);
+  if (!q) return syncFound();
+  const all = pages.filter((p) => p.src.doc),
+    from = Math.max(
+      0,
+      all.findIndex((p) => indexOfPage(p) >= nowAt)
+    ),
+    order = [...all.slice(from), ...all.slice(0, from)],
+    ahead = [];
+  finding = true;
+  findDone = [0, order.length];
+  let worked = performance.now(),
+    told = 0;
+  for (let i = 0; i < order.length; i++) {
+    while (ahead.length < AHEAD && i + ahead.length < order.length)
+      // a page that can't be read has no words
+      ahead.push(pageWords(order[i + ahead.length]).catch(() => ({ raw: '', text: '' })));
+    const { raw, text } = await ahead.shift(),
+      now = performance.now();
+    if (token !== findToken) return;
+    if (now - worked > 12) {
+      if (now - told > 100) {
+        syncFound();
+        told = now;
+      }
+      await breathe();
+      if (token !== findToken) return;
+      worked = performance.now();
+    }
+    findDone[0] = i + 1;
+    const at = matchesIn(text, q);
+    if (!at.length) continue;
+    const early = i >= order.length - from,
+      into = early ? foundEarly : foundLate,
+      f = { pg: order[i], raw, at, n: lastN(into), early, places: null };
+    into.push(f);
+    foundOn.set(f.pg, f);
+    if (texted.has(f.pg)) drawMarks(f.pg);
+    if (!hitAt) {
+      hitAt = { f, k: 0 };
+      showHit();
+    }
+  }
+  finding = false;
+  syncFound();
+}
+function syncFound() {
+  const n = hitCount(),
+    q = findQ;
+  findCount.textContent = !q ? '' : n ? `${hitIndex(hitAt) + 1}/${n}` : finding ? '' : T('无匹配结果');
+  findBox.classList.toggle('none', !!q && !finding && !n);
+  // the list stays while a search that will fill it goes on, so typing doesn't make the pages come and go
+  showHits(n > 0 || (finding && hitPanel.classList.contains('on')));
+  drawHits();
+}
+async function showHit() {
+  const { f, k } = hitAt,
+    pg = f.pg;
+  syncFound();
+  revealHit();
+  // a page not built yet: where the match stands is known once its words are
+  if (!f.places) {
+    try {
+      await buildText(pg);
+    } catch {
+      /* the page itself is shown */
+    }
+    if (!hitAt || hitAt.f !== f || hitAt.k !== k) return;
+  }
+  drawMarks(pg);
   // a jump to a match shows its bookmark, even on the page already shown
   bmSeenAt = -1;
   markToc();
-  const r = h.pg.el.getBoundingClientRect(),
-    y = h.rects[0] ? h.rects[0][1] * zFor(h.pg) : 0,
+  const r = pg.el.getBoundingClientRect(),
+    at = placesOf(f)[k],
+    y = at && at[0] ? at[0][1] * zFor(pg) : 0,
     top = stage.getBoundingClientRect().top,
     screen = r.top + y;
   if (screen < top + 90 || screen > top + stage.clientHeight - 120)
     glideTo(stage.scrollTop + screen - top - stage.clientHeight * 0.36);
 }
-function stepFind(d) {
-  if (!findHits.length) return;
-  const old = findHits[findAt];
-  findAt = (findAt + d + findHits.length) % findHits.length;
-  drawMarks(old.pg);
-  drawMarks(findHits[findAt].pg);
+function goHit(i) {
+  const next = hitOf(i),
+    old = hitAt;
+  if (!next) return;
+  hitAt = next;
+  if (old && old.f !== next.f) drawMarks(old.f.pg);
   showHit();
 }
-findIn.addEventListener('input', () => {
+function stepFind(d) {
+  const n = hitCount();
+  if (n && hitAt) goHit((hitIndex(hitAt) + d + n) % n);
+}
+// ---------- what was found, listed on the right: the words around each match, and its page. The rows are the contents'.
+// Only the rows in view are there: a common word is found tens of thousands of times in a long book.
+const HIT_H = 50,
+  HIT_STEP = 52,
+  // the tallest a browser lays out is about 33 million px
+  HITS_MOST = 600000;
+const hitDone = el('span', 'hit-done dyn'),
+  hitList = el('div', 'toc-list'),
+  hitRoom = el('div', 'hit-room'),
+  hitPill = el('i', 'toc-pl'),
+  hitRows = new Map();
+{
+  const head = el('div', 'toc-head');
+  head.append(el('h3', '', '查找结果'), hitDone);
+  hitList.id = 'hitList';
+  hitList.setAttribute('role', 'listbox');
+  hitRoom.appendChild(hitPill);
+  hitList.appendChild(hitRoom);
+  hitPanel.append(head, hitList);
+  shell.translates(head);
+}
+let hitsBefore = 0;
+function showHits(on) {
+  if (hitPanel.classList.contains('on') === on) return;
+  hitPanel.classList.toggle('on', on);
+  if (on) hitList.scrollTop = 0;
+  syncPads();
+}
+function hitRow(i) {
+  const { f, k } = hitOf(i),
+    b = el('button', 'toc-row hit'),
+    t = el('span', 'hit-t'),
+    word = el('b');
+  b.type = 'button';
+  b.tabIndex = -1;
+  b.dataset.file = '';
+  b.setAttribute('role', 'option');
+  f.map ||= fold(f.raw).at;
+  const [before, match, after] = around(f.raw, f.map[f.at[k]], f.map[f.at[k] + findQ.length - 1] + 1);
+  word.textContent = match;
+  t.append(before, word, after);
+  b.append(t, el('span', 'hit-p', String(indexOfPage(f.pg) + 1)));
+  b.addEventListener('mousedown', (e) => e.preventDefault());
+  b.addEventListener('click', () => {
+    sound();
+    goHit(hitIndex({ f, k }));
+  });
+  b.__h = { f, k };
+  return b;
+}
+function drawHits() {
+  if (!hitPanel.classList.contains('on')) return;
+  const n = Math.min(hitCount(), HITS_MOST),
+    e = lastN(foundEarly);
+  hitDone.textContent = finding ? Math.floor((findDone[0] / findDone[1]) * 100) + '%' : '';
+  hitRoom.style.height = Math.max(0, n * HIT_STEP - 2) + 'px';
+  // matches found before the ones listed push them down: the list goes along, and the rows in view stay where they are
+  const moved = e !== hitsBefore;
+  if (e > hitsBefore) hitList.scrollTop += (e - hitsBefore) * HIT_STEP;
+  hitsBefore = e;
+  const cur = hitAt ? hitIndex(hitAt) : -1;
+  hitPill.style.transition = moved ? 'none' : '';
+  hitPill.style.opacity = cur >= 0 ? 1 : 0;
+  if (cur >= 0) {
+    hitPill.style.transform = `translateY(${cur * HIT_STEP}px)`;
+    hitPill.style.height = HIT_H + 'px';
+  }
+  if (moved) void hitPill.offsetHeight;
+  const first = Math.max(0, Math.floor(hitList.scrollTop / HIT_STEP) - 3),
+    last = Math.min(n, Math.ceil((hitList.scrollTop + hitList.clientHeight) / HIT_STEP) + 3),
+    keep = new Set();
+  for (let i = first; i < last; i++) {
+    const h = hitOf(i),
+      key = indexOfPage(h.f.pg) + ':' + h.k;
+    keep.add(key);
+    let b = hitRows.get(key);
+    if (!b) {
+      b = hitRow(i);
+      hitRows.set(key, b);
+      hitRoom.appendChild(b);
+    }
+    b.style.top = i * HIT_STEP + 'px';
+    b.setAttribute('aria-current', String(i === cur));
+    b.setAttribute('aria-selected', String(i === cur));
+  }
+  for (const [key, b] of hitRows)
+    if (!keep.has(key)) {
+      b.remove();
+      hitRows.delete(key);
+    }
+}
+// the row of the match shown stays in view
+function revealHit() {
+  if (!hitAt || !hitPanel.classList.contains('on')) return;
+  const y = hitIndex(hitAt) * HIT_STEP,
+    view = hitList.clientHeight;
+  if (y < hitList.scrollTop) hitList.scrollTop = Math.max(0, y - HIT_STEP);
+  else if (y + HIT_H > hitList.scrollTop + view) hitList.scrollTop = y + HIT_H + HIT_STEP - view;
+  drawHits();
+}
+hitList.addEventListener('scroll', () => drawHits(), { passive: true });
+new ResizeObserver(() => drawHits()).observe(hitList);
+const findSoon = () => {
   clearTimeout(runFind.t);
   runFind.t = setTimeout(runFind, 140);
+};
+// what is being composed isn't what is looked for yet: the words are, once they are chosen
+findIn.addEventListener('input', (e) => {
+  if (!e.isComposing) findSoon();
 });
+findIn.addEventListener('compositionend', findSoon);
 findIn.addEventListener('keydown', (e) => {
   e.stopPropagation();
-  if (e.key === 'Enter') {
+  if (e.isComposing) return;
+  if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
-    stepFind(e.shiftKey ? -1 : 1);
+    stepFind(e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey) ? -1 : 1);
   } else if (e.key === 'Escape') closeFind();
 });
 findBtn.addEventListener('click', () => {
@@ -4740,6 +5268,7 @@ async function pagePicture(pg, k, { white = true, upright = false, clip = null }
       annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS,
     }).promise;
   }
+  if (pg.src.doc) await fieldsNow(pg).catch(() => {});
   g.save();
   g.translate(dx, dy);
   g.scale(k, k);
@@ -4771,7 +5300,7 @@ async function pagePicture(pg, k, { white = true, upright = false, clip = null }
       g.save();
       g.globalAlpha = 0.28;
       g.globalCompositeOperation = 'multiply';
-      g.fillStyle = HL_HEX[m.color];
+      g.fillStyle = hlHex(m.color);
       m.rects.forEach((r) => g.fillRect(r[0], r[1], r[2], r[3]));
       g.restore();
     } else if (m.t === 'brush' && m.w) {
@@ -5123,7 +5652,7 @@ async function rasterFor(pg) {
   return id;
 }
 function markOut(m) {
-  if (m.t === 'hl') return { t: 'hl', color: HL_HEX[m.color] || HL_HEX.green, rects: m.rects };
+  if (m.t === 'hl') return { t: 'hl', color: hlHex(m.color), rects: m.rects };
   // a stroke drawn as handwriting carries its outline: the file's appearance fills it, as the window does
   if (m.t === 'brush')
     return { t: 'brush', color: m.color, size: m.size, pts: m.pts, outline: m.w ? inkOutline(m.pts, m.w, m.size) : [] };
@@ -5763,10 +6292,15 @@ async function openPdf(path) {
   const doc = got.doc,
     out = [];
   try {
-    for (let n = 1; n <= doc.numPages; n++) {
+    // asked for many at a time: one after another, a file of thousands of pages would wait on as many round trips
+    const size = async (n) => {
       const v = (await doc.getPage(n)).getViewport({ scale: 1 });
-      out.push({ n, w: v.width, h: v.height, vt: v.transform });
-    }
+      return { n, w: v.width, h: v.height, vt: v.transform };
+    };
+    for (let n = 1; n <= doc.numPages; n += 64)
+      out.push(
+        ...(await Promise.all(Array.from({ length: Math.min(64, doc.numPages - n + 1) }, (_, i) => size(n + i))))
+      );
   } catch {
     return { status: 'damaged' };
   }
@@ -5793,7 +6327,7 @@ async function hold(p) {
   values = {};
   picked = null;
   capture = null;
-  findHits = [];
+  forgetFound();
   pickedPages = new Set();
   password = p.password;
   void password;
@@ -5818,6 +6352,7 @@ async function hold(p) {
   bmPicked = new Set();
   bmAnchor = null;
   bmShut = shutFrom(outline);
+  bmHeld = new Set();
   syncCount();
   zoom = fitZ();
   fitted = true;
@@ -5827,7 +6362,11 @@ async function hold(p) {
   nowAt = clamp(back, 0, pages.length - 1);
   // the file opens with its bookmarks folded as it lists them; the page it opens at doesn't unfold them
   bmSeenAt = nowAt;
+  cancelAnimationFrame(scrollRaf);
+  gliding = false;
   stage.scrollTop = nowAt ? pages[nowAt].el.offsetTop - topGap() : 0;
+  heldTop = stage.scrollTop;
+  heldY = 0;
   stage.scrollLeft = 0;
   history = [snap()];
   hAt = 0;
@@ -5864,6 +6403,7 @@ function goEmpty() {
   outlineWas = '';
   bmPicked = new Set();
   bmShut = new Set();
+  bmHeld = new Set();
   bmSeenAt = -1;
   rights = ALL;
   lockFrom(ALL, '');
@@ -6010,6 +6550,11 @@ function keyDown(e) {
       hideSelBar();
       return;
     }
+    // the contents open beside the tools: Esc puts the tool down first
+    if (tool && tocOn() && !findBox.classList.contains('on') && !document.querySelector('.set.on, .pop.on, .dlg.on')) {
+      setTool('');
+      return;
+    }
     if (closeAll()) return;
     if (tool) {
       setTool('');
@@ -6076,10 +6621,11 @@ function keyDown(e) {
     spaceStep(e.shiftKey ? -1 : 1);
   } else if (k === 'PageDown') {
     e.preventDefault();
-    goPage(nowAt + 1);
+    // these keys turn pages quickly: at once, with nothing sliding past
+    turnPage(1, true);
   } else if (k === 'PageUp') {
     e.preventDefault();
-    goPage(nowAt - 1);
+    turnPage(-1, true);
   } else if (k === 'Home') {
     e.preventDefault();
     goPage(0);
@@ -6098,6 +6644,16 @@ shell.settingRow('general', {
     dimPaper = on;
     store.set('dotany-pdf-dim', dimPaper ? 'on' : null);
     repaintPaper();
+  },
+});
+shell.settingRow('general', {
+  id: 'tocPush',
+  title: '打开目录时页面右移',
+  get: () => tocPushes,
+  set: (on) => {
+    tocPushes = on;
+    store.set('dotany-pdf-toc-push', on ? null : 'off');
+    syncPads();
   },
 });
 function repaintPaper() {
@@ -6152,10 +6708,13 @@ Object.defineProperties(
       return pickedPages;
     },
     get hits() {
-      return findHits;
+      return [...foundEarly, ...foundLate].flatMap((f) => f.at.map(() => ({ pg: f.pg })));
     },
     get at() {
-      return findAt;
+      return hitAt ? hitIndex(hitAt) : -1;
+    },
+    get finding() {
+      return finding;
     },
     get values() {
       return values;
@@ -6163,6 +6722,10 @@ Object.defineProperties(
     get tool() {
       return tool;
     },
+    get layout() {
+      return layout;
+    },
+    setLayout,
     get rights() {
       return rights;
     },

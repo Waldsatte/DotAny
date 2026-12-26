@@ -58,12 +58,14 @@ export function ancestorsOf(list, i) {
 }
 
 /** The folded entries as they are once the entries `ids` show: what they are under is opened. The same Set when
- *  nothing had to open. */
-export function revealed(list, shut, ids) {
+ *  nothing had to open. An entry under one in `held` (folded by hand) opens nothing: it stays hidden there. */
+export function revealed(list, shut, ids, held) {
   if (!shut.size) return shut;
   const open = new Set();
   list.forEach((e, i) => {
-    if (ids.has(e.id)) for (const a of ancestorsOf(list, i)) if (shut.has(a)) open.add(a);
+    if (!ids.has(e.id)) return;
+    const over = ancestorsOf(list, i).filter((a) => shut.has(a));
+    if (!held || !over.some((a) => held.has(a))) over.forEach((a) => open.add(a));
   });
   if (!open.size) return shut;
   return new Set([...shut].filter((id) => !open.has(id)));

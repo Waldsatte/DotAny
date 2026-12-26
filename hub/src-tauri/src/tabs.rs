@@ -924,7 +924,7 @@ impl Tabs {
                 let ms = if sys::still() { 0 } else { self.fade.max(FADE) };
                 tell(self.hwnd(before), &json!({ "do": "back", "fade": ms, "to": self.hwnd(id) as i64 }));
             } else {
-                hide_for(self.hwnd(before), after, self.fade > 0);
+                hide_for(self.hwnd(before), after, self.fade > 0, self.hwnd(id));
             }
         }
         // nothing goes from over it that would tell it so: it comes up by itself
@@ -1922,15 +1922,15 @@ impl Tabs {
 }
 
 /// Hides a window without waiting for its program; `after`: the milliseconds the one over it takes to be all there,
-/// after which it goes; `look`: it is pictured first.
-fn hide_for(hwnd: isize, after: u64, look: bool) {
-    if !tell(hwnd, &json!({ "do": "hide", "after": after, "look": look })) {
+/// after which it goes; `look`: it is pictured first; `to`: the window that has come in its place, or 0.
+fn hide_for(hwnd: isize, after: u64, look: bool, to: isize) {
+    if !tell(hwnd, &json!({ "do": "hide", "after": after, "look": look, "to": to as i64 })) {
         sys::hide_now(hwnd);
     }
 }
 
 fn hide(hwnd: isize) {
-    hide_for(hwnd, 0, false);
+    hide_for(hwnd, 0, false, 0);
 }
 
 /// A test that counts windows has no spares.

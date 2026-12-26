@@ -20,7 +20,7 @@ Instead, report them privately using either of the following channels:
 
 When reporting, please include:
 
-- The affected DotAny tool and version (e.g., `DotAny PDF 1.7.1`)
+- The affected DotAny tool and version (e.g., `DotAny PDF 1.7.2`)
 - Operating system and version (Windows or macOS)
 - Steps to reproduce or a minimal sample file that triggers the issue
 

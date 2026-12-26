@@ -56,15 +56,25 @@
 /* while a file is still being read (its password asked for, say) the tools wait */
 :root:not(.has-doc) .dock-row, :root:not(.has-doc) .rail, :root:not(.has-doc) .count { visibility: hidden; }
 #app { overflow: hidden; --head-h: 53px; }
-:root { --pad-l: 0px; --pad-r: 0px; --gut: 0px; }
-.stage { top: 0; isolation: isolate; padding: calc(var(--chrome-now, 53px) + 16px) calc(var(--pad-r) + 24px) 96px calc(var(--pad-l) + 24px); box-sizing: border-box; scrollbar-gutter: stable; outline: 0; transition: padding var(--t-3) var(--e-out); }
+/* the room the panels take, set on the stage and the dock alone (main.js, syncPadsOnly) */
+@property --pad-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --pad-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --gut { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.stage { top: 0; isolation: isolate; padding: calc(var(--chrome-now, 53px) + 16px) calc(var(--pad-r) + 24px) 96px calc(var(--pad-l) + 24px); box-sizing: border-box; scrollbar-gutter: stable; outline: 0; }
 .is-empty .stage, .is-empty .dock-row, .is-empty .rail, .is-empty .side, .is-empty .count, .is-empty .cfind, .is-empty .sel-bar { display: none !important; }
 .meta .tb, .meta .count { color: var(--body); }
 .meta .count { white-space: nowrap; }
 .pages { display: flex; flex-direction: column; align-items: center; gap: 16px; width: max-content; min-width: 100%; margin: 0 auto; }
+/* two pages side by side, meeting in the middle; a cover alone in the first row */
+.two-pages:not(.pages-mode) .pages { display: grid; grid-template-columns: max-content max-content; justify-content: center; align-items: start; }
+.two-pages:not(.pages-mode, .cover-alone) .pg:nth-child(odd), .cover-alone:not(.pages-mode) .pg:nth-child(even) { justify-self: end; }
+.cover-alone:not(.pages-mode) .pg:first-child { grid-column: 1 / -1; justify-self: center; }
 .pg { position: relative; flex: none; background: #fff; box-shadow: 0 1px 2px color-mix(in srgb, #000 12%, transparent), 0 2px 18px color-mix(in srgb, #000 10%, transparent); }
 .dim-paper .pg { background: var(--tool); }
 .pg-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* what is on a page far from the view is neither laid out nor painted, so thousands of pages can move at once; only far
+   ones, as this also cuts off what reaches past the page's edge */
+.pg.far .pg-in { content-visibility: auto; }
 .pg-c { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .pg-d { right: auto; bottom: auto; }
 .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 2; }
@@ -90,6 +100,7 @@
 .m-text { font-family: var(--font-text); dominant-baseline: central; }
 .dim-paper [data-ink="#151413"] { stroke: #E6E6E6; }
 .dim-paper text[data-ink="#151413"] { fill: #E6E6E6; stroke: none; }
+.dim-paper .txt-edit[data-ink="#151413"] { color: #E6E6E6 !important; }
 .dim-paper .m-redact.ink { fill: #000; }
 .dim-paper .m-redact.paper { fill: var(--tool); }
 /* the snapshot's rectangle: the selection's blue */
@@ -129,7 +140,6 @@
 .txt-edit input { box-sizing: border-box; display: block; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; caret-color: var(--accent); }
 .txt-edit.is-inkfall > input { color: transparent; caret-color: transparent; }
 /* the pages view: the same paper, smaller, in rows */
-.flipping .stage { transition: none; }
 .flip-out .dock-row { transition-duration: var(--t-2); }
 .pages-mode .stage { padding-left: 32px; padding-right: 32px; }
 .pages-mode .pages { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 44px 28px; width: 100%; max-width: 1180px; }
@@ -157,7 +167,10 @@
 .pages-mode .sep-tools { display: none; }
 .pick-info { padding: 0 8px; font-size: 13px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text); }
 .rail { transition: opacity var(--t-2) var(--e-out), transform var(--t-2) var(--e-out); }
-.pages-mode .rail, .toc-on .rail { opacity: 0; pointer-events: none; transform: translate(-10px, -50%); }
+.pages-mode .rail { opacity: 0; pointer-events: none; transform: translate(-10px, -50%); }
+/* the contents push the tools along beside them; without the room for both (main.js, roomForBoth), they take their place */
+.toc-on .rail { transition-duration: var(--t-3); transform: translate(276px, -50%); }
+@media (max-width: 1099px) { .toc-on .rail { opacity: 0; pointer-events: none; transform: translate(-10px, -50%); } }
 .pages-mode .pic-nav { opacity: 0; pointer-events: none; }
 .pic-nav.tb { transition: opacity var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
 /* tools beside the page: DotAny Image's panel */
@@ -247,6 +260,16 @@
 .toc-name input { padding: 0; }
 /* dragging: the row picked up rides on the pointer, a floating glass surface, as Archive's does */
 .toc-row.lifted, .toc-row.lifted:hover { z-index: 3; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--glass-edge); color: var(--text); border-radius: 7px; }
+/* what find found, listed under its box: the contents' rows, each two lines of the words around a match and its page */
+.side.hits { display: flex; flex-direction: column; overflow: hidden; top: calc(var(--chrome-now, 53px) + 60px); max-height: calc(100% - var(--chrome-now, 53px) - 138px); }
+.hit-done { font-size: 12px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hit-room { position: relative; flex: none; }
+.hit-room .toc-pl { left: 0; right: 0; }
+.toc-row.hit { position: absolute; left: 0; height: 50px; gap: 12px; text-align: left; }
+.hit-t { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.hit-t b { font-weight: 600; color: var(--text); }
+.hit-p { flex: none; align-self: flex-start; font-size: 12px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc-row.hit[aria-current="true"] :is(.hit-t b, .hit-p) { color: inherit; }
 /* find: DotAny Text's */
 .cfind { position: absolute; top: calc(var(--head-h) + 10px); right: 16px; z-index: 6; box-sizing: border-box; width: min(480px, calc(100% - 32px)); padding: 6px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); opacity: 0; pointer-events: none; transform: translateY(-6px) scale(.98); transform-origin: 100% 0; transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
 .cfind.on { opacity: 1; pointer-events: auto; transform: none; }
