@@ -34,7 +34,8 @@ decoded, video still opens and notifies you once playback detects silence after 
 
 - **Playback & navigation**: Play/pause, seek ±5 s with arrow keys (±10 s with `Shift`, or `J` / `L`), volume (up/down
   arrows), playback speed, native fullscreen, previous/next video in folder, auto-advance alphabetically through the
-  folder, and playback resume across the last 200 videos.
+  folder, and playback resume across the last 200 videos (one reopened
+  within seconds of closing its tab starts over).
 - **Lossless keyframe trimming**: Trim handles snap exclusively to keyframes or stream boundaries so no re-encoding is
   needed; preview playback loops/stops at the trim out-point.
 - **Metadata & subtitles**: Edit title and cover art (from an image file or current frame), switch embedded subtitle

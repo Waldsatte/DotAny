@@ -1,0 +1,40 @@
+[package]
+name = "dotany-recorder-engine"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+publish = false
+description = "Sound capture for DotAny Recorder: programs, the whole computer and microphones, mixed and written to disk as they are heard"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# the ring between a source's thread and the one writing to disk
+rtrb = "0.3"
+# a program's icon, as the page shows it: a PNG in a data: address
+png = "0.18"
+base64 = "0.23"
+
+# Windows' own sound system (WASAPI): a program's sound, the whole computer's, a microphone's, and how loud each is
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
+] }
+windows-core = "0.62"
+
+# elsewhere, the microphone alone
+[target.'cfg(not(windows))'.dependencies]
+cpal = "0.18"

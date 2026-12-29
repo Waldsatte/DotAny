@@ -779,6 +779,9 @@ fn feedback_draft(state: State<Base>) -> Option<String> {
 struct Notices {
     /// the kept list and what this person did are read and written one at a time
     files: Mutex<()>,
+    /// presses are sent one at a time, each once the one before it is answered: a change of vote names the option it
+    /// takes the vote from, which is known only then
+    sending: Mutex<()>,
     /// a fetch is under way: a second one is not started
     busy: AtomicBool,
 }
@@ -840,9 +843,10 @@ fn notice_react(app: AppHandle, id: String, emoji: String, on: bool) -> serde_js
     if offline(&app) {
         return json!({ "result": "offline-mode" });
     }
+    let notices = app.state::<Notices>();
+    let _turn = notices.sending.lock().unwrap();
     let answer = notice::react(&notice::Place::from_env(), &notice_agent(&app), &id, &emoji, on);
     let data_dir = app.state::<Base>().data_dir.clone();
-    let notices = app.state::<Notices>();
     let _held = notices.files.lock().unwrap();
     let mut feed = notice::kept_feed(&data_dir);
     let mut mine = notice::mine(&data_dir);
@@ -865,13 +869,14 @@ fn notice_vote(app: AppHandle, id: String, option: usize) -> serde_json::Value {
     if offline(&app) {
         return json!({ "result": "offline-mode" });
     }
+    let notices = app.state::<Notices>();
+    let _turn = notices.sending.lock().unwrap();
     let data_dir = app.state::<Base>().data_dir.clone();
     let from = notice::mine(&data_dir).votes.get(&id).copied();
     if from == Some(option) {
         return json!({ "result": "ok" });
     }
     let answer = notice::vote(&notice::Place::from_env(), &notice_agent(&app), &id, option, from);
-    let notices = app.state::<Notices>();
     let _held = notices.files.lock().unwrap();
     let mut feed = notice::kept_feed(&data_dir);
     let mut mine = notice::mine(&data_dir);

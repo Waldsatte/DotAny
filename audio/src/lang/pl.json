@@ -65,5 +65,7 @@
   "取消静音": "Wyłącz wyciszenie",
   "播放速度": "Szybkość odtwarzania",
   "倍速": "Szybkość",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "电脑音量": "Głośność komputera",
+  "麦克风音量": "Głośność mikrofonu"
 }

@@ -65,5 +65,7 @@
   "取消静音": "Bunyikan",
   "播放速度": "Kecepatan pemutaran",
   "倍速": "Kecepatan",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "电脑音量": "Volume komputer",
+  "麦克风音量": "Volume mikrofon"
 }

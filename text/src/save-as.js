@@ -11,10 +11,15 @@ import { view } from './doc-editor.js';
 import { docToBlocks, docToPlain, commentsOf, marginsOf } from './docx-view.js';
 import { serializeMarkdown, serializeText } from './markdown.js';
 import { FORMAT, KINDS } from './formats.js';
+import { ALERT_TITLE } from './schema.js';
 import { T } from './i18n.js';
 
 /** The formats the open file offers, its own first */
-export const formatsFor = () => (cur.source ? KINDS.source : KINDS[app.kind] || KINDS.md);
+export const formatsFor = () => (cur.source ? KINDS.source : isNote() ? KINDS.note : KINDS[app.kind] || KINDS.md);
+// the long scroll holds only the lines on screen, so there is no whole note to set
+const isNote = () => app.kind === 'plain' && cur.lang === 'Markdown' && !cur.long;
+// what a callout with no title of its own is called, in the language on screen
+const alertTitles = () => Object.fromEntries(Object.entries(ALERT_TITLE).map(([kind, words]) => [kind, T(words)]));
 // what is only ever viewed: every choice is a new file
 const ART = ['nfo', 'ans'];
 // a new or plain file keeps the extension it already has
@@ -37,7 +42,9 @@ function convert(path, F) {
   if (F.ext === '.pdf') return printPdf(path);
   const doc = view.state.doc;
   if (F.ext === '.docx' && cur.source) return be.saveConvertedAs(path, true);
-  if (F.ext === '.docx') return be.exportWord(path, docToBlocks(doc, T), true, cur.dir);
+  if (F.ext === '.docx' && (app.kind === 'md' || isNote()))
+    return be.exportNote(path, app.currentText(), alertTitles(), true, cur.dir);
+  if (F.ext === '.docx') return be.exportWord(path, docToBlocks(doc), true, cur.dir);
   if (app.kind === 'txt') return be.exportText(path, serializeText(doc), true);
   if (F.ext === '.md' && app.kind === 'doc')
     return be.exportMarkdown(path, serializeMarkdown(doc, null), picturesOf(doc), T('图{n}'), true);

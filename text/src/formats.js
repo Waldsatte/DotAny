@@ -96,6 +96,8 @@ export const KINDS = {
   json: ['json'],
   python: ['python'],
   plain: ['plain'],
+  // a Markdown file only the code view shows: a note with things the article view can't write back
+  note: ['plain', 'md.docx'],
   log: ['log'],
   source: ['source.docx', 'source.md', 'source.txt', 'source.pdf'],
   nfo: ['nfo.txt'],

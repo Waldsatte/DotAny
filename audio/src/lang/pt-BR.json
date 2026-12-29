@@ -65,5 +65,7 @@
   "取消静音": "Desativar mudo",
   "播放速度": "Velocidade de reprodução",
   "倍速": "Velocidade",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "电脑音量": "Volume do computador",
+  "麦克风音量": "Volume do microfone"
 }

@@ -65,5 +65,7 @@
   "取消静音": "Stummschaltung aufheben",
   "播放速度": "Wiedergabegeschwindigkeit",
   "倍速": "Geschwindigkeit",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "电脑音量": "Computerlautstärke",
+  "麦克风音量": "Mikrofonlautstärke"
 }

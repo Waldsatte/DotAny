@@ -51,6 +51,17 @@ pub struct Recipe {
     pub wet: f32,
     #[serde(default = "normal_speed")]
     pub speed: f64,
+    /// How much louder each part is, in dB, for a sound whose parts are known apart (`Pcm::parts`); at `PART_OFF` or
+    /// below it isn't there at all.
+    #[serde(default)]
+    pub parts: [f32; 2],
+}
+
+pub const PART_OFF: f32 = -30.0;
+
+/// The gains of two parts from their dB.
+pub fn part_gains(db: [f32; 2]) -> [f32; 2] {
+    db.map(|v| if v <= PART_OFF { 0.0 } else { 10f32.powf(v / 20.0) })
 }
 
 fn normal_speed() -> f64 {
@@ -81,6 +92,7 @@ impl Recipe {
             space: Space::Off,
             wet: 50.0,
             speed: 1.0,
+            parts: [0.0; 2],
         }
     }
     /// The source frames the spans take, before any change of speed.
@@ -105,6 +117,7 @@ impl Recipe {
             && self.space == other.space
             && wet(self) == wet(other)
             && self.speed() == other.speed()
+            && self.parts == other.parts
     }
     pub fn tail_frames(&self, rate: u32) -> u64 {
         (self.space.seconds() * rate as f64).round() as u64
@@ -118,10 +131,16 @@ impl Recipe {
 const TARGET_LUFS: f64 = -16.0;
 
 pub fn level_gain(pcm: &Pcm, spans: &[(u64, u64)]) -> f32 {
+    level_gain_with(pcm, spans, [0.0; 2])
+}
+
+/// The same with the parts at these dB.
+pub fn level_gain_with(pcm: &Pcm, spans: &[(u64, u64)], parts: [f32; 2]) -> f32 {
+    let gains = part_gains(parts);
     // played backwards a sound is as loud as it was
     let spans = &forward(spans);
-    let Some(lufs) = pcm.loudness(spans) else { return 1.0 };
-    let peak = spans.iter().map(|&(a, z)| pcm.peak(a, z)).fold(0f32, f32::max);
+    let Some(lufs) = pcm.loudness_with(spans, gains) else { return 1.0 };
+    let peak = spans.iter().map(|&(a, z)| pcm.peak_with(a, z, gains, true)).fold(0f32, f32::max);
     if peak <= 0.0 {
         return 1.0;
     }
@@ -139,10 +158,16 @@ pub struct Timeline {
     starts: Vec<u64>,
     pub frames: u64,
     join: u64,
+    gains: [f32; 2],
 }
 
 impl Timeline {
     pub fn new(pcm: Arc<Pcm>, spans: &[(u64, u64)]) -> Self {
+        Self::with_parts(pcm, spans, [0.0; 2])
+    }
+
+    /// The same with the parts at these dB.
+    pub fn with_parts(pcm: Arc<Pcm>, spans: &[(u64, u64)], parts: [f32; 2]) -> Self {
         let mut starts = Vec::with_capacity(spans.len());
         let mut at = 0;
         for span in spans {
@@ -150,12 +175,19 @@ impl Timeline {
             at += span_len(span);
         }
         let join = (pcm.rate as f64 * JOIN_SECONDS) as u64;
-        Timeline { spans: spans.to_vec(), starts, frames: at, join, pcm }
+        Timeline { spans: spans.to_vec(), starts, frames: at, join, gains: part_gains(parts), pcm }
     }
 
     /// Fills `out` from timeline position `at`. Returns how many frames there were.
     pub fn read(&self, at: u64, out: &mut [Vec<f32>], n: usize) -> usize {
+        self.read_from(at, out, n, self.gains)
+    }
+
+    /// The same, with the parts' gains moving from `was` to where they are now across what is read, so that a slider
+    /// doesn't click.
+    fn read_from(&self, at: u64, out: &mut [Vec<f32>], n: usize, was: [f32; 2]) -> usize {
         let c = self.pcm.channels;
+        let parts = self.pcm.apart(self.gains).or(self.pcm.apart(was));
         let mut done = 0;
         let mut pos = at;
         let mut i = self.starts.partition_point(|s| *s <= pos).saturating_sub(1);
@@ -170,11 +202,8 @@ impl Timeline {
             let take = ((len - into) as usize).min(n - done);
             let backwards = a > z;
             // a backwards span is read as the same frames forwards, then turned round
-            let src = if backwards {
-                self.pcm.frames_at(a - into - take as u64, take)
-            } else {
-                self.pcm.frames_at(a + into, take)
-            };
+            let first = if backwards { a - into - take as u64 } else { a + into };
+            let src = self.pcm.frames_at(first, take);
             let got = src.len() / c;
             for ch in 0..c {
                 let o = &mut out[ch];
@@ -185,6 +214,17 @@ impl Timeline {
                 } else {
                     for f in 0..got {
                         o[done + f] = src[f * c + ch];
+                    }
+                }
+            }
+            if let Some(parts) = parts {
+                let sides = [0, 1].map(|p| (parts[p].frames_at(first, take), parts[p].channels));
+                for f in 0..got {
+                    let x = if backwards { got - 1 - f } else { f };
+                    let k = (done + f + 1) as f32 / n as f32;
+                    let g = [0, 1].map(|p| was[p] + (self.gains[p] - was[p]) * k);
+                    for (ch, o) in out.iter_mut().enumerate().take(c) {
+                        o[done + f] = (0..2).map(|p| sides[p].0[x * sides[p].1 + ch.min(sides[p].1 - 1)] * g[p]).sum();
                     }
                 }
             }
@@ -236,7 +276,7 @@ impl Timeline {
                 let (lo, hi) = (x.saturating_sub(s), (y - s).min(span_len(&self.spans[i])));
                 if hi > lo {
                     let (m, n) = if a > z { (a - hi, a - lo) } else { (a + lo, a + hi) };
-                    peak = peak.max(self.pcm.peak(m, n));
+                    peak = peak.max(self.pcm.peak_with(m, n, self.gains, false));
                 }
                 i += 1;
             }
@@ -267,17 +307,26 @@ pub struct Source {
     next: u64,
     fed: u64,
     buf: Vec<Vec<f32>>,
+    // the parts' gains as last heard
+    gains: [f32; 2],
 }
 
 impl Source {
-    pub fn new(pcm: Arc<Pcm>, spans: &[(u64, u64)], speed: f64) -> Self {
+    pub fn new(pcm: Arc<Pcm>, recipe: &Recipe) -> Self {
+        let speed = recipe.speed();
         let channels = pcm.channels;
         let rate = pcm.rate;
-        let timeline = Timeline::new(pcm, spans);
+        let timeline = Timeline::with_parts(pcm, &recipe.spans, recipe.parts);
         let frames = out_frames(timeline.frames, speed);
         let stretch = (speed != 1.0).then(|| Stretch::new(channels, rate, speed));
         let buf = if stretch.is_some() { vec![vec![0f32; FEED]; channels] } else { Vec::new() };
-        Source { timeline, frames, speed, stretch, next: 0, fed: 0, buf }
+        let gains = timeline.gains;
+        Source { timeline, frames, speed, stretch, next: 0, fed: 0, buf, gains }
+    }
+
+    /// The parts at these dB from the next read on.
+    pub fn set_parts(&mut self, parts: [f32; 2]) {
+        self.timeline.gains = part_gains(parts);
     }
 
     pub fn speed(&self) -> f64 {
@@ -286,7 +335,10 @@ impl Source {
 
     /// Fills `out` from position `at` of the sound at its new speed. Returns how many frames there were.
     pub fn read(&mut self, at: u64, out: &mut [Vec<f32>], n: usize) -> usize {
-        let Some(stretch) = &mut self.stretch else { return self.timeline.read(at, out, n) };
+        let Some(stretch) = &mut self.stretch else {
+            let was = std::mem::replace(&mut self.gains, self.timeline.gains);
+            return self.timeline.read_from(at, out, n, was);
+        };
         let n = (self.frames.saturating_sub(at) as usize).min(n);
         if at != self.next {
             stretch.reset();
@@ -300,7 +352,8 @@ impl Source {
                 break;
             }
             if self.fed < self.timeline.frames {
-                let got = self.timeline.read(self.fed, &mut self.buf, FEED);
+                let was = std::mem::replace(&mut self.gains, self.timeline.gains);
+                let got = self.timeline.read_from(self.fed, &mut self.buf, FEED, was);
                 stretch.push(&self.buf, got);
                 self.fed += got as u64;
                 if got == 0 {
@@ -563,9 +616,9 @@ pub fn render(
     recipe: &Recipe,
     sink: &mut dyn FnMut(&[Vec<f32>], usize) -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut source = Source::new(pcm.clone(), &recipe.spans, recipe.speed());
+    let mut source = Source::new(pcm.clone(), recipe);
     let mut chain = Chain::new(pcm.channels, pcm.rate);
-    let k = if recipe.level { level_gain(pcm, &recipe.spans) } else { 1.0 };
+    let k = if recipe.level { level_gain_with(pcm, &recipe.spans, recipe.parts) } else { 1.0 };
     chain.set(recipe, k, source.frames);
     chain.settle();
     let b = chain.block;
@@ -580,4 +633,102 @@ pub fn render(
         at += n as u64;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod parts_tests {
+    use super::*;
+    use crate::store::Builder;
+
+    fn sound(channels: usize, frames: usize, f: impl Fn(usize, usize) -> f32) -> Pcm {
+        let mut b = Builder::new(channels, 48000, &std::env::temp_dir());
+        let all: Vec<f32> = (0..frames * channels).map(|i| f(i / channels, i % channels)).collect();
+        b.push(&all).unwrap();
+        b.finish().unwrap()
+    }
+    fn wave(hz: f64, much: f64) -> impl Fn(usize) -> f32 {
+        move |f| ((f as f64 * hz * std::f64::consts::TAU / 48000.0).sin() * much) as f32
+    }
+    const N: usize = 48000;
+    fn take() -> Pcm {
+        let (pc, mic) = (wave(300.0, 0.2), wave(700.0, 0.1));
+        sound(2, N, |f, c| pc(f) * [1.0, 0.5][c] + mic(f))
+            .with_parts([sound(2, N, |f, c| pc(f) * [1.0, 0.5][c]), sound(1, N, |f, _| mic(f))])
+    }
+    fn heard(pcm: &Arc<Pcm>, parts: [f32; 2]) -> Vec<Vec<f32>> {
+        let mut out = vec![Vec::new(); 2];
+        let recipe = Recipe { parts, ..Recipe::whole(pcm) };
+        render(pcm, &recipe, &mut |b, n| {
+            (0..2).for_each(|c| out[c].extend_from_slice(&b[c][..n]));
+            Ok(())
+        })
+        .unwrap();
+        out
+    }
+
+    #[test]
+    fn a_part_is_taken_away_or_made_louder() {
+        let pcm = Arc::new(take());
+        assert!(pcm.parts.is_some());
+        let (pc, mic) = (wave(300.0, 0.2), wave(700.0, 0.1));
+        for (parts, k) in [([0.0, 0.0], [1.0, 1.0]), ([0.0, PART_OFF], [1.0, 0.0]), ([PART_OFF, 6.0206], [0.0, 2.0])] {
+            let out = heard(&pcm, parts);
+            assert_eq!(out[0].len(), N);
+            for f in (0..N).step_by(97) {
+                for (c, side) in [1.0, 0.5].into_iter().enumerate() {
+                    let want = pc(f) * side * k[0] + mic(f) * k[1];
+                    assert!((out[c][f] - want).abs() < 1e-3, "{parts:?} {c} {f}: {} {want}", out[c][f]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn backwards_and_cut_the_parts_stay_with_the_sound() {
+        let pcm = Arc::new(take());
+        let spans = vec![(20000, 5000), (30000, 40000)];
+        let at = |parts| {
+            let mut out = vec![vec![0f32; 25000]; 2];
+            assert_eq!(Timeline::with_parts(pcm.clone(), &spans, parts).read(0, &mut out, 25000), 25000);
+            out
+        };
+        // a hair from nothing goes through the parts, nothing through the sound itself: the same is heard
+        let (whole, apart) = (at([0.0; 2]), at([1e-4; 2]));
+        for c in 0..2 {
+            assert!(whole[c].iter().zip(&apart[c]).all(|(a, b)| (a - b).abs() < 1e-3));
+        }
+    }
+
+    #[test]
+    fn a_change_of_gain_moves_in_without_a_step() {
+        let pcm = Arc::new(sound(2, N, |_, _| 0.4).with_parts([sound(2, N, |_, _| 0.2), sound(1, N, |_, _| 0.2)]));
+        let mut s = Source::new(pcm.clone(), &Recipe::whole(&pcm));
+        let mut out = vec![vec![0f32; 1000]; 2];
+        s.read(0, &mut out, 1000);
+        s.set_parts([0.0, PART_OFF]);
+        s.read(1000, &mut out, 1000);
+        assert!((out[0][0] - 0.4).abs() < 1e-3 && (out[0][999] - 0.2).abs() < 1e-6);
+        assert!(out[0].windows(2).all(|w| (w[0] - w[1]).abs() < 1e-3));
+        s.read(2000, &mut out, 1000);
+        assert!(out[1].iter().all(|v| (v - 0.2).abs() < 1e-6));
+    }
+
+    #[test]
+    fn loudness_and_the_wave_follow_the_parts() {
+        let pcm = take();
+        let all = [(0, N as u64)];
+        let alone = pcm.parts.as_ref().unwrap()[0].loudness(&all).unwrap();
+        assert!((pcm.loudness_with(&all, [1.0, 0.0]).unwrap() - alone).abs() < 1e-3);
+        let near = pcm.loudness_with(&all, [1.0001, 1.0]).unwrap();
+        assert!((near - pcm.loudness(&all).unwrap()).abs() < 0.2, "{near}");
+        assert!((pcm.peak_with(0, N as u64, [0.0, 1.0], false) - 0.1).abs() < 1e-3);
+    }
+
+    #[test]
+    fn parts_that_are_not_this_sounds_are_left() {
+        let other = || [sound(2, N, |_, _| 0.1), sound(1, N, |_, _| 0.2)];
+        assert!(sound(2, N, |_, _| 0.4).with_parts(other()).parts.is_none());
+        assert!(sound(2, N - 1, |_, _| 0.3).with_parts(other()).parts.is_none());
+        assert!(sound(2, N, |_, _| 0.3).with_parts(other()).parts.is_some());
+    }
 }

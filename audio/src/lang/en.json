@@ -65,5 +65,7 @@
   "取消静音": "Unmute",
   "播放速度": "Playback Speed",
   "倍速": "Speed",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "电脑音量": "Computer Volume",
+  "麦克风音量": "Microphone Volume"
 }

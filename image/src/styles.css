@@ -75,7 +75,8 @@ svg.i .dt { stroke-width: 3; }
 .swatch.custom.has::before { transform: none; }
 .cp { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-3) var(--e-out); }
 .cp.on { grid-template-rows: 1fr; }
-.cp-in { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
+/* cut off above and below only, for the opening: the square's knob reaches past its sides */
+.cp-in { min-height: 0; overflow: hidden; overflow: visible clip; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
 .cp.on .cp-in { opacity: 1; padding-top: 12px; }
 .cp-sq { position: relative; height: 120px; border-radius: 8px; touch-action: none; cursor: crosshair; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h, 0) 100% 50%)); box-shadow: inset 0 0 0 1px var(--glass-edge); }
 .cp-hue { position: relative; height: 10px; margin: 2px 7px; border-radius: 999px; touch-action: none; cursor: ew-resize; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }

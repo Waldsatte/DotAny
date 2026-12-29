@@ -19,6 +19,7 @@ export const ALERT_TITLE = {
   caution: '注意::提示框',
 };
 // `pid` and `ppr`: which paragraph of a Word file this is, and its properties the toolbar doesn't know about, carried unread
+// `inset`: how much further in than its list a Word list paragraph is set, for the list to be drawn there
 // `mark`: a Word paragraph's end put in or taken out as a tracked change ({ kind: 'ins' | 'del', author, date, id })
 const blockAttrs = {
   align: { default: null },
@@ -26,13 +27,50 @@ const blockAttrs = {
   pid: { default: null },
   ppr: { default: '' },
   mark: { default: null },
+  inset: { default: null },
 };
 const readBlock = (dom) => ({ align: dom.style.textAlign || null, lh: parseFloat(dom.style.lineHeight) || null });
 /** Who made a tracked change and on what day, for its tip. */
 export const changeTip = (a) => [a.author, a.date && a.date.slice(0, 10)].filter(Boolean).join(' · ') || null;
+// how far in a paragraph may be drawn, in twentieths of a point: a file's own mistake must not push its words off the page
+const MAX_INDENT = 4320;
+/** What a Word paragraph's own properties, carried unread, say about its look: its indent, the colour behind it, a
+ * border round it or a line under it. Only what the page can draw is read; the properties themselves stay as they are. */
+export function paraLook(ppr) {
+  if (!ppr) return null;
+  const at = (xml, name) => new RegExp(` w:${name}="([^"]*)"`).exec(xml)?.[1];
+  const ind = /<w:ind\b[^>]*>/.exec(ppr)?.[0] || '';
+  const left = Math.min(Math.max(+(at(ind, 'left') ?? at(ind, 'start') ?? 0) || 0, 0), MAX_INDENT);
+  const hang = Math.min(+at(ind, 'hanging') || 0, left);
+  const shd = /<w:shd\b[^>]*>/.exec(ppr)?.[0] || '';
+  const fill = at(shd, 'val') === 'clear' && /^[0-9A-Fa-f]{6}$/.test(at(shd, 'fill') || '') ? at(shd, 'fill') : null;
+  const borders = /<w:pBdr>(.*?)<\/w:pBdr>/s.exec(ppr)?.[1] || '';
+  const drawn = (side) => {
+    const b = new RegExp(`<w:${side}\\b[^>]*>`).exec(borders)?.[0];
+    return !!b && !['nil', 'none'].includes(at(b, 'val'));
+  };
+  const box = ['top', 'left', 'bottom', 'right'].every(drawn);
+  return { left, hang, fill: fill?.toUpperCase() ?? null, box, under: !box && drawn('bottom') };
+}
+// a list set in from where lists stand (one in a quote): what its first item says goes for all of it. A list inside
+// another is carried in by that one (styles.css)
+const listInset = (list) => {
+  const by = list.firstChild?.firstChild?.attrs.inset;
+  return by ? { style: `--inset:${Math.min(by, MAX_INDENT) / 15}px` } : {};
+};
 const blockStyle = (a) => {
-  const s = (a.align ? `text-align:${a.align};` : '') + (a.lh ? `line-height:${a.lh};` : '');
+  const look = paraLook(a.ppr);
+  let s = (a.align ? `text-align:${a.align};` : '') + (a.lh ? `line-height:${a.lh};` : '');
+  // twenty of these to a point, a point 4/3 of a pixel
+  if (look?.left) s += `--ind:${look.left / 15}px;`;
+  if (look?.hang) s += `--hang:${look.hang / 15}px;`;
+  const shade = shadeCss(look?.fill);
+  if (shade) s += `--shd:${shade};`;
   const out = s ? { style: s } : {};
+  const drawn = [look?.left && 'ind', shade && (look.box ? 'shade box' : 'shade'), look?.under && 'under'].filter(
+    Boolean
+  );
+  if (drawn.length) out['data-look'] = drawn.join(' ');
   // the paragraph's end as a change: a mark after its words, underlined or struck as the words are
   // (no tip of its own: the family's tip is drawn as ::after, which this sign is)
   if (a.mark) out.class = 'mk-' + a.mark.kind;
@@ -191,8 +229,10 @@ const lineCss = (v) =>
       : /dot/i.test(v)
         ? 'dotted'
         : 'solid';
-/** The colour a border is drawn in: Word's automatic colour and anything near black in the text's own. */
-const borderColor = (c) => (c === 'auto' ? 'var(--text)' : HEX_VAR[c] || colorCss('#' + c));
+/** The colour a border is drawn in: Word's automatic colour and anything near black in the text's own, Text's light grey
+ * (a table made from a note) as Text's own line. */
+const borderColor = (c) =>
+  c === 'auto' ? 'var(--text)' : c === 'E2E0DA' ? 'var(--tool)' : HEX_VAR[c] || colorCss('#' + c);
 const edgeCss = (e, off) => {
   if (e === undefined) return TEXT_LINE;
   if (!e) return off;
@@ -218,7 +258,9 @@ export const shadeCss = (fill) =>
     ? null
     : fill === 'E2E0DA'
       ? 'var(--tool)'
-      : `color-mix(in srgb, #${fill} 45%, transparent)`;
+      : fill === 'CCCBC7'
+        ? 'var(--sel)'
+        : `color-mix(in srgb, #${fill} 45%, transparent)`;
 
 // a Word cell's properties travel unread; a cell merged down also keeps, as the file has them, the cells that continue
 // it in the rows below (Word writes one in each), so an edit elsewhere doesn't change them. Its fill is read from them
@@ -340,14 +382,14 @@ export const schema = new Schema({
       content: 'list_item+',
       attrs: { marker: { default: '-' }, loose: { default: false }, num: { default: null }, key: { default: null } },
       parseDOM: [{ tag: 'ul' }],
-      toDOM: () => ['ul', 0],
+      toDOM: (n) => ['ul', listInset(n), 0],
     },
     ordered_list: {
       group: 'block',
       content: 'list_item+',
       attrs: { start: { default: 1 }, loose: { default: false }, num: { default: null }, key: { default: null } },
       parseDOM: [{ tag: 'ol', getAttrs: (d) => ({ start: +d.getAttribute('start') || 1 }) }],
-      toDOM: (n) => ['ol', n.attrs.start === 1 ? {} : { start: n.attrs.start }, 0],
+      toDOM: (n) => ['ol', { ...listInset(n), ...(n.attrs.start === 1 ? {} : { start: n.attrs.start }) }, 0],
     },
     // `task`: a Markdown task item's box as the file writes it, ' ' empty, 'x' or 'X' ticked; null for a plain item
     list_item: {
@@ -602,6 +644,13 @@ export const schema = new Schema({
       attrs: { c: {} },
       parseDOM: [{ tag: 'mark[data-hl]', getAttrs: (d) => ({ c: d.dataset.hl }) }],
       toDOM: (m) => ['mark', { 'data-hl': m.attrs.c, style: `--hl:${HIGHLIGHT_CSS[m.attrs.c] || 'yellow'}` }, 0],
+    },
+    // a plain colour behind a Word run's words, as RRGGBB: inline code and the marked words of a note saved as Word
+    // have theirs from here
+    shd: {
+      attrs: { c: {} },
+      parseDOM: [{ tag: 'mark[data-shd]', getAttrs: (d) => ({ c: d.dataset.shd }) }],
+      toDOM: (m) => ['mark', { 'data-shd': m.attrs.c, style: `--shd:${shadeCss(m.attrs.c) || 'transparent'}` }, 0],
     },
     // a Word document's tracked changes: words put in, words taken out (kept until the change is accepted), each with
     // who made it, when, and its id in the file. Words typed next to someone's change are not part of it; while Track

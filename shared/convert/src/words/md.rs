@@ -351,6 +351,7 @@ fn runs_of(t: &Textblock) -> Vec<Run> {
             s: false,
             va: None,
             hl: None,
+            shd: None,
             rev: None,
         };
         if let Some(last) = runs.last_mut() {
@@ -560,6 +561,7 @@ pub fn doc_to_blocks(doc: &[Node], lang: &str) -> Vec<Block> {
             } else {
                 None
             },
+            start: None,
         };
         for item in items {
             let mut first = true;

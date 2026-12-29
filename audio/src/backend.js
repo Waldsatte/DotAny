@@ -10,8 +10,9 @@ export const estimateSave = (seq, request) => invoke('estimate_save', { seq, req
 export const saveNotes = (request) => invoke('save_notes', { request });
 export const saveAs = (path, request) => invoke('save_as', { path, request });
 
-export const waveBars = (spans, from, span, bars) => invoke('wave_bars', { spans, from, span, bars });
-export const levelOf = (spans) => invoke('level_of', { spans });
+// `parts`: how much louder the computer's sound and the microphone's are, in dB, in a recording that keeps both
+export const waveBars = (spans, parts, from, span, bars) => invoke('wave_bars', { spans, parts, from, span, bars });
+export const levelOf = (spans, parts) => invoke('level_of', { spans, parts });
 export const playerSet = (recipe, k) => invoke('player_set', { recipe, k });
 export const playerPlay = (from, until) => invoke('player_play', { from, until });
 export const playerPause = () => invoke('player_pause');

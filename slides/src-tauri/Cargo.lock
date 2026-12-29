@@ -790,7 +790,7 @@ version = "0.1.0"
 
 [[package]]
 name = "dotany-slides"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "block2",
  "dotany-base",

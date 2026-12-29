@@ -286,6 +286,19 @@ export function makeShell(ctx) {
             await be.windowReady();
             focusWork();
           });
+        // its tab was shut a moment ago and the file is opened anew: the page begins again, as in a window just made. The
+        // file is closed first, and what that asks of the program has been asked once the last call is answered
+        if (window.__DOTANY_TABS__)
+          await be.on('tabs-again', async (fresh) => {
+            try {
+              goEmpty();
+              await be.closeDocument();
+            } finally {
+              sessionStorage.setItem('dotany-again', JSON.stringify(fresh));
+              // not a reload, which would put back what was typed
+              location.replace(location.pathname);
+            }
+          });
         await first(boot.start, boot.new);
         // a language whose table loads when chosen is in before the window shows (Chinese and English always are)
         if (!langReady()) {

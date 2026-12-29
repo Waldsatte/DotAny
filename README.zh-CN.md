@@ -50,7 +50,7 @@ DotAny 是一款开源、免费的桌面工具套件，面向 Windows 与 macOS�
 | [3D](model/README.md) | 材质/白模/线框预览、点对点吸附测距、三轴剖切、动画回放、流形闭合与体积计算、最高 8K 透明背景出图；支持互转 GLB/OBJ/STL | glb、gltf、obj、stl、fbx、3mf，及 ply、off、vox、gcode、gco、nc |
 | [Molecule](molecule/README.md) | 3D 卡通、球棍、空间填充与分子表面视图；生物组装体、NMR 多模型、配体结合位点与氢键、键长/键角/二面角测量、按残基选择、深度渐隐；ChemDraw 2D 浏览与化学结构式绘制（键、楔形键、环、电荷、反应箭头，实时计算分子式与精确质量），可存为 CDX/CDXML/MOL；支持互转 PDB/mmCIF/SDF/XYZ 并导出 PNG/SVG/PDF | pdb、cif、sdf、mol、mol2、xyz、cdxml、cdx，及 ent、pdbqt、mmcif、sd，均可为 .gz 压缩 |
 | [Academic](academic/README.md) | LaTeX 与 Typst 源码和排版预览双向跳转；多文件论文的章节与图表大纲；BibTeX 与 biblatex 参考文献，支持 DOI 检索及本机 Zotero 文献引用；自动检测本机 TeX/Typst，未安装时首次启动按需下载内置排版组件（Windows 约 95 MB，macOS 约 135 MB）；可导出 PDF，LaTeX 另支持导出可编辑 Word（`.docx`） | tex、typ、bib，及 ltx |
-| [Recorder](recorder/README.md) | 每 10 ms 实时落盘防丢录（崩溃自动修复）、录音打点，一键转交 Audio 剪辑；导出 WAV/FLAC/MP3 | 录制为 16-bit WAV，导出 wav、flac、mp3 |
+| [Recorder](recorder/README.md) | 软件、整台电脑、麦克风可同时录制；每 10 ms 实时落盘防丢录（崩溃自动修复）、带备注的标记，转交 Audio 后可分轨调音量；导出 WAV/FLAC/MP3 | 录制为 16-bit WAV，导出 wav、flac、mp3 |
 | [离线转换](shared/convert/README.md) | 通过中枢或系统右键菜单本地批量转换图片、音频、表格/数据库、文档、PDF 转图、3D 模型与压缩包，并实时预估输出大小 | 覆盖 7 大类本地批量互转 |
 | [`dotany` 命令行与 MCP](cli/README.md) | 无窗口命令行工具与 stdio MCP 服务，调用各工具底层引擎完成结构化读取、页面渲染、格式转换与原位编辑 | 覆盖套件主要格式 |
 

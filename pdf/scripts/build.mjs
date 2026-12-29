@@ -23,6 +23,8 @@ await buildTool({
     search: 'search',
     grid: 'layout-grid',
     highlight: 'highlighter',
+    underline: 'underline',
+    strike: 'strikethrough',
     brush: 'brush',
     type: 'type',
     sign: 'signature',
@@ -94,6 +96,13 @@ worker = worker.replace(
     + '\n    if (dotanyFlat?.[pageIndex]) return dotanyFlat[pageIndex];'
 );
 worker = flat + '\n' + worker;
+// and what tells the marks this tool saved from other programs' annotations (src/own-marks.js)
+const NOTED = 'this.data.popupRef = popupRef instanceof Ref ? popupRef.toString() : null;';
+if (worker.split(NOTED).length !== 2)
+  throw new Error('PDF.js changed: the end of MarkupAnnotation not found once in the worker');
+const marks = text(join(root, 'src/own-marks.js')).replace('export function ownMark(', 'function dotanyOwnMark(');
+if (!marks.includes('function dotanyOwnMark(')) throw new Error('src/own-marks.js changed: ownMark not found');
+worker = marks + '\n' + worker.replace(NOTED, () => NOTED + '\n    this.data.dotanyMark = dotanyOwnMark(dict);');
 const { build } = await fromTool(root, 'esbuild');
 const out = await build({
   stdin: { contents: worker, loader: 'js', resolveDir: join(pdfjs, 'build') },

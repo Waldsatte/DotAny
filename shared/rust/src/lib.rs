@@ -493,6 +493,21 @@ fn remember(app: &AppHandle, state: &Base, path: &str) {
 
 // ---------- another program changed what the family shares ----------
 
+/// The window's page begins anew with `path`, as a window just made for it: nothing it was in the middle of goes on. The
+/// page first closes its file, so that whatever it had this program hold is let go of (`tabs-again`, shell/begin.js).
+/// `again` tells the new page so: Video then starts the film from its beginning.
+pub(crate) fn begin_again(window: &WebviewWindow, path: &serde_json::Value) {
+    let state = window.state::<Base>();
+    let mut settings = serde_json::json!(state.settings.lock().unwrap().values);
+    if let (Some(all), serde_json::Value::Object(shared)) = (settings.as_object_mut(), shared_values(&state)) {
+        all.extend(shared);
+    }
+    let boot = serde_json::json!({
+        "settings": settings, "recents": state.recents(), "start": path, "new": null, "again": true,
+    });
+    let _ = window.emit_to(window.label(), "tabs-again", boot);
+}
+
 /// The shared settings as the page wants them: every shared key, with null for "follow the system".
 fn shared_values(state: &Base) -> serde_json::Value {
     family::page_values(&state.settings.lock().unwrap().values)

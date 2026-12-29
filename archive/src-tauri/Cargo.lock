@@ -792,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-archive"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "dotany-base",
  "dotany-unpack",

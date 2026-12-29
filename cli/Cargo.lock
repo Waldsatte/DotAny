@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-cli"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "dotany-academic-engine",
  "dotany-convert",

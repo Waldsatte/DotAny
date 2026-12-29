@@ -58,6 +58,10 @@ pub struct Run {
     /// A highlighter colour behind the words, by Word's own name for it (`w:highlight`): yellow, green, cyan …
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hl: Option<String>,
+    /// A plain colour behind the words (`w:shd` with nothing but a fill), as RRGGBB: any colour, where the highlighter
+    /// has its sixteen. A shading that says more stays among the run's other properties.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shd: Option<String>,
     /// Half-points, as Word counts them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sz: Option<u32>,
@@ -187,6 +191,9 @@ pub struct ListRef {
     /// A list made here that has no number yet; paragraphs with the same key belong together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new: Option<u32>,
+    /// The number a list made here starts at, where that is not 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -213,6 +220,10 @@ pub struct Para {
     /// taken out joins this paragraph to the next once accepted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<Rev>,
+    /// A list paragraph set further in than its list sets it (a list in a quote), by how much, in twentieths of a point.
+    /// Only for showing: the indent itself is in `ppr`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inset: Option<u32>,
 }
 
 /// Part of a paragraph a comment is on, in characters: from `from` up to `to`. A comment over several paragraphs has
@@ -529,6 +540,8 @@ pub struct Docx {
     pub(crate) fields: Vec<String>,
     /// The locked objects drawn anew here, as the file had them: one put back (an undo) is written as it was.
     pub(crate) originals: HashMap<u32, String>,
+    /// A new document made from a note: its lists are written as the article view shows them (`blank_note`).
+    pub(crate) from_note: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -615,6 +628,8 @@ const WORD_DEFAULT_SZ: u32 = 20;
 pub(crate) struct Numbering {
     /// (numId, level) to "bullet" or "ordered".
     kinds: HashMap<(u32, u32), String>,
+    /// (numId, level) to how far in the list itself sets it, in twentieths of a point.
+    lefts: HashMap<(u32, u32), i64>,
     nums: Vec<u32>,
     abstracts: Vec<u32>,
 }
@@ -684,6 +699,7 @@ pub fn open(bytes: Vec<u8>) -> Result<(Docx, Opened), OpenError> {
         settleable: Default::default(),
         fields: Vec::new(),
         originals: HashMap::new(),
+        from_note: false,
     };
     let mut blocks: Vec<Block> = Vec::new();
     // the last sectPr and whatever follows it stay with the end of the file
@@ -803,6 +819,13 @@ pub fn blank() -> Result<(Docx, Opened), String> {
 pub fn blank_in(font: &Font) -> Result<(Docx, Opened), String> {
     let bytes = write::blank_package_in(font)?;
     open(bytes).map_err(|_| "blank package".to_string())
+}
+
+/// A blank document in the article view's look: its sizes and spacing, links that are only underlined.
+pub(crate) fn blank_note() -> Result<(Docx, Opened), String> {
+    let (mut docx, opened) = open(write::note_package()?).map_err(|_| "blank package".to_string())?;
+    docx.from_note = true;
+    Ok((docx, opened))
 }
 
 /// The document variable of a document made in a chosen font: `latin`, `east` or `both`, the fonts that were chosen.
@@ -950,10 +973,14 @@ fn read_styles(src: &str, theme: Option<&str>) -> Styles {
     out
 }
 
+fn left_of(ind: &El) -> Option<i64> {
+    ind.attr("w:left").or_else(|| ind.attr("w:start"))?.parse().ok()
+}
+
 fn read_numbering(src: &str) -> Numbering {
     let mut out = Numbering::default();
     let Some(root) = xml::parse(src) else { return out };
-    let mut abstracts: HashMap<u32, HashMap<u32, String>> = HashMap::new();
+    let mut abstracts: HashMap<u32, HashMap<u32, (String, Option<i64>)>> = HashMap::new();
     for a in root.els().filter(|e| e.name == "w:abstractNum") {
         let Some(id) = a.attr("w:abstractNumId").and_then(|v| v.parse().ok()) else { continue };
         out.abstracts.push(id);
@@ -961,7 +988,8 @@ fn read_numbering(src: &str) -> Numbering {
         for l in a.els().filter(|e| e.name == "w:lvl") {
             let Some(il) = l.attr("w:ilvl").and_then(|v| v.parse().ok()) else { continue };
             let fmt = l.child("w:numFmt").and_then(|f| f.attr("w:val")).unwrap_or_default();
-            levels.insert(il, if fmt == "bullet" { "bullet".to_string() } else { "ordered".to_string() });
+            let kind = if fmt == "bullet" { "bullet" } else { "ordered" };
+            levels.insert(il, (kind.to_string(), l.child("w:pPr").and_then(|p| p.child("w:ind")).and_then(left_of)));
         }
         abstracts.insert(id, levels);
     }
@@ -973,8 +1001,11 @@ fn read_numbering(src: &str) -> Numbering {
             continue;
         };
         if let Some(levels) = abstracts.get(&a) {
-            for (l, k) in levels {
+            for (l, (k, left)) in levels {
                 out.kinds.insert((id, *l), k.clone());
+                if let Some(left) = left {
+                    out.lefts.insert((id, *l), *left);
+                }
             }
         }
     }
@@ -1341,6 +1372,10 @@ impl Reading<'_> {
                 "w:strike" if on => run.s = true,
                 "w:vertAlign" if matches!(val.as_deref(), Some("superscript" | "subscript")) => run.va = val,
                 "w:highlight" if val.as_deref().is_some_and(|v| HIGHLIGHTS.contains(&v)) => run.hl = val,
+                // only one written exactly as it is written back, so none loses a thing it says
+                "w:shd" if e.attr("w:fill").is_some_and(|f| shading(&f) == e.raw(self.src)) => {
+                    run.shd = e.attr("w:fill")
+                }
                 "w:sz" if val.as_deref().and_then(|v| v.parse::<u32>().ok()).is_some() => {
                     run.sz = val.and_then(|v| v.parse().ok())
                 }
@@ -1418,13 +1453,18 @@ impl Reading<'_> {
                         .unwrap_or(0);
                     match num.and_then(|n| self.numbering.kinds.get(&(n, level)).map(|k| (n, k))) {
                         Some((n, k)) if e.els().all(|c| c.name == "w:numId" || c.name == "w:ilvl") => {
-                            para.list = Some(ListRef { kind: k.clone(), level, num: Some(n), new: None })
+                            para.list = Some(ListRef { kind: k.clone(), level, num: Some(n), new: None, start: None })
                         }
                         _ => extra.push_str(e.raw(self.src)),
                     }
                 }
                 _ => extra.push_str(e.raw(self.src)),
             }
+        }
+        if let Some(ListRef { num: Some(n), level, .. }) = &para.list {
+            let own = ppr.child("w:ind").and_then(left_of);
+            let list = self.numbering.lefts.get(&(*n, *level));
+            para.inset = own.zip(list).and_then(|(own, list)| u32::try_from(own - list).ok()).filter(|by| *by > 0);
         }
         para.ppr = extra;
         Some(para)
@@ -1935,7 +1975,16 @@ fn same_look(a: &Run, b: &Run) -> bool {
         && a.s == b.s
         && a.va == b.va
         && a.hl == b.hl
+        && a.shd == b.shd
         && a.rev == b.rev
+}
+
+/// A plain colour behind a run's words, or nothing where it is no colour.
+pub(crate) fn shading(fill: &str) -> String {
+    if fill.len() != 6 || !fill.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return String::new();
+    }
+    format!("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{fill}\"/>")
 }
 
 /// The highlighter colours Word has (`ST_HighlightColor`), `none` left out.

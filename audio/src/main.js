@@ -28,7 +28,7 @@ const clock = (t) => {
 };
 
 // ---------- what's open, and what's been done to it ----------
-const FRESH = () => ({ fadeIn: 0, fadeOut: 0, db: 0, level: false, space: 'off', wet: 50, speed: 1 });
+const FRESH = () => ({ fadeIn: 0, fadeOut: 0, db: 0, level: false, space: 'off', wet: 50, speed: 1, pc: 0, mic: 0 });
 // `spans` are the parts of the source still in the song, in frames, a backwards span (a > z) playing in reverse. The
 // samples themselves never change. `s.speed` is the song's own speed, pitch kept: every time on the line is the song's
 // time after it, so a frame of the spans is at frame / rate / speed
@@ -58,6 +58,7 @@ const recipe = () => ({
   space: s.space,
   wet: s.wet,
   speed: s.speed,
+  parts: [s.pc, s.mic],
 });
 const keyOf = (r) => JSON.stringify({ ...r, wet: r.space === 'off' ? 0 : r.wet });
 const recipeKey = () => keyOf(recipe());
@@ -378,7 +379,8 @@ function shape(snap) {
 }
 function measure(snap) {
   if (!doc || !bars) return;
-  const key = JSON.stringify(spans) + '|' + s.speed + '|' + vA + '|' + vZ + '|' + bars;
+  const parts = [s.pc, s.mic],
+    key = JSON.stringify([spans, parts]) + '|' + s.speed + '|' + vA + '|' + vZ + '|' + bars;
   if (key === rawKey) {
     shape(snap);
     return;
@@ -388,7 +390,7 @@ function measure(snap) {
     span = (vZ - vA) * s.speed,
     from = vA * s.speed,
     n = bars;
-  be.waveBars(spans, from, span, n).then((buf) => {
+  be.waveBars(spans, parts, from, span, n).then((buf) => {
     if (seq !== barSeq) return;
     raw = new Float32Array(buf);
     shape(snap);
@@ -540,7 +542,8 @@ function pushAudio() {
 function restore(st) {
   // the same place in the sound is at another time on the line when the speed changes
   const k = s.speed / st.s.speed,
-    changed = st.spans !== spans || k !== 1;
+    changed = st.spans !== spans || k !== 1,
+    remixed = st.s.pc !== s.pc || st.s.mic !== s.mic;
   const t = player.time() * k,
     was = player.playing;
   s = { ...st.s };
@@ -550,8 +553,8 @@ function restore(st) {
     vA = 0;
     vZ = total();
     syncZoom();
-    followLevel();
   }
+  if (changed || remixed) followLevel();
   pushAudio();
   if (changed) {
     player.offset = Math.min(t, total());
@@ -575,9 +578,10 @@ function redo() {
 }
 // how far from an easy listening level the song sits depends on what's left of it
 function followLevel() {
-  const list = spans;
-  be.levelOf(list).then((k) => {
-    if (list !== spans) return;
+  const list = spans,
+    { pc, mic } = s;
+  be.levelOf(list, [pc, mic]).then((k) => {
+    if (list !== spans || pc !== s.pc || mic !== s.mic) return;
     levelK = k;
     pushAudio();
     measure(false);
@@ -895,6 +899,32 @@ function slider({ id, label, min, max, step: st, get, input, fmt, center }) {
   w.append(top, i);
   return w;
 }
+// a recording that keeps the computer's sound and the microphone's apart: a volume for each, down to none of it at all
+const PART_OFF = -30;
+function partSliders() {
+  if (!doc || !doc.parts) return [];
+  return [
+    ['pc', '电脑音量'],
+    ['mic', '麦克风音量'],
+  ].map(([k, label]) =>
+    slider({
+      id: k + 'Sl',
+      label,
+      min: PART_OFF,
+      max: 12,
+      step: 0.5,
+      center: 0,
+      get: () => s[k],
+      input: (v) => {
+        s[k] = v;
+        pushAudio();
+        followLevel();
+        measure(false);
+      },
+      fmt: (v) => (v <= PART_OFF ? T('静音') : (v > 0 ? '+' : '') + v.toFixed(1) + ' dB'),
+    })
+  );
+}
 function drawAdjust() {
   adjPanel.textContent = '';
   const body = el('div', 'side-body');
@@ -980,6 +1010,7 @@ function drawAdjust() {
       t = player.time(),
       was = player.playing;
     s = FRESH();
+    followLevel();
     pushAudio();
     respeed(old, t, was);
     syncControls();
@@ -1004,6 +1035,7 @@ function drawAdjust() {
       },
       fmt: (v) => (v > 0 ? '+' : '') + v.toFixed(1) + ' dB',
     }),
+    ...partSliders(),
     levelRow,
     slider({
       id: 'speedSl',
@@ -1257,6 +1289,7 @@ function openDoc(r) {
     channels: r.channels,
     frames: r.frames,
     beside: r.beside,
+    parts: r.parts,
     fileRate: r.rate,
     fileChannels: r.channels,
   };

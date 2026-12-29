@@ -747,18 +747,34 @@ dependencies = [
 
 [[package]]
 name = "dotany-recorder"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "block2",
- "cpal",
  "dotany-base",
+ "dotany-recorder-engine",
  "dotany-sound-encode",
  "objc2",
- "rtrb",
+ "objc2-app-kit",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "windows",
+]
+
+[[package]]
+name = "dotany-recorder-engine"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "cpal",
+ "png",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

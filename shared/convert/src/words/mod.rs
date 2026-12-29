@@ -6,9 +6,8 @@
 //! The rules are Text's: Word to Markdown keeps headings, lists, tables and bold and italic, and drops colours, sizes and
 //! line spacing; its pictures are written beside the Markdown as `<name> 图1.png`… and linked by relative paths (`beside`,
 //! the same code as Text's Save As); to plain text it keeps only the words, a line per paragraph and table cells between
-//! tabs; a text file becomes Word a paragraph per line, and Markdown as it is. A Markdown file Text would only show as
-//! code (it holds something the article view can't show safely) goes to Word the same way a text file does: a paragraph
-//! per line.
+//! tabs; a text file becomes Word a paragraph per line, and Markdown as it is. Markdown goes to Word through the
+//! dotany-words crate's `note`, as Text's Save As does: any file is set, and what isn't known in it stays as it is written.
 
 mod epub;
 mod locked;
@@ -200,8 +199,8 @@ pub fn convert(p: &Path, target: &str, opts: &Options, out: &mut Outputs, step: 
         }
         (Source::Word { blocks, .. }, _) => md::doc_to_plain(&md::blocks_to_doc(&blocks, lang)).into_bytes(),
         (Source::Markdown(text), "docx") => {
-            let doc = md::parse_markdown(&text).unwrap_or_else(|| md::parse_text(&text));
-            word_from(&md::doc_to_blocks(&doc, lang), dir)?
+            dotany_words::note::to_word(&text, dir, &|kind| locked::alert_title(lang, kind).into())
+                .map_err(|_| Reason::Damaged)?
         }
         (Source::Markdown(text), _) => match md::parse_markdown(&text) {
             Some(doc) => md::doc_to_plain(&doc).into_bytes(),

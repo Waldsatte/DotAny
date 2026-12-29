@@ -1220,13 +1220,18 @@ impl Tabs {
         self.shut.iter().any(|s| s.tabs.iter().any(|(t, _)| *t == id))
     }
 
-    /// The tab is shut for good, and the card goes with the last of its tabs.
+    /// The tab leaves its card, which goes with the last of its tabs.
     fn off_card(&mut self, id: u32) {
         self.shut.iter_mut().for_each(|s| s.tabs.retain(|(t, _)| *t != id));
         self.shut.retain(|s| !s.tabs.is_empty());
         if self.shut.is_empty() {
             self.ticks = None;
         }
+    }
+
+    /// A tab on a card is shut for good.
+    fn end(&mut self, id: u32) {
+        self.off_card(id);
         // its window has a moment yet, and the file is another tab's from now on
         if let Some(t) = self.tabs.get_mut(&id) {
             t.path = None;
@@ -1302,9 +1307,15 @@ impl Tabs {
     /// `from`: the tab the files came out of.
     fn open(&mut self, paths: Vec<String>, program: Option<&str>, from: Option<u32>) {
         for path in paths {
-            // shut a moment ago: only its card brings it back as it was left. Opened anew, it starts anew
+            // shut a moment ago: only its card brings it back as it was left. Opened anew, it starts anew, in the
+            // program that is still there
             if let Some(id) = self.with_file(&path).filter(|id| self.on_card(*id)) {
-                self.off_card(id);
+                let tool = (self.family.tool_for)(&path, program).map(|(key, _)| key);
+                if self.stands(id) && tool.is_some_and(|key| self.tabs[&id].tool == key) {
+                    self.again(id, &path, from);
+                    continue;
+                }
+                self.end(id);
             }
             if let Some(id) = self.with_file(&path) {
                 if !self.quiet {
@@ -1395,6 +1406,32 @@ impl Tabs {
         }
         self.refill = Some(Instant::now() + QUIET);
         true
+    }
+
+    /// Whether a tab on a card can take a file: its window has gone out of sight, and its program answers.
+    fn stands(&self, id: u32) -> bool {
+        let t = &self.tabs[&id];
+        let going = self.leaving.contains(&id) || self.parting.as_ref().is_some_and(|(p, _, _)| *p == id);
+        on() && !going && t.hwnd != 0 && !stuck(t.hwnd)
+    }
+
+    /// A tab on a card opens its file from the start, with nothing left of how it was.
+    fn again(&mut self, id: u32, path: &str, from: Option<u32>) {
+        self.off_card(id);
+        let t = self.tabs.get_mut(&id).unwrap();
+        *t = Tab {
+            hwnd: t.hwnd,
+            pid: t.pid,
+            tool: std::mem::take(&mut t.tool),
+            name: Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            path: Some(path.to_string()),
+            ..Tab::default()
+        };
+        self.seat(id, from);
+        self.give(id, json!({ "do": "take", "path": path }));
+        if !self.quiet {
+            self.cover(id);
+        }
     }
 
     /// What a tool kept ready is to open. One that is stuck for a moment (its memory was needed elsewhere, say) gets it

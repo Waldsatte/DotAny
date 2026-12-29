@@ -387,7 +387,8 @@
 /* the custom colour box, in a menu or in a side panel */
 .side .cp { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-3) var(--e-out); }
 .side .cp.on { grid-template-rows: 1fr; }
-.cp-in { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
+/* cut off above and below only, for the opening: the square's knob reaches past its sides */
+.cp-in { min-height: 0; overflow: hidden; overflow: visible clip; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
 .side .cp.on .cp-in { opacity: 1; padding-top: 12px; }
 .pop .cp { width: 216px; padding: 4px 9px 9px; }
 .pop .cp .cp-in { opacity: 1; }

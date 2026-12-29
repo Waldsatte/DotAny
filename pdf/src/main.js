@@ -18,6 +18,9 @@ import { around, fold, matchesIn, wordsOf } from './find.js';
 import { LAYOUTS, rowAt, rowStep, rowsWidth } from './spread.js';
 import { linesOf, paragraphs } from './paragraphs.js';
 import { pictureBoxes } from './pictures.js';
+import { acrossOf, cornersOf, isLine, lineOn, strengthOf, THIN, within } from './highlight.js';
+import { marksIn } from './saved-marks.js';
+import { scrollBar } from './scroll-bar.js';
 import { INK, redactFill, paintRedact, keptColour, captureRect, captureScale, canvasSpot } from './region.js';
 import {
   normalize,
@@ -509,9 +512,13 @@ function makePage(src, w, h, vt) {
   pg.svg = document.createElementNS(svgNS, 'svg');
   pg.svg.setAttribute('class', 'marks');
   pg.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  // the highlights, in a layer of their own under the other marks: it is blended with the page as a whole (styles.css)
+  pg.hls = document.createElementNS(svgNS, 'svg');
+  pg.hls.setAttribute('class', 'marks hls');
+  pg.hls.setAttribute('viewBox', `0 0 ${w} ${h}`);
   pg.flds = el('div', 'flds');
   pg.no = el('span', 'pg-no');
-  pg.inner.append(pg.tl, pg.svg, pg.flds);
+  pg.inner.append(pg.tl, pg.hls, pg.svg, pg.flds);
   pg.el.append(pg.inner, pg.no);
   seenIO.observe(pg.el);
   // a file opened right after this one ends it: what its fields were is no longer asked for (the document is destroyed)
@@ -576,7 +583,13 @@ const paperKey = () => (nightDim() ? 'dim' : 'day');
 let settled = true;
 function wants(pg) {
   const key = paperKey();
-  return pg.failed !== key && (!pg.canvas || pg.canvasKey !== key || pg.canvasZ < needZ(pg) * (settled ? 0.999 : 0.9));
+  return (
+    pg.failed !== key
+    && (!pg.canvas
+      || pg.canvasKey !== key
+      || pg.canvasOut !== (pg.out || '')
+      || pg.canvasZ < needZ(pg) * (settled ? 0.999 : 0.9))
+  );
 }
 // A drawn page holds width × height × 4 bytes of graphics memory (about 34 MB at 150 % on a 200 % screen; on a laptop
 // with integrated graphics that is ordinary memory), so only the pages near the view stay drawn: the ones on screen, and
@@ -661,11 +674,12 @@ async function pump() {
 // old words gone with the lines, fills and pictures around them untouched, the new words in their fonts. Asked for a
 // moment after the last change; until it comes, the window's own cover and words stand in (drawMarks)
 const previewSig = (pg) =>
-  JSON.stringify(
-    pg.marks
+  JSON.stringify([
+    pg.out,
+    ...pg.marks
       .filter((m) => m.t === 'edit')
-      .map((m) => [m === openMark ? 'open' : blockSig(m), m.ox, m.oy, m.w, m.fonts, m.stroke, m.tc, m.tw])
-  );
+      .map((m) => [m === openMark ? 'open' : blockSig(m), m.ox, m.oy, m.w, m.fonts, m.stroke, m.tc, m.tw]),
+  ]);
 function previewSoon(pg) {
   clearTimeout(pg.pvT);
   pg.pvT = setTimeout(() => preview(pg), 150);
@@ -675,13 +689,26 @@ async function preview(pg) {
   const sig = previewSig(pg);
   if (sig === pg.pvSig) return;
   pg.pvSig = sig;
+  await takeUp(pg);
   const edits = pg.marks.filter((m) => m.t === 'edit'),
     gen = (pg.pvGen = (pg.pvGen || 0) + 1);
   if (!edits.length) return showPreview(pg, null, null);
   const shows = new Map(edits.map((m) => [m, m === openMark ? 'open' : blockSig(m)])),
     marks = edits.map((m) => (m === openMark ? { ...markOut(m), lines: [] } : markOut(m))),
     plan = {
-      pages: [{ src: pg.src.sid, n: pg.src.n, w: pg.w, h: pg.h, vt: pg.vt, rot: 0, blank: false, marks }],
+      pages: [
+        {
+          src: pg.src.sid,
+          n: pg.src.n,
+          w: pg.w,
+          h: pg.h,
+          vt: pg.vt,
+          rot: 0,
+          blank: false,
+          marks,
+          drop: outOfFile(pg).map((m) => m.saved),
+        },
+      ],
       fields: [],
       size: 'same',
     };
@@ -716,11 +743,102 @@ function showPreview(pg, doc, shows) {
   pg.canvasKey = '';
   pump();
 }
+// The marks this tool saved into the file before are the window's marks again, to change and delete: read before the page
+// is first drawn, left out of PDF.js's drawing of it and drawn as marks (drawMarks). Those left as they were stay in the
+// file untouched; the save takes out only the ones changed or deleted (planOf). pg.saved: how they came.
+// A note this window would draw otherwise than the file does (in a font this computer hasn't got, or on a page turned
+// since) is `lent`: PDF.js goes on drawing it until it is changed or deleted, and only then is it left out.
+// Leaving annotations out is PDF.js's own way for those being edited over the page; the hash keeps apart its drawings of
+// a page made with different ones left out.
+const undrawn = new WeakMap();
+function leaveOut(doc) {
+  let set = undrawn.get(doc);
+  if (!set) {
+    undrawn.set(doc, (set = new Set()));
+    Object.defineProperty(doc.annotationStorage, 'modifiedIds', { get: () => ({ ids: set, hash: [...set].join() }) });
+  }
+  return set;
+}
+function takeUp(pg) {
+  if (!pg.src.doc) return Promise.resolve();
+  return (pg.takenUp ||= (async () => {
+    try {
+      const page = await pg.src.doc.getPage(pg.src.n),
+        vt = page.getViewport({ scale: 1 }).transform,
+        found = marksIn(await page.getAnnotations({ intent: 'any' }), vt, HL_HEX),
+        marks = found.map((f) => f.mark);
+      await Promise.all(marks.filter((m) => m.t === 'text').map(noteAsSaved));
+      if (!found.length || pg.gone) return;
+      pg.saved = found.map((f) => ({ ...structuredClone(f.mark), id: f.id }));
+      pg.marks = [...marks, ...pg.marks];
+      // they were there all along: every step of the undo list has them
+      for (const s of history) {
+        const i = s.order.indexOf(pg);
+        if (i >= 0) s.marks[i] = [...structuredClone(marks), ...s.marks[i]];
+      }
+      drawMarks(pg);
+      syncHist();
+    } catch {
+      // they stay part of the page, as other programs' do
+    }
+  })());
+}
+const noteLook = (m) => JSON.stringify([m.x, m.y, m.words, m.size, !!m.bold, m.font || '']);
+// A note's font by its name on this computer, and whether the window draws the note as the file does: the same font is
+// here, its words come out as wide, and they stand upright on the page
+async function noteAsSaved(m) {
+  const { box, upright } = m;
+  let same = upright;
+  delete m.box;
+  delete m.upright;
+  if (m.font) {
+    const bare = (n) => n.replace(/ /g, '').toLowerCase(),
+      f = (await systemFonts()).find((f) => bare(f.name) === bare(m.font));
+    if (f) m.font = f.name;
+    else same = false;
+  }
+  if (same) {
+    await document.fonts.load(`${m.bold ? 700 : 400} ${m.size}px ${noteFace(m)}`, m.words).catch(() => {});
+    // the file's box is a point wider than the words (save.rs)
+    same = Math.abs(boxOf(m).w + 1 - box.w) < 1 + box.w * 0.04;
+  }
+  if (!same) m.lent = { ...box, look: noteLook(m) };
+}
+const asSaved = (pg, m) =>
+  !!m.saved
+  && !!pg.saved?.some(
+    (s) =>
+      s.saved === m.saved
+      && s.color === m.color
+      && (m.t !== 'text' || noteLook(s) === noteLook(m))
+      // a stroke is only ever moved whole: its first point says where it is
+      && (m.t !== 'brush' || (s.pts[0] === m.pts[0] && s.pts[1] === m.pts[1]))
+  );
+// still drawn by PDF.js, as part of the page
+const inFile = (pg, m) => !!m.lent && m !== editing && asSaved(pg, m);
+// the names of the saved marks that aren't: the window draws those itself, or they are gone
+function outOfFile(pg) {
+  const lent = new Set(pg.marks.filter((m) => inFile(pg, m)).map((m) => m.saved));
+  return (pg.saved || []).filter((s) => !lent.has(s.saved));
+}
+/** Tells PDF.js which of a page's saved marks to leave out now. True when that changed what it is to draw. */
+function syncLeftOut(pg) {
+  if (!pg.saved) return false;
+  const ids = outOfFile(pg).map((s) => s.id),
+    now = ids.join();
+  if (now === (pg.out || '')) return false;
+  pg.out = now;
+  const set = leaveOut(pg.src.doc);
+  pg.saved.forEach((s) => set.delete(s.id));
+  ids.forEach((id) => set.add(id));
+  return true;
+}
 async function draw(pg) {
   const z = needZ(pg),
     key = paperKey(),
     c = el('canvas', 'pg-c');
-  let pv = null;
+  let pv = null,
+    out = '';
   pg.drawingShows = null;
   c.width = Math.max(1, Math.round(pg.w * z));
   c.height = Math.max(1, Math.round(pg.h * z));
@@ -732,7 +850,9 @@ async function draw(pg) {
     const g = c.getContext('2d');
     g.drawImage(pg.src.img, 0, 0, c.width, c.height);
   } else {
+    await takeUp(pg);
     pv = pg.pvDoc;
+    out = pg.out || '';
     const shows = pg.pvShows,
       page = await (pv ? pv.getPage(1) : pg.src.doc.getPage(pg.src.n)),
       vp = page.getViewport({ scale: z });
@@ -764,8 +884,9 @@ async function draw(pg) {
   pg.canvasZ = z;
   pg.canvasKey = pg.drawnKey = key;
   pg.canvasPv = pv;
+  pg.canvasOut = out;
   // a sharp layer drawn from other colours or from the words before an edit would cover this drawing with old ones
-  if (pg.detail && (pg.detail.key !== key || pg.detail.pv !== pv)) dropDetail(pg);
+  if (pg.detail && (pg.detail.key !== key || pg.detail.pv !== pv || pg.detail.out !== out)) dropDetail(pg);
   sharpenSoon();
   // what of the edits this drawing shows, so drawMarks lays nothing over them
   if ((pg.shown || null) !== (pg.drawingShows || null)) {
@@ -850,6 +971,7 @@ async function sharpen() {
       && d.s === s
       && d.key === p.canvasKey
       && d.pv === p.canvasPv
+      && d.out === p.canvasOut
       && d.x0 <= view.x0
       && d.y0 <= view.y0
       && d.x1 >= view.x1
@@ -869,12 +991,14 @@ async function sharpen() {
 async function drawDetail(pg, s, a, gen) {
   const key = pg.canvasKey,
     pv = pg.canvasPv,
+    out = pg.canvasOut,
     x = Math.floor(a.x0 * s),
     y = Math.floor(a.y0 * s),
     c = el('canvas', 'pg-c pg-d');
   c.width = Math.max(1, Math.ceil(a.x1 * s) - x);
   c.height = Math.max(1, Math.ceil(a.y1 * s) - y);
-  const ok = () => gen === detailGen && !pg.gone && pg.canvas && pg.canvasKey === key && pg.canvasPv === pv;
+  const ok = () =>
+    gen === detailGen && !pg.gone && pg.canvas && pg.canvasKey === key && pg.canvasPv === pv && pg.canvasOut === out;
   try {
     const page = await (pv ? pv.getPage(1) : pg.src.doc.getPage(pg.src.n));
     if (!ok()) throw new Error('stale');
@@ -904,7 +1028,7 @@ async function drawDetail(pg, s, a, gen) {
     old.c.replaceWith(c);
     old.c.width = old.c.height = 0;
   } else pg.canvas.after(c);
-  pg.detail = { c, s, key, pv, x0: x / s, y0: y / s, x1: (x + c.width) / s, y1: (y + c.height) / s };
+  pg.detail = { c, s, key, pv, out, x0: x / s, y0: y / s, x1: (x + c.width) / s, y1: (y + c.height) / s };
   details.add(pg);
 }
 const NIGHT_PAPER = { background: '#232323', foreground: '#E6E6E6' };
@@ -945,7 +1069,10 @@ function letGo(pg) {
   const c = pg.canvas;
   if (!c) return;
   // what it was drawn in: canvasKey is wiped when the paper's colours change, to ask for a new drawing
-  if (!pg.thumbUrl || pg.thumbKey !== pg.drawnKey) keepThumb(pg, c, pg.drawnKey);
+  if (!pg.thumbUrl || pg.thumbKey !== pg.drawnKey || pg.thumbOut !== pg.canvasOut) {
+    pg.thumbOut = pg.canvasOut;
+    keepThumb(pg, c, pg.drawnKey);
+  }
   pg.wasZ = pg.canvasZ;
   pg.wasDay = pg.drawnKey === 'day';
   c.width = c.height = 0;
@@ -983,7 +1110,8 @@ function keepThumb(pg, c, key) {
 }
 // the small picture shows only while the page isn't drawn, and only in the paper's colours of the moment
 function standIn(pg) {
-  const show = !pg.canvas && pg.thumbUrl && pg.thumbKey === paperKey() ? `url("${pg.thumbUrl}")` : '';
+  const as = pg.thumbKey === paperKey() && (pg.thumbOut || '') === (pg.out || ''),
+    show = !pg.canvas && pg.thumbUrl && as ? `url("${pg.thumbUrl}")` : '';
   if (pg.inner.style.backgroundImage === show) return;
   pg.inner.style.backgroundImage = show;
   pg.inner.style.backgroundSize = show ? '100% 100%' : '';
@@ -1379,6 +1507,15 @@ stage.addEventListener(
   { passive: true }
 );
 const topGap = () => (shell.chrome.offsetHeight || 53) + 16;
+shell.place(
+  scrollBar({
+    stage,
+    content: list,
+    top: () => (shell.chrome.offsetHeight || 53) + 8,
+    label: () => (pagesMode ? '' : pageNo.textContent),
+    go: (y, glide) => glideTo(y, { now: !glide }),
+  })
+);
 function goPage(i, y = 0, now = false) {
   i = clamp(i, 0, pages.length - 1);
   const p = pages[i];
@@ -1442,6 +1579,7 @@ async function readFields(pg) {
   const page = await pg.src.doc.getPage(pg.src.n),
     vp = page.getViewport({ scale: 1 }),
     notes = await page.getAnnotations();
+  if (notes.some((a) => a.dotanyMark)) await takeUp(pg);
   for (const a of notes) {
     const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect),
       x = Math.min(x1, x2),
@@ -1602,16 +1740,23 @@ const toPage = (pg, cx, cy) => {
     p = m.transformPoint(new DOMPoint(cx - r.left, cy - r.top));
   return { x: p.x, y: p.y };
 };
+/** The other way: a point of the page's to the screen. */
+const toScreen = (pg, x, y) => {
+  const r = pg.el.getBoundingClientRect(),
+    p = new DOMMatrix(getComputedStyle(pg.inner).transform).transformPoint(new DOMPoint(x, y));
+  return { x: p.x + r.left, y: p.y + r.top };
+};
 const pageAt = (e) => {
   const c = e.target.closest ? e.target.closest('.pg') : null;
   return c ? c.__pg : null;
 };
 const HL = { red: 'var(--c-red)', blue: 'var(--c-blue)', green: 'var(--c-green)', gray: 'var(--c-gray)' };
-// the same four, as the day's colours, for the file: a highlight on paper is the day's
+// the same four, as the day's colours: a highlight on white paper is the day's, in the window at night too, and in the
+// file. On the dark paper it is the night's (styles.css)
 const HL_HEX = { red: '#B3261E', blue: '#1F4FA8', green: '#2C6E49', gray: '#75716B' };
 // a highlight's colour is one of those names, or the custom colour's '#RRGGBB'
-const hlFill = (c) => HL[c] || c,
-  hlHex = (c) => HL_HEX[c] || c;
+const hlHex = (c) => HL_HEX[c] || c,
+  hlStrength = (c) => (HL[c] ? THIN : strengthOf(c));
 const smooth = (a) => {
   if (a.length < 4) return `M${a[0]} ${a[1]}h.01`;
   let d = `M${a[0]} ${a[1]}`;
@@ -1619,19 +1764,35 @@ const smooth = (a) => {
     d += `Q${a[i]} ${a[i + 1]} ${(a[i] + a[i + 2]) / 2} ${(a[i + 1] + a[i + 3]) / 2}`;
   return d + `L${a[a.length - 2]} ${a[a.length - 1]}`;
 };
-// a brush stroke drawn as handwriting (ink.js): its outline, filled; null for one with no widths, drawn as a plain line
-const inkOf = (m) => (m.w ? closedPath(inkOutline(m.pts, m.w, m.size)) : null);
+// a brush stroke drawn as handwriting (ink.js): its outline, filled; empty for one with no widths, drawn as a plain line.
+// One read back from the file has its outline as it was written there (saved-marks.js)
+const edgeOf = (m) => m.edge || (m.w ? inkOutline(m.pts, m.w, m.size) : []);
 const svgEl = (t, attrs, parent) => {
   const e = document.createElementNS(svgNS, t);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
   if (parent) parent.appendChild(e);
   return e;
 };
+// a mark just made is drawn from its first word to its last, one line of words after another
+const fresh = new WeakSet();
+const arrive = (m, i, e) => {
+  if (reduce || !fresh.has(m)) return;
+  const turn = m.rects[i][4] || 0;
+  e.style.transformBox = 'fill-box';
+  e.style.transformOrigin = turn === 270 ? '50% 100%' : turn === 180 ? '100% 50%' : turn ? '50% 0' : '0 50%';
+  e.animate([{ transform: turn % 180 ? 'scaleY(0)' : 'scaleX(0)' }, { transform: 'none' }], {
+    ...MOVE,
+    delay: Math.min(i, 6) * 70,
+    fill: 'backwards',
+  });
+};
 function drawMarks(pg) {
+  // a saved note PDF.js was drawing has been changed, or is as it was again: the page is drawn without it, or with it
+  if (syncLeftOut(pg)) pump();
   if (pg.pvDoc || pg.marks.some((m) => m.t === 'edit')) previewSoon(pg);
-  pg.svg.textContent = '';
+  pg.svg.textContent = pg.hls.textContent = '';
   for (const m of pg.marks) {
-    if (m === editing) continue;
+    if (m === editing || inFile(pg, m)) continue;
     if (m.t === 'edit') {
       // the page as drawn (previewPage) may already show it: as it is now, or opened (its old words gone, nothing in
       // their place); otherwise the old words are covered and the new ones drawn over them, until it does
@@ -1649,16 +1810,52 @@ function drawMarks(pg) {
       }
       continue;
     }
-    if (m.t === 'hl')
-      m.rects.forEach((r) =>
-        svgEl(
-          'rect',
-          { x: r[0], y: r[1], width: r[2], height: r[3], rx: 1, class: 'm-hl', style: `fill:${hlFill(m.color)}` },
-          pg.svg
+    if (m.t === 'hl' && isLine(m))
+      m.rects.forEach((r, i) => {
+        const [x, y, width, height] = lineOn(m.kind, r);
+        arrive(
+          m,
+          i,
+          svgEl(
+            'rect',
+            {
+              x,
+              y,
+              width,
+              height,
+              rx: Math.min(width, height) / 2,
+              class: 'm-line',
+              'data-c': m.color,
+              fill: hlHex(m.color),
+            },
+            pg.svg
+          )
+        );
+      });
+    else if (m.t === 'hl')
+      m.rects.forEach((r, i) =>
+        arrive(
+          m,
+          i,
+          svgEl(
+            'rect',
+            {
+              x: r[0],
+              y: r[1],
+              width: r[2],
+              height: r[3],
+              rx: 1,
+              class: 'm-hl',
+              'data-c': m.color,
+              fill: hlHex(m.color),
+              'fill-opacity': hlStrength(m.color),
+            },
+            pg.hls
+          )
         )
       );
-    else if (m.t === 'brush' && m.w)
-      inkEls.set(m, svgEl('path', { d: inkOf(m), fill: m.color, 'data-ink': m.color }, pg.svg));
+    else if (m.t === 'brush' && (m.w || m.edge))
+      inkEls.set(m, svgEl('path', { d: closedPath(edgeOf(m)), fill: m.color, 'data-ink': m.color }, pg.svg));
     else if (m.t === 'brush')
       inkEls.set(
         m,
@@ -1767,11 +1964,27 @@ const fontText = () => getComputedStyle(root).getPropertyValue('--font-text');
 // a note's words: the computer's font picked for it, else the family's
 const noteFace = (m) => (m.font ? cssName(m.font) + ', ' : '') + fontText();
 function boxOf(m) {
+  // the place the file shows a note in, while it is the file's drawing of it that shows
+  if (m.lent && m.lent.look === noteLook(m)) return m.lent;
   if (m.t === 'text') {
     textMeter.font = `${m.bold ? 700 : 400} ${m.size}px ${noteFace(m)}`;
     return { x: m.x, y: m.y, w: textMeter.measureText(m.words).width, h: m.size * 1.2 };
   }
+  if (m.t === 'brush') {
+    const [x, y] = [0, 1].map((k) => m.pts.filter((_, i) => i % 2 === k)),
+      r = m.size / 2,
+      [l, t] = [Math.min(...x) - r, Math.min(...y) - r];
+    return { x: l, y: t, w: Math.max(...x) + r - l, h: Math.max(...y) + r - t };
+  }
   return { x: m.x, y: m.y, w: m.w, h: m.h };
+}
+/** The mark a press at `p` is about when no tool of its own is in hand: what stands on the page (a note, a signature, a
+ *  redaction), else the stroke whose line is there. */
+function markUnder(pg, p) {
+  const r = 4 / zFor(pg),
+    on = markAt(pg, p, ['text', 'sign', 'redact'].filter(allowed));
+  if (on || !allowed('brush')) return on;
+  return pg.marks.findLast((m) => m.t === 'brush' && inkTouches(m.pts, p.x, p.y, r + m.size * 0.6)) || null;
 }
 function markAt(pg, p, kinds) {
   for (let i = pg.marks.length - 1; i >= 0; i--) {
@@ -1782,10 +1995,22 @@ function markAt(pg, p, kinds) {
   }
   return null;
 }
-const hlAt = (pg, p) =>
-  pg.marks.find(
-    (m) => m.t === 'hl' && m.rects.some((r) => p.x >= r[0] && p.x <= r[0] + r[2] && p.y >= r[1] && p.y <= r[1] + r[3])
+// where several marks share the words, the one nearest the pointer: the line under them from their lower part
+const hlAt = (pg, p) => {
+  let part = 0;
+  const here = pg.marks.filter(
+    (m) =>
+      m.t === 'hl'
+      && m.rects.some((r) => {
+        const across = acrossOf(r, p.x, p.y);
+        if (across < 0 || across > (m.kind === 'under' ? 1.2 : 1)) return false;
+        part = across;
+        return true;
+      })
   );
+  const want = part > 0.75 ? 'under' : part > 0.35 && part < 0.7 ? 'strike' : 'hl';
+  return here.findLast((m) => (m.kind || 'hl') === want) || here[here.length - 1];
+};
 
 // the brush's eraser: a stroke it passes over goes whole. Each stroke's drawn path, so an erased one fades out where it is
 const inkEls = new WeakMap();
@@ -1803,8 +2028,10 @@ function eraseAt(pg, cx, cy) {
   pg.goneSoon = setTimeout(() => drawMarks(pg), reduce ? 0 : 160);
   return gone.length;
 }
-function clearInk() {
+async function clearInk() {
   let n = 0;
+  // the strokes saved on pages that haven't been read yet, too
+  await Promise.all(pages.map((pg) => pg.src.doc && fieldsNow(pg).catch(() => {})));
   pages.forEach((pg) => {
     const gone = pg.marks.filter((m) => m.t === 'brush');
     if (!gone.length) return;
@@ -2445,7 +2672,9 @@ blockBox.addEventListener('keydown', (e) => {
 });
 const brush = { color: '#B3261E', size: 2, erase: false },
   words = { color: INK, size: 12, bold: false, font: null };
-let hlColor = 'green',
+// the marks made on words, and the colour each was last given
+const inks = { hl: 'green', under: 'red', strike: 'red' };
+let hlKind = 'hl',
   signature = null,
   // the colour new redactions get: the last one chosen, kept from one session to the next
   redactColor = keptColour(store.get('dotany-pdf-redact'), INK),
@@ -2476,6 +2705,30 @@ function removePicked() {
   if (tool) renderPanel();
 }
 
+/** A mark is pressed at `p`: it is picked, and moves with the pointer, or grows by its corner. */
+function holdMark(e, pg, m, p) {
+  hideSelBar();
+  const was = picked && picked.m === m;
+  pick(pg, m);
+  if (tool) renderPanel();
+  const b = boxOf(m),
+    corner = (m.t === 'sign' || m.t === 'redact') && p.x > b.x + b.w - 7 && p.y > b.y + b.h - 7;
+  drag = {
+    t: corner ? 'size' : 'move',
+    pg,
+    m,
+    sx: p.x,
+    sy: p.y,
+    ox: m.x,
+    oy: m.y,
+    ow: m.w,
+    oh: m.h,
+    line: m.t === 'brush' && { pts: m.pts, edge: m.edge },
+    moved: false,
+    was,
+  };
+  list.setPointerCapture(e.pointerId);
+}
 list.addEventListener('pointerdown', (e) => {
   // a pen's eraser end reports button 5: with the brush it erases, as the panel's eraser does
   const penErase = tool === 'brush' && e.pointerType === 'pen' && e.button === 5;
@@ -2486,10 +2739,19 @@ list.addEventListener('pointerdown', (e) => {
   if (e.target === blockBox) return;
   if (tool === 'edit') {
     finishBlock();
-    if (!pg) return;
+    if (!pg) {
+      pick(null);
+      return;
+    }
     e.preventDefault();
     const q = toPage(pg, e.clientX, e.clientY),
-      src = blockAt(pg, q);
+      on = markUnder(pg, q);
+    if (on) {
+      holdMark(e, pg, on, q);
+      return;
+    }
+    pick(null);
+    const src = blockAt(pg, q);
     if (src) {
       drag = { t: 'block', pg, src, m: null, sx: q.x, sy: q.y, ox: src.x, oy: src.y, moved: false };
       list.setPointerCapture(e.pointerId);
@@ -2509,39 +2771,10 @@ list.addEventListener('pointerdown', (e) => {
     return;
   }
   const p = toPage(pg, e.clientX, e.clientY),
-    kinds =
-      tool === 'text'
-        ? ['text']
-        : tool === 'sign'
-          ? ['sign']
-          : tool === 'redact'
-            ? ['redact']
-            : tool
-              ? []
-              : ['text', 'sign', 'redact'];
-  const hit = markAt(pg, p, kinds);
+    hit = !tool ? markUnder(pg, p) : ['text', 'sign', 'redact'].includes(tool) ? markAt(pg, p, [tool]) : null;
   if (hit) {
     e.preventDefault();
-    hideSelBar();
-    const was = picked && picked.m === hit;
-    pick(pg, hit);
-    if (tool) renderPanel();
-    const b = boxOf(hit),
-      corner = (hit.t === 'sign' || hit.t === 'redact') && p.x > b.x + b.w - 7 && p.y > b.y + b.h - 7;
-    drag = {
-      t: corner ? 'size' : 'move',
-      pg,
-      m: hit,
-      sx: p.x,
-      sy: p.y,
-      ox: hit.x,
-      oy: hit.y,
-      ow: hit.w,
-      oh: hit.h,
-      moved: false,
-      was,
-    };
-    list.setPointerCapture(e.pointerId);
+    holdMark(e, pg, hit, p);
     return;
   }
   pick(null);
@@ -2614,8 +2847,12 @@ list.addEventListener('pointermove', (e) => {
   }
   if (!drag && tool === 'edit') {
     const pg = pageAt(e),
-      now = pg ? blockAt(pg, toPage(pg, e.clientX, e.clientY)) : null,
+      q = pg && toPage(pg, e.clientX, e.clientY),
+      on = pg && markUnder(pg, q),
+      now = pg && !on ? blockAt(pg, q) : null,
       was = hoverBlock;
+    // a note is written at a press, as a paragraph is
+    stage.classList.toggle('over-mark', !!on && on.t !== 'text');
     if (!was || was.src !== now) {
       hoverBlock = now ? { pg, src: now } : null;
       if (was) drawMarks(was.pg);
@@ -2628,7 +2865,7 @@ list.addEventListener('pointermove', (e) => {
     const pg = pageAt(e);
     if (pg && !tool && !pagesMode) {
       const p = toPage(pg, e.clientX, e.clientY);
-      stage.classList.toggle('over-mark', !!markAt(pg, p, ['text', 'sign', 'redact']));
+      stage.classList.toggle('over-mark', !!markUnder(pg, p));
     }
     return;
   }
@@ -2676,8 +2913,18 @@ list.addEventListener('pointermove', (e) => {
     m.w = Math.abs(p.x - drag.sx);
     m.h = Math.abs(p.y - drag.sy);
   } else if (drag.t === 'move') {
-    m.x = drag.ox + p.x - drag.sx;
-    m.y = drag.oy + p.y - drag.sy;
+    const dx = p.x - drag.sx,
+      dy = p.y - drag.sy;
+    // a hand that shakes a little as it clicks hasn't moved anything
+    if (!drag.moved && Math.hypot(dx, dy) * zFor(drag.pg) < 4) return;
+    if (drag.line) {
+      const by = (a) => a && a.map((v, i) => v + (i % 2 ? dy : dx));
+      m.pts = by(drag.line.pts);
+      if (m.edge) m.edge = by(drag.line.edge);
+    } else {
+      m.x = drag.ox + dx;
+      m.y = drag.oy + dy;
+    }
     drag.moved = true;
   } else if (drag.t === 'size') {
     const k = m.t === 'sign' ? m.h / m.w : 0;
@@ -2730,11 +2977,54 @@ function endDrag(e) {
       drawMarks(d.pg);
     } else commit();
   } else if (d.moved) commit();
-  else if (d.m.t === 'text' && (tool === 'text' || d.was)) {
-    const m = d.m;
-    pick(null);
-    startEdit(d.pg, m, false);
-  }
+  else if (d.m.t === 'text' && (tool || d.was)) {
+    writeNote(d.pg, d.m);
+    if (tool === 'edit') markBar(d.pg, d.m);
+  } else if (!tool || tool === 'edit') markBar(d.pg, d.m);
+}
+function writeNote(pg, m) {
+  pick(null);
+  startEdit(pg, m, false);
+}
+/** What can be done with a stroke, a note or a signature, over it: its colour, a note's words, Delete. */
+function markBar(pg, m) {
+  const b = boxOf(m),
+    // the page may be turned: its corners on screen, not the box's own top
+    at = [0, 1, 2, 3].map((i) => toScreen(pg, b.x + (i % 2) * b.w, b.y + (i > 1) * b.h)),
+    [xs, ys] = [at.map((c) => c.x), at.map((c) => c.y)];
+  showSelBar(
+    (Math.min(...xs) + Math.max(...xs)) / 2,
+    Math.min(...ys),
+    [
+      ...(m.t === 'text' && editing !== m ? [['markWrite', 'edit', '编辑', () => writeNote(pg, m)]] : []),
+      [
+        'selDelete',
+        'trash',
+        '删除',
+        () => {
+          if (editing === m) {
+            editIn.value = '';
+            finishEdit();
+          } else removePicked();
+        },
+      ],
+    ],
+    null,
+    m.t === 'sign'
+      ? null
+      : colourDots(
+          SWATCHES.map((v) => [v, v]),
+          m.color,
+          (v) => {
+            m.color = v;
+            if (editing === m) syncEditStyle();
+            else {
+              drawMarks(pg);
+              commit();
+            }
+          }
+        )
+  );
 }
 list.addEventListener('pointerup', endDrag);
 list.addEventListener('pointercancel', endDrag);
@@ -2748,7 +3038,9 @@ editIn.spellcheck = false;
 editIn.autocomplete = 'off';
 editBox.appendChild(editIn);
 inkfall(editIn);
-let editIsNew = false;
+let editIsNew = false,
+  // the note as it was before it was opened
+  editWas = '';
 function fitEdit() {
   const m = editing;
   textMeter.font = `${m.bold ? 700 : 400} ${m.size}px ${noteFace(m)}`;
@@ -2773,6 +3065,7 @@ function startEdit(pg, m, isNew) {
   editing = m;
   editingPg = pg;
   editIsNew = isNew;
+  editWas = JSON.stringify(m);
   if (isNew) pg.marks.push(m);
   editIn.value = m.words;
   pg.inner.appendChild(editBox);
@@ -2787,7 +3080,6 @@ function finishEdit() {
   if (!editing) return;
   const m = editing,
     pg = editingPg,
-    had = m.words,
     now = editIn.value.trim();
   editing = null;
   editingPg = null;
@@ -2795,7 +3087,8 @@ function finishEdit() {
   if (!now) pg.marks = pg.marks.filter((x) => x !== m);
   else m.words = now;
   drawMarks(pg);
-  if ((editIsNew && now) || (!editIsNew && had !== now)) commit();
+  // its colour, size and font can be changed while it is open, too
+  if (editIsNew ? now : !now || editWas !== JSON.stringify(m)) commit();
 }
 editIn.addEventListener('input', fitEdit);
 editIn.addEventListener('keydown', (e) => {
@@ -2803,6 +3096,7 @@ editIn.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === 'Escape') {
     e.preventDefault();
     finishEdit();
+    hideSelBar();
   }
 });
 editIn.addEventListener('blur', () =>
@@ -2812,11 +3106,16 @@ editIn.addEventListener('blur', () =>
 );
 
 // ---------- selecting text: a small sheet appears only when there is something to do ----------
-// `spans`: the pieces of text the range runs through, when they are known
+// `spans`: the pieces of text the range runs through, when they are known. A rectangle of words that run down or up the
+// page, or upside down, has a fifth number: the turn, 90, 270 or 180
 function textRects(range, pg, spans = pg.tl.querySelectorAll('span:not(.markedContent)')) {
   const out = [];
   for (const s of spans) {
     if (!range.intersectsNode(s) || !s.firstChild) continue;
+    // PDF.js turns a piece whose words don't run across the page with its transform
+    const deg = /rotate\(([-\d.e]+)deg\)/.exec(s.style.transform),
+      near = deg ? Math.round(deg[1] / 90) * 90 : 0,
+      turn = deg && Math.abs(deg[1] - near) < 1 ? (near + 360) % 360 : 0;
     const r = document.createRange();
     r.selectNodeContents(s);
     if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
@@ -2830,7 +3129,20 @@ function textRects(range, pg, spans = pg.tl.querySelectorAll('span:not(.markedCo
         w = Math.abs(b.x - a.x),
         h = Math.abs(b.y - a.y),
         last = out[out.length - 1];
-      if (last && Math.abs(last[1] - y) < h * 0.5 && x - (last[0] + last[2]) < h) {
+      if (turn) {
+        // one piece after another along the same line, whichever way it runs
+        const a = turn % 180 ? 1 : 0,
+          b = 1 - a,
+          box = [x, y, w, h];
+        const same = last && last[4] === turn && Math.abs(last[b] - box[b]) < box[b + 2] * 0.5;
+        if (same && box[a] - last[a] - last[a + 2] < box[b + 2] && last[a] - box[a] - box[a + 2] < box[b + 2]) {
+          for (const i of [a, b]) {
+            const end = Math.max(last[i] + last[i + 2], box[i] + box[i + 2]);
+            last[i] = Math.min(last[i], box[i]);
+            last[i + 2] = end - last[i];
+          }
+        } else out.push([...box, turn]);
+      } else if (last && !last[4] && Math.abs(last[1] - y) < h * 0.5 && x - (last[0] + last[2]) < h) {
         const end = Math.max(last[0] + last[2], x + w);
         last[1] = Math.min(last[1], y);
         last[3] = Math.max(last[3], h);
@@ -2847,7 +3159,7 @@ function selected() {
   if (!list.contains(r.commonAncestorContainer) || !s.toString().trim()) return null;
   return { s, r, text: s.toString() };
 }
-function highlightSelection() {
+function highlightSelection(kind = hlKind) {
   const got = selected();
   if (!got) return false;
   if (!rights.annotate) {
@@ -2859,8 +3171,13 @@ function highlightSelection() {
     if (!got.r.intersectsNode(pg.tl)) return;
     const rects = textRects(got.r, pg);
     if (rects.length) {
-      pg.marks.push({ t: 'hl', color: hlColor, rects });
+      // the same kind on the same words again: the new one takes the old one's place
+      pg.marks = pg.marks.filter((m) => m.t !== 'hl' || (m.kind || 'hl') !== kind || !within(m.rects, rects));
+      const m = { t: 'hl', kind, color: inks[kind], rects };
+      pg.marks.push(m);
+      fresh.add(m);
       drawMarks(pg);
+      fresh.delete(m);
       any = true;
     }
   });
@@ -2894,16 +3211,22 @@ document.addEventListener('selectionchange', () => {
     });
   new Set([...was.keys(), ...selNow.keys()]).forEach(paintSel);
 });
-function showSelBar(x, y, items, address) {
+function showSelBar(x, y, items, address, lead) {
   selBar.textContent = '';
+  if (lead) selBar.append(lead, el('i', 'sep'));
   // a link's address, before what can be done with it
   if (address) {
     const a = el('span', 'sel-addr dyn', address);
     a.title = address;
     selBar.appendChild(a);
   }
-  items.forEach(([id, n, label, run]) => {
-    const b = el('button', 'tb');
+  items.forEach((item) => {
+    if (item === 'sep') {
+      selBar.append(el('i', 'sep'));
+      return;
+    }
+    const [id, n, label, run] = item,
+      b = el('button', 'tb');
     b.type = 'button';
     b.id = id;
     b.innerHTML = icon(n) + `<span class="lab">${T(label)}</span>`;
@@ -2922,6 +3245,34 @@ function showSelBar(x, y, items, address) {
   selBar.style.top = clamp(y - h - 8, topGap() - 8, innerHeight - h - 8) + 'px';
   selBar.classList.add('on');
 }
+/** The top, on screen, of the marked line of words under the pointer. */
+function topOf(pg, m, e) {
+  const p = toPage(pg, e.clientX, e.clientY),
+    r = m.rects.find((q) => acrossOf(q, p.x, p.y) >= 0 && acrossOf(q, p.x, p.y) <= 1.2) || m.rects[0];
+  return Math.min(toScreen(pg, r[0], r[1]).y, toScreen(pg, r[0] + r[2], r[1] + r[3]).y);
+}
+// a mark's own colours, before what else its bar does. `colours`: [name, CSS colour] each
+function colourDots(colours, cur, pick) {
+  const row = el('div', 'sw-row');
+  colours.forEach(([k, v]) => {
+    const b = el('button', 'swatch');
+    b.type = 'button';
+    b.dataset.c = k;
+    b.style.setProperty('--c', v);
+    b.setAttribute('aria-label', k);
+    b.setAttribute('aria-pressed', String(k === cur));
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      if (cur === k) return;
+      sound();
+      cur = k;
+      row.querySelectorAll('.swatch').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      pick(k);
+    });
+    row.appendChild(b);
+  });
+  return row;
+}
 // http and https only: nothing else a file names is ever opened (the Rust side checks again, links.rs)
 function offerLink(url, l) {
   const r = l.getBoundingClientRect();
@@ -2937,7 +3288,8 @@ addEventListener('pointerup', (e) => {
   if (pagesMode || selBar.contains(e.target) || !pages.length || (e.target.closest && e.target.closest('.lnk.web')))
     return;
   setTimeout(() => {
-    if ((picked && picked.m.t === 'redact') || tool === 'capture') return;
+    // the bar over a mark just pressed, or over the note being written
+    if (picked || editing || tool === 'capture') return;
     const got = selected();
     if (got) {
       if (tool === 'hl') {
@@ -2961,7 +3313,14 @@ addEventListener('pointerup', (e) => {
               ],
             ]
           : []),
-        ...(rights.annotate ? [['selHl', 'highlight', '高亮', () => highlightSelection()]] : []),
+        ...(rights.annotate
+          ? [
+              ...(rights.copy ? ['sep'] : []),
+              ['selHl', 'highlight', '高亮', () => highlightSelection('hl')],
+              ['selUnder', 'underline', '下划线', () => highlightSelection('under')],
+              ['selStrike', 'strike', '删除线', () => highlightSelection('strike')],
+            ]
+          : []),
       ]);
       return;
     }
@@ -2969,18 +3328,30 @@ addEventListener('pointerup', (e) => {
     // with the highlighter in hand too: a click on a highlight, with no words chosen, is about that highlight
     const m = pg && (!tool || tool === 'hl') ? hlAt(pg, toPage(pg, e.clientX, e.clientY)) : null;
     if (m && rights.annotate)
-      showSelBar(e.clientX, e.clientY, [
+      showSelBar(
+        e.clientX,
+        topOf(pg, m, e),
         [
-          'selDelete',
-          'trash',
-          '删除',
-          () => {
-            pg.marks = pg.marks.filter((x) => x !== m);
-            drawMarks(pg);
-            commit();
-          },
+          [
+            'selDelete',
+            'trash',
+            '删除',
+            () => {
+              pg.marks = pg.marks.filter((x) => x !== m);
+              drawMarks(pg);
+              commit();
+            },
+          ],
         ],
-      ]);
+        null,
+        colourDots(Object.entries(HL), m.color, (k) => {
+          // the next of its kind is made in it too
+          m.color = inks[m.kind || 'hl'] = k;
+          drawMarks(pg);
+          commit();
+          if (tool === 'hl') renderPanel();
+        })
+      );
     else if (!selBar.contains(e.target)) hideSelBar();
   }, 0);
 });
@@ -3129,6 +3500,7 @@ function commit() {
   shell.changed();
 }
 function restore(s) {
+  hideSelBar();
   const change = () => {
     pages = s.order.slice();
     pages.forEach((p, i) => {
@@ -3631,6 +4003,7 @@ function setTool(k) {
   if (editing) finishEdit();
   finishBlock();
   hoverBlock = null;
+  stage.classList.remove('over-mark');
   if (k && !allowed(k)) return;
   stopPicking();
   if (capture) clearCapture();
@@ -3673,6 +4046,40 @@ function renderPanel() {
   if (!was) syncPads();
 }
 function panelHl(body) {
+  const kinds = el('div', 'hl-kind'),
+    names = [
+      ['hl', '高亮', 'highlight'],
+      ['under', '下划线', 'underline'],
+      ['strike', '删除线', 'strike'],
+    ];
+  names.forEach(([k, t]) => {
+    const b = el('button', 'chip dyn');
+    b.type = 'button';
+    b.id = 'kind-' + k;
+    b.append(el('span', '', T(t)));
+    b.setAttribute('aria-pressed', String(k === hlKind));
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      if (k === hlKind) return;
+      sound();
+      hlKind = k;
+      renderPanel();
+    });
+    kinds.appendChild(b);
+  });
+  body.append(kinds);
+  // always one row (so not .chips, whose long words take a row of their own): words too long for three equal parts take
+  // what each needs; where even that is too much, icons stand for them
+  const tight = () => [...kinds.children].some((b) => b.firstChild.offsetWidth > b.clientWidth - 8);
+  if (tight()) kinds.classList.add('as-long');
+  if (tight() || kinds.scrollWidth > kinds.clientWidth)
+    names.forEach(([, t, n], i) => {
+      const b = kinds.children[i];
+      b.innerHTML = icon(n);
+      // the browser's own tip: one drawn inside the panel would make it scroll
+      b.title = T(t);
+      b.setAttribute('aria-label', T(t));
+    });
   const c = el('div'),
     row = el('div', 'sw-row');
   const btns = Object.entries(HL).map(([k, v]) => {
@@ -3681,11 +4088,11 @@ function panelHl(body) {
     b.id = 'hl-' + k;
     b.style.setProperty('--c', v);
     b.setAttribute('aria-label', k);
-    b.setAttribute('aria-pressed', String(k === hlColor));
+    b.setAttribute('aria-pressed', String(k === inks[hlKind]));
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.addEventListener('click', () => {
       sound();
-      hlColor = k;
+      inks[hlKind] = k;
       mark();
       if (HL_HEX[k]) custom.setFrom(HL_HEX[k]);
     });
@@ -3699,16 +4106,16 @@ function panelHl(body) {
     eyedrop: startPicking,
     eyedropStop: () => stopPicking(),
     pick: (colour) => {
-      hlColor = colour;
+      inks[hlKind] = colour;
       mark();
     },
   });
   const mark = () => {
-    btns.forEach((b) => b.setAttribute('aria-pressed', String(b.id === 'hl-' + hlColor)));
-    custom.more.setAttribute('aria-pressed', String(!HL[hlColor]));
+    btns.forEach((b) => b.setAttribute('aria-pressed', String(b.id === 'hl-' + inks[hlKind])));
+    custom.more.setAttribute('aria-pressed', String(!HL[inks[hlKind]]));
   };
   row.appendChild(custom.more);
-  custom.setFrom(hlHex(hlColor));
+  custom.setFrom(hlHex(inks[hlKind]));
   mark();
   c.append(label('色彩'), row, custom.box);
   body.append(c);
@@ -3884,10 +4291,20 @@ function panelText(body) {
   });
   body.append(face, c, size.root, bold);
   if (picked && picked.m.t === 'text') {
-    const del = softBtn('textDelete', '删除笔注');
+    const del = softBtn('textDelete', '删除笔注'),
+      { pg } = picked;
     del.style.justifyContent = 'center';
+    del.addEventListener('mousedown', (e) => e.preventDefault());
     del.addEventListener('click', () => {
       sound();
+      // the note this panel is about, whether it is still picked, being written (a click on it opens it), or neither
+      if (editing === m) {
+        editIn.value = '';
+        finishEdit();
+        renderPanel();
+        return;
+      }
+      if (pg.marks.includes(m)) picked = { pg, m };
       removePicked();
     });
     body.appendChild(del);
@@ -5244,6 +5661,7 @@ const syncCount = () => {
 // upright: the page as it stands in the file, not as it was turned in the window (Word's pictures sit among its words)
 // clip: only this part of the page ({ x, y, w, h } in its units), for the snapshot tool
 async function pagePicture(pg, k, { white = true, upright = false, clip = null } = {}) {
+  await takeUp(pg);
   const box = clip || { x: 0, y: 0, w: pg.w, h: pg.h },
     c = document.createElement('canvas'),
     W = Math.max(1, Math.round(box.w * k)),
@@ -5296,16 +5714,20 @@ async function pagePicture(pg, k, { white = true, upright = false, clip = null }
     }
   }
   for (const m of pg.marks) {
-    if (m.t === 'hl') {
+    if (inFile(pg, m)) continue;
+    if (m.t === 'hl' && isLine(m)) {
+      g.fillStyle = hlHex(m.color);
+      m.rects.forEach((r) => g.fillRect(...lineOn(m.kind, r)));
+    } else if (m.t === 'hl') {
       g.save();
-      g.globalAlpha = 0.28;
+      g.globalAlpha = hlStrength(m.color);
       g.globalCompositeOperation = 'multiply';
       g.fillStyle = hlHex(m.color);
       m.rects.forEach((r) => g.fillRect(r[0], r[1], r[2], r[3]));
       g.restore();
-    } else if (m.t === 'brush' && m.w) {
+    } else if (m.t === 'brush' && (m.w || m.edge)) {
       g.fillStyle = m.color;
-      g.fill(new Path2D(inkOf(m)));
+      g.fill(new Path2D(closedPath(edgeOf(m))));
     } else if (m.t === 'brush') {
       g.strokeStyle = m.color;
       g.lineWidth = m.size;
@@ -5640,6 +6062,8 @@ async function fontsReady(plan) {
 }
 let rasterCache = new Map();
 async function rasterFor(pg) {
+  // before its marks are read below: the picture is drawn from a copy of the page
+  await takeUp(pg);
   const key = JSON.stringify([pg.marks, pg.rot, (pg.fieldsInfo || []).map((f) => f.value())]);
   const was = rasterCache.get(pg);
   if (was && was.key === key) return was.id;
@@ -5652,10 +6076,15 @@ async function rasterFor(pg) {
   return id;
 }
 function markOut(m) {
-  if (m.t === 'hl') return { t: 'hl', color: hlHex(m.color), rects: m.rects };
+  if (m.t === 'hl') {
+    const color = hlHex(m.color),
+      quads = m.rects.map(cornersOf);
+    if (!isLine(m)) return { t: 'hl', color, strength: hlStrength(m.color), quads };
+    // the lines go as they are drawn here, so that the file shows them in the same place
+    return { t: m.kind, color, quads, lines: m.rects.map((r) => lineOn(m.kind, r)) };
+  }
   // a stroke drawn as handwriting carries its outline: the file's appearance fills it, as the window does
-  if (m.t === 'brush')
-    return { t: 'brush', color: m.color, size: m.size, pts: m.pts, outline: m.w ? inkOutline(m.pts, m.w, m.size) : [] };
+  if (m.t === 'brush') return { t: 'brush', color: m.color, size: m.size, pts: m.pts, outline: edgeOf(m) };
   if (m.t === 'text')
     return {
       t: 'text',
@@ -5714,7 +6143,15 @@ async function planOf(list_) {
       marks: [],
     };
     if (pg.marks.some((m) => m.t === 'redact')) p.raster = await rasterFor(pg);
-    else p.marks = pg.marks.map(markOut).filter(Boolean);
+    else {
+      // a mark that is in the file as it is now needn't be written; one changed or deleted since comes out of it
+      const kept = new Set(pg.marks.filter((m) => asSaved(pg, m)).map((m) => m.saved));
+      p.drop = (pg.saved || []).map((m) => m.saved).filter((n) => !kept.has(n));
+      p.marks = pg.marks
+        .filter((m) => !kept.has(m.saved))
+        .map(markOut)
+        .filter(Boolean);
+    }
     out.push(p);
   }
   const fields = Object.entries(values).map(([k, v]) => {
@@ -5829,8 +6266,9 @@ async function picturesOn(pg) {
 
 let pictureCache = null;
 async function pictureOf(fmt) {
-  const pg = pages[nowAt],
-    key = JSON.stringify([nowAt, fmt, pg.marks, pg.rot]);
+  const pg = pages[nowAt];
+  await takeUp(pg);
+  const key = JSON.stringify([nowAt, fmt, pg.marks, pg.rot]);
   if (pictureCache && pictureCache.key === key && pictureCache.pg === pg) return pictureCache.bytes;
   // twice the page's size: a sharp picture for a screen
   const c = await pagePicture(pg, 2),

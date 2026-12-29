@@ -1,26 +1,48 @@
 //! The Tauri side of DotAny Recorder: what makes this tool itself, and its commands. Everything else is dotany-base.
-//! A take is a WAV in the recordings folder, written while it is recorded (capture.rs). The open file is the take
-//! being listened to; Save As copies it out as WAV, FLAC or MP3 (encode.rs).
+//! A take is a WAV in the recordings folder, written while it is recorded (the engine, `dotany_recorder_engine`). The open
+//! file is the take being listened to; Save As copies it out as WAV, FLAC or MP3 (encode.rs).
 //!
 //! Recorder keeps a file per window (`dotany_base::builder_per_window`): on the Mac one program shows each take in a
-//! window of its own; on Windows each is a program of its own, with one window. There is one microphone and one
+//! window of its own; on Windows each is a program of its own, with one window. There is one
 //! recording at a time for the whole program, made by the window that started it: only that window pauses, marks or
 //! stops it, and it ends whole when that window closes or the program quits. Another window meanwhile lists, plays,
 //! marks, saves and deletes finished takes; it can't start a second recording (`Busy`), nor stop, cut or delete the one
 //! being made, nor open its file while it is being written.
 
-use crate::capture::{self, Live, Mic, Recording};
 use crate::encode::{self, Kind, Quality};
-use crate::{stream, takes, wav};
+use crate::stream;
 use dotany_base::RunFamily;
 use dotany_base::atomic::{WriteError, WriteFailure, atomic_produce};
 use dotany_base::{FileWindows, PerWindow, Tool, file_name, lock};
+use dotany_recorder_engine::record::{self, Failed, Live, Recording};
+use dotany_recorder_engine::takes::{self, Mark, Source, Track};
+use dotany_recorder_engine::watch::{self, News, Program, Watch};
+use dotany_recorder_engine::{Mic, hears_programs, mics, wav};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
+
+/// Where takes go: the user's Music folder, where they can find them. Tests move the settings folder, and the takes with
+/// it.
+fn folder(app: &AppHandle) -> PathBuf {
+    let base = app.state::<dotany_base::Base>();
+    let dir = if std::env::var_os(TOOL.data_env).is_some() {
+        base.data_dir.join("takes")
+    } else {
+        dotany_base::platform::user_dir("Music").join("DotAny Recorder")
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// Is this file one of ours, in the recordings folder?
+fn is_take(app: &AppHandle, path: &Path) -> bool {
+    path.parent().is_some_and(|p| dotany_base::same_file(p, &folder(app)))
+        && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+}
 
 fn is_pcm_wav(path: &Path) -> bool {
     wav::open_info(path).is_some()
@@ -65,9 +87,10 @@ struct Open {
     gen: u64,
 }
 
-/// What one window is listening to; another window of the program (the Mac) has its own.
+/// What one window is listening to, and what it watches the sources with; another window of the program (the Mac) has
+/// its own.
 #[derive(Default)]
-struct Doc(Mutex<Option<Open>>);
+struct Doc(Mutex<Option<Open>>, Mutex<Option<Watch>>);
 
 #[derive(Default)]
 struct Docs(PerWindow<Doc>);
@@ -84,7 +107,7 @@ struct Taking {
     recording: Recording,
 }
 
-/// The take being recorded, if any: one for the whole program, as there is one microphone.
+/// The take being recorded, if any: one for the whole program.
 #[derive(Default)]
 struct Rec(Mutex<Option<Taking>>);
 
@@ -94,12 +117,12 @@ static GEN: AtomicU64 = AtomicU64::new(0);
 static RECOVERED: OnceLock<Vec<String>> = OnceLock::new();
 
 fn live_path(rec: &Rec) -> Option<PathBuf> {
-    lock(&rec.0).as_ref().map(|t| t.recording.path().to_path_buf())
+    lock(&rec.0).as_ref().map(|t| t.recording.path.clone())
 }
 
 /// The window recording the take at `path`, if `path` is the take being recorded.
 fn recording_by(rec: &Rec, path: &Path) -> Option<String> {
-    lock(&rec.0).as_ref().filter(|t| dotany_base::same_file(t.recording.path(), path)).map(|t| t.by.clone())
+    lock(&rec.0).as_ref().filter(|t| dotany_base::same_file(&t.recording.path, path)).map(|t| t.by.clone())
 }
 
 // ---------- opening ----------
@@ -117,8 +140,12 @@ enum Opened {
         rate: u32,
         channels: u16,
         frames: u64,
-        peaks: Vec<f32>,
-        marks: Vec<f64>,
+        /// The drawn line: left and right of every bar, 0 to 1000.
+        bars: Bars,
+        /// The computer's part and the microphone's, when the take has both.
+        parts: Option<[Bars; 2]>,
+        marks: Vec<Mark>,
+        sources: Vec<Source>,
         created: u64,
         take: bool,
         live: bool,
@@ -129,10 +156,16 @@ enum Opened {
     Damaged,
 }
 
+type Bars = Vec<[u16; 2]>;
+
+fn bars(line: Vec<[f32; 2]>) -> Bars {
+    line.into_iter().map(|b| b.map(|v| (v * 1000.0).round() as u16)).collect()
+}
+
 fn open_at(window: &WebviewWindow, path: &Path) -> Opened {
     let (app, label) = (window.app_handle(), window.label());
     let rec = app.state::<Rec>();
-    let take = takes::is_take(app, path);
+    let take = is_take(app, path);
     let meta = if take { takes::read_meta(path) } else { None };
     let dir = path.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
     match recording_by(&rec, path) {
@@ -147,10 +180,12 @@ fn open_at(window: &WebviewWindow, path: &Path) -> Opened {
                 size: 0,
                 title: t.recording.meta.name.clone(),
                 rate: t.recording.rate,
-                channels: 1,
+                channels: 2,
                 frames: 0,
-                peaks: Vec::new(),
+                bars: Vec::new(),
+                parts: None,
                 marks: Vec::new(),
+                sources: Vec::new(),
                 created: t.recording.meta.created,
                 take: true,
                 live: true,
@@ -167,7 +202,11 @@ fn open_at(window: &WebviewWindow, path: &Path) -> Opened {
         }
         None => {}
     }
-    let Ok((info, peaks)) = wav::peaks(path) else { return Opened::Damaged };
+    let Ok((info, line)) = wav::line(path) else { return Opened::Damaged };
+    let part = |t| wav::line(&takes::track_path(path, t)).map(|(_, l)| bars(l)).ok();
+    let parts = (take && meta.as_ref().is_some_and(|m| m.two()) && takes::has_tracks(path))
+        .then(|| Some([part(Track::Computer)?, part(Track::Mic)?]))
+        .flatten();
     let gen = GEN.fetch_add(1, Ordering::Relaxed) + 1;
     *lock(&app.state::<Docs>().of(window).0) = Some(Open { path: path.to_path_buf(), gen });
     dotany_base::opened_in(app, label, path);
@@ -181,8 +220,10 @@ fn open_at(window: &WebviewWindow, path: &Path) -> Opened {
         rate: info.rate,
         channels: info.channels,
         frames: info.frames(),
-        peaks,
-        marks: meta.as_ref().map_or_else(Vec::new, |m| m.marks.clone()),
+        bars: bars(line),
+        parts,
+        marks: meta.as_ref().map_or_else(Vec::new, |m| m.marks()),
+        sources: meta.as_ref().map_or_else(Vec::new, |m| m.sources.clone()),
         created: meta.as_ref().map_or(0, |m| m.created),
         take,
         live: false,
@@ -216,52 +257,110 @@ struct Takes {
 /// Every take, newest first. The first time, takes a stopped-short run left behind are brought back first.
 #[tauri::command(async)]
 fn list_takes(app: AppHandle, rec: State<Rec>) -> Takes {
-    RECOVERED.get_or_init(|| takes::recover(&app));
-    let live = live_path(&rec);
-    Takes { folder: takes::folder(&app).to_string_lossy().into_owned(), rows: takes::list(&app, live.as_deref()) }
+    let dir = folder(&app);
+    RECOVERED.get_or_init(|| takes::recover(&dir));
+    let rows = takes::list(&dir, live_path(&rec).as_deref());
+    Takes { folder: dir.to_string_lossy().into_owned(), rows }
 }
 
-/// Deletes takes; never the one being recorded, nor one another window has open (the Mac): those stay in the list, as a
-/// take another program holds does.
+/// The window that has the take at `path` open, if any.
+fn open_in(app: &AppHandle, path: &Path) -> Option<String> {
+    let docs = app.state::<Docs>();
+    let has = |l: &String| {
+        let doc = docs.0.get(l);
+        doc.is_some_and(|d| lock(&d.0).as_ref().is_some_and(|o| dotany_base::same_file(path, &o.path)))
+    };
+    app.webview_windows().into_keys().find(has)
+}
+
+/// Puts takes in the recycle bin, and answers those that went. Never the one being recorded, nor one another window has
+/// open (the Mac), nor a file outside the recordings folder: those stay in the list, as a take another program holds
+/// does.
 #[tauri::command(async)]
 fn delete_takes(window: WebviewWindow, rec: State<Rec>, docs: State<Docs>, paths: Vec<String>) -> Vec<String> {
     let app = window.app_handle();
     let live = live_path(&rec);
-    let held = |p: &str| {
-        app.webview_windows().keys().filter(|l| l.as_str() != window.label()).any(|l| {
-            let doc = docs.0.get(l);
-            doc.is_some_and(|d| lock(&d.0).as_ref().is_some_and(|o| dotany_base::same_file(Path::new(p), &o.path)))
-        })
-    };
-    let paths: Vec<String> = paths.into_iter().filter(|p| !held(p)).collect();
-    // the player lets go of a take before it goes
-    let doc = docs.of(&window);
-    let mut open = lock(&doc.0);
-    if open.as_ref().is_some_and(|o| paths.iter().any(|p| dotany_base::same_file(Path::new(p), &o.path))) {
-        *open = None;
+    let mut gone = Vec::new();
+    for path in paths {
+        let p = Path::new(&path);
+        let holder = open_in(app, p);
+        if !is_take(app, p)
+            || live.as_deref().is_some_and(|l| dotany_base::same_file(l, p))
+            || holder.as_ref().is_some_and(|l| l != window.label())
+        {
+            continue;
+        }
+        // the player lets go of a take before it goes
+        if holder.is_some() {
+            *lock(&docs.of(&window).0) = None;
+        }
+        if takes::remove(p) {
+            gone.push(path);
+        }
     }
-    drop(open);
-    takes::delete(app, &paths, live.as_deref())
+    gone
 }
 
-/// Save As names the take too. Only the name it's listed by changes; the file stays where it is.
+/// A take of the list renamed, its file and all that belongs to it. `name` has no extension. Answers the new path, or
+/// fails with "exists" or "refused".
 #[tauri::command(async)]
-fn rename_take(app: AppHandle, path: String, name: String) -> bool {
-    let p = PathBuf::from(&path);
-    if !takes::is_take(&app, &p) {
-        return false;
+fn rename_take(window: WebviewWindow, rec: State<Rec>, path: String, name: String) -> Result<String, String> {
+    let (app, from) = (window.app_handle(), PathBuf::from(&path));
+    if !is_take(app, &from) || recording_by(&rec, &from).is_some() {
+        return Err("refused".into());
     }
-    let Some(mut meta) = takes::read_meta(&p) else { return false };
-    meta.name = name;
-    takes::write_meta(&p, &meta).is_ok()
+    let name = format!("{name}.wav");
+    // the open one as Rename… in the file menu does it, so its window goes on with the new name
+    if let Some(label) = open_in(app, &from) {
+        return dotany_base::rename_open_in(app, &label, &name)
+            .map(|p| p.to_string_lossy().into_owned())
+            .map_err(str::to_string);
+    }
+    let to = dotany_base::rename_target(&from, &name)?;
+    if takes::taken(&from, &to) {
+        return Err("exists".into());
+    }
+    if to != from {
+        std::fs::rename(&from, &to).map_err(|e| dotany_base::rename_failed(&e))?;
+        dotany_base::renamed_recent(app, &from, &to);
+    }
+    takes::follow(&from, &to);
+    Ok(to.to_string_lossy().into_owned())
 }
 
-// ---------- recording ----------
+// ---------- what can be recorded ----------
 
 #[tauri::command(async)]
 fn list_mics() -> Vec<Mic> {
-    capture::mics()
+    mics()
 }
+
+/// Starts telling this window's page what can be recorded and how loud each is, while `set_watch` says so. Answers
+/// whether programs and the whole computer can be recorded here.
+#[tauri::command(async)]
+fn watch_sources(window: WebviewWindow, docs: State<Docs>, on_data: Channel<News>) -> bool {
+    let watch = Watch::start(Box::new(move |n| drop(on_data.send(n))));
+    *lock(&docs.of(&window).1) = Some(watch);
+    hears_programs()
+}
+
+/// Whether the page is looking (`on`), and whether it wants to hear the microphone: that opens it, which the system shows
+/// the person. On the Mac it would also ask them, before they have begun anything, so there it stays shut.
+#[tauri::command(async)]
+fn set_watch(window: WebviewWindow, docs: State<Docs>, on: bool, hear: bool, mic: Option<String>) {
+    let hear = hear && (cfg!(not(target_os = "macos")) || dotany_recorder_engine::tones());
+    if let Some(w) = lock(&docs.of(&window).1).as_ref() {
+        w.set(on, hear.then_some(mic));
+    }
+}
+
+/// The names and icons of the programs in a take, which may no longer be running.
+#[tauri::command(async)]
+fn programs(ids: Vec<String>) -> Vec<Program> {
+    ids.iter().map(|id| watch::program(id)).collect()
+}
+
+// ---------- recording ----------
 
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
@@ -288,27 +387,35 @@ enum Started {
 fn start_recording(
     window: WebviewWindow,
     rec: State<Rec>,
+    docs: State<Docs>,
     name: String,
+    lit: Vec<Source>,
     mic: Option<String>,
     on_data: Channel<Live>,
 ) -> Started {
     let (app, label) = (window.app_handle(), window.label());
     // the Mac asks the person first (the first time), and a no means silence: the take doesn't start
     #[cfg(target_os = "macos")]
-    if std::env::var_os("DOTANY_RECORDER_TEST_TONE").is_none() && lock(&rec.0).is_none() && !crate::mic_mac::allowed() {
+    if !dotany_recorder_engine::tones() && lock(&rec.0).is_none() && !crate::mic_mac::allowed() {
         return Started::Denied;
     }
     let mut slot = lock(&rec.0);
     if slot.is_some() {
         return Started::Busy;
     }
-    // what was open in this window is put down: it now shows the take being made
+    // what was open in this window is put down: it now shows the take being made. The recording hears the microphone from
+    // here on, so the watch lets go of it
     dotany_base::close_file_in(app, label);
-    let path = takes::new_path(&takes::folder(app), &name);
-    match capture::start(path, name, mic, on_data) {
+    if let Some(w) = lock(&docs.of(&window).1).as_ref() {
+        w.set(true, None);
+    }
+    let path = takes::new_path(&folder(app), &name);
+    // a name already there is numbered, and the take is called what its file is
+    let name = path.file_stem().map_or(name, |s| s.to_string_lossy().into_owned());
+    match record::start(path, name, lit, mic, Box::new(move |l| drop(on_data.send(l)))) {
         Ok(r) => {
             let out = Started::Ok {
-                path: r.path().to_string_lossy().into_owned(),
+                path: r.path.to_string_lossy().into_owned(),
                 title: r.meta.name.clone(),
                 rate: r.rate,
                 created: r.meta.created,
@@ -316,8 +423,17 @@ fn start_recording(
             *slot = Some(Taking { by: label.to_string(), recording: r });
             out
         }
-        Err(e) if e == "nomic" => Started::Nomic,
-        Err(detail) => Started::Failed { detail },
+        Err(Failed::NoMic) => Started::Nomic,
+        Err(Failed::NoSource) => Started::Failed { detail: "no source".into() },
+        Err(Failed::Disk(detail)) => Started::Failed { detail },
+    }
+}
+
+/// What the recording takes in from now on, from the window making it only.
+#[tauri::command(async)]
+fn light_sources(window: WebviewWindow, rec: State<Rec>, lit: Vec<Source>) {
+    if let Some(t) = lock(&rec.0).as_ref().filter(|t| t.by == window.label()) {
+        t.recording.light(lit);
     }
 }
 
@@ -326,25 +442,58 @@ fn start_recording(
 fn pause_recording(window: WebviewWindow, rec: State<Rec>, paused: bool) -> u64 {
     let slot = lock(&rec.0);
     let Some(t) = slot.as_ref().filter(|t| t.by == window.label()) else { return 0 };
-    t.recording.shared.paused.store(paused, Ordering::Release);
-    t.recording.shared.frames.load(Ordering::Acquire)
+    t.recording.pause(paused);
+    t.recording.frames()
+}
+
+/// Changes the marks of the take this window is recording, or of the one it has open, and answers them as they are kept.
+/// `at` is how far the recording is, in seconds.
+fn change_marks(
+    window: &WebviewWindow,
+    rec: &Rec,
+    docs: &Docs,
+    change: impl FnOnce(Option<f64>, &mut Vec<Mark>),
+) -> Option<Vec<Mark>> {
+    if let Some(t) = lock(&rec.0).as_mut().filter(|t| t.by == window.label()) {
+        let mut marks = t.recording.meta.marks();
+        change(Some(t.recording.seconds()), &mut marks);
+        t.recording.set_marks(marks);
+        return Some(t.recording.meta.marks());
+    }
+    let path = lock(&docs.of(window).0).as_ref().map(|o| o.path.clone())?;
+    if !is_take(window.app_handle(), &path) {
+        return None;
+    }
+    let mut meta = takes::read_meta(&path)?;
+    let mut marks = meta.marks();
+    change(None, &mut marks);
+    meta.set_marks(marks);
+    takes::write_meta(&path, &meta).ok()?;
+    Some(meta.marks())
 }
 
 /// A mark: now, in the window recording; at `at` seconds in a window listening to a take.
 #[tauri::command(async)]
-fn add_mark(window: WebviewWindow, rec: State<Rec>, docs: State<Docs>, at: Option<f64>) -> Option<Vec<f64>> {
-    if let Some(t) = lock(&rec.0).as_mut().filter(|t| t.by == window.label()) {
-        return Some(t.recording.mark());
-    }
-    let path = lock(&docs.of(&window).0).as_ref().map(|o| o.path.clone())?;
-    if !takes::is_take(window.app_handle(), &path) {
-        return None;
-    }
-    let mut meta = takes::read_meta(&path)?;
-    meta.marks.push(at?.max(0.0));
-    meta.marks.sort_by(|a, b| a.total_cmp(b));
-    takes::write_meta(&path, &meta).ok()?;
-    Some(meta.marks)
+fn add_mark(window: WebviewWindow, rec: State<Rec>, docs: State<Docs>, at: Option<f64>) -> Option<Vec<Mark>> {
+    change_marks(&window, &rec, &docs, |now, marks| {
+        marks.extend(now.or(at).map(|at| Mark { at, note: String::new() }));
+    })
+}
+
+/// What is written at the mark numbered `mark`, from 0.
+#[tauri::command(async)]
+fn note_mark(
+    window: WebviewWindow,
+    rec: State<Rec>,
+    docs: State<Docs>,
+    mark: usize,
+    note: String,
+) -> Option<Vec<Mark>> {
+    change_marks(&window, &rec, &docs, |_, marks| {
+        if let Some(m) = marks.get_mut(mark) {
+            m.note = note;
+        }
+    })
 }
 
 /// Stops and closes the take with its final header, from the window making it only. The page then opens it to be
@@ -352,7 +501,7 @@ fn add_mark(window: WebviewWindow, rec: State<Rec>, docs: State<Docs>, at: Optio
 #[tauri::command(async)]
 fn stop_recording(window: WebviewWindow, rec: State<Rec>) -> Option<String> {
     let t = lock(&rec.0).take_if(|t| t.by == window.label())?;
-    let path = t.recording.path().to_string_lossy().into_owned();
+    let path = t.recording.path.to_string_lossy().into_owned();
     let _ = t.recording.finish();
     Some(path)
 }
@@ -366,18 +515,29 @@ fn finish_on_exit(app: &AppHandle) {
 
 // ---------- listening: the open take, a stretch at a time, to the page's <audio> ----------
 
-/// The take open in the window whose page asked (`label`, the WebView's own): a window never plays another's.
+/// The take open in the window whose page asked (`label`, the WebView's own): a window never plays another's. The address
+/// is the opening's number, then which part: `computer`, `mic`, or nothing for the whole.
 fn take_response(
     app: &AppHandle,
     label: &str,
     path: &str,
     range: Option<&str>,
 ) -> tauri::http::Response<std::borrow::Cow<'static, [u8]>> {
-    let gen = path.trim_matches('/').parse::<u64>().ok();
+    // it arrives percent-encoded; only digits, letters and a slash are ever in it
+    let path = path.replace("%2F", "/");
+    let (gen, part) = path.trim_matches('/').split_once('/').unwrap_or((path.trim_matches('/'), ""));
+    let gen = gen.parse::<u64>().ok();
     let doc = app.state::<Docs>().0.get(label);
     let file = doc.and_then(|d| lock(&d.0).as_ref().filter(|o| Some(o.gen) == gen).map(|o| o.path.clone()));
     match file {
-        Some(f) => stream::respond(&f, "audio/wav", range),
+        Some(f) => {
+            let f = match part {
+                "computer" => takes::track_path(&f, Track::Computer),
+                "mic" => takes::track_path(&f, Track::Mic),
+                _ => f,
+            };
+            stream::respond(&f, "audio/wav", range)
+        }
         None => stream::refused(404),
     }
 }
@@ -414,10 +574,7 @@ fn open_in_audio(window: WebviewWindow, rec: State<Rec>, docs: State<Docs>, path
     let path = match path {
         Some(p) => {
             let p = PathBuf::from(p);
-            if !takes::is_take(app, &p)
-                || !p.is_file()
-                || live_path(&rec).is_some_and(|l| dotany_base::same_file(&l, &p))
-            {
+            if !is_take(app, &p) || !p.is_file() || live_path(&rec).is_some_and(|l| dotany_base::same_file(&l, &p)) {
                 return "nothing";
             }
             p
@@ -434,21 +591,49 @@ fn open_in_audio(window: WebviewWindow, rec: State<Rec>, docs: State<Docs>, path
     }
 }
 
-/// Rename…: a take keeps its title, marks and date in a file beside it with the same name (`takes::meta_path`), which
-/// goes with it, so it is refused when that name's details are already there.
+/// Drags a take of the list out of the window, until it is dropped or the drag is given up. `picture` is what the
+/// pointer carries, `at` where it holds it.
+#[cfg(any(windows, target_os = "macos"))]
+#[tauri::command(async)]
+fn drag_take(window: WebviewWindow, rec: State<Rec>, path: String, picture: Vec<u8>, width: u32, at: (i32, i32)) {
+    let p = PathBuf::from(path);
+    if !is_take(window.app_handle(), &p) || !p.is_file() || recording_by(&rec, &p).is_some() {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let w = window.clone();
+    // on the window's own thread, where the system's drag has to run
+    let _ = window.run_on_main_thread(move || {
+        #[cfg(windows)]
+        if let Ok(hwnd) = w.hwnd() {
+            let height = if width == 0 { 0 } else { picture.len() as u32 / 4 / width };
+            let picture = crate::dragout::Picture { width, height, pixels: picture, at };
+            let _ = crate::dragout::drag(hwnd.0, &p, Some(picture));
+            drop(tx);
+        }
+        #[cfg(target_os = "macos")]
+        if let Ok(ns) = w.ns_window() {
+            let _ = (picture, width, at);
+            let _ = crate::dragout::drag(ns, &[p], Box::new(move |_| drop(tx)));
+        }
+    });
+    // answers when the drag is over: everything that could still send is gone
+    let _ = rx.recv();
+}
+
+/// Rename…: what belongs to a take has its name, and goes with it, so it is refused when something already has the new
+/// one.
 fn rename_check(_: &AppHandle, _: &str, from: &Path, to: &Path) -> Result<(), &'static str> {
-    let (was, now) = (takes::meta_path(from), takes::meta_path(to));
-    if was.exists() && now.exists() && !dotany_base::same_file(&was, &now) {
+    if takes::read_meta(from).is_some() && takes::taken(from, to) {
         return Err("exists");
     }
     Ok(())
 }
 
-/// After Rename…: the details go with the take, and the window plays it from its new name.
+/// After Rename…: what belongs to the take goes with it, and the window plays it from its new name.
 fn renamed(app: &AppHandle, label: &str, from: &Path, to: &Path) {
-    let was = takes::meta_path(from);
-    if was.exists() {
-        let _ = std::fs::rename(&was, takes::meta_path(to));
+    if takes::read_meta(from).is_some() {
+        takes::follow(from, to);
     }
     let Some(doc) = app.state::<Docs>().0.get(label) else { return };
     let mut open = lock(&doc.0);
@@ -458,6 +643,11 @@ fn renamed(app: &AppHandle, label: &str, from: &Path, to: &Path) {
 }
 
 pub fn run() {
+    takes::set_disk(takes::Disk {
+        write: |p, b| dotany_base::atomic::atomic_write(p, b).map_err(|e| e.detail),
+        trash: dotany_base::platform::to_trash,
+        temp: dotany_base::atomic::TEMP_PREFIX,
+    });
     dotany_base::set_rename_hooks(dotany_base::RenameHooks { check: rename_check, done: renamed });
     dotany_base::builder_per_window(&TOOL, FileWindows { forget, extra: dotany_base::no_extra })
         // the asking window's take and nothing else, off the main thread
@@ -475,12 +665,18 @@ pub fn run() {
             delete_takes,
             rename_take,
             list_mics,
+            watch_sources,
+            set_watch,
+            programs,
             start_recording,
+            light_sources,
             pause_recording,
             add_mark,
+            note_mark,
             stop_recording,
             save_file,
-            open_in_audio
+            open_in_audio,
+            drag_take
         ])
         .run_family_then(tauri::generate_context!(), finish_on_exit)
         .expect("error while running DotAny Recorder");

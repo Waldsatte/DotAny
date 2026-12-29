@@ -21,6 +21,8 @@
   "Word 文档（.docx）；保留页面文字与图像结构，支持在 Word 中继续编辑。": "Documento Word (.docx); mantiene testo e immagini per la modifica in Word.",
   "仅导出当前选中页。": "Esporta solo la pagina corrente.",
   "高亮": "Evidenzia",
+  "下划线": "Sottolinea",
+  "删除线": "Barra",
   "画笔": "Mano libera",
   "签名": "Firma",
   "密文涂黑": "Oscura",

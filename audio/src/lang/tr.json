@@ -65,5 +65,7 @@
   "取消静音": "Sesi aç",
   "播放速度": "Oynatma hızı",
   "倍速": "Hız",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "电脑音量": "Bilgisayar sesi",
+  "麦克风音量": "Mikrofon sesi"
 }

@@ -808,6 +808,15 @@ export function createCode(ctx) {
     freshPlugin,
     EditorView.scrollMargins.of(() => ({ top: 72, bottom: 56, left: 56, right: 24 })),
     EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }),
+    // Save As, ahead of the keys below: with Caps Lock on, Shift and S type a small s, which they would take for Save
+    EditorView.domEventHandlers({
+      keydown: (e) => {
+        if (!modKey(e) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 's') return false;
+        e.preventDefault();
+        ctx.openSaveAs();
+        return true;
+      },
+    }),
     keymap.of([
       { key: 'Mod-f', run: openFind, preventDefault: true },
       {
@@ -827,14 +836,6 @@ export function createCode(ctx) {
         key: 'Mod-s',
         run: () => {
           ctx.saveByHand();
-          return true;
-        },
-        preventDefault: true,
-      },
-      {
-        key: 'Mod-Shift-s',
-        run: () => {
-          ctx.openSaveAs();
           return true;
         },
         preventDefault: true,

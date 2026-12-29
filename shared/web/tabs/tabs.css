@@ -204,7 +204,7 @@ html.in-right:has(.knob.on) .head .where > :is(.sh-tabs, .crumbs) { top: calc(va
 /* a look at a tab */
 .peek { position: fixed; z-index: 2147483000; left: 0; top: 0; width: 264px; box-sizing: border-box; display: grid; padding: 6px 6px 10px; border-radius: 12px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); pointer-events: none; opacity: 0; transition: opacity var(--t-1) var(--e-out); }
 .peek.on { opacity: 1; transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
-.peek .pic { display: grid; place-items: center; overflow: hidden; border-radius: 7px; background: var(--bg); color: color-mix(in srgb, var(--text) 34%, transparent); }
+.peek .pic { position: relative; display: grid; place-items: center; overflow: hidden; border-radius: 7px; background: var(--bg); color: color-mix(in srgb, var(--text) 34%, transparent); }
 .peek .pic svg.i { width: 24px; height: 24px; }
 .peek .shot { width: 100%; height: 100%; background-repeat: no-repeat; animation: shot-in var(--t-1) var(--e-out); }
 @keyframes shot-in { from { opacity: 0; } }
@@ -222,7 +222,7 @@ html:not(.in-tabs) .bin { display: none; }
 .toast.shut-card.still { transition: none; }
 .shut-card > * { flex: none; transition: opacity var(--t-2) var(--e-out); }
 .shut-card.back > * { opacity: 0; }
-.shut-card .pic { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.shut-card .pic { position: relative; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .shut-card .said { flex: 1 1 auto; min-width: 0; margin: 0 20px 0 10px; display: grid; }
 .shut-card b { font-size: 13px; font-weight: 500; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shut-card small { font-size: 12px; line-height: 1.35; color: var(--muted); }

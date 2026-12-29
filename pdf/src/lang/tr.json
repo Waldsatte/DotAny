@@ -21,6 +21,8 @@
   "Word 文档（.docx）；保留页面文字与图像结构，支持在 Word 中继续编辑。": "Word belgesi (.docx); Word'de düzenlenebilmesi için metin ve görselleri korur.",
   "仅导出当前选中页。": "Yalnızca geçerli sayfayı dışa aktarır.",
   "高亮": "Vurgula",
+  "下划线": "Altını çiz",
+  "删除线": "Üstünü çiz",
   "画笔": "Serbest çizim",
   "签名": "İmzala",
   "密文涂黑": "Karart",

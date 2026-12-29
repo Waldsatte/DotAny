@@ -436,7 +436,7 @@ svg.i .dt { stroke-width: 3; }
   /* half of a collapsed border lies outside the table, and the paper ends where the text does: room for the right one */
   :is(.ProseMirror, .rd) table { max-width: calc(100% - 1px); }
   :is(.ProseMirror, .rd) pre .cp, :is(.ProseMirror, .rd) pre .lang { display: none; }
-  :is(.ProseMirror, .rd) pre, :is(.ProseMirror, .rd) li.task::before, :is(.ProseMirror, .rd) li.task::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  :is(.ProseMirror, .rd) pre, .ProseMirror [data-look~="shade"], .ProseMirror mark[data-shd], :is(.ProseMirror, .rd) li.task::before, :is(.ProseMirror, .rd) li.task::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-code-on .print-code { display: block; margin: 0; font-family: var(--font-mono); font-size: 10pt; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 /* words on glass: glass can sit over any picture, so they stay dark enough to read on it */
@@ -574,6 +574,19 @@ svg.i .dt { stroke-width: 3; }
 .ProseMirror :is(p, h1, h2, h3, h4, h5, h6).mk-ins::after { text-decoration: underline; text-underline-offset: 3px; }
 .ProseMirror :is(p, h1, h2, h3, h4, h5, h6).mk-del::after { text-decoration: line-through; }
 /* Word's highlighter behind the words, see-through so the words read in either theme */
+/* what a Word paragraph's own properties say about its look (paraLook, schema.js). A list gives its own indents. A
+   shaded paragraph with a border all round it is a code block's box (pre); shaded ones in a row are one field */
+.ProseMirror [data-look~="ind"] { margin-left: var(--ind); }
+.ProseMirror [data-look~="ind"][style*="--hang"] { text-indent: calc(-1 * var(--hang)); tab-size: var(--hang); }
+.ProseMirror li > [data-look~="ind"][style] { margin-left: 0; text-indent: 0; }
+.ProseMirror :is(ul, ol)[style*="--inset"] { margin-left: var(--inset); }
+.ProseMirror li :is(ul, ol)[style*="--inset"] { margin-left: 0; }
+.ProseMirror [data-look~="shade"] { background: var(--shd); }
+.ProseMirror [data-look~="shade"]:not([data-look~="box"]):has(+ [data-look~="shade"]:not([data-look~="box"])) { margin-bottom: 0; padding-bottom: .85em; }
+.ProseMirror [data-look~="box"] { margin: .3em 0 1.3em max(0px, var(--ind, 0px) - 20px); padding: 16px 20px; border-radius: 10px; }
+.ProseMirror [data-look~="under"] { border-bottom: 1px solid var(--tool); }
+.ProseMirror mark[data-shd] { background: var(--shd); color: inherit; border-radius: 2px; }
+.ProseMirror mark[data-shd="E2E0DA"] { padding: 1px 4px; border-radius: 4px; }
 .ProseMirror mark[data-hl] { background: color-mix(in srgb, var(--hl) 45%, transparent); color: inherit; border-radius: 2px; }
 
 /* a Word table's borders as the file sets them (schema.js bordersDom). The outside edges are the table's own border,
@@ -608,7 +621,8 @@ svg.i .dt { stroke-width: 3; }
 .swatch.custom.has::before { transform: none; }
 .side .cp { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-3) var(--e-out); }
 .side .cp.on { grid-template-rows: 1fr; }
-.cp-in { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
+/* cut off above and below only, for the opening: the square's knob reaches past its sides */
+.cp-in { min-height: 0; overflow: hidden; overflow: visible clip; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
 .side .cp.on .cp-in { opacity: 1; padding-top: 12px; }
 .cp-sq { position: relative; height: 120px; border-radius: 8px; touch-action: none; cursor: crosshair; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h, 0) 100% 50%)); box-shadow: inset 0 0 0 1px var(--glass-edge); }
 .cp-hue { position: relative; height: 10px; margin: 2px 7px; border-radius: 999px; touch-action: none; cursor: ew-resize; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }

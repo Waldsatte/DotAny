@@ -1,6 +1,6 @@
 [package]
 name = "dotany-recorder"
-version = "1.7.1"
+version = "1.8.0"
 edition = "2021"
 rust-version = "1.87"
 publish = false
@@ -22,18 +22,24 @@ dotany-base = { path = "../../shared/rust" }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# the microphone (cpal), and the ring between its thread and the one writing to disk (rtrb)
-cpal = "0.18"
-rtrb = "0.3"
+# hearing programs, the computer and microphones, and writing takes (recorder/engine)
+dotany-recorder-engine = { path = "../engine" }
 # MP3 through LAME, opened from its own DLL beside the exe, and FLAC through libFLAC: the encoders DotAny Audio uses
 # too (shared/sound-encode). Their build puts libmp3lame.dll beside the exe
 dotany-sound-encode = { path = "../../shared/sound-encode" }
 
-# the Mac: AVFoundation's question to the person before the microphone is heard (src/mic_mac.rs); the objc2 crates are
-# already in Tauri's tree there, at the family's versions
+# dragging a take out to Explorer (src/dragout.rs): the shell's data object, its picture and its drag loop. Already in
+# Tauri's tree, the same version
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Ole", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+
+# the Mac: AVFoundation's question to the person before the microphone is heard (src/mic_mac.rs), and dragging a take out
+# to Finder (src/dragout.rs); the objc2 crates are already in Tauri's tree there, at the family's versions
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSURL", "NSGeometry", "NSObject", "NSProcessInfo"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSResponder", "NSView", "NSWindow", "NSEvent", "NSGraphicsContext", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSImage", "NSPasteboard"] }
 
 [profile.release]
 codegen-units = 1
@@ -44,6 +50,8 @@ strip = true
 
 # the code that touches samples is built for speed, everything else for size
 [profile.release.package.dotany-recorder]
+opt-level = 3
+[profile.release.package.dotany-recorder-engine]
 opt-level = 3
 [profile.release.package.dotany-sound-encode]
 opt-level = 3

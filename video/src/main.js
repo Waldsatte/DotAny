@@ -1186,6 +1186,9 @@ const letGo = () => {
 };
 async function prepare(path) {
   const ticket = ++opening;
+  // the first film of a page that began again: it was shut only a moment ago
+  const afresh = !!boot.again;
+  boot.again = false;
   letGo();
   let r;
   try {
@@ -1222,7 +1225,7 @@ async function prepare(path) {
   // loaded again from disk, the film doesn't start over by itself
   const again = !!file && file.path === r.path;
   waiting = next;
-  return { ...r, next, coverBytes, after: again ? {} : { play: true } };
+  return { ...r, next, coverBytes, after: again ? {} : { play: true, afresh } };
 }
 function dropFilm() {
   if (film && file) keepPlace(file.path, film.time);
@@ -1308,8 +1311,9 @@ function hold(r) {
     film.time = Math.min(after.at, film.duration);
     syncTime();
   } else if (!after.keep) {
-    // a film opened again starts where it was left, unless that was at the very start or near the end
-    const was = placeOf(r.path);
+    // a film opened again starts where it was left, unless that was at the very start or near the end, or it was shut
+    // only a moment ago
+    const was = after.afresh ? 0 : placeOf(r.path);
     if (was > 5 && was < next.duration - 15) {
       film.time = was;
       syncTime();

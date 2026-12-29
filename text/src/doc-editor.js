@@ -149,6 +149,22 @@ const setValueMark = (type, attrs) => (view) => {
   view.dispatch(tr);
   return true;
 };
+// a highlighter colour, or none: either takes the place of the grey a note's marked words came with. Code keeps its own
+const CODE_FILL = 'E2E0DA';
+const setHighlight = (c) => (view) => {
+  const { state } = view,
+    { from, to, empty } = state.selection;
+  if (empty || !WORD.includes(app.kind)) return setValueMark(M.hl, c ? { c } : null)(view);
+  const tr = state.tr.removeMark(from, to, M.hl);
+  state.doc.nodesBetween(from, to, (n, pos) => {
+    const shade = n.isText && M.shd.isInSet(n.marks);
+    if (shade && shade.attrs.c !== CODE_FILL) tr.removeMark(Math.max(from, pos), Math.min(to, pos + n.nodeSize), shade);
+    return true;
+  });
+  if (c) tr.addMark(from, to, M.hl.create({ c }));
+  view.dispatch(tr);
+  return true;
+};
 // superscript or subscript, or back to the line when it is already that
 const toggleVert = (v) => (view) => setValueMark(M.vert, markValue(view.state, M.vert, 'v') === v ? null : { v })(view);
 const inList = (state, type) => {
@@ -592,9 +608,7 @@ const HIGHLIGHTS = [
 ];
 const openColor = (b) =>
   openPop(b, WORD.includes(app.kind) ? [...COLORS, { sep: true }, ...HIGHLIGHTS] : COLORS, curColor(), (v) =>
-    String(v).startsWith('hl:')
-      ? setValueMark(M.hl, v.slice(3) ? { c: v.slice(3) } : null)(view)
-      : setValueMark(M.color, v ? { c: v } : null)(view)
+    String(v).startsWith('hl:') ? setHighlight(v.slice(3))(view) : setValueMark(M.color, v ? { c: v } : null)(view)
   );
 
 const segs = [
@@ -1436,7 +1450,7 @@ const tasksPlugin = new Plugin({
 // Enter in a Word document carries the words' looks on into the new line, as Word does (its paragraph mark keeps
 // them): a size, font or colour set at the end of a line is still set on the next. A link, a comment or a tracked
 // change doesn't carry on, nor does a heading's size to the body text after it
-const LOOKS = new Set([M.strong, M.em, M.underline, M.strike, M.vert, M.hl, M.font, M.size, M.color]);
+const LOOKS = new Set([M.strong, M.em, M.underline, M.strike, M.vert, M.hl, M.shd, M.font, M.size, M.color]);
 const keepLooks = (cmd) => (state, dispatch, view) => {
   if (!WORD.includes(app.kind)) return cmd(state, dispatch, view);
   const { $from, $to } = state.selection;
@@ -1609,7 +1623,7 @@ export const resetBar = () => {
   placed = '';
   syncBar();
 };
-const STRIP_FOR_MD = ['underline', 'strike', 'vert', 'hl', 'size', 'color', 'rx', 'link', 'font'];
+const STRIP_FOR_MD = ['underline', 'strike', 'vert', 'hl', 'shd', 'size', 'color', 'rx', 'link', 'font'];
 // a line break stays one in a paragraph's words (and in words pasted into one); in a heading or a cell it is a space
 function cleanForMarkdown(fragment, lines = true) {
   const out = [];

@@ -70,7 +70,7 @@ fn sample_encoded(pcm: &Arc<Pcm>, recipe: &Recipe, kind: Kind, shape: &Shape, q:
     let rate = pcm.rate as f64;
     let win = ((WINDOW_SECONDS * rate) as u64).min(total).max(1);
     let spans = if total <= win * 3 { vec![0] } else { vec![total / 6, total / 2, total * 5 / 6] };
-    let timeline = crate::fx::Timeline::new(pcm.clone(), &recipe.spans);
+    let timeline = crate::fx::Timeline::with_parts(pcm.clone(), &recipe.spans, recipe.parts);
     let mut bytes = 0u64;
     let mut seconds = 0.0;
     for start in spans {

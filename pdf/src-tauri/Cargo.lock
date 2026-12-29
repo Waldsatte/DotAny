@@ -838,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-pdf"
-version = "1.7.2"
+version = "1.8.0"
 dependencies = [
  "dotany-base",
  "getrandom 0.4.3",

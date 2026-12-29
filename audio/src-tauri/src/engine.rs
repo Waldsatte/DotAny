@@ -328,7 +328,7 @@ impl Worker {
                 let speed = self.speed;
                 self.song = pcm.map(|pcm| {
                     let recipe = Recipe::whole(&pcm);
-                    let source = Source::new(pcm.clone(), &recipe.spans, recipe.speed());
+                    let source = Source::new(pcm.clone(), &recipe);
                     let mut chain = Chain::new(pcm.channels, pcm.rate);
                     chain.set(&recipe, 1.0, source.frames);
                     chain.settle();
@@ -351,8 +351,9 @@ impl Worker {
             Command::Set(recipe, k) => {
                 if let Some(s) = &mut self.song {
                     if recipe.spans != s.recipe.spans || recipe.speed() != s.source.speed() {
-                        s.source = Source::new(s.pcm.clone(), &recipe.spans, recipe.speed());
+                        s.source = Source::new(s.pcm.clone(), &recipe);
                     }
+                    s.source.set_parts(recipe.parts);
                     s.chain.set(&recipe, k, s.source.frames);
                     s.recipe = recipe;
                     s.k = k;

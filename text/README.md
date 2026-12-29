@@ -16,7 +16,7 @@ file bytes. Binary files containing NUL bytes (other than UTF-16) are rejected w
 | :--- | :--- | :--- |
 | Word (`.docx`) | Rich article view (optional A4 page view) | `.docx`, `.md`, `.txt`, `.pdf` |
 | Word 97–2003 (`.doc`), RTF, OpenDocument (`.odt`) | Read-only article view | `.docx`, `.md`, `.txt`, `.pdf` |
-| Markdown (`.md`, `.markdown`) | Rich article view (when fully representable) or code view | `.md`, `.docx`, `.txt`, `.pdf` (or `.md` in code view) |
+| Markdown (`.md`, `.markdown`) | Rich article view (when fully representable) or code view | `.md`, `.docx`, `.txt`, `.pdf` (or `.md`, `.docx` in code view) |
 | Plain text (`.txt`) | Rich article view (one paragraph per line) | `.txt`, `.md`, `.docx`, `.pdf` |
 | Code, config & subtitles (JSON, YAML, TOML, INI, XML, HTML, CSS, JS, TS, Python, Java, C/C++, Go, Rust, Shell, LaTeX, BibTeX, SRT, VTT, SVG, etc.) | Code view | Same format (plus `.pdf` print export) |
 | `.log` and any file > 20 MB | Virtualized read-only log viewer (any size) | Byte-for-byte copy |
@@ -31,6 +31,10 @@ with a manual encoding selector.
 - **Rich document editing (Word & Markdown)**: Headings, bold/italic, lists, interactive Markdown task lists, fenced
   code blocks with copy buttons, tables, images (written beside Markdown files on save), heading outline sidebar,
   find & replace across formatting, word count, and optional A4 page layout for Word.
+- **Markdown to Word**: Save As → Word sets any note, including one the code view shows: headings, lists, tasks, tables,
+  quotes and callouts, code, LaTeX math as Word equations, footnotes, highlights, `[[links]]`, and pictures and embedded
+  notes found anywhere in the note's Obsidian vault. Properties and `%%comments%%` are left out; anything not recognized
+  stays as it is written.
 - **Markdown reading mode**: Top bar → Reading Mode (`Ctrl+E`, `Esc` to return) shows any Markdown file read-only,
   including ones that open in the code view: CommonMark and GitHub's extensions (tables, task lists, alerts, footnotes,
   strikethrough, bare links), math, `<details>` and other harmless HTML, pictures beside the file. Web links ask before

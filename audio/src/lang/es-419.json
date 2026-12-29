@@ -65,5 +65,7 @@
   "取消静音": "Activar sonido",
   "播放速度": "Velocidad de reproducción",
   "倍速": "Velocidad",
-  "{rate} 倍": "{rate}×"
+  "{rate} 倍": "{rate}×",
+  "电脑音量": "Volumen de la computadora",
+  "麦克风音量": "Volumen del micrófono"
 }

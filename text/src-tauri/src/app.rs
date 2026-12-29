@@ -16,6 +16,7 @@ use dotany_base::{Base, PerWindow, Tool, WindowSpec, lock, platform};
 use dotany_words::docx::{self, Block, Docx};
 use dotany_words::import;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -901,22 +902,50 @@ fn export_word(
     overwrite: bool,
     base: Option<String>,
 ) -> Saved {
-    let target = PathBuf::from(&path);
+    export_made(&app, &state, &path, overwrite, || {
+        let (blank, _) = docx::blank()?;
+        Ok(blank.prepare(&blocks, base.as_deref().map(Path::new))?.next.bytes)
+    })
+}
+
+/// A new Word file from a Markdown note's words, wherever the page shows them. `titles`: what a callout with no title of
+/// its own is called, by kind. This window stays on the file it has.
+#[tauri::command(async)]
+fn export_note(
+    app: AppHandle,
+    state: State<AppState>,
+    path: String,
+    text: String,
+    titles: HashMap<String, String>,
+    overwrite: bool,
+    base: Option<String>,
+) -> Saved {
+    export_made(&app, &state, &path, overwrite, || {
+        let title = |kind: &str| titles.get(kind).cloned().unwrap_or_default();
+        dotany_words::note::to_word(&text, base.as_deref().map(Path::new), &title)
+    })
+}
+
+/// A file made from the open one, written at `path`.
+fn export_made(
+    app: &AppHandle,
+    state: &State<AppState>,
+    path: &str,
+    overwrite: bool,
+    made: impl FnOnce() -> Result<Vec<u8>, String>,
+) -> Saved {
+    let target = PathBuf::from(path);
     if target.exists() && !overwrite {
         return Saved::Exists;
     }
-    let (blank, _) = match docx::blank() {
+    let bytes = match made() {
         Ok(b) => b,
         Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
     };
-    let done = match blank.prepare(&blocks, base.as_deref().map(Path::new)) {
-        Ok(d) => d,
-        Err(e) => return Saved::Failed { kind: WriteFailure::Other, detail: e },
-    };
-    if let Err(e) = atomic_write(&target, &done.next.bytes) {
+    if let Err(e) = atomic_write(&target, &bytes) {
         return Saved::Failed { kind: e.kind, detail: e.detail };
     }
-    remember(&app, &state, &path);
+    remember(app, state, path);
     Saved::Exported
 }
 
@@ -1499,6 +1528,7 @@ pub fn run() {
         structure_tool,
         start_structure,
         export_word,
+        export_note,
         save_converted_as,
         export_text,
         export_markdown,

@@ -13,6 +13,9 @@
 // puts files into the file that is open here.
 (() => {
   if (window.top !== window || !window.__DOTANY_TABS__) return;
+  // the page begins again for a file opened anew (shell/begin.js): with that file, and the settings as they are now
+  const again = sessionStorage.getItem('dotany-again');
+  if (again) Object.assign(window.__DOTANY__, JSON.parse(again));
   // this runs before there is anything in the document, its root included
   if (document.documentElement) line();
   else

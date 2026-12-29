@@ -16,7 +16,7 @@ on this foundation so individual tools only implement their domain workspace, pa
 | `starter/` | Minimal template app (`DotAny Starter`) implementing the full shell around an empty workspace |
 | `table/` | `dotany-table`: CSV/TSV encoding detection, XLSX zip patching, and XLS/XLSB/ODS/FODS/DBF/SQLite readers (shared by Sheets and `dotany-convert`) |
 | `picture/` | `dotany-picture`: image sniffing, ICC/EXIF/XMP handling, pixel transforms, and PCX/IFF ILBM decoders (shared by Image and `dotany-convert`) |
-| `words/` | `dotany-words`: `.docx` block parser/writer and `.doc`/`.rtf`/`.odt` importers (shared by Text and `dotany-convert`) |
+| `words/` | `dotany-words`: `.docx` block parser/writer, `.doc`/`.rtf`/`.odt` importers and Markdown notes set as Word documents (shared by Text and `dotany-convert`) |
 | `office-lock/` | `dotany-office-lock`: opening and writing password-protected `.docx`/`.xlsx`/`.pptx` files (ECMA-376 Agile and Standard Encryption; writes Agile, AES-256/SHA-512), shared by Text, Sheets, Slides, and the CLI |
 | `sound/` | `dotany-sound`: audio sniffing, AU/VOC/G.711/tracker decoding, encoding, resampling, time-stretching, and tag I/O (shared by Audio and `dotany-convert`) |
 | `sound-encode/` | `dotany-sound-encode`: LAME 3.100 dynamic library (`libmp3lame`) and embedded libFLAC 1.5.0 encoder (used by Recorder, Audio, and `dotany-convert`) |

@@ -78,6 +78,8 @@ static DRAWING: AtomicU64 = AtomicU64::new(0);
 static NEXT: Mutex<Option<Show>> = Mutex::new(None);
 /// Shut, but kept as it is for a moment: its file may be asked for again.
 static KEPT: AtomicBool = AtomicBool::new(false);
+/// Counts the times it was kept: the one that waits to go learns of it even when the window is in use again already.
+static KEEPS: AtomicU64 = AtomicU64::new(0);
 /// A window that hides once the one over it is all there: 1 it waits, 2 its page is being pictured meanwhile; 3 it goes
 /// itself, from over the one that shows again.
 static HIDING: AtomicU64 = AtomicU64::new(0);
@@ -555,18 +557,19 @@ pub(crate) fn leave(window: &WebviewWindow) -> bool {
         return false;
     }
     let grouped = GROUPED.load(Ordering::SeqCst);
+    let keeps = KEEPS.load(Ordering::SeqCst);
     if !say(json!({ "closing": true })) || !grouped {
         return false;
     }
     let w = window.clone();
     std::thread::spawn(move || {
         for _ in 0..80 {
-            if GO.load(Ordering::SeqCst) || KEPT.load(Ordering::SeqCst) {
+            if GO.load(Ordering::SeqCst) || KEEPS.load(Ordering::SeqCst) != keeps {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        if !KEPT.load(Ordering::SeqCst) {
+        if KEEPS.load(Ordering::SeqCst) == keeps {
             let _ = w.destroy();
         }
     });
@@ -668,11 +671,19 @@ fn handle(window: &WebviewWindow, ns: &NSWindow, msg: Value) {
             }
             page(&msg);
         }
-        // a spare gets a file, or a new one to make: its page says it is ready once that is there
+        // a spare gets a file, or a new one to make: its page says it is ready once that is there. One shut a moment
+        // ago gets its file anew, and its page begins again
         "take" => {
+            let again = KEPT.swap(false, Ordering::SeqCst);
             // the hub gives it again when it had no answer in time
-            if !SPARE.swap(false, Ordering::SeqCst) {
+            if !again && !SPARE.swap(false, Ordering::SeqCst) {
                 return;
+            }
+            if again {
+                // it may still be on its way out
+                HIDES.fetch_add(1, Ordering::SeqCst);
+                HIDING.store(0, Ordering::SeqCst);
+                away(window, ns);
             }
             crate::shown(window);
             unseen(ns);
@@ -682,6 +693,10 @@ fn handle(window: &WebviewWindow, ns: &NSWindow, msg: Value) {
                     ns.orderOut(None);
                 }
             });
+            if again {
+                crate::begin_again(window, &msg["path"]);
+                return;
+            }
             // with the shared settings as they are now: one may have changed while its page was still loading
             let mut msg = msg;
             msg["settings"] = crate::shared_values(&window.state::<crate::Base>());
@@ -776,6 +791,7 @@ fn handle(window: &WebviewWindow, ns: &NSWindow, msg: Value) {
             let after = msg["after"].as_u64().unwrap_or(0);
             if msg["keep"].as_bool().unwrap_or(false) {
                 KEPT.store(true, Ordering::SeqCst);
+                KEEPS.fetch_add(1, Ordering::SeqCst);
                 lock(&window.state::<crate::Base>().closing).remove(window.label());
                 let _ = window.emit_to(window.label(), "tabs-kept", ());
             }

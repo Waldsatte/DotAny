@@ -21,6 +21,8 @@
   "Word 文档（.docx）；保留页面文字与图像结构，支持在 Word 中继续编辑。": "Documento do Word (.docx); preserva texto e imagens para edição no Word.",
   "仅导出当前选中页。": "Exporta somente as páginas selecionadas.",
   "高亮": "Realçar",
+  "下划线": "Sublinhar",
+  "删除线": "Tachar",
   "画笔": "Caneta",
   "签名": "Assinar",
   "密文涂黑": "Tarjar",

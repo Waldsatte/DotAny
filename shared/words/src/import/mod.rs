@@ -160,6 +160,7 @@ impl ParaLook {
             level: level.min(8),
             num: None,
             new: Some(key.saturating_mul(2) + u32::from(kind == "bullet")),
+            start: None,
         });
     }
 }
@@ -504,6 +505,7 @@ impl Sink {
                 s: false,
                 va: None,
                 hl: None,
+                shd: None,
                 rev: None,
             }),
         }

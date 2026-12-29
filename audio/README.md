@@ -67,6 +67,7 @@ localization directories are built by `shared/scripts/mac-release.mjs` and `shar
   playback engine. `export.rs`: Export routing and size estimation.
 - `platform/`: OS-specific M4A decoding behind a shared interface — `media_foundation.rs` (Windows Media Foundation)
   and `macos.rs` (macOS AudioToolbox).
+- `parts.rs`: Finds the separate computer and microphone tracks DotAny Recorder keeps beside a recording.
 
 **Shared crates**:
 
@@ -107,6 +108,9 @@ localization directories are built by `shared/scripts/mac-release.mjs` and `shar
   which applies the listening volume with a short ramp. Seeks ramp over 128 samples to prevent clicks. The device
   closes after 3 s of silence so subsequent playback picks up any default-device change; if an active device disconnects
   mid-playback, playback seamlessly migrates to the new default device.
+- **Recordings with two tracks**: A take DotAny Recorder made of the computer and the microphone together has each track
+  in a `Tracks` folder beside it. When both are there and really add up to the opened file, the adjustment panel offers
+  a volume for each (down to silence). At 0 dB the opened file itself is used; saving writes one mixed file.
 - **Click-free cuts**: Internal splice boundaries cross-fade over 2.5 ms; all audio outside those edges is sample-exact.
 - **Reverb**: Convolution with seeded decaying noise impulses (0.7 s room, 2.8 s hall), energy-normalized across lengths
   and mixed via the wet-level slider. Stereo inputs receive decorrelated L/R impulses; mono inputs stay mono. A limiter

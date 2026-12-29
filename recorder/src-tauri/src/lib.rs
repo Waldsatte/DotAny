@@ -1,8 +1,9 @@
 pub mod app;
-mod capture;
+#[cfg(any(windows, target_os = "macos"))]
+mod dragout;
 mod encode;
 #[cfg(target_os = "macos")]
 mod mic_mac;
 mod stream;
-mod takes;
-mod wav;
+
+use dotany_recorder_engine::wav;

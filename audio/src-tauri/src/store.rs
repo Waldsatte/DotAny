@@ -31,6 +31,9 @@ pub struct Pcm {
     // K-weighted energy of each 100 ms: what loudness is measured from
     hops: Vec<f32>,
     hop_frames: u64,
+    /// The two sounds this one is the sum of, when they are known apart: the computer's and the microphone's
+    /// (`parts`). Each is as long as this one, at its rate; the microphone's may have fewer channels.
+    pub parts: Option<[Box<Pcm>; 2]>,
 }
 
 impl Drop for Pcm {
@@ -230,6 +233,7 @@ impl Builder {
             peaks: std::mem::take(&mut self.peaks),
             hops: std::mem::take(&mut self.hops),
             hop_frames: self.hop_frames,
+            parts: None,
         })
     }
 
@@ -296,20 +300,74 @@ impl Pcm {
         list.get(i..j.min(list.len())).map(|s| s.iter().fold(0f32, |m, v| m.max(*v))).unwrap_or(0.0)
     }
 
+    /// The parts, when the sound at these gains is not simply the sound itself.
+    pub fn apart(&self, gains: [f32; 2]) -> Option<&[Box<Pcm>; 2]> {
+        self.parts.as_ref().filter(|_| gains != [1.0; 2])
+    }
+
+    /// As `peak`, with each part at its own gain: about how loud they are together, or, for `most`, what they can't
+    /// go past.
+    pub fn peak_with(&self, a: u64, z: u64, gains: [f32; 2], most: bool) -> f32 {
+        let Some(parts) = self.apart(gains) else { return self.peak(a, z) };
+        let [x, y] = [0, 1].map(|i| parts[i].peak(a, z) * gains[i]);
+        if most { x + y } else { x.hypot(y) }
+    }
+
+    /// Takes the two parts in if they really are this sound's: the same length, and adding up to it wherever they are
+    /// looked at. A file changed since its parts were written no longer has any.
+    pub fn with_parts(mut self, parts: [Pcm; 2]) -> Self {
+        let shaped = |p: &Pcm| {
+            p.rate == self.rate && p.frames == self.frames && (p.channels == self.channels || p.channels == 1)
+        };
+        if !parts.iter().all(shaped) {
+            return self;
+        }
+        const PLACES: u64 = 200;
+        const LONG: usize = 256;
+        let c = self.channels;
+        for i in 0..PLACES {
+            let at = self.frames.saturating_sub(LONG as u64) * i / (PLACES - 1);
+            let [a, b] = [0, 1].map(|p| parts[p].frames_at(at, LONG));
+            for (f, frame) in self.frames_at(at, LONG).chunks_exact(c).enumerate() {
+                for (ch, whole) in frame.iter().enumerate() {
+                    let sum = a[f * parts[0].channels + ch.min(parts[0].channels - 1)]
+                        + b[f * parts[1].channels + ch.min(parts[1].channels - 1)];
+                    // near full scale the recording bends the sum to keep it from clipping
+                    if sum.abs() < 0.85 && (sum - whole).abs() > 0.002 {
+                        return self;
+                    }
+                }
+            }
+        }
+        self.parts = Some(parts.map(Box::new));
+        self
+    }
+
     /// The whole of each 400 ms block inside these spans, for the loudness measure.
     pub fn loudness(&self, spans: &[(u64, u64)]) -> Option<f64> {
+        self.loudness_with(spans, [1.0; 2])
+    }
+
+    /// The same, with each part at its own gain: two sounds that have nothing to do with each other add in energy.
+    pub fn loudness_with(&self, spans: &[(u64, u64)], gains: [f32; 2]) -> Option<f64> {
+        // one channel is heard from both sides
+        let mixed = self.apart(gains).map(|parts| {
+            let k = [0, 1].map(|i| gains[i] * gains[i] * self.channels as f32 / parts[i].channels as f32);
+            parts[0].hops.iter().zip(&parts[1].hops).map(|(a, b)| a * k[0] + b * k[1]).collect::<Vec<f32>>()
+        });
+        let hops = mixed.as_ref().unwrap_or(&self.hops);
         // the blocks overlap by three quarters, as the standard asks
         let mut blocks = Vec::new();
         for &(a, z) in spans {
-            let (i, j) = ((a / self.hop_frames) as usize, ((z / self.hop_frames) as usize).min(self.hops.len()));
+            let (i, j) = ((a / self.hop_frames) as usize, ((z / self.hop_frames) as usize).min(hops.len()));
             if j.saturating_sub(i) < 4 {
                 if j > i {
-                    blocks.push(self.hops[i..j].iter().map(|v| *v as f64).sum::<f64>() / (j - i) as f64);
+                    blocks.push(hops[i..j].iter().map(|v| *v as f64).sum::<f64>() / (j - i) as f64);
                 }
                 continue;
             }
             for k in i..=j - 4 {
-                blocks.push(self.hops[k..k + 4].iter().map(|v| *v as f64).sum::<f64>() / 4.0);
+                blocks.push(hops[k..k + 4].iter().map(|v| *v as f64).sum::<f64>() / 4.0);
             }
         }
         let lufs = |e: f64| -0.691 + 10.0 * e.max(1e-20).log10();

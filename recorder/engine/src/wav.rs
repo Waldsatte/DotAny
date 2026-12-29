@@ -131,6 +131,20 @@ pub fn repair(path: &Path) -> io::Result<Info> {
     Ok(Info { rate, channels, data_at: HEADER, data_bytes: data })
 }
 
+/// Cuts a take to `frames`, when it is longer.
+pub fn shorten(path: &Path, frames: u64) -> io::Result<()> {
+    let mut f = OpenOptions::new().read(true).write(true).open(path)?;
+    let i = read_info(&mut f).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "not a take"))?;
+    if i.frames() > frames && i.data_at == HEADER {
+        let data = frames * i.channels as u64 * 2;
+        f.set_len(HEADER + data)?;
+        f.seek(SeekFrom::Start(0))?;
+        f.write_all(&header(i.rate, i.channels, data))?;
+        f.sync_all()?;
+    }
+    Ok(())
+}
+
 /// The sound a block at a time, as floats, one Vec per channel.
 pub struct Blocks {
     r: BufReader<File>,
@@ -177,38 +191,108 @@ impl Blocks {
     }
 }
 
-/// One bar of the drawn line every this many frames: 4 pixels a bar at 60 pixels a second, so 15 bars a second.
-pub fn frames_per_bar(rate: u32) -> usize {
-    ((rate as f64) / 15.0).round().max(1.0) as usize
+/// Bars of the drawn line in a second of sound.
+pub const BARS: u64 = 14;
+/// Times a second the loudness is measured.
+pub const HOPS: u64 = 100;
+
+/// The drawn line of a sound, as it comes: `C` channels, a bar of each `BARS` times a second. Loudness is followed as a
+/// studio meter does it, up at once and down gently, then rounded a little, and each bar is what that shows at the bar's
+/// middle: the line keeps the shape of the words and doesn't flicker. A take's line is the same whether it was made while
+/// recording or read back from the file.
+pub struct Line<const C: usize> {
+    rate: u64,
+    frames: u64,
+    hops: u64,
+    peak: [f32; C],
+    now: [f32; C],
+    /// The metered loudness of the last hops; the first one's number is `from`.
+    seen: std::collections::VecDeque<[f32; C]>,
+    from: u64,
+    bars: u64,
 }
 
-/// The loudest moment of each bar, 0 to 1, across the channels.
-pub fn peaks(path: &Path) -> io::Result<(Info, Vec<f32>)> {
+impl<const C: usize> Line<C> {
+    pub fn new(rate: u32) -> Self {
+        let seen = Default::default();
+        Line { rate: rate as u64, frames: 0, hops: 0, peak: [0.0; C], now: [0.0; C], seen, from: 0, bars: 0 }
+    }
+
+    pub fn push(&mut self, f: [f32; C], out: &mut Vec<[f32; C]>) {
+        for (p, v) in self.peak.iter_mut().zip(f) {
+            *p = p.max(v.abs());
+        }
+        self.frames += 1;
+        if self.frames * HOPS >= (self.hops + 1) * self.rate {
+            self.hop();
+            while self.middle() + 2 < self.hops {
+                out.push(self.bar());
+            }
+        }
+    }
+
+    /// The bars still to come once the sound has ended; the last part of a bar is a bar too.
+    pub fn end(&mut self, out: &mut Vec<[f32; C]>) {
+        while self.bars * self.rate < self.frames * BARS {
+            while self.hops <= self.middle() + 2 {
+                self.hop();
+            }
+            out.push(self.bar());
+        }
+    }
+
+    fn hop(&mut self) {
+        const UP: f32 = 1.0 / HOPS as f32 / 0.018;
+        const DOWN: f32 = 1.0 / HOPS as f32 / 0.1;
+        for (v, p) in self.now.iter_mut().zip(self.peak) {
+            *v += (p - *v) * if p > *v { UP } else { DOWN };
+        }
+        self.peak = [0.0; C];
+        self.seen.push_back(self.now);
+        self.hops += 1;
+    }
+
+    /// The hop at the middle of the next bar.
+    fn middle(&self) -> u64 {
+        (self.bars * 2 + 1) * HOPS / (BARS * 2)
+    }
+
+    fn bar(&mut self) -> [f32; C] {
+        let m = self.middle();
+        let (mut sum, mut weight) = ([0f32; C], 0f32);
+        for h in m.saturating_sub(2)..=m + 2 {
+            let w = 3.0 - h.abs_diff(m) as f32;
+            for (s, v) in sum.iter_mut().zip(self.seen[(h - self.from) as usize]) {
+                *s += v * w;
+            }
+            weight += w;
+        }
+        self.bars += 1;
+        while self.from + 2 < self.middle() {
+            self.seen.pop_front();
+            self.from += 1;
+        }
+        sum.map(|s| (s / weight).min(1.0))
+    }
+}
+
+/// The drawn line of a file: left and right of every bar, the same twice when it has one channel.
+pub fn line(path: &Path) -> io::Result<(Info, Vec<[f32; 2]>)> {
     let (info, mut blocks) = Blocks::open(path)?;
-    let per = frames_per_bar(info.rate);
-    let mut out = Vec::with_capacity(info.frames() as usize / per + 1);
+    let mut line = Line::<2>::new(info.rate);
+    let mut out = Vec::with_capacity((info.frames() * BARS / info.rate as u64) as usize + 1);
     let mut bufs = vec![Vec::new(); info.channels as usize];
-    let (mut peak, mut count) = (0f32, 0usize);
     loop {
-        let n = blocks.next(per * 64, &mut bufs)?;
+        let n = blocks.next(1 << 14, &mut bufs)?;
         if n == 0 {
             break;
         }
+        let (l, r) = (&bufs[0], &bufs[bufs.len() - 1]);
         for i in 0..n {
-            for b in &bufs {
-                peak = peak.max(b[i].abs());
-            }
-            count += 1;
-            if count == per {
-                out.push(peak);
-                peak = 0.0;
-                count = 0;
-            }
+            line.push([l[i], r[i]], &mut out);
         }
     }
-    if count > 0 {
-        out.push(peak);
-    }
+    line.end(&mut out);
     Ok((info, out))
 }
 
@@ -244,5 +328,20 @@ mod tests {
         assert_eq!((info.data_bytes, info.channels, info.rate), (4, 1, 48000));
         assert_eq!(std::fs::read(&p).unwrap().len(), 48);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_line_has_a_bar_for_every_fourteenth_of_a_second() {
+        for (rate, frames, bars) in [(48000u32, 48000u64, 14), (48000, 48001, 15), (44100, 88200, 28), (48000, 10, 1)] {
+            let (mut line, mut out) = (Line::<2>::new(rate), Vec::new());
+            (0..frames).for_each(|_| line.push([0.5, 0.0], &mut out));
+            line.end(&mut out);
+            assert_eq!(out.len(), bars, "{frames} at {rate}");
+        }
+        // it follows the sound: quiet, then loud on the left alone
+        let (mut line, mut out) = (Line::<2>::new(48000), Vec::new());
+        (0..96000).for_each(|n| line.push([if n < 48000 { 0.0 } else { 0.5 }, 0.0], &mut out));
+        line.end(&mut out);
+        assert!(out[10][0] < 0.01 && (out[20][0] - 0.5).abs() < 0.01 && out[20][1] == 0.0, "{out:?}");
     }
 }

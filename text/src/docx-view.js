@@ -63,6 +63,7 @@ function inline(runs, spans = []) {
     if (run.s) marks.push(M.strike.create());
     if (run.va) marks.push(M.vert.create({ v: run.va }));
     if (run.hl) marks.push(M.hl.create({ c: run.hl }));
+    if (run.shd) marks.push(M.shd.create({ c: run.shd }));
     if (run.sz != null) marks.push(M.size.create({ px: pxOf(run.sz) }));
     if (run.color != null) marks.push(M.color.create({ c: HEX_NAME[run.color] || '#' + run.color }));
     if (run.extra != null) marks.push(M.rx.create({ id: run.extra }));
@@ -107,6 +108,7 @@ const blockAttrs = (p) => ({
   pid: p.id ?? null,
   ppr: p.ppr || '',
   mark: p.mark || null,
+  inset: p.inset || null,
 });
 function textblock(p) {
   const attrs = blockAttrs(p);
@@ -264,6 +266,7 @@ function runsOf(block) {
       else if (m.type === M.strike) run.s = true;
       else if (m.type === M.vert) run.va = m.attrs.v;
       else if (m.type === M.hl) run.hl = m.attrs.c;
+      else if (m.type === M.shd) run.shd = m.attrs.c;
       else if (m.type === M.size) run.sz = szOf(m.attrs.px);
       else if (m.type === M.color) run.color = COLOR_HEX[m.attrs.c] || m.attrs.c.replace(/^#/, '');
       else if (m.type === M.rx) run.extra = m.attrs.id;
@@ -281,7 +284,7 @@ function runsOf(block) {
       && !last.math
       && !last.note
       && !last.field
-      && ['b', 'i', 'u', 's', 'va', 'hl', 'sz', 'color', 'extra'].every((k) => last[k] === run[k])
+      && ['b', 'i', 'u', 's', 'va', 'hl', 'shd', 'sz', 'color', 'extra'].every((k) => last[k] === run[k])
       && sameLink(last.link, run.link)
       && sameFont(last.font, run.font)
       && sameRev(last.rev, run.rev)
@@ -343,6 +346,7 @@ function paraOf(node, list) {
   if (list) p.list = list;
   if (a.ppr) p.ppr = a.ppr;
   if (a.mark) p.mark = a.mark;
+  if (a.inset) p.inset = a.inset;
   const spans = spansOf(node);
   if (spans.length) p.comments = spans;
   return p;

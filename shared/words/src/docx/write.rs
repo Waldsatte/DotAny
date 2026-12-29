@@ -272,6 +272,9 @@ fn run_props(run: &Run, ctx: &Context) -> String {
     if let Some(hl) = &run.hl {
         set(&mut items, "highlight", format!("<w:highlight w:val=\"{}\"/>", escape_attr(hl)));
     }
+    if let Some(shd) = run.shd.as_deref().map(super::shading).filter(|s| !s.is_empty()) {
+        set(&mut items, "shd", shd);
+    }
     if let Some(sz) = run.sz {
         set(&mut items, "sz", format!("<w:sz w:val=\"{sz}\"/>"));
     }
@@ -1570,11 +1573,11 @@ impl<'a> Parts<'a> {
     }
 
     fn allocate_lists(&mut self, blocks: &[Block]) -> Result<HashMap<u32, u32>, String> {
-        let mut wanted: BTreeMap<u32, String> = BTreeMap::new();
+        let mut wanted: BTreeMap<u32, (String, u32)> = BTreeMap::new();
         each_para(blocks, &mut |p| {
-            if let Some(ListRef { new: Some(k), kind, level, .. }) = &p.list {
+            if let Some(ListRef { new: Some(k), kind, level, start, .. }) = &p.list {
                 if *level == 0 || !wanted.contains_key(k) {
-                    wanted.entry(*k).or_insert_with(|| kind.clone());
+                    wanted.entry(*k).or_insert_with(|| (kind.clone(), start.unwrap_or(1)));
                 }
             }
         });
@@ -1586,11 +1589,11 @@ impl<'a> Parts<'a> {
         let mut next_abs = self.docx.numbering.abstracts.iter().max().map_or(100, |m| m + 1).max(100);
         let mut next_num = self.docx.numbering.nums.iter().max().map_or(100, |m| m + 1).max(100);
         let mut out = HashMap::new();
-        for (key, kind) in wanted {
+        for (key, (kind, start)) in wanted {
             let (abs_id, num) = (next_abs, next_num);
             next_abs += 1;
             next_num += 1;
-            let abs = abstract_list(abs_id, &kind);
+            let abs = abstract_list(abs_id, &kind, start, self.docx.from_note);
             // abstract definitions must come before the numbers
             text = match text.find("<w:num ") {
                 Some(at) => format!("{}{}{}", &text[..at], abs, &text[at..]),
@@ -1741,15 +1744,27 @@ fn cell_paras(rows: &[Row], f: &mut dyn FnMut(&Para)) {
     }
 }
 
-fn abstract_list(id: u32, kind: &str) -> String {
+/// A new list's nine levels. `note`: marked as the article view marks one, in its softer ink and with its smaller step.
+fn abstract_list(id: u32, kind: &str, start: u32, note: bool) -> String {
     let mut levels = String::new();
     for l in 0..9u32 {
+        if note {
+            let left = 360 * (l + 1);
+            let (fmt, text, hang, look) = if kind == "bullet" {
+                let look = "<w:rFonts w:ascii=\"Segoe UI Symbol\" w:hAnsi=\"Segoe UI Symbol\"/><w:color w:val=\"75716B\"/><w:sz w:val=\"20\"/>";
+                ("bullet", "▪".to_string(), 300, look)
+            } else {
+                ("decimal", format!("%{}.", l + 1), 360, "<w:color w:val=\"75716B\"/>")
+            };
+            levels.push_str(&format!("<w:lvl w:ilvl=\"{l}\"><w:start w:val=\"{start}\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" w:hanging=\"{hang}\"/></w:pPr><w:rPr>{look}</w:rPr></w:lvl>"));
+            continue;
+        }
         let (fmt, text) = if kind == "bullet" {
             ("bullet".to_string(), ["•", "◦", "▪"][(l % 3) as usize].to_string())
         } else {
             (["decimal", "lowerLetter", "lowerRoman"][(l % 3) as usize].to_string(), format!("%{}.", l + 1))
         };
-        levels.push_str(&format!("<w:lvl w:ilvl=\"{l}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{}\" w:hanging=\"360\"/></w:pPr></w:lvl>", 720 * (l + 1)));
+        levels.push_str(&format!("<w:lvl w:ilvl=\"{l}\"><w:start w:val=\"{start}\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{}\" w:hanging=\"360\"/></w:pPr></w:lvl>", 720 * (l + 1)));
     }
     format!(
         "<w:abstractNum w:abstractNumId=\"{id}\"><w:multiLevelType w:val=\"hybridMultilevel\"/>{levels}</w:abstractNum>"
@@ -1862,8 +1877,10 @@ pub(crate) fn blank_package_in(font: &Font) -> Result<Vec<u8>, String> {
             level - 1
         )
     };
+    // The East Asian font is in the Normal style as well: Word passes over the one in the document defaults when they
+    // give no East Asian language, and sets Chinese text in a font of its own choice.
     let styles = format!(
-        "{head}<w:styles xmlns:w=\"{WML}\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"{latin}\" w:hAnsi=\"{latin}\" w:eastAsia=\"{east}\" w:cs=\"{latin}\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"160\" w:line=\"276\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>{}{}{}</w:styles>",
+        "{head}<w:styles xmlns:w=\"{WML}\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"{latin}\" w:hAnsi=\"{latin}\" w:eastAsia=\"{east}\" w:cs=\"{latin}\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"160\" w:line=\"276\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/><w:rPr><w:rFonts w:eastAsia=\"{east}\"/></w:rPr></w:style>{}{}{}</w:styles>",
         heading(1, 48),
         heading(2, 32),
         heading(3, 26)
@@ -1882,6 +1899,34 @@ pub(crate) fn blank_package_in(font: &Font) -> Result<Vec<u8>, String> {
         parts.push(("word/settings.xml", settings.into_bytes()));
     }
     package::create(&parts)
+}
+
+/// The package of a new document made from a note: a blank one with the article view's type in its styles.
+pub(crate) fn note_package() -> Result<Vec<u8>, String> {
+    let blank = blank_package()?;
+    let styles =
+        package::read_part(&blank, "word/styles.xml").and_then(|b| String::from_utf8(b).ok()).ok_or("styles")?;
+    let from = styles.find("<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"").ok_or("styles")?;
+    let mut out = styles[..from].replacen(
+        "<w:spacing w:after=\"160\" w:line=\"276\" w:lineRule=\"auto\"/>",
+        "<w:spacing w:after=\"204\" w:line=\"312\" w:lineRule=\"auto\"/>",
+        1,
+    );
+    // size, space above and below, line
+    let headings = [
+        (56, 60, 250, 240),
+        (37, 360, 140, 260),
+        (28, 220, 90, 260),
+        (26, 220, 90, 260),
+        (24, 220, 90, 260),
+        (24, 220, 90, 260),
+    ];
+    for (k, (sz, before, after, line)) in headings.iter().enumerate() {
+        let level = k + 1;
+        out.push_str(&format!("<w:style w:type=\"paragraph\" w:styleId=\"Heading{level}\"><w:name w:val=\"heading {level}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before=\"{before}\" w:after=\"{after}\" w:line=\"{line}\" w:lineRule=\"auto\"/><w:outlineLvl w:val=\"{k}\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"{sz}\"/></w:rPr></w:style>"));
+    }
+    out.push_str("<w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/><w:uiPriority w:val=\"99\"/><w:unhideWhenUsed/><w:rPr><w:u w:val=\"single\" w:color=\"75716B\"/></w:rPr></w:style></w:styles>");
+    package::rewrite(&blank, &BTreeMap::from([("word/styles.xml".to_string(), out.into_bytes())]))
 }
 
 #[allow(unused)]

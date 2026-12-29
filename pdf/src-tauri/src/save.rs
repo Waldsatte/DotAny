@@ -70,6 +70,9 @@ pub struct PagePlan {
     pub blank: bool,
     #[serde(default)]
     pub marks: Vec<Mark>,
+    /// marks an earlier save put on the page (their /NM), changed or deleted since: they come out of it
+    #[serde(default)]
+    pub drop: Vec<String>,
     /// a page with a redaction, drawn whole as a picture (a blob's id)
     #[serde(default)]
     pub raster: Option<String>,
@@ -87,11 +90,31 @@ pub struct Line {
     pub justify: bool,
 }
 
+fn thin() -> f32 {
+    0.28
+}
 #[derive(Deserialize, Clone)]
 #[serde(tag = "t")]
 pub enum Mark {
+    /// A mark on words. `quads`: each line of words, as its top left, top right, bottom left and bottom right the way it
+    /// reads; or `rects`, their rectangles, where the words all run across the page. `strength`: how much of the colour
+    /// lies on the paper, from 0 to 1; left out, as much as the window's own four colours are laid at.
     #[serde(rename = "hl")]
-    Hl { color: String, rects: Vec<[f32; 4]> },
+    Hl {
+        color: String,
+        #[serde(default = "thin")]
+        strength: f32,
+        #[serde(default)]
+        quads: Vec<[f32; 8]>,
+        #[serde(default)]
+        rects: Vec<[f32; 4]>,
+    },
+    /// a line under words; `lines`: the rectangles the window draws for them
+    #[serde(rename = "under")]
+    Under { color: String, quads: Vec<[f32; 8]>, lines: Vec<[f32; 4]> },
+    /// a line through words, told the same way
+    #[serde(rename = "strike")]
+    Strike { color: String, quads: Vec<[f32; 8]>, lines: Vec<[f32; 4]> },
     /// `pts` is the stroke's centre line; `outline`, when the window drew it as handwriting (varying in width, narrowing
     /// to a point), the closed run of points around it, which the appearance fills
     #[serde(rename = "brush")]
@@ -440,6 +463,27 @@ impl Work<'_> {
         list.extend(ids.into_iter().map(Object::Reference));
         self.page(page).set("Annots", Object::Array(list));
     }
+    /// Takes annotations off a page by their names, each with the pop-up window another program may have given it.
+    fn annots_drop(&mut self, page: ObjectId, names: &[String]) {
+        let cur = self.doc.get_dictionary(page).ok().and_then(|d| d.get(b"Annots").ok()).cloned();
+        let Some(list) = cur.and_then(|o| get(&self.doc, &o).as_array().ok().cloned()) else { return };
+        let mut popups = Vec::new();
+        let mut kept: Vec<Object> = Vec::with_capacity(list.len());
+        for o in &list {
+            let d = get(&self.doc, o).as_dict().ok();
+            let name = d.and_then(|d| d.get(b"NM").ok()).and_then(|n| get(&self.doc, n).as_str().ok());
+            if name.is_some_and(|n| names.iter().any(|x| x.as_bytes() == n)) {
+                popups.extend(d.and_then(|d| d.get(b"Popup").ok()).and_then(|p| p.as_reference().ok()));
+            } else {
+                kept.push(o.clone());
+            }
+        }
+        if kept.len() == list.len() {
+            return;
+        }
+        kept.retain(|o| !o.as_reference().is_ok_and(|id| popups.contains(&id)));
+        self.page(page).set("Annots", Object::Array(kept));
+    }
     /// A form copied with words taken out (`textcut::NewForm`), added to the file with the copies it draws itself named
     /// in its own resources. Answers its name and where it is.
     fn add_form(&mut self, f: textcut::NewForm) -> (Vec<u8>, ObjectId) {
@@ -783,6 +827,7 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
     if let Some(blob) = &plan.raster {
         return raster_page(w, page, blob, plan, &to_user);
     }
+    w.annots_drop(page, &plan.drop);
 
     let mut overlay = String::new();
     let mut xobjects = Dictionary::new();
@@ -927,38 +972,38 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
         }
     }
 
-    // highlights, pen strokes and notes: annotations, each with its own appearance, so other readers show them as drawn
+    // highlights, lines on words, pen strokes and notes: annotations, each with its own appearance, so other readers
+    // show them as drawn
     let mut annots = Vec::new();
     let page_ref = Object::Reference(page);
     for m in &plan.marks {
         match m {
-            Mark::Hl { color, rects } if !rects.is_empty() => {
+            Mark::Hl { color, strength, quads, rects } if !quads.is_empty() || !rects.is_empty() => {
+                let level = rects.iter().map(|&[x, y, w, h]| [x, y, x + w, y, x, y + h, x + w, y + h]);
                 let c = rgb(color);
-                // the window lays a 28% tint over the paper; on white that is this colour
-                let tint = [1.0 - 0.28 * (1.0 - c[0]), 1.0 - 0.28 * (1.0 - c[1]), 1.0 - 0.28 * (1.0 - c[2])];
-                let mut quads = Vec::new();
+                // the window lays the colour over the paper at this strength; on white that is this tint
+                let tint = c.map(|v| 1.0 - strength * (1.0 - v));
+                let mut points = Vec::new();
                 let mut ap = format!("/DotAnyMul gs {}", color_ops(tint, false));
                 let mut bb = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-                for r in rects {
-                    let (x0, y0, x1, y1) = (r[0], r[1], r[0] + r[2], r[1] + r[3]);
-                    for (px, py) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-                        let (ux, uy) = to_user.apply(px, py);
-                        quads.push(Object::Real(ux));
-                        quads.push(Object::Real(uy));
+                for q in quads.iter().copied().chain(level) {
+                    let [a, b, c, d] = [0, 2, 4, 6].map(|i| to_user.apply(q[i], q[i + 1]));
+                    for (ux, uy) in [a, b, c, d] {
+                        points.push(Object::Real(ux));
+                        points.push(Object::Real(uy));
                         bb = [bb[0].min(ux), bb[1].min(uy), bb[2].max(ux), bb[3].max(uy)];
                     }
-                    let corners =
-                        [to_user.apply(x0, y0), to_user.apply(x1, y0), to_user.apply(x1, y1), to_user.apply(x0, y1)];
+                    // round the corners in turn, where QuadPoints goes from one line of two to the other
                     ap.push_str(&format!(
                         "{} {} m {} {} l {} {} l {} {} l h f ",
-                        fmt(corners[0].0),
-                        fmt(corners[0].1),
-                        fmt(corners[1].0),
-                        fmt(corners[1].1),
-                        fmt(corners[2].0),
-                        fmt(corners[2].1),
-                        fmt(corners[3].0),
-                        fmt(corners[3].1)
+                        fmt(a.0),
+                        fmt(a.1),
+                        fmt(b.0),
+                        fmt(b.1),
+                        fmt(d.0),
+                        fmt(d.1),
+                        fmt(c.0),
+                        fmt(c.1)
                     ));
                 }
                 let rect = vec![Object::Real(bb[0]), Object::Real(bb[1]), Object::Real(bb[2]), Object::Real(bb[3])];
@@ -970,7 +1015,45 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
                 let fid = w.add(form);
                 let nm = w.name("Hl");
                 let a = dictionary! {
-                    "Type" => "Annot", "Subtype" => "Highlight", "Rect" => rect, "QuadPoints" => quads, "C" => tint.iter().map(|v| Object::Real(*v)).collect::<Vec<_>>(),
+                    "Type" => "Annot", "Subtype" => "Highlight", "Rect" => rect, "QuadPoints" => points, "C" => tint.iter().map(|v| Object::Real(*v)).collect::<Vec<_>>(),
+                    "F" => 4, "P" => page_ref.clone(), "NM" => Object::string_literal(nm), "AP" => dictionary! { "N" => Object::Reference(fid) },
+                };
+                annots.push(w.add(a));
+            }
+            Mark::Under { color, quads, lines } | Mark::Strike { color, quads, lines } if !quads.is_empty() => {
+                let (kind, name) =
+                    if matches!(m, Mark::Under { .. }) { ("Underline", "Under") } else { ("StrikeOut", "Strike") };
+                let c = rgb(color);
+                let mut points = Vec::new();
+                // the line under words lies below their quad, so the annotation's rectangle takes in both
+                let mut bb = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                for p in quads.iter().flat_map(|q| q.chunks_exact(2)) {
+                    let (ux, uy) = to_user.apply(p[0], p[1]);
+                    points.push(Object::Real(ux));
+                    points.push(Object::Real(uy));
+                    bb = [bb[0].min(ux), bb[1].min(uy), bb[2].max(ux), bb[3].max(uy)];
+                }
+                let mut ap = color_ops(c, false);
+                for l in lines {
+                    let b = to_user.bbox(l[0], l[1], l[2], l[3]);
+                    bb = [bb[0].min(b[0]), bb[1].min(b[1]), bb[2].max(b[2]), bb[3].max(b[3])];
+                    ap.push_str(&format!(
+                        "{} {} {} {} re f ",
+                        fmt(b[0]),
+                        fmt(b[1]),
+                        fmt(b[2] - b[0]),
+                        fmt(b[3] - b[1])
+                    ));
+                }
+                let rect = bb.iter().map(|v| Object::Real(*v)).collect::<Vec<_>>();
+                let form = Stream::new(
+                    dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => rect.clone(), "Resources" => dictionary! {} },
+                    ap.into_bytes(),
+                );
+                let fid = w.add(form);
+                let nm = w.name(name);
+                let a = dictionary! {
+                    "Type" => "Annot", "Subtype" => kind, "Rect" => rect, "QuadPoints" => points, "C" => c.iter().map(|v| Object::Real(*v)).collect::<Vec<_>>(),
                     "F" => 4, "P" => page_ref.clone(), "NM" => Object::string_literal(nm), "AP" => dictionary! { "N" => Object::Reference(fid) },
                 };
                 annots.push(w.add(a));
@@ -1343,7 +1426,7 @@ pub fn build(
         && plan.lock.is_none()
         && plan.fields.is_empty()
         && plan.outline.is_none()
-        && plan.pages.iter().all(|p| p.marks.is_empty() && p.rot.rem_euclid(360) == 0);
+        && plan.pages.iter().all(|p| p.marks.is_empty() && p.drop.is_empty() && p.rot.rem_euclid(360) == 0);
     if untouched {
         return Ok(main.bytes.to_vec());
     }
@@ -1377,7 +1460,7 @@ pub fn build(
                     .unwrap_or(0);
                 w.page(id).set("Rotate", (was + p.rot as i64).rem_euclid(360));
             }
-            if !p.marks.is_empty() {
+            if !p.marks.is_empty() || !p.drop.is_empty() {
                 if p.marks.iter().any(|m| matches!(m, Mark::Edit { .. })) {
                     flatten_page(&mut w.doc, id);
                     w.touch(id);
@@ -1520,7 +1603,7 @@ pub fn build(
     keep_live_fields(&mut w.doc, &order);
 
     for (i, p) in plan.pages.iter().enumerate() {
-        if !p.marks.is_empty() || p.raster.is_some() {
+        if !p.marks.is_empty() || !p.drop.is_empty() || p.raster.is_some() {
             apply_page(&mut w, order[i], p)?;
         }
     }
@@ -1747,6 +1830,189 @@ mod guard_tests {
         let out = turned(pdf.clone()).unwrap();
         assert!(out.starts_with(&pdf), "the original bytes come first");
         assert!(out.len() > pdf.len());
+    }
+
+    #[test]
+    fn lines_on_words_are_annotations_drawn_as_the_window_draws_them() {
+        // the page's coordinates run down from its top: a line of words 20 below it, 10 high
+        let quad = [30, 20, 130, 20, 30, 30, 130, 30];
+        let plan: Plan = serde_json::from_value(serde_json::json!({ "pages": [{
+            "src": 0, "n": 1, "w": 200, "h": 200, "vt": [1, 0, 0, -1, 0, 200],
+            "marks": [
+                { "t": "under", "color": "#B3261E", "quads": [quad], "lines": [[30, 30.2, 100, 0.8]] },
+                { "t": "strike", "color": "#1F4FA8", "quads": [quad], "lines": [[30, 24.9, 100, 0.8]] },
+            ],
+        }] }))
+        .unwrap();
+        let mut sources = HashMap::new();
+        sources.insert(0, Source { bytes: Arc::new(small_pdf()), kind: Kind::Pdf, password: None });
+        let out = build(&plan, &sources, &HashMap::new(), &embed::Files::new()).unwrap();
+        let doc = Document::load_mem(&out).unwrap();
+        let page = *doc.get_pages().get(&1).unwrap();
+        let annots = doc.get_page_annotations(page).unwrap();
+        let numbers = |a: &Dictionary, k: &[u8]| -> Vec<f32> {
+            a.get(k).unwrap().as_array().unwrap().iter().map(|o| o.as_float().unwrap()).collect()
+        };
+        let near = |got: &[f32], want: &[f32]| {
+            assert!(
+                got.len() == want.len() && got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.01),
+                "{got:?} {want:?}"
+            )
+        };
+        assert_eq!(annots.len(), 2);
+        for (a, (kind, colour, rect, line)) in annots.iter().zip([
+            ("Underline", [0.702, 0.149, 0.118], [30.0, 169.0, 130.0, 180.0], [30.0, 169.0, 100.0, 0.8]),
+            ("StrikeOut", [0.122, 0.31, 0.659], [30.0, 170.0, 130.0, 180.0], [30.0, 174.3, 100.0, 0.8]),
+        ]) {
+            assert_eq!(a.get(b"Subtype").unwrap().as_name().unwrap(), kind.as_bytes());
+            near(&numbers(a, b"C"), &colour);
+            near(&numbers(a, b"QuadPoints"), &[30.0, 180.0, 130.0, 180.0, 30.0, 170.0, 130.0, 170.0]);
+            near(&numbers(a, b"Rect"), &rect);
+            let form = a.get(b"AP").unwrap().as_dict().unwrap().get(b"N").unwrap().as_reference().unwrap();
+            let ops = doc.get_object(form).unwrap().as_stream().unwrap().decode_content().unwrap().operations;
+            let re = ops.iter().find(|o| o.operator == "re").unwrap();
+            near(&re.operands.iter().map(|o| o.as_float().unwrap()).collect::<Vec<_>>(), &line);
+        }
+    }
+
+    #[test]
+    fn a_highlight_told_by_rectangles_is_the_one_told_by_corners() {
+        let write = |mark: serde_json::Value| {
+            let plan: Plan = serde_json::from_value(serde_json::json!({ "size": "same", "pages": [
+                { "src": 0, "n": 1, "w": 200, "h": 200, "vt": [1, 0, 0, -1, 0, 200], "marks": [mark] },
+            ] }))
+            .unwrap();
+            let sources =
+                HashMap::from([(0, Source { bytes: Arc::new(small_pdf()), kind: Kind::Pdf, password: None })]);
+            let doc =
+                Document::load_mem(&build(&plan, &sources, &HashMap::new(), &embed::Files::new()).unwrap()).unwrap();
+            let id = *doc.get_pages().get(&1).unwrap();
+            let a = doc.get_page_annotations(id).unwrap()[0].clone();
+            format!("{:?} {:?} {:?}", a.get(b"QuadPoints").unwrap(), a.get(b"C").unwrap(), a.get(b"Rect").unwrap())
+        };
+        let corners = serde_json::json!([[30, 20, 130, 20, 30, 30, 130, 30]]);
+        assert_eq!(
+            write(serde_json::json!({ "t": "hl", "color": "#2C6E49", "rects": [[30, 20, 100, 10]] })),
+            write(serde_json::json!({ "t": "hl", "color": "#2C6E49", "strength": 0.28, "quads": corners })),
+        );
+    }
+
+    #[test]
+    fn a_saved_mark_comes_out_by_its_name_and_the_others_stay() {
+        let quad = [30, 20, 130, 20, 30, 30, 130, 30];
+        let page = |more: serde_json::Value| {
+            let mut p = serde_json::json!({ "src": 0, "n": 1, "w": 200, "h": 200, "vt": [1, 0, 0, -1, 0, 200] });
+            p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            serde_json::json!([p])
+        };
+        let write = |bytes: Vec<u8>, pages: serde_json::Value, size: &str| {
+            let plan: Plan = serde_json::from_value(serde_json::json!({ "pages": pages, "size": size })).unwrap();
+            let sources = HashMap::from([(0, Source { bytes: Arc::new(bytes), kind: Kind::Pdf, password: None })]);
+            build(&plan, &sources, &HashMap::new(), &embed::Files::new()).unwrap()
+        };
+        let names = |bytes: &[u8]| -> Vec<String> {
+            let doc = Document::load_mem(bytes).unwrap();
+            let id = *doc.get_pages().get(&1).unwrap();
+            let list = doc.get_page_annotations(id).unwrap();
+            list.iter()
+                .map(|a| match a.get(b"NM") {
+                    Ok(n) => String::from_utf8(n.as_str().unwrap().to_vec()).unwrap(),
+                    Err(_) => String::from_utf8(a.get(b"Subtype").unwrap().as_name().unwrap().to_vec()).unwrap(),
+                })
+                .collect()
+        };
+        let marked = write(
+            small_pdf(),
+            page(serde_json::json!({ "marks": [
+                { "t": "hl", "color": "#2C6E49", "strength": 0.28, "quads": [quad] },
+                { "t": "under", "color": "#B3261E", "quads": [quad], "lines": [[30, 30.2, 100, 0.8]] },
+            ] })),
+            "same",
+        );
+        let ours = names(&marked);
+        assert!(ours[0].starts_with("DotAnyHl") && ours[1].starts_with("DotAnyUnder"), "{ours:?}");
+        // another program adds a highlight of its own, and a pop-up window to ours
+        let mut doc = Document::load_mem(&marked).unwrap();
+        let id = *doc.get_pages().get(&1).unwrap();
+        let mut list = doc.get_dictionary(id).unwrap().get(b"Annots").unwrap().as_array().unwrap().clone();
+        let mine = list[0].as_reference().unwrap();
+        let popup =
+            doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Popup", "Parent" => list[0].clone() });
+        doc.get_dictionary_mut(mine).unwrap().set("Popup", popup);
+        let theirs = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Highlight", "NM" => Object::string_literal("theirs"),
+        });
+        list.extend([Object::Reference(popup), Object::Reference(theirs)]);
+        // the list kept apart from the page, as many programs write it
+        let apart = doc.add_object(Object::Array(list));
+        doc.get_dictionary_mut(id).unwrap().set("Annots", apart);
+        let mut shared = Vec::new();
+        doc.save_to(&mut shared).unwrap();
+        assert_eq!(names(&shared), [ours[0].as_str(), ours[1].as_str(), "Popup", "theirs"]);
+
+        // nothing changed: the same bytes. One deleted: it goes with its pop-up, added after the original bytes
+        assert_eq!(write(shared.clone(), page(serde_json::json!({})), "same"), shared);
+        let drop = serde_json::json!({ "drop": [ours[0]] });
+        let out = write(shared.clone(), page(drop.clone()), "same");
+        assert!(out.starts_with(&shared));
+        assert_eq!(names(&out), [ours[1].as_str(), "theirs"]);
+        // written whole, too, and then nothing of it is left in the file
+        let whole = write(shared.clone(), page(drop), "small");
+        assert_eq!(names(&whole), [ours[1].as_str(), "theirs"]);
+        let doc = Document::load_mem(&whole).unwrap();
+        assert!(!doc.objects.values().any(|o| {
+            o.as_dict().is_ok_and(|d| d.get(b"NM").and_then(|n| n.as_str()).is_ok_and(|n| n == ours[0].as_bytes()))
+        }));
+        // a name that isn't on the page takes nothing
+        let out = write(shared.clone(), page(serde_json::json!({ "drop": ["DotAnyHl0"] })), "same");
+        assert_eq!(names(&out).len(), 4);
+    }
+
+    /// The window takes a saved stroke or note up again only when its appearance reads as it is written here
+    /// (src/own-marks.js), so what that reads is held to its form.
+    #[test]
+    fn a_stroke_and_a_note_are_written_as_the_window_reads_them_back() {
+        let marks = serde_json::json!([
+            { "t": "brush", "color": "#B3261E", "size": 3, "pts": [20, 20, 40, 30, 60, 20] },
+            { "t": "brush", "color": "#B3261E", "size": 3, "pts": [20, 20, 40, 30, 60, 20], "outline": [20, 18, 40, 28, 60, 20, 40, 32] },
+            { "t": "text", "x": 30, "y": 50, "words": "Check", "size": 10, "color": "#1F4FA8" },
+        ]);
+        let mut page = serde_json::json!({ "src": 0, "n": 1, "w": 200, "h": 200, "vt": [1, 0, 0, -1, 0, 200] });
+        let write = |bytes: Vec<u8>, page: &serde_json::Value| {
+            let plan: Plan = serde_json::from_value(serde_json::json!({ "pages": [page], "size": "same" })).unwrap();
+            let sources = HashMap::from([(0, Source { bytes: Arc::new(bytes), kind: Kind::Pdf, password: None })]);
+            build(&plan, &sources, &HashMap::new(), &embed::Files::new()).unwrap()
+        };
+        let said = |d: &Dictionary, k: &[u8]| String::from_utf8(d.get(k).unwrap().as_str().unwrap().to_vec()).unwrap();
+        page["marks"] = marks;
+        let out = write(small_pdf(), &page);
+        let doc = Document::load_mem(&out).unwrap();
+        let id = *doc.get_pages().get(&1).unwrap();
+        let mut names = Vec::new();
+        let mut looks = Vec::new();
+        for a in doc.get_page_annotations(id).unwrap() {
+            let form = a.get(b"AP").unwrap().as_dict().unwrap().get(b"N").unwrap().as_reference().unwrap();
+            let form = doc.get_object(form).unwrap().as_stream().unwrap();
+            assert_eq!(a.get(b"Rect").unwrap(), form.dict.get(b"BBox").unwrap());
+            assert!(!form.dict.has(b"Matrix"));
+            looks.push(String::from_utf8(form.get_plain_content().unwrap()).unwrap());
+            names.push(said(a, b"NM"));
+            if names.len() == 3 {
+                assert_eq!(said(a, b"DA"), "/Helv 10 Tf 0.122 0.31 0.659 rg");
+                assert_eq!(said(a, b"Contents"), "Check");
+            }
+        }
+        assert!(looks[0].contains(" RG 3 w 1 J 1 j ") && looks[0].ends_with('S'), "{}", looks[0]);
+        assert!(looks[1].contains(" rg ") && looks[1].ends_with(" c h f"), "{}", looks[1]);
+        assert!(looks[2].starts_with("q 1 0 0 -1 0 200 cm"), "{}", looks[2]);
+        assert!(names[0].starts_with("DotAnyInk") && names[2].starts_with("DotAnyNote"), "{names:?}");
+
+        // and each comes out by its name, as marks on words do
+        page["marks"] = serde_json::json!([]);
+        page["drop"] = serde_json::json!([names[0], names[2]]);
+        let doc = Document::load_mem(&write(out, &page)).unwrap();
+        let left = doc.get_page_annotations(id).unwrap();
+        assert_eq!(left.iter().map(|a| said(a, b"NM")).collect::<Vec<_>>(), [names[1].clone()]);
     }
 
     fn with_outline(bytes: Vec<u8>, pages: serde_json::Value, outline: serde_json::Value) -> Vec<u8> {

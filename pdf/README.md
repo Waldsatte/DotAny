@@ -25,11 +25,14 @@ still renders safely. Embedded PDF JavaScript never executes, external links req
   row), zoom, page jump, table of contents (nested bookmarks fold and unfold, starting as the file lists them, and
   follow the page being read; entries folded by hand stay folded; the pages move over for it unless that is turned off
   in Settings), full-text find that lists every match, `Page Up` / `Page Down` page turning, `Space` / `Shift+Space` viewport scrolling,
-  document info (including full font embedding/installation status), print dialog, and automatic last-page resume.
-- **Annotations & signing**: Form filling, text highlighting in four preset colors or any custom one,
+  a scroll bar that thickens under the pointer and shows the page number while dragged, document info (including full
+  font embedding/installation status), print dialog, and automatic last-page resume.
+- **Annotations & signing**: Form filling; text highlighting, underlining, and strikethrough in four preset colors or
+  any custom one, saved as standard `Highlight`, `Underline`, and `StrikeOut` annotations;
   pressure/velocity-sensitive freehand ink pen (with stroke smoothing, tapered tips, stroke eraser, and Clear All
   Drawings), text notes using any installed system font (subset embedded on save, respecting font embedding
-  permissions), and drawn or image signatures.
+  permissions), and drawn or image signatures. A click on a stroke, note, or signature, with no tool or with Edit in
+  hand, selects it to move, recolor, rewrite, or delete.
 - **In-place paragraph editing**: Click any detected paragraph to edit text directly while preserving font matching,
   size, color, spacing, alignment, and searchability/copyability. Multi-line paragraphs preserve width; standalone
   single lines (headings, labels, table cells) expand rightward to the page margin before wrapping.
@@ -74,7 +77,8 @@ standard fonts, and OpenJPEG/Carlito licenses; generating `src/icons.js` and `sr
   - `main.js`: viewer, editing tools, search, bookmarks, Edit Pages view, save plan builder, and headless `dotany` CLI
     jobs.
   - `bookmarks.js`, `jobs.js`, `backend.js`, `paragraphs.js`, `links.js`, `pictures.js`, `region.js`, `ink.js`,
-    `spread.js`, `find.js`, `jpx-guard.js`, `flat-pages.js`, `lang/`.
+    `highlight.js`, `own-marks.js`, `saved-marks.js`, `scroll-bar.js`, `spread.js`, `find.js`, `jpx-guard.js`,
+    `flat-pages.js`, `lang/`.
 - **Shared dependencies**: `dotany-base` (`../shared/rust`) and `@dotany/web` (`../shared/web`).
 
 ## Architecture & Implementation Details
@@ -87,6 +91,11 @@ standard fonts, and OpenJPEG/Carlito licenses; generating `src/icons.js` and `sr
   deletion, or compression writes a clean rewritten PDF. Encrypted inputs re-encrypt with the same settings; a new,
   changed, or removed open password always writes a rewritten file. Bookmarks are written only when edited, each
   entry's `/Count` sign following whether it is shown folded.
+- **Marks saved earlier**: Highlights, underlines, strikethroughs, pen strokes, and text notes carry a `/NM` name when
+  saved. On opening, `src/own-marks.js` (built into PDF.js's worker) recognizes them and `src/saved-marks.js` turns them
+  back into editable marks; saving removes from the page only those that were changed or deleted. A note whose font isn't
+  installed on this computer keeps its look in the file until it is changed. Annotations from other programs, and marks
+  another program has changed, replied to, or locked, stay as they are in the file.
 - **Paragraph detection**: Groups text items by font size, horizontal overlap, line spacing, column gaps, and table
   rules (keeping table cells distinct and preserving first-line indents). While editing, live preview matches saved
   output.

@@ -90,13 +90,24 @@
 .tool-edit .textLayer, .tool-brush .textLayer, .tool-text .textLayer, .tool-sign .textLayer, .tool-redact .textLayer, .tool-capture .textLayer, .eyedrop .textLayer, .pages-mode .textLayer { pointer-events: none; }
 .tool-brush .stage { cursor: none; }
 .tool-text .stage, .tool-edit .stage { cursor: text; }
+.tool-edit .stage.over-mark { cursor: move; }
 .tool-redact .stage, .tool-sign .stage, .tool-capture .stage { cursor: crosshair; }
 /* the eyedropper: the stage's own cursor (the pipette) over everything on the pages */
 .eyedrop .stage * { cursor: inherit !important; }
 .tool-hl .textLayer span { cursor: text; }
 /* marks */
-.m-hl { fill-opacity: .28; mix-blend-mode: multiply; }
+/* the highlights' layer is what is blended with the page: a blend on what is in it reaches no further than the layer.
+   One with nothing in it is not drawn */
+.hls { z-index: 1; mix-blend-mode: multiply; }
+.dim-paper .hls { mix-blend-mode: screen; }
+.hls:empty { display: none; }
+/* its strength by day is on it (main.js) */
+.m-hl { mix-blend-mode: multiply; }
 .dim-paper .m-hl { fill-opacity: .42; mix-blend-mode: screen; }
+.dim-paper .m-hl[data-c="red"] { fill: var(--c-red); }
+.dim-paper .m-hl[data-c="blue"] { fill: var(--c-blue); }
+.dim-paper .m-hl[data-c="green"] { fill: var(--c-green); }
+.dim-paper .m-hl[data-c="gray"] { fill: var(--c-gray); }
 .m-text { font-family: var(--font-text); dominant-baseline: central; }
 .dim-paper [data-ink="#151413"] { stroke: #E6E6E6; }
 .dim-paper text[data-ink="#151413"] { fill: #E6E6E6; stroke: none; }
@@ -186,7 +197,8 @@
 .swatch.custom.has::before { transform: none; }
 .cp { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-3) var(--e-out); }
 .cp.on { grid-template-rows: 1fr; }
-.cp-in { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
+/* cut off above and below only, for the opening: the square's knob reaches past its sides */
+.cp-in { min-height: 0; overflow: hidden; overflow: visible clip; opacity: 0; transition: opacity var(--t-2) var(--e-out); display: grid; gap: 12px; }
 .cp.on .cp-in { opacity: 1; padding-top: 12px; }
 .cp-sq { position: relative; height: 120px; border-radius: 8px; touch-action: none; cursor: crosshair; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h, 0) 100% 50%)); box-shadow: inset 0 0 0 1px var(--glass-edge); }
 .cp-hue { position: relative; height: 10px; margin: 2px 7px; border-radius: 999px; touch-action: none; cursor: ew-resize; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
@@ -408,3 +420,34 @@ input::-ms-reveal, input::-ms-clear { display: none; }
 }
 /* a panel's small button with nothing to do */
 .side-row .btn:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
+
+/* ---- the marks on words, and the pages' scroll bar ---- */
+.hl-kind { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.hl-kind .chip { min-width: 0; padding: 0 4px; white-space: nowrap; }
+.hl-kind.as-long { grid-template-columns: repeat(3, auto); }
+.sel-bar { align-items: center; }
+.sel-bar .sep { height: 16px; margin: 0 4px; }
+.sel-bar .tb { padding: 0 8px; }
+.sel-bar .sw-row { gap: 10px; padding: 0 8px; }
+.sel-bar .swatch { width: 18px; height: 18px; }
+.dim-paper .m-line[data-c="red"] { fill: var(--c-red); }
+.dim-paper .m-line[data-c="blue"] { fill: var(--c-blue); }
+.dim-paper .m-line[data-c="green"] { fill: var(--c-green); }
+.dim-paper .m-line[data-c="gray"] { fill: var(--c-gray); }
+.m-line, .m-hl { transition: fill var(--t-2) var(--e-out); }
+/* the bar may lie over a white page or the window's ground, by day and by night: solid, with a thin edge.
+   Up and down it is scroll-bar.js's (.sc); sideways, when the pages are wider than the window, it stays the browser's */
+.stage { scrollbar-width: auto; scrollbar-color: auto; scrollbar-gutter: auto; }
+.stage::-webkit-scrollbar { width: 0; height: 14px; background: transparent; }
+.stage::-webkit-scrollbar-corner { background: transparent; }
+.stage::-webkit-scrollbar-thumb { border: 4px solid transparent; border-radius: 999px; background: color-mix(in srgb, var(--text) 28%, transparent) content-box; }
+.stage::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 50%, transparent); }
+.sc { position: absolute; z-index: 7; right: 0; bottom: 8px; width: 16px; opacity: 0; pointer-events: none; touch-action: none; -webkit-user-select: none; user-select: none; transition: opacity var(--t-2) var(--e-out); }
+.sc.on { opacity: 1; pointer-events: auto; }
+.is-empty .sc { display: none; }
+.sc-th { position: absolute; top: 0; right: 0; width: 16px; }
+.sc-th::after { content: ""; position: absolute; top: 0; bottom: 0; right: 4px; width: 5px; border-radius: 999px; background: color-mix(in srgb, var(--text) 38%, var(--bg)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg) 50%, transparent); transition: width var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out); }
+.sc:hover .sc-th::after { width: 9px; background: color-mix(in srgb, var(--text) 55%, var(--bg)); }
+.sc.grab .sc-th::after { width: 9px; background: var(--text); }
+.sc-no { position: absolute; top: 0; right: 24px; padding: 8px 12px; border-radius: 10px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); color: var(--text); font-size: 13px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: 0; pointer-events: none; transition: opacity var(--t-1) var(--e-out); }
+.sc.held .sc-no { opacity: 1; }

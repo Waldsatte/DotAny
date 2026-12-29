@@ -3,6 +3,7 @@ pub mod decode;
 pub mod engine;
 pub mod export;
 pub mod fx;
+pub mod parts;
 pub mod platform;
 pub mod store;
 // what a file is, the old sounds, tracker modules, each format's writer, sample rates, speed and tags: shared with the hub's

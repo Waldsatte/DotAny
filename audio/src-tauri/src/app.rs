@@ -8,7 +8,8 @@ use crate::decode::{Decoded, OpenError, read_file};
 use crate::engine::{Command, Engine, Note};
 use crate::export::{self, OnDisk, Plan, Request, Route};
 use crate::formats::{self, Kind, Sniff};
-use crate::fx::{Recipe, Timeline, level_gain};
+use crate::fx::{Recipe, Timeline, level_gain, level_gain_with};
+use crate::parts;
 use crate::store::{self, Pcm};
 use crate::tags::{self, Words};
 use dotany_base::RunFamily;
@@ -141,6 +142,8 @@ enum Opened {
         tags: Words,
         beside: usize,
         level: f32,
+        /// Its two parts, the computer's sound and the microphone's, are known apart.
+        parts: bool,
     },
     Refused,
     Damaged,
@@ -183,6 +186,10 @@ fn open_path(window: WebviewWindow, state: State<AppState>, path: String) -> Ope
         words.artist = own.artist().map(|s| s.to_string()).unwrap_or_default();
         carry = Some(own);
     }
+    let pcm = if kind == Kind::Wav { parts::find(&path, pcm, &state.temp, seq, &win.opens) } else { pcm };
+    if win.opens.load(Ordering::Acquire) != seq {
+        return Opened::Abandoned;
+    }
     let pcm = Arc::new(pcm);
     let recipe = Recipe::whole(&pcm);
     let level = level_gain(&pcm, &recipe.spans);
@@ -198,6 +205,7 @@ fn open_path(window: WebviewWindow, state: State<AppState>, path: String) -> Ope
         tags: words,
         beside: beside(&path),
         level,
+        parts: pcm.parts.is_some(),
     };
     engine(&window, &win).send(Command::Load(Some(pcm.clone())));
     *lock(&win.doc) =
@@ -275,12 +283,13 @@ fn wave_bars(
     window: WebviewWindow,
     state: State<AppState>,
     spans: Vec<(u64, u64)>,
+    parts: [f32; 2],
     from: f64,
     span: f64,
     bars: usize,
 ) -> tauri::ipc::Response {
     let Some(pcm) = pcm_now(&state, &window) else { return tauri::ipc::Response::new(Vec::new()) };
-    let list = Timeline::new(pcm, &spans).bars(from, span, bars.min(16384));
+    let list = Timeline::with_parts(pcm, &spans, parts).bars(from, span, bars.min(16384));
     let mut out = Vec::with_capacity(list.len() * 4);
     for v in list {
         out.extend_from_slice(&v.to_le_bytes());
@@ -289,8 +298,8 @@ fn wave_bars(
 }
 
 #[tauri::command(async)]
-fn level_of(window: WebviewWindow, state: State<AppState>, spans: Vec<(u64, u64)>) -> f32 {
-    pcm_now(&state, &window).map(|p| level_gain(&p, &spans)).unwrap_or(1.0)
+fn level_of(window: WebviewWindow, state: State<AppState>, spans: Vec<(u64, u64)>, parts: [f32; 2]) -> f32 {
+    pcm_now(&state, &window).map(|p| level_gain_with(&p, &spans, parts)).unwrap_or(1.0)
 }
 
 #[tauri::command]

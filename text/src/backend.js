@@ -28,6 +28,10 @@ export const saveWordAs = (path, blocks, overwrite, comments, margins = {}, pass
     password,
   });
 export const exportWord = (path, blocks, overwrite, base) => invoke('export_word', { path, blocks, overwrite, base });
+/** A Markdown note as a new Word document, set from its words (`note` in shared/words). `titles`: what a callout with no
+ * title of its own is called, by kind. */
+export const exportNote = (path, text, titles, overwrite, base) =>
+  invoke('export_note', { path, text, titles, overwrite, base });
 export const saveConvertedAs = (path, overwrite) => invoke('save_converted_as', { path, overwrite });
 export const exportText = (path, text, overwrite) => invoke('export_text', { path, text, overwrite });
 /** Word as Markdown: its pictures written beside it under `<name> 图1.png`… and linked from the text. */
