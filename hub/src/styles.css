@@ -126,9 +126,14 @@ html, body { height: 100%; }
 .rail-gap { flex: 1; min-height: 16px; }
 #settings[aria-pressed="true"] { background: var(--glass-hover); color: var(--text); }
 
-/* the page */
-.main { position: relative; min-width: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
-.pg-in { box-sizing: border-box; width: min(808px, 100%); margin: 0 auto; padding: 56px 24px 48px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); display: grid; gap: 32px; }
+/* the page; the scroll bar's place is kept, so a list narrowed to a few files doesn't move the page sideways */
+.main { position: relative; min-width: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+/* what is scrolled up fades into the page before it reaches the window's buttons */
+.main::before { content: ""; position: sticky; z-index: 2; top: 0; display: block; height: 64px; margin-bottom: -64px; background: linear-gradient(var(--bg) 40px, color-mix(in srgb, var(--bg) 0%, transparent)); opacity: 0; pointer-events: none; transition: opacity var(--t-1) var(--e-out); }
+.main.scrolled::before { opacity: 1; }
+/* with tabs the window's buttons are in the strip above the page, so nothing meets them */
+.in-tabs .main::before { display: none; }
+.pg-in { box-sizing: border-box; width: min(808px, 100%); margin: 0 auto; padding: 56px 24px 48px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
 .pg-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
 /* an update downloaded and checked: the family's notice, in the page's column above its title, in a box of the page's.
    Everything that takes room (the space above it, its box, the space under it) is inside the part that opens and
@@ -155,20 +160,44 @@ html, body { height: 100%; }
 /* a longer name or note (プレゼンテーション, Code, subtitles, and more) makes its row of tiles taller instead of being cut */
 .tile small { max-width: 100%; margin-top: 2px; font-size: 12px; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
 
+/* the kinds the recent list can be narrowed to: one line, its first word and icons over those of the rows below, a pale
+   block sliding under the chosen one. Too long for the line, it is words alone (.words), then icons, the chosen one with
+   its word (.fold) */
+.kinds { position: relative; display: flex; gap: 2px; margin: 0 -12px 4px; }
+.kinds[hidden] { display: none; }
+.kind-pl { position: absolute; left: 0; top: 0; height: 100%; border-radius: 7px; background: var(--glass-hover); pointer-events: none; transition: transform var(--t-3) var(--e-out), width var(--t-3) var(--e-out); }
+.kind { position: relative; flex: none; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 7px; font-size: 13px; line-height: 1; white-space: nowrap; color: var(--muted); transition: color var(--t-1) var(--e-out); }
+.kind:hover, .kind[aria-pressed="true"] { color: var(--text); }
+.kind svg.i { flex: none; }
+.words .kind svg.i { display: none; }
+.fold .kind:not([aria-pressed="true"]):not([data-k=""]) .kind-t { display: none; }
+.kinds.over { overflow-x: auto; scrollbar-width: none; }
 /* rows: the same height as the family's new-file list */
-.recents { display: grid; gap: 2px; margin: 0 -12px; }
-.rec { position: relative; box-sizing: border-box; width: 100%; height: 38px; display: grid; grid-template-columns: 18px minmax(0, 1fr) var(--rec-tool, 72px) var(--rec-when, 96px); align-items: center; gap: 10px; padding: 0 12px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); text-align: left; cursor: default; transition: background-color var(--t-1) var(--e-out); }
+/* every row and heading keeps its own height while the list's opens or closes: automatic rows would be squeezed or spread */
+.recents { display: grid; grid-auto-rows: max-content; align-content: start; gap: 2px; margin: 0 -12px; }
+.rec { position: relative; box-sizing: border-box; width: 100%; height: 38px; display: grid; grid-template-columns: 18px minmax(0, 1fr) max(var(--rec-when, 72px), var(--rec-acts, 0px)); align-items: center; gap: 10px; padding: 0 12px; border-radius: 7px; font-size: 13px; line-height: 1; color: var(--text); text-align: left; cursor: default; transition: background-color var(--t-1) var(--e-out); }
 .rec:hover { background: var(--glass-hover); }
 .rec svg.i { color: var(--muted); }
-.rec-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the tool and date columns are as wide as their longest words in the language on screen (main.js fitRecCols), never
-   narrower than 72 and 96 px; 3px above and below, given back, for accents and tall letters: nothing moves */
-.rec-tool, .rec-when { padding-block: 3px; margin-block: -3px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* a day's files under its name; the first sits close under the kinds */
+.rec-day { box-sizing: border-box; margin: 0; padding: 18px 12px 6px; overflow: hidden; font-size: 12px; line-height: 1.3; color: var(--muted); }
+.rec-day:first-child { padding-top: 14px; }
+.rec-n { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the date column is as wide as its longest words in the language on screen (main.js fitRecCols), never narrower than
+   72 px; 3px above and below, given back, for accents and tall letters: nothing moves */
+.rec-when { min-width: 0; padding-block: 3px; margin-block: -3px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .rec-when { text-align: right; transition: opacity var(--t-1) var(--e-out); }
-.rec-act { position: absolute; right: 6px; top: 5px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text); background: var(--glass-hover); opacity: 0; pointer-events: none; transition: opacity var(--t-1) var(--e-out), background-color var(--t-1) var(--e-out); }
+.rec-acts { position: absolute; right: 6px; top: 5px; display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity var(--t-1) var(--e-out); }
+.rec-act { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 6px; font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--text); background: var(--glass-hover); transition: background-color var(--t-1) var(--e-out); }
 .rec-act:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
-.rec:hover .rec-act, .rec-act:focus-visible { opacity: 1; pointer-events: auto; }
-.rec:hover .rec-when:not(.keep) { opacity: 0; }
+.rec-del { position: relative; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); transition: background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
+.rec-del:hover { background: var(--glass-hover); color: var(--text); }
+.rec-del svg.i { width: 14px; height: 14px; color: inherit; }
+/* its name opens from its right edge, over the next row, and never reaches past the page */
+.rec-del[data-tip]::after { left: auto; right: 0; transform: translateY(-3px); }
+.rec-del[data-tip]:hover::after { transform: none; }
+.rec:has(.rec-del:hover) { z-index: 1; }
+.rec:hover .rec-acts, .rec-acts:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+.rec:hover .rec-when:not(.keep), .rec:has(.rec-acts :focus-visible) .rec-when { opacity: 0; }
 .rec.gone .rec-n { color: var(--muted); }
 .rec-none { margin: 0; padding: 0 12px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
@@ -300,6 +329,7 @@ svg.i circle.dot { fill: currentColor; stroke: none; }
 .new { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
 
 @media (max-width: 760px) {
+  .main::before { display: none; }
   #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .rail { flex-direction: row; align-items: center; padding: 8px; border-right: 0; border-bottom: 1px solid var(--glass-edge); padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
   .rail-name, .nav .rail-gap, .nav-n { display: none; }
@@ -308,8 +338,6 @@ svg.i circle.dot { fill: currentColor; stroke: none; }
   .nav-i .nav-t { display: none; }
   .pg-in { padding-top: 28px; }
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .rec { grid-template-columns: 18px minmax(0, 1fr) var(--rec-tool, 72px); }
-  .rec-tool { display: none; }
   .def { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
   .def-chips { grid-column: 1 / -1; grid-row: 2; }
   .toast { left: 50%; top: 64px; }

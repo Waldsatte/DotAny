@@ -851,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "dotany-sheets"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "dotany-base",
  "dotany-office-lock",

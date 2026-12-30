@@ -35,7 +35,8 @@ in whichever tool opened it last.
 
 - **Home**: Drop files to open them in their corresponding tool (when multiple files are dropped, the first opens).
   Create new files (document, paper, spreadsheet, archive, recording, code, subtitle) via a searchable picker. Browse
-  and manage the shared recent-files list written by all tools, with one-click Convert actions where supported.
+  the shared recent-files list written by all tools, narrow it to one kind of file, remove a single entry (the button on
+  its row, or Delete) or clear the list, with one-click Convert actions where supported.
 - **Convert**: Drop files or invoke **Convert with DotAny** from the OS context menu to batch-convert locally via
   `dotany-convert` (`../shared/convert`). Outputs are written beside the originals with conflict-free names; source
   files are never overwritten. Multiple files selected in a single context-menu invocation are coalesced into one
@@ -118,7 +119,8 @@ fallback order, and feedback submission against local loopback servers.
   (`--convert` and file paths) to an inbox directory and wake the primary instance. `--autostart` initializes the hub
   in the background without showing a window. On macOS, AppKit maintains a single `DotAny.app` process.
 - **Shared recent files**: Stored in `recents.json` inside the shared data directory; tools append entries under a file
-  lock and the hub incrementally updates changed rows.
+  lock and the hub incrementally updates changed rows. The list holds 200 files; past that, the tool with the most
+  entries gives up its oldest, so one tool cannot push the others' files off it.
 
 ### Update Pipeline & Verification
 

@@ -150,8 +150,12 @@ const iconOf = (n, key) => {
 };
 // the shared list: every tool writes to it, DotAny reads it
 let recents = [];
+// files being removed: a list read before the shared one has let go of them still has them in it
+const leaving = new Set();
 const loadRecents = async () => {
-  recents = await hub.recents();
+  const going = new Set(leaving),
+    list = await hub.recents();
+  recents = list.filter((r) => !going.has(r.path) && !leaving.has(r.path));
 };
 
 // ---------- the window: a column of places, and a page ----------
@@ -163,6 +167,7 @@ const rail = el('nav', 'rail'),
   pageIn = el('div', 'pg-in');
 mainEl.id = 'main';
 mainEl.appendChild(pageIn);
+mainEl.addEventListener('scroll', () => mainEl.classList.toggle('scrolled', mainEl.scrollTop > 0), { passive: true });
 const navItem = (id, n, label) => {
   const b = el('button', 'nav-i');
   b.type = 'button';
@@ -592,18 +597,22 @@ async function openWith(path, toolKey) {
   } else if (r === 'refused') say(T('暂不支持该文件格式。'));
   else if (r !== 'ok') say(couldNotStart(t));
 }
+// how many midnights ago
+function daysAgo(at) {
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  return Math.round((day(new Date()) - day(new Date(at))) / 86400000);
+}
 // when: Just now (刚刚), Today (今天) 14:20, Yesterday (昨天) 20:16, then the date (Oct 30; 10 月 30 日 in Chinese);
-// nothing for what a tool remembered before the list was shared
-function whenText(at) {
+// nothing for what a tool remembered before the list was shared. Under a heading that names the day, the time alone
+function whenText(at, dayNamed) {
   if (!at) return '';
   const d = new Date(at),
     now = new Date(),
-    day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
-    days = Math.round((day(now) - day(d)) / 86400000);
+    days = daysAgo(at);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   if (Date.now() - at < 60000 && days === 0) return T('刚刚');
-  if (days === 0) return `${T('今天')} ${hm}`;
-  if (days === 1) return `${T('昨天')} ${hm}`;
+  if (days === 0) return dayNamed ? hm : `${T('今天')} ${hm}`;
+  if (days === 1) return dayNamed ? hm : `${T('昨天')} ${hm}`;
   const same = d.getFullYear() === now.getFullYear();
   return date(d, same ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
 }
@@ -617,23 +626,33 @@ function recentRow(r, picking) {
   row.dataset.path = r.path;
   const t = toolOf(r.tool || EXT_TOOL[extOf(r.name)]);
   row.innerHTML = icon(r.gone ? 'gone' : iconOf(r.name, r.tool));
-  row.append(
-    el('span', 'rec-n', r.name),
-    el('span', 'rec-tool', t ? t.name : ''),
-    el('span', 'rec-when', r.gone ? T('未找到文件') : whenText(r.at))
-  );
-  const label = picking ? '' : r.gone ? '移除' : r.convertible ? '转换' : '';
-  if (label) {
-    const a = el('button', 'rec-act', T(label));
-    a.type = 'button';
-    a.addEventListener('mousedown', (e) => e.preventDefault());
-    a.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sound();
-      if (r.gone) removeRecent(r, row);
-      else startConvert([asFile(r)]);
-    });
-    row.appendChild(a);
+  // the icon says which tool
+  row.append(el('span', 'rec-n', r.name), el('span', 'rec-when', r.gone ? T('未找到文件') : whenText(r.at, !picking)));
+  // what the pointer brings up in the date's place: Convert where the converter takes the file, and the way off the list
+  if (!picking) {
+    const acts = el('div', 'rec-acts');
+    const act = (cls, run) => {
+      const a = el('button', cls);
+      a.type = 'button';
+      a.addEventListener('mousedown', (e) => e.preventDefault());
+      a.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound();
+        run();
+      });
+      acts.appendChild(a);
+      return a;
+    };
+    const remove = () => removeRecent(r, row);
+    if (r.gone) act('rec-act', remove).textContent = T('移除');
+    else {
+      if (r.convertible) act('rec-act', () => startConvert([asFile(r)])).textContent = T('转换');
+      const x = act('rec-del', remove);
+      x.innerHTML = icon('close');
+      x.dataset.tip = T('移除');
+      x.setAttribute('aria-label', T('移除'));
+    }
+    row.appendChild(acts);
   } else row.querySelector('.rec-when').classList.add('keep');
   const open = () => {
     if (r.gone) return;
@@ -644,14 +663,104 @@ function recentRow(r, picking) {
   if (!picking && !r.gone) warmOn(row, () => t);
   row.addEventListener('click', open);
   row.addEventListener('keydown', (e) => {
+    // a key pressed on a button inside the row is the button's
+    if (e.target !== row) return;
     if (e.key === 'Enter') open();
+    else if (!picking && (e.key === 'Delete' || (platform === 'mac' && e.key === 'Backspace'))) {
+      e.preventDefault();
+      sound();
+      removeRecent(r, row);
+    }
   });
   return row;
 }
-let recentsEl = null;
-const homeList = () => recents.slice(0, 8);
-/** The recent list's tool and date columns as wide as their longest words, never narrower than 72 and 96 px: every row the
- *  same, in any language (the layout adapts to the sentence). Measured again when rows, size or fonts change. */
+let recentsEl = null,
+  kindsEl = null,
+  // the day the list was drawn: its headings name days
+  drawnOn = '';
+// the kind of file Home's list shows: a tool's key, or '' for all. It is the tool the row names, so what a row says and
+// where it is found agree
+let kind = '';
+const kindName = (t) => (t.key === 'pdf' ? 'PDF' : T(t.note));
+const kindsHere = () => TOOLS.filter((t) => recents.some((r) => r.tool === t.key));
+const homeList = () => (kind ? recents.filter((r) => r.tool === kind) : recents);
+/** The kinds above Home's list: All, then the ones the list has, on one line: icon and word; where that is too long,
+ *  words alone; and past that icons, the chosen one with its word. One kind alone needs no choosing. The chosen kind gone
+ *  from the list, all of it shows again. */
+function fillKinds() {
+  const here = kindsHere();
+  if (!here.some((t) => t.key === kind)) kind = '';
+  const want = here.length > 1 ? [['', T('全部'), ''], ...here.map((t) => [t.key, kindName(t), t.ic])] : [];
+  kindsEl.hidden = !want.length;
+  const same = [...kindsEl.querySelectorAll('.kind')].map((b) => b.dataset.k + ':' + b.textContent).join('|'),
+    fresh = same !== want.map(([k, name]) => k + ':' + name).join('|');
+  if (fresh) {
+    kindsEl.textContent = '';
+    kindsEl.appendChild(el('i', 'kind-pl'));
+    want.forEach(([k, name, ic]) => {
+      const b = el('button', 'kind');
+      b.type = 'button';
+      b.dataset.k = k;
+      b.innerHTML = ic ? icon(ic) : '';
+      b.appendChild(el('span', 'kind-t', name));
+      b.setAttribute('aria-label', name);
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => {
+        if (kind === k) return;
+        sound();
+        kind = k;
+        morph(recentsEl, fillRecents);
+      });
+      kindsEl.appendChild(b);
+    });
+  }
+  placeKinds(!fresh);
+}
+/** Marks the chosen kind and puts the pale block under it; `move`: the block slides there, and the kinds that gave or
+ *  took room for its word slide with it. */
+function placeKinds(move) {
+  const all = [...kindsEl.querySelectorAll('.kind')],
+    was = all.map((b) => b.offsetLeft),
+    pl = kindsEl.querySelector('.kind-pl');
+  all.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === kind)));
+  if (!all.length || !kindsEl.isConnected) return;
+  // the block, where it was in a wider window, would count as more than fits
+  if (!move) {
+    pl.style.transition = 'none';
+    pl.style.transform = '';
+    pl.style.width = '0';
+  }
+  kindsEl.classList.remove('words', 'fold', 'over');
+  const tight = () => kindsEl.scrollWidth > kindsEl.clientWidth;
+  if (tight()) kindsEl.classList.add('words');
+  if (tight()) kindsEl.classList.replace('words', 'fold');
+  // more kinds than fit even so: the line scrolls
+  if (tight()) kindsEl.classList.add('over');
+  const folded = kindsEl.classList.contains('fold');
+  all.forEach((b) => {
+    if (folded && b.dataset.k && b.dataset.k !== kind) b.dataset.tip = b.getAttribute('aria-label');
+    else delete b.dataset.tip;
+  });
+  const on = all.find((b) => b.dataset.k === kind);
+  pl.style.transform = `translateX(${on.offsetLeft}px)`;
+  pl.style.width = on.offsetWidth + 'px';
+  if (!move) {
+    void pl.offsetWidth;
+    pl.style.transition = '';
+  }
+  if (kindsEl.classList.contains('over')) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (!move || reduce) return;
+  all.forEach((b, i) => {
+    const by = was[i] - b.offsetLeft;
+    if (by) b.animate([{ transform: `translateX(${by}px)` }, { transform: 'none' }], { duration: 420, easing: EASE });
+  });
+  if (folded && on.dataset.k)
+    on.querySelector('.kind-t').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: EASE });
+}
+new ResizeObserver(() => kindsEl && placeKinds(false)).observe(mainEl);
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => kindsEl && placeKinds(false));
+/** The recent list's date column as wide as its longest words, never narrower than 72 px: every row the same, in any
+ *  language (the layout adapts to the sentence). Measured again when rows, size or fonts change. */
 const textW = (e) => {
   const r = document.createRange();
   r.selectNodeContents(e);
@@ -660,22 +769,39 @@ const textW = (e) => {
 function fitRecCols(box) {
   if (!box.isConnected) return;
   const w = (sel, min) => Math.max(min, ...[...box.querySelectorAll(sel)].map(textW));
-  box.style.setProperty('--rec-tool', w('.rec-tool', 72) + 'px');
-  box.style.setProperty('--rec-when', w('.rec-when', 96) + 'px');
+  const when = w('.rec-when', 72),
+    acts = w('.rec-acts', 0);
+  box.style.setProperty('--rec-when', when + 'px');
+  // the buttons that take the date's place start 6px further right than it does
+  box.style.setProperty('--rec-acts', Math.max(0, acts - 6) + 'px');
 }
 function watchRecCols(box) {
   const fit = () => requestAnimationFrame(() => fitRecCols(box));
   new MutationObserver(fit).observe(box, { childList: true, subtree: true, characterData: true });
-  new ResizeObserver(fit).observe(box);
+  // its width alone: the height changes on every frame of its opening
+  let width = 0;
+  new ResizeObserver(() => {
+    if (box.offsetWidth === width) return;
+    width = box.offsetWidth;
+    fit();
+  }).observe(box);
   if (document.fonts) document.fonts.addEventListener('loadingdone', fit);
 }
 function fillRecents() {
+  fillKinds();
   recentsEl.textContent = '';
   if (!recents.length) {
     recentsEl.appendChild(el('p', 'rec-none', T('暂无最近打开的文件。')));
     return;
   }
-  homeList().forEach((r) => recentsEl.appendChild(recentRow(r)));
+  drawnOn = new Date().toDateString();
+  let day = '';
+  homeList().forEach((r) => {
+    const days = r.at ? daysAgo(r.at) : 2,
+      name = days <= 0 ? '今天' : days === 1 ? '昨天' : '更早';
+    if (name !== day) recentsEl.appendChild(el('p', 'rec-day', T((day = name))));
+    recentsEl.appendChild(recentRow(r));
+  });
 }
 function drawHome() {
   const makeBox = el('section'),
@@ -719,10 +845,12 @@ function drawHome() {
     askClear();
   });
   labelRow.append(el('p', 'label', T('最近打开')), clear);
+  kindsEl = el('div', 'kinds');
+  kindsEl.id = 'recentKinds';
   recentsEl = el('div', 'recents');
   recentsEl.id = 'recents';
   watchRecCols(recentsEl);
-  recentBox.append(labelRow, recentsEl);
+  recentBox.append(labelRow, kindsEl, recentsEl);
   fillRecents();
   pageIn.append(
     pageHead(
@@ -739,23 +867,47 @@ function drawHome() {
     makeBox,
     recentBox
   );
+  // only now, on the page, do the kinds have widths
+  placeKinds(false);
 }
 function removeRecent(r, row) {
-  recents = recents.filter((x) => x !== r);
-  hub.forget(r.path);
+  recents = recents.filter((x) => x.path !== r.path);
+  leaving.add(r.path);
+  hub.forget(r.path).finally(() => leaving.delete(r.path));
+  // from the keyboard, the next row is the one to go on from
+  const list = [...row.parentNode.querySelectorAll('.rec')],
+    i = list.indexOf(row),
+    near = row.contains(document.activeElement) && (list[i + 1] || list[i - 1]);
+  if (near) near.focus();
+  // the last of its day: the day goes with it
+  const isRow = (e) => e && e.classList.contains('rec') && e.style.pointerEvents !== 'none';
+  let head = row.previousElementSibling;
+  while (head && head.classList.contains('rec') && !isRow(head)) head = head.previousElementSibling;
+  let next = row.nextElementSibling;
+  while (next && next.classList.contains('rec') && !isRow(next)) next = next.nextElementSibling;
+  const going = head && head.classList.contains('rec-day') && !isRow(next) ? [row, head] : [row];
+  // the last of its kind, or of all: what is left is drawn again
+  const done = () => {
+    going.forEach((e) => e.remove());
+    if (!recentsEl.isConnected) return;
+    if (recentsEl.querySelector('.rec')) fillKinds();
+    else morph(recentsEl, fillRecents);
+  };
   if (reduce) {
-    fillRecents();
+    done();
     return;
   }
   row.style.pointerEvents = 'none';
-  const a = row.animate(
-    [
-      { height: row.offsetHeight + 'px', opacity: 1 },
-      { height: 0, opacity: 0 },
-    ],
-    MOVE
+  const [a] = going.map((e) =>
+    e.animate(
+      [
+        { height: getComputedStyle(e).height, opacity: 1 },
+        { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0 },
+      ],
+      { ...MOVE, fill: 'forwards' }
+    )
   );
-  a.onfinish = () => fillRecents();
+  a.onfinish = done;
 }
 // another tool opened or saved something, or DotAny wrote a converted file: only what changed moves
 const listKey = (list) => list.map((r) => r.path + ':' + r.at + (r.gone ? '!' : '')).join('|');
@@ -2878,6 +3030,9 @@ be.on('recents', () => {
 });
 addEventListener('focus', () => {
   refreshTools();
+  // left open past midnight: today's files are yesterday's now
+  if (place === 'home' && recentsEl && recentsEl.isConnected && drawnOn && drawnOn !== new Date().toDateString())
+    fillRecents();
 });
 
 addEventListener('keydown', (e) => {

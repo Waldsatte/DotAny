@@ -28,8 +28,9 @@ const FIRST_KEYS: [&str; 3] = ["dotany-theme", "dotany-sound", "dotany-lang"];
 /// In the shared settings, the keys some program has already brought in or someone has set, comma-separated, so a
 /// choice made since is never overwritten by an older one a tool still keeps.
 pub const SEEDED: &str = "dotany-shared-seeded";
-/// Enough for every tool to keep its own eight.
-pub const MAX_RECENT: usize = 96;
+/// How many files the shared list holds. Past it the tool with the most files gives up its oldest (`trim`), so every
+/// tool keeps at least its own newest eight.
+pub const MAX_RECENT: usize = 200;
 
 pub fn is_shared(key: &str) -> bool {
     SHARED_KEYS.contains(&key)
@@ -136,8 +137,23 @@ pub fn add_recent(dir: &Path, tool: &str, path: &str) {
     change(&recents_file(dir), |list: &mut Recents| {
         list.files.retain(|r| !crate::platform::same_name(r.path.as_ref(), path.as_ref()));
         list.files.insert(0, Recent { path: path.to_string(), tool: tool.to_string(), at: now_ms() });
-        list.files.truncate(MAX_RECENT);
+        trim(&mut list.files, MAX_RECENT);
     });
+}
+
+/// Brings the list down to `max` files. Each one that goes is the oldest of the tool that has the most: paging through
+/// a folder of pictures puts every one of them on the list, and must not push the other tools' files off it.
+fn trim(files: &mut Vec<Recent>, max: usize) {
+    while files.len() > max {
+        let mut counts = std::collections::HashMap::new();
+        for r in files.iter() {
+            *counts.entry(r.tool.as_str()).or_insert(0usize) += 1;
+        }
+        let most = counts.values().copied().max().unwrap_or(0);
+        // of the tools that share the most, the one whose oldest file is furthest down
+        let Some(i) = files.iter().rposition(|r| counts[r.tool.as_str()] == most) else { return };
+        files.remove(i);
+    }
 }
 
 /// A file on the list was renamed where it is: it keeps its place under its new name.
@@ -182,7 +198,7 @@ pub fn import_recents(dir: &Path, tool: &str, own: &[String]) {
                 list.files.push(Recent { path: p.clone(), tool: tool.to_string(), at: 0 });
             }
         }
-        list.files.truncate(MAX_RECENT);
+        trim(&mut list.files, MAX_RECENT);
     });
 }
 
@@ -391,6 +407,25 @@ mod tests {
         let mut list: Vec<String> = ["C:/a/report.pdf", "C:/a/y.pdf"].map(String::from).into();
         rename_in(&mut list, |p| p, "C:/a/report.pdf", "C:/a/Report.pdf");
         assert_eq!(list, ["C:/a/Report.pdf", "C:/a/y.pdf"]);
+    }
+
+    #[test]
+    fn a_full_list_loses_the_oldest_file_of_the_tool_with_the_most() {
+        let file = |tool: &str, n: usize| Recent { path: format!("C:/{tool}/{n}"), tool: tool.to_string(), at: 0 };
+        // newest first: a hundred pictures paged through after two older documents
+        let mut list: Vec<Recent> = (0..100).map(|n| file("Image", n)).collect();
+        list.extend([file("Text", 0), file("Text", 1)]);
+        trim(&mut list, 10);
+        assert_eq!(list.len(), 10);
+        assert_eq!(list[..8], (0..8).map(|n| file("Image", n)).collect::<Vec<_>>());
+        assert_eq!(list[8..], [file("Text", 0), file("Text", 1)]);
+        // even: the one furthest down goes
+        let mut list = vec![file("PDF", 0), file("Text", 0), file("PDF", 1), file("Text", 1)];
+        trim(&mut list, 3);
+        assert_eq!(list, [file("PDF", 0), file("Text", 0), file("PDF", 1)]);
+        // room left: nothing goes
+        trim(&mut list, 3);
+        assert_eq!(list.len(), 3);
     }
 
     fn own(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
