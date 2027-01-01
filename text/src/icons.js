@@ -118,7 +118,10 @@ export const ICON = {
     )
   ),
   // a code block's copy button, and the tick it turns into once copied (copy, check)
-  cut: icon('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>' + p('M8.12 8.12 12 12', 'M20 4 8.12 15.88', 'M14.8 14.8 20 20')),
+  cut: icon(
+    '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>'
+      + p('M8.12 8.12 12 12', 'M20 4 8.12 15.88', 'M14.8 14.8 20 20')
+  ),
   paste: icon(
     '<rect width="8" height="4" x="8" y="2" rx="1"/>'
       + p(
