@@ -39,6 +39,13 @@ pub struct Plan {
     /// the open password the file is to have from now on; none when it keeps the one it has (or has none)
     #[serde(default)]
     pub lock: Option<Lock>,
+    /// how the pages are numbered, as the window keeps it: written into the file whole, so that a file opened again has
+    /// numbers that can be changed and taken off (`take_numbers`); none for a file whose pages aren't numbered
+    #[serde(default)]
+    pub numbers: Option<serde_json::Value>,
+    /// nothing has changed since the file was opened, its page numbers included: the save is the file as it was
+    #[serde(default)]
+    pub as_is: bool,
 }
 
 /// A new open password: empty for a file that opens without one.
@@ -76,6 +83,25 @@ pub struct PagePlan {
     /// a page with a redaction, drawn whole as a picture (a blob's id)
     #[serde(default)]
     pub raster: Option<String>,
+    /// the page's number, when the pages are numbered
+    #[serde(default)]
+    pub number: Option<PageNumber>,
+}
+
+/// A page's number. `x` and `y`: where its words begin and the middle of their height, in the page's coordinates;
+/// `angle`: how far they are turned there, clockwise, so that they stand upright on a page turned in the window.
+#[derive(Deserialize, Clone)]
+pub struct PageNumber {
+    /// empty for a page that carries none (a cover), where an earlier one still goes
+    pub words: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub angle: f32,
+    #[serde(default)]
+    pub size: f32,
 }
 
 #[derive(Deserialize, Clone)]
@@ -176,6 +202,19 @@ pub enum Mark {
         tc: f32,
         #[serde(default)]
         tw: f32,
+    },
+    /// a rectangle: a line around it, a filling, or both; `size` is the line's width
+    #[serde(rename = "box")]
+    Box {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: f32,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default)]
+        fill: Option<String>,
     },
     /// burned into the page's picture by the window; nothing to do here
     #[serde(rename = "redact")]
@@ -817,11 +856,137 @@ fn b64(s: &str) -> Option<Vec<u8>> {
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const INK: &str = "#151413";
 
+/// A stream of a page's content that is there for its number alone says so in its dictionary.
+const NUMBER: &[u8] = b"DotAnyNumber";
+/// How the pages are numbered, kept in the file's catalog.
+const NUMBERS: &[u8] = b"DotAnyNumbers";
+
+/// Takes a page's number off it: the streams that are there for it alone. True when there was one.
+fn drop_number(doc: &mut Document, page: ObjectId) -> bool {
+    let Some(cur) = doc.get_dictionary(page).ok().and_then(|d| d.get(b"Contents").ok()).cloned() else { return false };
+    let Some(list) = get(doc, &cur).as_array().ok().cloned() else { return false };
+    let kept: Vec<Object> =
+        list.iter().filter(|o| !get(doc, o).as_stream().is_ok_and(|s| s.dict.has(NUMBER))).cloned().collect();
+    if kept.len() == list.len() {
+        return false;
+    }
+    if let Ok(d) = doc.get_dictionary_mut(page) {
+        d.set("Contents", Object::Array(kept));
+    }
+    true
+}
+
+/// Writes how the pages are numbered into the file's catalog, or takes it out. Answers the catalog's own object.
+fn keep_numbers(doc: &mut Document, numbers: Option<&serde_json::Value>) -> Result<ObjectId, Fail> {
+    let root = doc.trailer.get(b"Root").and_then(|o| o.as_reference())?;
+    let cat = doc.get_dictionary_mut(root)?;
+    match numbers {
+        Some(v) => cat.set(NUMBERS.to_vec(), text_string(&v.to_string())),
+        None => {
+            cat.remove(NUMBERS);
+        }
+    }
+    Ok(root)
+}
+
+/// A file whose pages an earlier save numbered, as it was without the numbers, and how they were made: the window
+/// draws them itself from then on, so they can be changed and taken off. None for any other file, for one this password
+/// doesn't open, and for a damaged one: there the numbers stay part of the pages. An encrypted file stays encrypted as
+/// it was.
+pub fn take_numbers(src: &Source) -> Option<(Vec<u8>, serde_json::Value)> {
+    if !src.bytes.windows(NUMBERS.len()).any(|w| w == NUMBERS) {
+        return None;
+    }
+    let original = load(src).ok()?;
+    if original.xref_start == 0 || original.xref_recovery.is_some() {
+        return None;
+    }
+    let said = original.catalog().ok()?.get(NUMBERS).ok().and_then(|o| get(&original, o).as_str().ok())?;
+    let numbers: serde_json::Value = serde_json::from_str(&decode_text(said)).ok()?;
+    let mut doc = original.clone();
+    let mut dirty = BTreeSet::from([keep_numbers(&mut doc, None).ok()?]);
+    for id in original.get_pages().into_values() {
+        if drop_number(&mut doc, id) {
+            dirty.insert(id);
+        }
+    }
+    Some((append(&src.bytes, original, &doc, &dirty).ok()?, numbers))
+}
+
+/// An incremental update: the original bytes, then the objects that are new or changed.
+fn append(bytes: &[u8], original: Document, doc: &Document, dirty: &BTreeSet<ObjectId>) -> Result<Vec<u8>, Fail> {
+    let mut inc = IncrementalDocument::create_from(bytes.to_vec(), original);
+    let fresh: Vec<ObjectId> =
+        doc.objects.keys().copied().filter(|id| id.0 > inc.get_prev_documents().max_id).collect();
+    for id in dirty.iter().chain(fresh.iter()) {
+        if let Some(o) = doc.objects.get(id) {
+            inc.new_document.objects.insert(*id, o.clone());
+        }
+    }
+    inc.new_document.max_id = doc.max_id;
+    let mut out = Vec::with_capacity(bytes.len() + 64 * 1024);
+    inc.save_to(&mut out).map_err(|e| Fail::Other(e.to_string()))?;
+    Ok(out)
+}
+
+/// The window's page coordinates (y down) to the page's user space.
+fn user_space(plan: &PagePlan) -> Mat {
+    if plan.vt.len() == 6 { Mat::from(&plan.vt).invert() } else { Mat([1.0, 0.0, 0.0, -1.0, 0.0, plan.h]) }
+}
+
+/// Everything a page's plan says goes on it or comes off it.
+fn write_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail> {
+    if !plan.marks.is_empty() || !plan.drop.is_empty() || plan.raster.is_some() {
+        apply_page(w, page, plan)?;
+    }
+    if let Some(n) = &plan.number {
+        // the number's font joins the page's resources, which have to be the page's own for that
+        flatten_page(&mut w.doc, page);
+        w.touch(page);
+        number_page(w, page, n, &user_space(plan));
+    }
+    Ok(())
+}
+
+/// A page's number is part of its content, as Word and Acrobat write one, so it prints and is copied with the page
+/// everywhere; it is marked as pagination, which a reader of the text skips.
+fn number_page(w: &mut Work, page: ObjectId, n: &PageNumber, to_user: &Mat) {
+    drop_number(&mut w.doc, page);
+    if n.words.trim().is_empty() {
+        return;
+    }
+    let style = Style { bold: false, serif: false };
+    // the window centres the words on `y`; the baseline is 0.36 of their size below (as a note's)
+    let (ops, runs) = text_ops(&mut w.fonts, style, n.size, 0.0, n.size * 0.36, &n.words, None);
+    let (sin, cos) = n.angle.to_radians().sin_cos();
+    let body = format!(
+        "Q\n/Artifact <</Type /Pagination>> BDC\nq\n{}{}{}{}Q\nEMC\n",
+        mat_ops(to_user),
+        mat_ops(&Mat([cos, sin, -sin, cos, n.x, n.y])),
+        color_ops(rgb(INK), false),
+        ops
+    );
+    let cur = w.doc.get_dictionary(page).ok().and_then(|d| d.get(b"Contents").ok()).cloned();
+    let own = || dictionary! { NUMBER.to_vec() => true };
+    let start = w.add(Stream::new(own(), b"q\n".to_vec()));
+    let mut end = Stream::new(own(), body.into_bytes());
+    let _ = end.compress();
+    let end = w.add(end);
+    let mut list = vec![Object::Reference(start)];
+    match cur.as_ref().map(|o| get(&w.doc, o)) {
+        Some(Object::Array(arr)) => list.extend(arr.iter().cloned()),
+        Some(Object::Stream(_)) => list.extend(cur.clone()),
+        _ => {}
+    }
+    list.push(Object::Reference(end));
+    w.page(page).set("Contents", Object::Array(list));
+    let f = w.fonts.resources(&mut w.doc, &runs);
+    w.own_resources(page, b"Font", f);
+}
+
 /// What the window drew and wrote on one page, put into the file.
 fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail> {
-    // the window's page coordinates (y down) to the page's user space
-    let to_user =
-        if plan.vt.len() == 6 { Mat::from(&plan.vt).invert() } else { Mat([1.0, 0.0, 0.0, -1.0, 0.0, plan.h]) };
+    let to_user = user_space(plan);
     let to_view = to_user.invert();
 
     if let Some(blob) = &plan.raster {
@@ -1147,6 +1312,39 @@ fn apply_page(w: &mut Work, page: ObjectId, plan: &PagePlan) -> Result<(), Fail>
                 };
                 annots.push(w.add(a));
             }
+            // src/own-marks.js reads a rectangle back by these very words
+            Mark::Box { x, y, w: bw, h: bh, size, stroke, fill } if stroke.is_some() || fill.is_some() => {
+                let b = to_user.bbox(*x, *y, *bw, *bh);
+                let re = format!("{} {} {} {} re ", fmt(b[0]), fmt(b[1]), fmt(b[2] - b[0]), fmt(b[3] - b[1]));
+                let width = if stroke.is_some() { size * to_user.scale() } else { 0.0 };
+                let mut ap = String::new();
+                if let Some(c) = fill {
+                    ap.push_str(&format!("{}{}f ", color_ops(rgb(c), false), re));
+                }
+                if let Some(c) = stroke {
+                    ap.push_str(&format!("{}{} w {}S ", color_ops(rgb(c), true), fmt(width), re));
+                }
+                let pad = width / 2.0;
+                let rect = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad].map(Object::Real).to_vec();
+                let form = Stream::new(
+                    dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => rect.clone(), "Resources" => dictionary! {} },
+                    ap.into_bytes(),
+                );
+                let fid = w.add(form);
+                let nm = w.name("Box");
+                let colour = |c: &String| rgb(c).iter().map(|v| Object::Real(*v)).collect::<Vec<_>>();
+                let mut a = dictionary! {
+                    "Type" => "Annot", "Subtype" => "Square", "Rect" => rect, "BS" => dictionary! { "W" => Object::Real(width) },
+                    "F" => 4, "P" => page_ref.clone(), "NM" => Object::string_literal(nm), "AP" => dictionary! { "N" => Object::Reference(fid) },
+                };
+                if let Some(c) = stroke {
+                    a.set("C", colour(c));
+                }
+                if let Some(c) = fill {
+                    a.set("IC", colour(c));
+                }
+                annots.push(w.add(a));
+            }
             _ => {}
         }
     }
@@ -1426,7 +1624,11 @@ pub fn build(
         && plan.lock.is_none()
         && plan.fields.is_empty()
         && plan.outline.is_none()
-        && plan.pages.iter().all(|p| p.marks.is_empty() && p.drop.is_empty() && p.rot.rem_euclid(360) == 0);
+        && plan.numbers.is_none()
+        && plan
+            .pages
+            .iter()
+            .all(|p| p.marks.is_empty() && p.drop.is_empty() && p.number.is_none() && p.rot.rem_euclid(360) == 0);
     if untouched {
         return Ok(main.bytes.to_vec());
     }
@@ -1460,13 +1662,16 @@ pub fn build(
                     .unwrap_or(0);
                 w.page(id).set("Rotate", (was + p.rot as i64).rem_euclid(360));
             }
-            if !p.marks.is_empty() || !p.drop.is_empty() {
-                if p.marks.iter().any(|m| matches!(m, Mark::Edit { .. })) {
-                    flatten_page(&mut w.doc, id);
-                    w.touch(id);
-                }
-                apply_page(&mut w, id, p)?;
+            // what is drawn into the page's content brings resources, which join the page's own
+            if p.marks.iter().any(|m| matches!(m, Mark::Edit { .. } | Mark::Sign { .. })) {
+                flatten_page(&mut w.doc, id);
+                w.touch(id);
             }
+            write_page(&mut w, id, p)?;
+        }
+        if plan.numbers.is_some() {
+            let root = keep_numbers(&mut w.doc, plan.numbers.as_ref())?;
+            w.touch(root);
         }
         apply_fields(&mut w, plan, &HashMap::new())?;
         if let Some(list) = &plan.outline {
@@ -1478,20 +1683,8 @@ pub fn build(
         w.fonts.finish(&mut w.doc).map_err(Fail::Other)?.into_iter().for_each(|id| {
             w.dirty.insert(id);
         });
-        // the fonts' own objects were added straight to the document
-        let max = w.doc.max_id;
-        let mut inc = IncrementalDocument::create_from(main.bytes.to_vec(), original);
-        let fresh: Vec<ObjectId> =
-            w.doc.objects.keys().copied().filter(|id| id.0 > inc.get_prev_documents().max_id).collect();
-        for id in w.dirty.iter().chain(fresh.iter()) {
-            if let Some(o) = w.doc.objects.get(id) {
-                inc.new_document.objects.insert(*id, o.clone());
-            }
-        }
-        inc.new_document.max_id = max;
-        let mut out = Vec::with_capacity(main.bytes.len() + 64 * 1024);
-        inc.save_to(&mut out).map_err(|e| Fail::Other(e.to_string()))?;
-        return Ok(out);
+        // (the fonts' own objects were added straight to the document: `append` finds them)
+        return append(&main.bytes, original, &w.doc, &w.dirty);
     }
 
     // ---------- a new file: pages gathered, ordered, everything unused left out ----------
@@ -1603,9 +1796,10 @@ pub fn build(
     keep_live_fields(&mut w.doc, &order);
 
     for (i, p) in plan.pages.iter().enumerate() {
-        if !p.marks.is_empty() || !p.drop.is_empty() || p.raster.is_some() {
-            apply_page(&mut w, order[i], p)?;
-        }
+        write_page(&mut w, order[i], p)?;
+    }
+    if plan.numbers.is_some() {
+        keep_numbers(&mut w.doc, plan.numbers.as_ref())?;
     }
     let field_src: HashMap<u32, Vec<Object>> = extra_fields;
     apply_fields(&mut w, plan, &field_src)?;
@@ -1642,6 +1836,11 @@ pub fn build(
         w.doc.save_to(&mut out).map_err(|e| Fail::Other(e.to_string()))?;
     } else {
         w.doc.save_modern(&mut out).map_err(|e| Fail::Other(e.to_string()))?;
+        // the catalog is packed away in an object stream here: a comment after the file says what `take_numbers` looks
+        // for before it reads a file at all
+        if plan.numbers.is_some() {
+            out.extend_from_slice(b"\n%DotAnyNumbers\n");
+        }
     }
     Ok(out)
 }
@@ -2013,6 +2212,144 @@ mod guard_tests {
         let doc = Document::load_mem(&write(out, &page)).unwrap();
         let left = doc.get_page_annotations(id).unwrap();
         assert_eq!(left.iter().map(|a| said(a, b"NM")).collect::<Vec<_>>(), [names[1].clone()]);
+    }
+
+    fn family_fonts() -> embed::Files {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/fonts");
+        [("latin", "StackSansText-wght.ttf"), ("sans", "HarmonyOS_SansSC_Regular.ttf")]
+            .into_iter()
+            .map(|(k, f)| (k.to_string(), Arc::new(std::fs::read(dir.join(f)).unwrap())))
+            .collect()
+    }
+    fn built(bytes: Vec<u8>, plan: serde_json::Value) -> Vec<u8> {
+        let plan: Plan = serde_json::from_value(plan).unwrap();
+        let sources = HashMap::from([(0, Source { bytes: Arc::new(bytes), kind: Kind::Pdf, password: None })]);
+        build(&plan, &sources, &HashMap::new(), &family_fonts()).unwrap()
+    }
+
+    /// src/own-marks.js reads a rectangle back by its appearance, so what that reads is held to its form.
+    #[test]
+    fn a_rectangle_is_written_as_the_window_reads_it_back() {
+        let out = built(
+            small_pdf(),
+            serde_json::json!({ "pages": [{ "src": 0, "n": 1, "w": 200, "h": 200, "vt": [1, 0, 0, -1, 0, 200], "marks": [
+                { "t": "box", "x": 20, "y": 30, "w": 60, "h": 40, "size": 2, "stroke": "#B3261E", "fill": "#FFFFFF" },
+                { "t": "box", "x": 20, "y": 30, "w": 60, "h": 40, "size": 2, "fill": "#FFFFFF" },
+                { "t": "box", "x": 20, "y": 30, "w": 60, "h": 40, "size": 2, "stroke": "#B3261E" },
+                { "t": "box", "x": 20, "y": 30, "w": 60, "h": 40, "size": 2 },
+            ] }] }),
+        );
+        let doc = Document::load_mem(&out).unwrap();
+        let id = *doc.get_pages().get(&1).unwrap();
+        let annots = doc.get_page_annotations(id).unwrap();
+        assert_eq!(annots.len(), 3, "one with neither line nor filling isn't there");
+        let looks: Vec<String> = annots
+            .iter()
+            .map(|a| {
+                assert_eq!(a.get(b"Subtype").unwrap().as_name().unwrap(), b"Square");
+                let form = a.get(b"AP").unwrap().as_dict().unwrap().get(b"N").unwrap().as_reference().unwrap();
+                let form = doc.get_object(form).unwrap().as_stream().unwrap();
+                assert_eq!(a.get(b"Rect").unwrap(), form.dict.get(b"BBox").unwrap());
+                String::from_utf8(form.get_plain_content().unwrap()).unwrap()
+            })
+            .collect();
+        let (fill, line) = ("1 1 1 rg 20 130 60 40 re f ", "0.702 0.149 0.118 RG 2 w 20 130 60 40 re S ");
+        assert_eq!(looks, [format!("{fill}{line}"), fill.to_string(), line.to_string()]);
+    }
+
+    #[test]
+    fn page_numbers_go_in_and_come_out_again() {
+        let numbers = serde_json::json!({ "tmpl": "第 {n} 页", "place": "bc" });
+        let plan = |size: &str, words: &str| {
+            serde_json::json!({ "size": size, "numbers": numbers, "pages": [{
+                "src": 0, "n": 1, "w": 200, "h": 200, "vt": [1, 0, 0, -1, 0, 200],
+                "number": { "words": words, "x": 90, "y": 180, "angle": 0, "size": 10 },
+            }] })
+        };
+        let content = |bytes: &[u8]| {
+            let doc = Document::load_mem(bytes).unwrap();
+            let id = *doc.get_pages().get(&1).unwrap();
+            String::from_utf8_lossy(&doc.get_page_content(id)).into_owned()
+        };
+        let plain = small_pdf();
+        let take_numbers = |bytes: &[u8]| take_numbers(&source(bytes, None));
+        assert!(take_numbers(&plain).is_none());
+        for size in ["same", "small"] {
+            let out = built(plain.clone(), plan(size, "第 1 页"));
+            assert!(content(&out).contains("/Pagination") && content(&out).contains("1 0 0 1 90 180 cm"), "{size}");
+            let (without, how) = take_numbers(&out).expect(size);
+            assert_eq!(how, numbers);
+            assert!(!content(&without).contains("/Pagination") && content(&without).contains("100 100 l"), "{size}");
+            assert!(take_numbers(&without).is_none(), "the numbers are gone from the catalog too");
+            // numbered again from there: one number, never two
+            let again = built(without, plan("same", "第 2 页"));
+            assert_eq!(content(&again).matches("/Pagination").count(), 1);
+            // a page that already has one (from a file put in) doesn't get a second, and a cover's goes
+            assert_eq!(content(&built(again.clone(), plan("same", "3"))).matches("/Pagination").count(), 1);
+            assert_eq!(content(&built(again, plan("same", ""))).matches("/Pagination").count(), 0);
+        }
+    }
+
+    #[test]
+    fn page_numbers_come_out_of_a_locked_file_with_its_password() {
+        let numbers = serde_json::json!({ "tmpl": "{n}", "place": "bc" });
+        let plan = |size: &str, lock: serde_json::Value| -> Plan {
+            serde_json::from_value(serde_json::json!({ "size": size, "numbers": numbers, "lock": lock, "pages": [{
+                "src": 0, "n": 1, "w": 200, "h": 200, "vt": [1, 0, 0, -1, 0, 200],
+                "number": { "words": "1", "x": 90, "y": 180, "size": 10 },
+            }] }))
+            .unwrap()
+        };
+        let make = |src: Source, plan: Plan| {
+            build(&plan, &HashMap::from([(0, src)]), &HashMap::new(), &embed::Files::new()).unwrap()
+        };
+        let count = |bytes: &[u8], password: &str| {
+            let doc = load(&source(bytes, Some(password))).unwrap();
+            let id = *doc.get_pages().get(&1).unwrap();
+            String::from_utf8_lossy(&doc.get_page_content(id)).matches("/Pagination").count()
+        };
+        // locked by this save, locked the old way before it, and with its streams packed
+        let old = old_lock("open", "perms", Permissions::all());
+        for (file, size, lock) in [
+            (source(&small_pdf(), None), "same", serde_json::json!({ "password": "open" })),
+            (source(&small_pdf(), None), "small", serde_json::json!({ "password": "open" })),
+            (source(&old, Some("open")), "same", serde_json::Value::Null),
+        ] {
+            let out = make(file, plan(size, lock));
+            assert_eq!(count(&out, "open"), 1);
+            assert!(take_numbers(&source(&out, None)).is_none(), "not without its password");
+            assert!(take_numbers(&source(&out, Some("wrong"))).is_none());
+            let (without, how) = take_numbers(&source(&out, Some("open"))).expect(size);
+            assert_eq!(how, numbers);
+            assert_eq!(count(&without, "open"), 0);
+            assert!(load(&source(&without, None)).is_err(), "it still needs its password");
+            // saved again from there: one number, under the same password
+            assert_eq!(count(&make(source(&without, Some("open")), plan("same", serde_json::Value::Null)), "open"), 1);
+        }
+        // a file anyone may open, whose permissions alone are locked: taken without a password
+        let limited = old_lock("", "perms", Permissions::all());
+        let out = make(source(&limited, None), plan("same", serde_json::Value::Null));
+        assert!(take_numbers(&source(&out, None)).is_some());
+    }
+
+    #[test]
+    fn a_page_keeps_what_it_inherits_when_it_is_numbered() {
+        let mut doc = Document::load_mem(&small_pdf()).unwrap();
+        let root = doc.catalog().unwrap().get(b"Pages").unwrap().as_reference().unwrap();
+        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+        let res = dictionary! { "Font" => dictionary! { "F1" => font } };
+        doc.get_dictionary_mut(root).unwrap().set("Resources", res);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        let out = built(
+            bytes,
+            serde_json::json!({ "numbers": {}, "pages": [{ "src": 0, "n": 1, "w": 200, "h": 200,
+                "number": { "words": "1", "x": 90, "y": 180, "size": 10 } }] }),
+        );
+        let doc = Document::load_mem(&out).unwrap();
+        let page = doc.get_dictionary(*doc.get_pages().get(&1).unwrap()).unwrap();
+        let fonts = page.get(b"Resources").unwrap().as_dict().unwrap().get(b"Font").unwrap().as_dict().unwrap();
+        assert!(fonts.has(b"F1") && fonts.len() > 1, "{fonts:?}");
     }
 
     fn with_outline(bytes: Vec<u8>, pages: serde_json::Value, outline: serde_json::Value) -> Vec<u8> {

@@ -49,6 +49,7 @@ import { modKey, platform, os, yRedoes } from '@dotany/web/keys.js';
 import { on as hear, printWindow } from '@dotany/web/backend.js';
 import { openLink as askLink, linkAsking } from '@dotany/web/link-ask.js';
 import { openWithPassword, passwordFor } from '@dotany/web/password.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 import { presenterWindow } from './presenter.js';
 
 // the tool's own words in other languages: src/lang/<code>.json, added to the family's (shared/web/lang) by createShell
@@ -223,6 +224,7 @@ family.quiet = () => !!(playing && !playing.paused());
 const list = el('div', 'pages');
 list.id = 'pages';
 stage.appendChild(list);
+underGlass(stage, shell.chrome);
 const pagesBtn = shell.headButton('pagesBtn', 'grid', '幻灯片导航');
 pagesBtn.setAttribute('aria-pressed', 'false');
 const animSide = shell.sidePanel('anim', 'anim', '动画'),

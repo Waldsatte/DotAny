@@ -17,7 +17,7 @@
 
 /* the table: hairlines across, none down. The frame shows you where you are */
 #stage { top: 0; overflow: hidden; }
-.sh-stage { position: absolute; inset: 0; isolation: isolate; overflow: auto; padding: var(--head-h) 0 96px; box-sizing: border-box; scrollbar-width: thin; scrollbar-gutter: stable; outline: 0; transition: padding-top var(--t-3) var(--e-out); }
+.sh-stage { position: absolute; inset: 0; isolation: isolate; overflow: auto; padding: var(--head-h) 0 96px; box-sizing: border-box; scrollbar-gutter: stable; outline: 0; transition: padding-top var(--t-3) var(--e-out); }
 .sh-grid { position: relative; min-width: 100%; font-size: 13px; line-height: 1; color: var(--text); }
 .sh-head { position: sticky; top: 0; z-index: 3; background: var(--bg); }
 .sh-letters { position: relative; display: flex; height: 28px; border-bottom: 1px solid var(--glass-edge); box-sizing: border-box; }

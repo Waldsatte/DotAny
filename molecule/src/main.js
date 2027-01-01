@@ -451,7 +451,8 @@ const schemePick = pickGroup(
   [
     ['element', '元素'],
     ['chain', '链'],
-    ['ss', '二级结构'],
+    // every choice of the row is as wide as the widest: a shorter word than the panel's where that one is long
+    ['ss', '二级结构::配色'],
     ['rainbow', '彩虹'],
     ['bfactor', 'B 因子'],
   ],

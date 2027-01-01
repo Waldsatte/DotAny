@@ -30,6 +30,8 @@ await buildTool({
     sign: 'signature',
     redact: 'eye-off',
     capture: 'scan',
+    box: 'square',
+    number: 'hash',
     pipette: 'pipette',
     spread: 'book-open',
     undo: 'undo-2',

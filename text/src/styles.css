@@ -60,6 +60,14 @@
 svg.i .dt { stroke-width: 3; }
 
 /* a small menu that rises from its button */
+/* a menu's row of icons (shell.js, openPop): the names show above it, outside the menu, so the menu can't clip */
+.pop:has(> .pop-row) { overflow: visible; }
+.pop-row { display: flex; align-items: center; gap: 2px; }
+.pop .pop-row .tb { flex: 1 0 34px; height: 34px; justify-content: center; padding: 0; color: var(--body); }
+.pop .pop-row .tb:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); }
+.pop-row .sep { margin: 0 4px; }
+.pop-row [data-tip]::after { top: auto; bottom: calc(100% + 10px); transform: translate(-50%, 3px); }
+.pop-row [data-tip]:hover::after { transform: translate(-50%, 0); }
 .pop .sw { width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--glass-edge); }
 
 /* the top line's names: they fold away into the icon when put away in settings */
@@ -86,7 +94,7 @@ svg.i .dt { stroke-width: 3; }
 .tree-on .codehost { right: var(--tree-w); }
 .codehost .cm-editor { height: 100%; background: transparent; color: var(--text); }
 .codehost .cm-editor.cm-focused { outline: none; }
-.codehost .cm-scroller { padding-block: var(--head-h) var(--status-h); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; font-variant-ligatures: none; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; overflow: auto; }
+.codehost .cm-scroller { padding-block: var(--head-h) var(--status-h); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; font-variant-ligatures: none; overflow: auto; }
 .codehost .cm-content { padding-block: 16px 40vh; caret-color: transparent; }
 .codehost .cm-line { padding: 0 24px 0 6px; }
 .codehost .cm-gutters { background: transparent; border: 0; color: var(--code-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -174,7 +182,7 @@ svg.i .dt { stroke-width: 3; }
 .go-hint { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* the column: 640px in both views, so switching to pages never rewraps a line */
-.scroll { position: absolute; inset: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; transition: background-color var(--t-3) var(--e-out), padding var(--t-3) var(--e-out); }
+.scroll { position: absolute; inset: 0; overflow: auto; transition: background-color var(--t-3) var(--e-out), padding var(--t-3) var(--e-out); }
 /* Text's stage is the page inside the scroller, not the family's stage over the whole window (shared/web/family.css),
    so none of that one's placing applies */
 .stage { position: relative; box-sizing: border-box; width: 794px; max-width: 100%; margin: 0 auto; padding: calc(var(--chrome-h) + 56px) max(20px, min(77px, calc((100% - 640px) / 2))) 38vh; transition: padding var(--t-3) var(--e-out), margin var(--t-3) var(--e-out), background-color var(--t-3) var(--e-out); }
@@ -530,7 +538,7 @@ svg.i .dt { stroke-width: 3; }
 
 /* DOS text art (.nfo, .diz, .ans): view-only, in a DOS face whose 8 × 16 cells join into lines and blocks. The words are
    the file's, so they keep its size; an .ans brings its own black and its colours (art-view.js), as a picture does */
-.arthost { display: none; position: absolute; inset: 0; overflow: auto; box-sizing: border-box; padding: calc(var(--head-h) + 32px) var(--gutter-r) 48px var(--gutter-l); outline: none; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+.arthost { display: none; position: absolute; inset: 0; overflow: auto; box-sizing: border-box; padding: calc(var(--head-h) + 32px) var(--gutter-r) 48px var(--gutter-l); outline: none; }
 .art-file .arthost { display: block; animation: fade-in var(--t-2) var(--e-out); }
 .art-file .bar, .art-file .scroll { display: none; }
 .art-file .doc-only, .art-file .code-only, .art-file #findBtn, .art-file .tool-sep { display: none !important; }
@@ -542,7 +550,7 @@ svg.i .dt { stroke-width: 3; }
 @media (max-width: 720px) { .has-notice .arthost { padding-top: calc(var(--head-h) + 96px + 32px); } }
 
 /* the long scroll: the same face and measures as the code view; only the lines on screen exist */
-.ls { position: absolute; inset: 0; overflow: scroll; outline: none; font-family: var(--font-mono); font-size: 14px; line-height: 1.65; font-variant-ligatures: none; color: var(--text); scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+.ls { position: absolute; inset: 0; overflow: scroll; outline: none; font-family: var(--font-mono); font-size: 14px; line-height: 1.65; font-variant-ligatures: none; color: var(--text); }
 .ls-spacer { width: 1px; }
 .ls-view { position: sticky; left: 0; top: 0; width: 100%; height: 100%; margin-top: 0; overflow: hidden; float: left; margin-bottom: -100%; }
 .ls-spacer { position: absolute; left: 0; top: 0; }
@@ -640,7 +648,7 @@ svg.i .dt { stroke-width: 3; }
 
 /* ---- reading mode (reading.js): a Markdown file drawn as a document over the editor, which waits unchanged ---- */
 /* the editor keeps its place and size while hidden, so the place can be found again on the way back */
-.mdhost { display: none; position: absolute; inset: 0; overflow: auto; outline: none; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+.mdhost { display: none; position: absolute; inset: 0; overflow: auto; outline: none; }
 .reading .mdhost { display: block; animation: fade-in var(--t-2) var(--e-out); }
 .reading .scroll, .reading .codehost, .reading .cstatus { visibility: hidden; pointer-events: none; }
 .reading .bar, .reading .bub, .reading .dfind, .reading .cfind { display: none !important; }

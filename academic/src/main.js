@@ -7,6 +7,7 @@ import { el, icon, root, reduce, sideways, sound, store } from '@dotany/web/shar
 import { toggleRow } from '@dotany/web/parts.js';
 import { T, num } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 import { FOLLOW, REST, FRESH, glideStep, farJump } from '@dotany/web/core.js';
 import { LUCIDE } from './icons.js';
 import { OWN_ICONS } from './own-icons.js';
@@ -791,6 +792,8 @@ const view = new EditorView({
   parent: host,
   state: EditorState.create({ doc: '', extensions: editorExtensions('') }),
 });
+// the status line covers the bottom 30px
+underGlass(view.scrollDOM, chrome, 38);
 // CodeMirror takes a closed tooltip away at once; a copy stays where it was for the fade
 new MutationObserver((list) => {
   if (reduce) return;

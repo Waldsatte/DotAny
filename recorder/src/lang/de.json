@@ -57,7 +57,7 @@
   "{n} 段录音已移至废纸篓。": "{n, plural, one {# Aufnahme} other {# Aufnahmen}} in den Papierkorb gelegt.",
   "麦克风连接已断开，其余声源继续录制。": "Die Verbindung zum Mikrofon wurde getrennt. Die anderen Quellen werden weiter aufgenommen.",
   "无法重命名此录音。": "Diese Aufnahme konnte nicht umbenannt werden.",
-  "倍速": "Geschwindigkeit",
+  "倍速": "Tempo",
   "播放速度": "Wiedergabegeschwindigkeit",
   "{rate} 倍": "{rate}×",
   "未能移至回收站。": "Konnte nicht in den Papierkorb verschoben werden.",

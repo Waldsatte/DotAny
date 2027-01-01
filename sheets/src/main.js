@@ -8,6 +8,7 @@ import { el, root, reduce, sideways, sound, icon, EASE } from '@dotany/web/share
 import { T, lang, num, size as sizeText } from '@dotany/web/i18n.js';
 import { system } from './numfmt.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 import { openWithPassword, passwordFor } from '@dotany/web/password.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
@@ -537,6 +538,7 @@ headEl.append(lettersEl, frozenEl);
 bodyEl.append(rowsEl, rangeEl, frameEl, handle);
 gridEl.append(headEl, bodyEl);
 stage.appendChild(gridEl);
+underGlass(stage, shell.chrome);
 shellStage.appendChild(stage);
 // the sheets: the family's sliding capsule, next to the file's name
 const where = head.querySelector('.where'),

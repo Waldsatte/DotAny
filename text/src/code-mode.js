@@ -50,6 +50,7 @@ import { createLong } from './long-scroll.js';
 import { latex, bibtex, texOutline } from './latex.js';
 import { long as longFile } from './backend.js';
 import { modKey } from '@dotany/web/keys.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 
 // each language arrives when a file first needs it
 const LANGUAGES = {
@@ -1074,8 +1075,11 @@ export function createCode(ctx) {
       kind = k;
       indentChoice = indentOf[k];
       const state = makeState(text);
-      if (!view) view = new EditorView({ state, parent: host });
-      else view.setState(state);
+      if (!view) {
+        view = new EditorView({ state, parent: host });
+        // `before` is the glass at the top; the status line covers the bottom 30px
+        underGlass(view.scrollDOM, before, 38);
+      } else view.setState(state);
       view.dom.hidden = false;
       view.dispatch({
         effects: [

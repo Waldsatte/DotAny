@@ -1,5 +1,6 @@
 // DOS text art on screen: an .nfo or .diz as its characters in a DOS face (Unscii, 8 × 16, public domain), an .ans as
 // the picture its colour codes draw (ansi.js). View-only: nothing here edits; Save As writes the characters as UTF-8.
+import { underGlass } from '@dotany/web/under-glass.js';
 import { parseAnsi, ansiPlain, runs, css, CGA } from './ansi.js';
 
 export function createArtView({ el, parent, before }) {
@@ -8,6 +9,8 @@ export function createArtView({ el, parent, before }) {
   const sheet = el('pre', 'art');
   host.appendChild(sheet);
   parent.insertBefore(host, before);
+  // `before` is the glass at the top
+  underGlass(host, before);
   let plain = '';
 
   // the face first, so the characters don't arrive in another one and jump

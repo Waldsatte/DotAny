@@ -3,6 +3,7 @@
 // What the family's parts do for Text is asked of the other modules through `app`, once they're there.
 import { createShell } from '@dotany/web/shell.js';
 import { app, el, sideways, sound } from '@dotany/web/shared.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 import { ICON, LUCIDE as CODE_ICONS } from './icons.js';
 import { T } from './i18n.js';
 import { NEW_GROUPS, FORMAT } from './formats.js';
@@ -146,6 +147,7 @@ const lastNo = el('div', 'last-no');
 stage.append(sels, editorHost, lastNo);
 scroller.appendChild(stage);
 shell.stage.replaceWith(scroller);
+underGlass(scroller, chrome);
 shell.translates(bar);
 
 function makeBtn(cls, html, label, tip, run) {
@@ -178,6 +180,15 @@ function openPop(btn, items, current, pick) {
     return;
   }
   pop.textContent = '';
+  const choose = (b, value) => {
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      sound();
+      closePop();
+      pick(value);
+      if (!app.dlgOpen()) app.focus();
+    });
+  };
   // a menu of its own making (the font list, with its search) builds into the box
   if (typeof items === 'function') items(pop);
   else
@@ -188,6 +199,27 @@ function openPop(btn, items, current, pick) {
       }
       if (it.title) {
         pop.appendChild(el('span', 'pop-title', T(it.title)));
+        return;
+      }
+      // several small actions side by side, as icons; the name and the key come under the pointer
+      if (it.row) {
+        const row = el('div', 'pop-row');
+        for (const x of it.row) {
+          if (x.sep) {
+            row.appendChild(el('i', 'sep'));
+            continue;
+          }
+          const b = el('button', 'tb');
+          b.type = 'button';
+          b.setAttribute('role', 'menuitem');
+          b.innerHTML = x.icon;
+          b.setAttribute('aria-label', T(x.label));
+          b.dataset.tip = T(x.label) + ' · ' + T(x.hint);
+          b.disabled = !!x.off;
+          choose(b, x.value);
+          row.appendChild(b);
+        }
+        pop.appendChild(row);
         return;
       }
       const b = el('button');
@@ -202,13 +234,7 @@ function openPop(btn, items, current, pick) {
       b.appendChild(el('span', '', T(it.label)));
       if (it.hint) b.appendChild(el('span', 'hint', T(it.hint)));
       if (String(it.value) === String(current)) b.setAttribute('aria-pressed', 'true');
-      b.addEventListener('mousedown', (e) => e.preventDefault());
-      b.addEventListener('click', () => {
-        sound();
-        closePop();
-        pick(it.value);
-        if (!app.dlgOpen()) app.focus();
-      });
+      choose(b, it.value);
       pop.appendChild(b);
     });
   const r = btn.getBoundingClientRect();

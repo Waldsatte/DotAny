@@ -87,8 +87,9 @@ on this foundation so individual tools only implement their domain workspace, pa
   color-scheme selectors, New File picker (`new-panel.js`), link confirmation dialog (`link-ask.js`), a file's password
   (`password.js`: the open-time prompt and the Save As card's Set Password row), and custom color picker with
   eyedropper (`colour-picker.js`, `colour.js`).
-- **Core utilities**: `backend.js`, `shared.js`, `keys.js`, `paths.js`, `fonts.js`, `heavier.js`, `job.js`, `job-pages.js`,
-  `sound.js`, `inkfall-input.js`, `core.js`, `gestures.js`, `window-frame.js`, `schemes.js`, `i18n.js`, `licences.js`.
+- **Core utilities**: `backend.js`, `shared.js`, `keys.js`, `paths.js`, `fonts.js`, `heavier.js`, `job.js`,
+  `job-pages.js`, `sound.js`, `inkfall-input.js`, `core.js`, `gestures.js`, `window-frame.js`, `under-glass.js`,
+  `dock-sheet.js` (the strip of choices that rises over a dock's button), `schemes.js`, `i18n.js`, `licences.js`.
 - **Stylesheet (`family.css`)**: Loaded first in every tool's bundle; defines all CSS custom properties for colors,
   surfaces, typography, and motion (`--t-1`, `--t-2`, `--t-3`, `--e-out`).
 

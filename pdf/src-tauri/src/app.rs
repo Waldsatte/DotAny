@@ -59,6 +59,9 @@ struct Win {
     next: Mutex<u32>,
     blobs: Mutex<HashMap<String, Vec<u8>>>,
     made: Mutex<Option<(u64, Arc<Vec<u8>>)>>,
+    /// an open file whose pages DotAny numbered: source 0 is that file without the numbers, which the page draws; here
+    /// are the file as it is on disk, and how its numbers were made
+    numbered: Mutex<Option<(Arc<Vec<u8>>, serde_json::Value)>>,
 }
 
 /// What the program holds: each window's own (`windows`), and the font files new words are written in. Those belong to
@@ -101,13 +104,37 @@ fn read_pdf(window: WebviewWindow, held: State<Held>, path: String) -> Result<Re
         return Err("missing".into());
     }
     let win = held.win(&window);
+    let mut src = Source { bytes: Arc::new(bytes), kind: Kind::Pdf, password: None };
+    *lock(&win.numbered) = take_numbers(&mut src);
+    let bytes = src.bytes.to_vec();
     let mut s = lock(&win.sources);
     s.clear();
-    s.insert(0, Source { bytes: Arc::new(bytes.clone()), kind: Kind::Pdf, password: None });
+    s.insert(0, src);
     *lock(&win.next) = 1;
     lock(&win.blobs).clear();
     *lock(&win.made) = None;
     Ok(Response::new(bytes))
+}
+
+/// Page numbers an earlier save wrote come off: the page draws them itself, so they can be changed. Answers the file as
+/// it was with them, and how they were made.
+fn take_numbers(src: &mut Source) -> Option<(Arc<Vec<u8>>, serde_json::Value)> {
+    let taken = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| save::take_numbers(src)));
+    let (without, numbers) = taken.ok().flatten()?;
+    Some((std::mem::replace(&mut src.bytes, Arc::new(without)), numbers))
+}
+
+/// The file `read_pdf` read, once the page knows its password: again without its page numbers, when an earlier save wrote
+/// any. 'none' when there is nothing to take off, and what was read stands.
+#[tauri::command(async)]
+fn read_unnumbered(window: WebviewWindow, held: State<Held>, password: String) -> Result<Response, String> {
+    let win = held.win(&window);
+    let mut sources = lock(&win.sources);
+    let src = sources.get_mut(&0).ok_or("none")?;
+    src.password = Some(password);
+    let numbered = take_numbers(src).ok_or("none")?;
+    *lock(&win.numbered) = Some(numbered);
+    Ok(Response::new(src.bytes.to_vec()))
 }
 
 #[derive(Serialize)]
@@ -118,6 +145,8 @@ struct Opened {
     name: String,
     size: u64,
     rights: save::Rights,
+    /// how its pages are numbered, when DotAny numbered them
+    numbers: Option<serde_json::Value>,
 }
 
 /// The page has read it, with this password if it needed one: now it's the open file, watched and first in the recent
@@ -157,6 +186,7 @@ fn adopt_pdf(window: WebviewWindow, held: State<Held>, path: String, password: O
         size: fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
         path: path.to_string_lossy().into_owned(),
         rights,
+        numbers: lock(&held.win(&window).numbered).as_ref().map(|(_, n)| n.clone()),
     }
 }
 
@@ -368,6 +398,11 @@ fn make(held: &Held, window: &WebviewWindow, plan_json: &str) -> Result<Arc<Vec<
         }
     }
     let plan: Plan = serde_json::from_str(plan_json).map_err(|e| save::Fail::Other(e.to_string()))?;
+    if plan.as_is {
+        if let Some((whole, _)) = lock(&win.numbered).as_ref() {
+            return Ok(whole.clone());
+        }
+    }
     let bytes = {
         let sources = lock(&win.sources);
         let blobs = lock(&win.blobs);
@@ -560,6 +595,7 @@ pub fn run() {
         .manage(Held::default())
         .invoke_handler(dotany_base::handler![
             read_pdf,
+            read_unnumbered,
             adopt_pdf,
             pick_sources,
             add_sources,

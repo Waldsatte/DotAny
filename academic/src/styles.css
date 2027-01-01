@@ -18,7 +18,7 @@ svg.i .dt { stroke-width: 3; }
 .tree-on .codehost { right: var(--tree-w); }
 .codehost .cm-editor { height: 100%; background: transparent; color: var(--text); }
 .codehost .cm-editor.cm-focused { outline: none; }
-.codehost .cm-scroller { padding-block: var(--head-h) var(--status-h); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; font-variant-ligatures: none; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; overflow: auto; }
+.codehost .cm-scroller { padding-block: var(--head-h) var(--status-h); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; font-variant-ligatures: none; overflow: auto; }
 .codehost .cm-content { padding-block: 16px 40vh; caret-color: transparent; }
 .codehost .cm-line { padding: 0 24px 0 6px; }
 .codehost .cm-gutters { background: transparent; border: 0; color: var(--code-faint); font-size: 12px; font-variant-numeric: tabular-nums; }

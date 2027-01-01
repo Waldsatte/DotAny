@@ -7,6 +7,7 @@ const KINDS = {
   DotAnyUnder: 'Underline',
   DotAnyStrike: 'StrikeOut',
   DotAnyInk: 'Ink',
+  DotAnyBox: 'Square',
   DotAnyNote: 'FreeText',
 };
 const hexOf = (rgb) =>
@@ -38,11 +39,13 @@ export function marksIn(notes, vt, named) {
     const mark =
       kind === 'DotAnyNote'
         ? note(got, a, toPage, vt, scale)
-        : !a.color
-          ? null
-          : kind === 'DotAnyInk'
-            ? stroke(got, a, toPage, scale)
-            : onWords(got, a, toPage, named, { DotAnyHl: 'hl', DotAnyUnder: 'under', DotAnyStrike: 'strike' }[kind]);
+        : kind === 'DotAnyBox'
+          ? box(got, toPage, scale)
+          : !a.color
+            ? null
+            : kind === 'DotAnyInk'
+              ? stroke(got, a, toPage, scale)
+              : onWords(got, a, toPage, named, { DotAnyHl: 'hl', DotAnyUnder: 'under', DotAnyStrike: 'strike' }[kind]);
     if (mark) out.push({ id: a.id, mark: { ...mark, saved: name } });
   }
   return out;
@@ -60,6 +63,22 @@ function onWords({ quads }, a, toPage, named, kind) {
     },
     known = Object.keys(named).find((k) => rgb.every((v, i) => Math.abs(v - made(named[k], i)) < 1.5));
   return { t: 'hl', kind, color: known || hexOf(rgb), rects };
+}
+function box({ box: [x, y, w, h], width, stroke: line, fill }, toPage, scale) {
+  const [ax, ay] = toPage(x, y),
+    [bx, by] = toPage(x + w, y + h),
+    hex = (c) => c && hexOf(c.map((v) => v * 255));
+  return {
+    t: 'box',
+    x: Math.min(ax, bx),
+    y: Math.min(ay, by),
+    w: Math.abs(bx - ax),
+    h: Math.abs(by - ay),
+    // one with no line around it has the line it would get, should it be given one
+    size: width ? Math.round(width * scale * 100) / 100 : 1,
+    stroke: hex(line),
+    fill: hex(fill),
+  };
 }
 // a stroke's outline is kept as the file draws it, not worked out again from its line
 function stroke({ width, outline }, a, toPage, scale) {

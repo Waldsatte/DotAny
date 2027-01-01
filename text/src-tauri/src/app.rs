@@ -1454,6 +1454,8 @@ pub fn run() {
         if a == "--new" { Some(String::new()) } else { a.strip_prefix("--new=").map(str::to_string) }
     });
     dotany_base::set_reopen(reopen);
+    // Paste in the right-click menu of a Word document's words
+    dotany_base::set_reads_clipboard();
     dotany_base::builder_with(&TOOL, move |app, path| {
         // the Mac: a file that started Text came before this and has its window already, so no empty one beside it
         // (Windows starts here with no window, always)
@@ -1519,6 +1521,7 @@ pub fn run() {
         dotany_base::commands::startup_done,
         dotany_base::commands::close_window,
         dotany_base::commands::print_window,
+        dotany_base::commands::paste_here,
         dotany_base::commands::set_menu_words,
         dotany_base::commands::set_edited,
         new_word_document,

@@ -11,6 +11,7 @@ import { app, el, root, reduce, sound, EASE } from '@dotany/web/shared.js';
 import { modKey, os, used } from '@dotany/web/keys.js';
 import { openLink } from '@dotany/web/link-ask.js';
 import { isAbsolute, isRemotePath, onSameShare, joinPath } from '@dotany/web/paths.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 import { T } from './i18n.js';
 import { ICON } from './icons.js';
 import { ALERT_TITLE } from './schema.js';
@@ -29,6 +30,7 @@ const page = el('article', 'rd');
 stage.appendChild(page);
 host.appendChild(stage);
 appEl.insertBefore(host, chrome);
+underGlass(host, chrome);
 
 let on = false,
   // where the editor was when reading began, and where the reading view was put then

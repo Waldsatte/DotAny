@@ -8,6 +8,7 @@ import { os, keyLabel, platform } from '@dotany/web/keys.js';
 import { inkfall as fieldInk } from '@dotany/web/inkfall-input.js';
 import { T } from './i18n.js';
 import { ICON } from './icons.js';
+import { clipRow } from './clip-menu.js';
 import { openPop } from './shell.js';
 import { openWebLink } from './backend.js';
 import { openLink as askLink } from '@dotany/web/link-ask.js';
@@ -397,7 +398,8 @@ export function setupNotes({ getView, parent, host, scroller, isWord, say, more 
     }),
   });
 
-  // right-click in a Word document's words: a link and a footnote from here; on a link, its own choices
+  // right-click in a Word document's words: cut, copy and paste, a link and a footnote from here; on a link, its own
+  // choices
   const menu = (e) => {
     if (!isWord() || (e.target.closest && e.target.closest('.eq, .doc-locked'))) return false;
     const v = getView(),
@@ -407,13 +409,15 @@ export function setupNotes({ getView, parent, host, scroller, isWord, say, more 
       contains: () => false,
     };
     e.preventDefault();
+    const clip = clipRow(v);
     if (a) {
       const at = linkAt(v.state, v.posAtDOM(a, 0) + 1);
       const href = a.getAttribute('href');
-      const items = [{ value: 'edit', label: '编辑链接' }];
+      const items = [...clip.items, { value: 'edit', label: '编辑链接' }];
       if (isWeb(href)) items.push({ value: 'open', label: '打开链接', hint: modClick() });
       items.push({ value: 'off', label: '移除链接' });
       openPop(point, items, null, (k) => {
+        if (clip.run(k)) return;
         if (k === 'open') return openHref(href);
         if (!at) return;
         if (k === 'edit') openLink(at[0], at[1], at[2], false);
@@ -425,12 +429,14 @@ export function setupNotes({ getView, parent, host, scroller, isWord, say, more 
     openPop(
       point,
       [
+        ...clip.items,
         { value: 'link', label: '添加链接', hint: os({ windows: 'Ctrl+K', mac: '⌘K' }) },
         { value: 'fn', label: '添加脚注', hint: os({ windows: 'Ctrl+Alt+F', mac: '⌥⌘F' }) },
         ...extra.map(({ value, label, hint }) => ({ value, label, hint })),
       ],
       null,
       (k) => {
+        if (clip.run(k)) return;
         const other = extra.find((x) => x.value === k);
         if (other) other.run();
         else if (k === 'link') makeLink();

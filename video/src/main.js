@@ -17,6 +17,7 @@ import * as be from './backend.js';
 import { mac, wheelSource } from '@dotany/web/gestures.js';
 import { used } from '@dotany/web/keys.js';
 import { handOver, neighbour } from '@dotany/web/backend.js';
+import { dockSheet, closeSheets, sheetOpen } from '@dotany/web/dock-sheet.js';
 
 const boot = window.__DOTANY__ || {};
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${LUCIDE[n]}</svg>`;
@@ -234,13 +235,27 @@ rateBtn.type = 'button';
 rateBtn.id = 'rate';
 rateBtn.setAttribute('aria-label', T('播放速度'));
 rateBtn.addEventListener('mousedown', (e) => e.preventDefault());
+// what follows when a film ends: the next one in its folder, the same and round again from the first, this film again,
+// or nothing. The button wears the chosen one's icon and opens the four (modeSheet); kept with Video's settings
+const MODES = [
+  ['order', '顺序播放'],
+  ['all', '列表循环'],
+  ['one', '单个循环'],
+  ['stop', '播完暂停'],
+];
+let mode = store.get('dotany-video-mode');
+if (!MODES.some(([m]) => m === mode)) mode = 'order';
+const modeBtn = barBtn('modeBtn', mode, '播放模式', () => {});
 const fullBtn = barBtn('fullBtn', 'full', '全屏', () => {
   sound();
   toggleFull();
 });
 const pill = el('div', 'pill'),
   pillMain = el('div', 'pill-main');
-pillMain.append(playBtn, clockEl, bar, el('i', 'sep'), volBtn, volBox, rateBtn, fullBtn, cutInfo, cutReset, cutDone);
+pillMain.append(
+  ...[playBtn, clockEl, bar, el('i', 'sep'), volBtn, volBox, rateBtn, modeBtn, fullBtn],
+  ...[cutInfo, cutReset, cutDone]
+);
 pill.append(trim, pillMain);
 const dockRow = el('div', 'dock-row');
 dockRow.append(navPrev, pill, navNext);
@@ -303,13 +318,19 @@ function syncPlay() {
 function syncTime() {
   if (!film) return;
   let t = film.time;
-  // playback stops where the trim ends, so what you hear is what you'll keep
-  if (film.playing && t >= trimB) {
-    film.pause();
-    film.time = trimB;
-    t = trimB;
-    syncPlay();
-    wake();
+  // playback stops where the trim ends, so what you hear is what you'll keep. A film that isn't trimmed runs to its own
+  // end: stopped here a moment earlier, it would never say that it ended, and nothing would follow it
+  if (film.playing && t >= trimB && (cutting || trimB < film.duration)) {
+    if (mode === 'one' && !cutting) {
+      film.time = trimA;
+      t = trimA;
+    } else {
+      film.pause();
+      film.time = trimB;
+      t = trimB;
+      syncPlay();
+      wake();
+    }
   }
   clockEl.innerHTML = `${clock(t)} <i>/ ${clock(total())}</i>`;
   const share = total() ? clamp(t / total(), 0, 1) * 100 : 0;
@@ -343,9 +364,7 @@ function seek(t) {
 let restTimer = 0,
   overDock = false;
 const anyOpen = () =>
-  cutting
-  || rateSheet.classList.contains('on')
-  || !!document.querySelector('.side.on, .set.on, .pop.on, .dlg.on, .ask-wrap.on, .notice.on');
+  cutting || sheetOpen() || !!document.querySelector('.side.on, .set.on, .pop.on, .dlg.on, .ask-wrap.on, .notice.on');
 function wake() {
   root.classList.remove('resting');
   clearTimeout(restTimer);
@@ -388,7 +407,7 @@ stage.addEventListener('click', (e) => {
     if (e.detail < 2) clickTimer = setTimeout(togglePlay, 250);
   } else {
     shell.closeAll();
-    closeRate();
+    closeSheets();
   }
 });
 stage.addEventListener('dblclick', () => {
@@ -618,7 +637,7 @@ function enterCut() {
   if (leaveCut) leaveCut();
   root.classList.remove('rising');
   shell.closeAll();
-  closeRate();
+  closeSheets();
   if (film.playing) {
     film.pause();
     syncPlay();
@@ -739,51 +758,43 @@ function setRate(v) {
   if (film) film.rate = v;
   placeRate();
 }
-const rateSheet = el('div', 'seg rate-sheet'),
-  ratePl = el('i', 'pl');
-rateSheet.id = 'rateSheet';
-rateSheet.appendChild(ratePl);
-document.body.appendChild(rateSheet);
-const rateBtns = [0.5, 1, 1.25, 1.5, 2].map((v) => {
-  const b = el('button', 'sg', String(v));
-  b.type = 'button';
-  b.dataset.v = v;
-  b.addEventListener('mousedown', (e) => e.preventDefault());
-  b.addEventListener('click', () => {
-    sound();
-    setRate(v);
+const rateSheet = dockSheet({
+  id: 'rateSheet',
+  btn: rateBtn,
+  dock: dockRow,
+  opened: () => wake(),
+  options: [0.5, 1, 1.25, 1.5, 2].map((v) => [v, String(v)]),
+  now: () => rate,
+  pick: (v) => setRate(v),
+});
+const placeRate = () => rateSheet.place();
+const modeSheet = dockSheet({
+  id: 'modeSheet',
+  btn: modeBtn,
+  dock: dockRow,
+  opened: () => wake(),
+  options: MODES.map(([m, label]) => [m, icon(m) + `<span>${T(label)}</span>`]),
+  now: () => mode,
+  pick(m) {
+    if (m === mode) return;
+    mode = m;
+    store.set('dotany-video-mode', m === 'order' ? null : m);
+    syncMode();
+    if (!reduce) modeBtn.firstElementChild.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
+  },
+  quick: true,
+  tall: true,
+});
+function syncMode() {
+  const label = T('播放模式') + ' · ' + T(MODES.find(([m]) => m === mode)[1]);
+  modeBtn.innerHTML = icon(mode);
+  modeBtn.setAttribute('aria-label', label);
+  modeBtn.dataset.tip = label;
+  modeSheet.btns.forEach((b, i) => {
+    b.lastElementChild.textContent = T(MODES[i][1]);
   });
-  rateSheet.appendChild(b);
-  return b;
-});
-function placeRate() {
-  const on = rateBtns.find((b) => +b.dataset.v === rate);
-  rateBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === on)));
-  ratePl.style.transform = `translateX(${on.offsetLeft}px)`;
-  ratePl.style.width = on.offsetWidth + 'px';
 }
-function closeRate() {
-  if (!rateSheet.classList.contains('on')) return false;
-  rateSheet.classList.remove('on');
-  rateBtn.removeAttribute('aria-pressed');
-  return true;
-}
-rateBtn.addEventListener('click', () => {
-  sound();
-  if (closeRate()) return;
-  const r = rateBtn.getBoundingClientRect(),
-    row = dockRow.getBoundingClientRect(),
-    w = rateSheet.offsetWidth;
-  rateSheet.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px';
-  rateSheet.style.bottom = innerHeight - row.top + 8 + 'px';
-  placeRate();
-  rateBtn.setAttribute('aria-pressed', 'true');
-  rateSheet.classList.add('on');
-  wake();
-});
-document.addEventListener('pointerdown', (e) => {
-  if (!rateSheet.contains(e.target) && !rateBtn.contains(e.target)) closeRate();
-});
+syncMode();
 function toggleFull() {
   be.windowControl('full');
 }
@@ -1275,6 +1286,15 @@ function hold(r) {
   FORMAT.film.ext = at > 0 ? fileName.slice(at) : '';
   stage.replaceChildren(next.el);
   next.onended = () => {
+    // (a folder with one film in it goes round with that one)
+    if (film === next && (mode === 'one' || (mode === 'all' && r.beside < 2))) {
+      // round again with nothing said: no click, and the dock stays away
+      next.time = trimA;
+      const p = next.play();
+      if (p && p.catch) p.catch(() => syncPlay());
+      kick();
+      return;
+    }
     syncPlay();
     wake();
     keepPlace(r.path, null);
@@ -1298,7 +1318,7 @@ function hold(r) {
   drawSubs();
   if (want != null) pickTrack(want, { show: !after.keep });
   drawInfo();
-  closeRate();
+  closeSheets();
   syncTrim();
   syncTop();
   syncPlay();
@@ -1336,7 +1356,7 @@ function closeFilm() {
   exitCut(true);
   dropFilm();
   stage.replaceChildren();
-  closeRate();
+  closeSheets();
   root.classList.remove('resting');
 }
 // ---------- where each film was left, and the film after it ----------
@@ -1374,14 +1394,15 @@ setInterval(() => {
   if (film && film.playing && performance.now() - lastKept > 30000) keepNow();
 }, 5000);
 addEventListener('pagehide', keepNow);
-// the film over, the next one in its folder plays on, as one episode after another; never round again from the first
+// the film over, the next one in its folder plays on, as one episode after another; round again from the first only when
+// the whole folder repeats
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 async function playOn() {
-  if (!file || !file.path || file.beside < 2 || dirty()) return;
+  if (mode === 'stop' || !file || !file.path || file.beside < 2 || dirty()) return;
   const from = file.path,
     to = await neighbour(1);
   if (!to || !file || file.path !== from || film.playing) return;
-  if (byName.compare(baseName(to), baseName(from)) <= 0) return;
+  if (mode !== 'all' && byName.compare(baseName(to), baseName(from)) <= 0) return;
   shell.openPath(to);
 }
 // subtitles beside the film under its name (Film.srt, Film.zh.ass) come in by themselves, over a track of its own
@@ -1432,7 +1453,7 @@ function keyDown(e) {
   if (k === 'Escape') {
     // the Mac: an ⎋ that puts something away is used up here; one with nothing to put away goes on to the system, whose
     // ⎋ leaves full screen (asking for it here as well took the window out and straight back in)
-    if (closeRate()) return used(e);
+    if (closeSheets()) return used(e);
     if (cutting) {
       exitCut();
       return used(e);
@@ -1486,6 +1507,7 @@ shell.onLang(() => {
   syncPlay();
   paintVol();
   rateBtn.textContent = rateWord();
+  syncMode();
   if (film) {
     drawSubs();
     drawInfo();

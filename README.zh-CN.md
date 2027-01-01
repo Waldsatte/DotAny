@@ -38,7 +38,7 @@ DotAny 是一款开源、免费的桌面工具套件，面向 Windows 与 macOS�
 
 | 工具 | 核心能力与内置格式转换 | 支持格式（含扩展格式） |
 | :--- | :--- | :--- |
-| [PDF](pdf/README.md) | 原位段落改字（自动嵌入子集字体）、200 DPI 不可逆涂黑脱敏、书签编辑、表单与签名、区域高清截图、页面拖拽重排/合并拆页、两档压缩；可导出 Word（`.docx`）、PNG、JPG | pdf（可插入 jpg、png 页面） |
+| [PDF](pdf/README.md) | 原位段落改字（自动嵌入子集字体）、200 DPI 不可逆涂黑脱敏、书签编辑、矩形与页码、表单与签名、区域高清截图、页面拖拽重排/合并拆页、两档压缩；可导出 Word（`.docx`）、PNG、JPG | pdf（可插入 jpg、png 页面） |
 | [Text](text/README.md) | Word（`.docx`）排版、批注、修订追踪与表格边框底纹、ChemDraw 结构式转交 Molecule 编辑（Windows）、Markdown、代码与 JSON 大纲、500 MB+ 大日志实时追踪；可导出 PDF；`.doc`/`.rtf`/`.odt` 可转存 `.docx`/`.md`/`.txt` | txt、md、docx、doc、rtf、odt、json、yaml、toml、ini、xml、log、srt、vtt、ass、ssa、html、css、js、ts、py、java、c、cpp、go、rs、sh，及 nfo、diz、ans |
 | [Image](image/README.md) | 广色域 ICC 色彩管理、JPG 零重压缩旋转、动图 GIF/WebP 裁剪与旋转、调色画笔与批注；多格式本地互转 | jpg、jpeg、png、webp、gif、svg、bmp、tiff、ico，及 tga、qoi、pbm、pgm、ppm、pnm、pam、farbfeld、pcx、iff/ilbm |
 | [Sheets](sheets/README.md) | 单元格格式、图表、数据透视表、条件格式与批注，内置 75 个常用函数；支持筛选排序、分列去重、表格版本对比与 CSV 编码切换；可直开 SQLite / DBF / XLS（含 HTML 与 XML 导出表）/ ODS，并转换为 XLSX / CSV / TSV | xlsx、csv、tsv、xls、ods、xlsm，及 xlsb、fods、dbf、sqlite、sqlite3、db |

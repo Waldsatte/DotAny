@@ -373,6 +373,7 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .pill { position: absolute; z-index: 6; left: 50%; bottom: max(16px, env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 2px; padding: 6px; max-width: calc(100% - 24px); box-sizing: border-box; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); transform: translateX(-50%); transition: left var(--t-3) var(--e-out), background-color var(--t-2) var(--e-out); white-space: nowrap; }
 .pill .sep { height: 20px; margin: 0 8px; }
 .pill .tb { height: 40px; min-width: 40px; color: var(--body); }
+.pill .tb[aria-pressed="true"] { color: var(--bg); }
 .pill .tb:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); }
 .side.on ~ .pill { left: calc(50% - 144px); }
 .pill [data-tip]::after { top: auto; bottom: calc(100% + 10px); transform: translate(-50%, 3px); }
@@ -403,8 +404,34 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .drop-view.on::before { transform: none; }
 .drop-text { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 600; line-height: 1.2; }
 
+/* the choices over the dock (dock-sheet.js): a strip of glass that rises above its button */
+.dock-sheet { position: fixed; z-index: 40; display: flex; box-sizing: border-box; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); opacity: 0; pointer-events: none; transform: translateY(5px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
+.dock-sheet.on { opacity: 1; pointer-events: auto; transform: none; }
+/* choices that are names: one under the other, so that a name of any length stays on one line in every language; the
+   capsule's corners run with the glass's. As wide as the longest name needs and no wider, and the padding is 1px more
+   on the right, where a letter ends nearer its edge than an icon's strokes do: the room on both sides looks the same */
+.dock-sheet.tall { display: grid; max-width: calc(100vw - 16px); padding: 6px; border-radius: 16px; }
+.dock-sheet.tall .pl { top: 0; bottom: auto; left: 6px; right: 6px; width: auto; height: 38px; border-radius: 10px; }
+.dock-sheet.tall .sg { justify-content: flex-start; gap: 11px; height: 38px; padding: 0 15px 0 14px; border-radius: 10px; font-size: 13px; font-weight: 400; white-space: nowrap; color: var(--text); }
+.dock-sheet.tall .sg:not([aria-pressed="true"]):hover { background: var(--glass-hover); }
+.dock-sheet.tall .sg[aria-pressed="true"] { color: var(--bg); }
+/* open, the sheet says it all: its button's own name would show through the glass */
+.sheet-btn[aria-pressed="true"]::after { display: none !important; }
+.dock-line { height: 1px; margin: 5px 8px; background: var(--glass-edge); }
+
+/* what scrolls under the glass at the top (under-glass.js): the bar begins below the glass, and its thumb never gets
+   too short to see or hold, however long the document */
+.under-glass { scrollbar-width: auto; scrollbar-color: auto; }
+.under-glass::-webkit-scrollbar { width: 14px; height: 14px; background: transparent; }
+.under-glass::-webkit-scrollbar-corner { background: transparent; }
+.under-glass::-webkit-scrollbar-track { background: transparent; }
+.under-glass::-webkit-scrollbar-track:vertical { margin-top: var(--bar-top, 53px); margin-bottom: var(--bar-end, 8px); }
+.under-glass::-webkit-scrollbar-thumb { border: 4px solid transparent; border-radius: 999px; background: color-mix(in srgb, var(--text) 28%, transparent) content-box; }
+.under-glass::-webkit-scrollbar-thumb:vertical { min-height: 48px; }
+.under-glass::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 50%, transparent); }
+
 /* words on glass */
-.chrome, .side, .set, .dlg, .pop, .pill, .sel-bar, .toast, .ask, .new { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+.chrome, .side, .set, .dlg, .pop, .pill, .sel-bar, .toast, .ask, .new, .dock-sheet { --muted: color-mix(in srgb, var(--text) 74%, var(--bg)); }
 .set-tab, .card, .opt, .chip, .lic-back, .tb { color: var(--body); }
 
 @media (max-width: 640px) {

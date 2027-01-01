@@ -24,7 +24,7 @@ html, body { height: 100%; }
 
 /* the pages view: the same slides, smaller, in rows */
 .flipping .stage { transition: none; }
-.pages-mode .stage { overflow: auto; padding: calc(var(--chrome-now, 53px) + 16px) calc(var(--pad-r) + 32px) 96px 32px; scrollbar-width: thin; scrollbar-gutter: stable; }
+.pages-mode .stage { overflow: auto; padding: calc(var(--chrome-now, 53px) + 16px) calc(var(--pad-r) + 32px) 96px 32px; scrollbar-gutter: stable; }
 .pages-mode .pages { flex-wrap: wrap; justify-content: center; align-items: flex-start; align-content: flex-start; gap: 44px 28px; height: auto; max-width: 1180px; margin: 0 auto; }
 .pages-mode .pg { display: block; cursor: default; }
 .pages-mode .pg .slide { pointer-events: none; user-select: none; }

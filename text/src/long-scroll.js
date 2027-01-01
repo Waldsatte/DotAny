@@ -5,6 +5,7 @@ import { long, on } from './backend.js';
 import { reduce } from '@dotany/web/shared.js';
 import { modKey, macEdge } from '@dotany/web/keys.js';
 import { mac, wheelSource } from '@dotany/web/gestures.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 
 const fromTrackpad = mac ? wheelSource() : null;
 const CHUNK = 200,
@@ -46,6 +47,8 @@ export function createLong({ el, host, onMove, onCount, onFindCount }) {
 
   // the glass at the top grows when a notice opens, and the words move down with it
   const glass = document.querySelector('.chrome');
+  // the status line covers the bottom 30px
+  underGlass(scroll, glass, 38);
   const padTop = () => glass.offsetHeight + 16;
   const padBottom = () =>
     (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--status-h')) || 30) + 16;

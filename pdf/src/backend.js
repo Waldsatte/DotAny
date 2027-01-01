@@ -3,6 +3,9 @@ import { invoke } from '@dotany/web/backend.js';
 
 /** The PDF's bytes, whole, as an ArrayBuffer. Rejects with 'missing', 'refused' or 'damaged'. */
 export const readPdf = (path) => invoke('read_pdf', { path });
+/** The same file once its password is known, without the page numbers DotAny wrote: the page draws those itself. Null when
+ *  it has none. */
+export const readUnnumbered = (password) => invoke('read_unnumbered', { password }).catch(() => null);
 /** The page has read it (with this password, if it needed one): now it's the open file. Answers what the file allows. */
 export const adoptPdf = (path, password) => invoke('adopt_pdf', { path, password: password || null });
 /** The system's open dialog for PDFs and pictures to add as pages: [{ id, name, kind: 'pdf' | 'image' | 'refused', size }] */

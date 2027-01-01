@@ -7,6 +7,7 @@ import { el, root, reduce, store, sound, icon } from '@dotany/web/shared.js';
 import { chips } from '@dotany/web/parts.js';
 import { T, longWords } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 import { modKey, macEdge, used } from '@dotany/web/keys.js';
 import { mac, wheelSource, swipeTurns } from '@dotany/web/gestures.js';
 import { LUCIDE } from './icons.js';
@@ -154,6 +155,7 @@ const foot = el('div', 'foot'),
 foot.append(footL, footR);
 const notePop = el('div', 'note');
 shell.stage.append(reader, foot);
+underGlass(reader, shell.chrome);
 // the contents sit on the left, the layout on the right
 const tocPanel = shell.sidePanel('toc', 'toc', '章节目录'),
   typePanel = shell.sidePanel('type', 'type', '阅读排版');

@@ -5,6 +5,7 @@
 import { T } from './i18n.js';
 import { schema } from './schema.js';
 import { settledNodes } from './docx-view.js';
+import { clipRow } from './clip-menu.js';
 import { openPop } from './shell.js';
 import { hasChanges, settleBlock } from './track.js';
 
@@ -81,11 +82,13 @@ export function setupChanges({ getView, say }) {
       say(T('当前段落的修订暂不支持处理。'));
       return true;
     }
+    const clip = clipRow(v);
     const point = {
       getBoundingClientRect: () => ({ left: e.clientX, width: 0, top: e.clientY, bottom: e.clientY }),
       contains: () => false,
     };
-    openPop(point, items, null, (k) => {
+    openPop(point, [...clip.items, ...items], null, (k) => {
+      if (clip.run(k)) return;
       if (k === 'yes' || k === 'no') settle([{ n, pos }], k === 'yes');
       else settle(all(getView().state.doc), k === 'all-yes');
     });

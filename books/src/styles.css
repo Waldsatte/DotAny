@@ -19,8 +19,8 @@
 [data-platform="mac"]:not(.frame-full) .stage { top: 52px; }
 
 .reader { position: absolute; inset: 0; overflow: hidden; }
-.scrolling .reader { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
-.book-pages .reader { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; }
+.scrolling .reader { overflow-y: auto; }
+.book-pages .reader { overflow: auto; }
 .book-pages .clip { display: none; }
 .clip { position: relative; margin-inline: auto; overflow: hidden; overflow: clip; }
 .scrolling .clip { overflow: visible; padding-block: 88px 40vh; }

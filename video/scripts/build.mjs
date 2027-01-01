@@ -19,6 +19,11 @@ await buildTool({
     next: 'chevron-right',
     volume: 'volume-2',
     mute: 'volume-x',
+    // what follows when a film ends
+    order: 'list-video',
+    all: 'repeat',
+    one: 'repeat-1',
+    stop: 'arrow-right-to-line',
     full: 'maximize',
     unfull: 'minimize',
     subs: 'subtitles',

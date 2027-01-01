@@ -62,10 +62,8 @@
 .pill { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; padding: 6px; min-width: 0; box-sizing: border-box; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); white-space: nowrap; }
 .pill-main { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .pill .tb.rate { min-width: 52px; font-size: 13px; font-weight: 400; }
-.pill .tb.rate[aria-pressed="true"] { color: var(--bg); }
-.rate-sheet { position: fixed; z-index: 40; display: flex; box-sizing: border-box; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); opacity: 0; pointer-events: none; transform: translateY(5px); transition: opacity var(--t-1) var(--e-out), transform var(--t-2) var(--e-out); }
-.rate-sheet.on { opacity: 1; pointer-events: auto; transform: none; }
-.rate-sheet .sg { min-width: 44px; height: 30px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+#rateSheet .sg { min-width: 44px; height: 30px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--body); }
+#rateSheet .sg[aria-pressed="true"] { color: var(--bg); }
 .pic-nav.tb { flex: none; width: 54px; height: 54px; padding: 0; border-radius: 16px; background: var(--glass-float); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); box-sizing: border-box; color: var(--body); }
 .pic-nav.tb:hover { background: color-mix(in srgb, var(--text) 10%, var(--glass-float)); color: var(--text); }
 .pic-nav[data-tip]::after { top: auto; bottom: calc(100% + 10px); transform: translate(-50%, 3px); }
@@ -85,7 +83,7 @@
 .trim { display: none; position: relative; height: 56px; margin: 28px 12px 10px; touch-action: none; cursor: pointer; }
 .cutting .trim { display: block; }
 .sinking .trim { display: block; position: absolute; margin: 0; pointer-events: none; }
-.cutting .bar, .cutting .vol, .cutting #volBtn, .cutting #rate, .cutting #fullBtn, .cutting .pill-main .sep { display: none; }
+.cutting .bar, .cutting .vol, .cutting #volBtn, .cutting #rate, .cutting #modeBtn, .cutting #fullBtn, .cutting .pill-main .sep { display: none; }
 .cutting .pic-nav { opacity: 0; pointer-events: none; }
 .pic-nav.tb { transition: opacity var(--t-2) var(--e-out), background-color var(--t-1) var(--e-out), color var(--t-1) var(--e-out); }
 .cut-only { display: none; }

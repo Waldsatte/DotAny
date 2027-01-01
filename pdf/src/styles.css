@@ -87,11 +87,11 @@
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
 .textLayer.selecting .endOfContent { top: 0; }
 .textLayer .gone { visibility: hidden; }
-.tool-edit .textLayer, .tool-brush .textLayer, .tool-text .textLayer, .tool-sign .textLayer, .tool-redact .textLayer, .tool-capture .textLayer, .eyedrop .textLayer, .pages-mode .textLayer { pointer-events: none; }
+.tool-edit .textLayer, .tool-brush .textLayer, .tool-text .textLayer, .tool-sign .textLayer, .tool-redact .textLayer, .tool-box .textLayer, .tool-capture .textLayer, .eyedrop .textLayer, .pages-mode .textLayer { pointer-events: none; }
 .tool-brush .stage { cursor: none; }
 .tool-text .stage, .tool-edit .stage { cursor: text; }
 .tool-edit .stage.over-mark { cursor: move; }
-.tool-redact .stage, .tool-sign .stage, .tool-capture .stage { cursor: crosshair; }
+.tool-redact .stage, .tool-box .stage, .tool-sign .stage, .tool-capture .stage { cursor: crosshair; }
 /* the eyedropper: the stage's own cursor (the pipette) over everything on the pages */
 .eyedrop .stage * { cursor: inherit !important; }
 .tool-hl .textLayer span { cursor: text; }
@@ -120,6 +120,9 @@
 .m-hit.cur { fill: color-mix(in srgb, var(--accent) 34%, transparent); }
 .m-pick { fill: none; stroke: var(--text); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .m-grip { fill: var(--text); }
+/* a rectangle's corners: round, and the same size at any zoom */
+.m-knob { fill: var(--bg); stroke: var(--text); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.m-number { font-weight: 400; }
 /* a replaced block: the old words are gone from under it, the new ones sit in the same place */
 .m-cover { fill: #fff; }
 .dim-paper .m-cover { fill: var(--tool); }
@@ -146,7 +149,7 @@
 .dim-paper .fld-c { color: #E6E6E6; }
 .lnk { position: absolute; display: block; pointer-events: auto; }
 .pages-mode .flds { display: none; }
-.tool-edit .flds, .tool-brush .flds, .tool-redact .flds, .tool-sign .flds, .tool-text .flds, .tool-capture .flds { visibility: hidden; }
+.tool-edit .flds, .tool-brush .flds, .tool-redact .flds, .tool-box .flds, .tool-sign .flds, .tool-text .flds, .tool-capture .flds { visibility: hidden; }
 .txt-edit { position: absolute; z-index: 4; min-width: 4px; height: 1.2em; line-height: 1.2; white-space: pre; font-family: var(--font-text); }
 .txt-edit input { box-sizing: border-box; display: block; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; caret-color: var(--accent); }
 .txt-edit.is-inkfall > input { color: transparent; caret-color: transparent; }
@@ -241,6 +244,14 @@
 /* the rail is as wide as its longest name, never narrower than 56 px: every button the same width */
 .rail .tool { flex-direction: column; min-width: 56px; height: 56px; padding: 0 6px; box-sizing: border-box; gap: 6px; font-size: 12px; }
 .rail .tool[data-tip]::after { display: none; }
+/* a window too low for nine names shows the icons alone, each name beside it under the pointer */
+@media (max-height: 640px) {
+  .rail .tool { min-width: 44px; height: 42px; padding: 0; }
+  .rail .tool span { display: none; }
+  .rail .tool[data-tip]::after { display: block; left: calc(100% + 14px); top: 50%; transform: translate(-3px, -50%); }
+  .rail .tool[data-tip]:hover::after { transform: translate(0, -50%); }
+}
+@media (max-height: 510px) { .rail .tool { height: 34px; } }
 /* the contents list: DotAny Books's */
 .toc-list { position: relative; min-height: 0; flex: 1; margin: 0 -8px; padding: 0 8px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tool) transparent; display: flex; flex-direction: column; gap: 2px; }
 .toc-pl { position: absolute; left: 8px; right: 8px; top: 0; border-radius: 7px; background: var(--text); transition: transform var(--t-3) var(--e-out), height var(--t-3) var(--e-out); }
@@ -404,6 +415,12 @@ input::-ms-reveal, input::-ms-clear { display: none; }
   .side.right, .side.left { top: auto; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 62px); width: auto; height: auto; max-height: 44%; transform: translateY(10px); }
   .stage { padding-left: 12px; padding-right: 12px; }
 }
+/* the narrowest windows: the icons stand closer, which leaves the Save button its room in every language */
+@media (max-width: 560px) {
+  .meta { gap: 0; }
+  .state, .meta .sep:not(.win-sep) { display: none; }
+  .meta .tb:not(.win-btn) { padding: 0 6px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 /* printing: only the pages, each drawn as a picture (main.js), one to a sheet. A narrow margin for the printer's own edge;
    the page keeps its own margins inside it */
@@ -422,6 +439,33 @@ input::-ms-reveal, input::-ms-clear { display: none; }
 .side-row .btn:disabled { color: color-mix(in srgb, var(--text) 34%, transparent); pointer-events: none; }
 
 /* ---- the marks on words, and the pages' scroll bar ---- */
+/* the rectangle's panel: its line and its filling, each a switch with what it is made of under it */
+.box-part { display: grid; gap: 12px; }
+.side .row.compact { align-items: center; }
+.box-part + .box-part { padding-top: 14px; border-top: 1px solid var(--glass-edge); }
+/* page numbers: a small page, seen where its middle is left out, to put the number on; a dark capsule slides to the
+   place chosen */
+.num-page { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 36px 74px 36px; grid-template-areas: "tl tc tr" "m m m" "bl bc br"; border-radius: 8px; background: color-mix(in srgb, var(--bg) 72%, transparent); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.num-lines { grid-area: m; display: grid; align-content: space-evenly; padding: 0 20px; }
+.num-lines i { height: 2px; border-radius: 1px; background: var(--glass-edge); }
+.num-lines i:last-child { width: 58%; }
+.num-spot { position: relative; z-index: 1; min-width: 0; padding: 0 14px; font-family: var(--font-text); font-size: 12px; line-height: 1; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--text) 34%, transparent); transition: color var(--t-2) var(--e-out); }
+.num-spot:hover { color: var(--text); }
+.num-spot[aria-pressed="true"] { color: var(--bg); }
+.num-spot[data-at$="l"] { text-align: left; }
+.num-spot[data-at$="r"] { text-align: right; }
+.num-pl { position: absolute; left: 0; top: 0; height: 24px; border-radius: 6px; background: var(--text); transition: transform var(--t-3) var(--e-out), width var(--t-2) var(--e-out), opacity var(--t-1) var(--e-out); }
+.num-spot[data-at="tl"] { grid-area: tl; }
+.num-spot[data-at="tc"] { grid-area: tc; }
+.num-spot[data-at="tr"] { grid-area: tr; }
+.num-spot[data-at="bl"] { grid-area: bl; }
+.num-spot[data-at="bc"] { grid-area: bc; }
+.num-spot[data-at="br"] { grid-area: br; }
+.num-hint { margin-top: 8px; }
+.num-step { display: flex; align-items: center; gap: 2px; margin: -5px -6px -5px 0; }
+.num-in { width: 44px; height: 28px; }
+.num-in input { text-align: center; font-variant-numeric: tabular-nums; }
+.ask-note { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .hl-kind { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .hl-kind .chip { min-width: 0; padding: 0 4px; white-space: nowrap; }
 .hl-kind.as-long { grid-template-columns: repeat(3, auto); }

@@ -6,6 +6,7 @@ import * as be from '@dotany/web/backend.js';
 import { el, root, reduce, icon, EASE } from '@dotany/web/shared.js';
 import { T, size as sizeText } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
+import { underGlass } from '@dotany/web/under-glass.js';
 import { LUCIDE } from './icons.js';
 import * as own from './backend.js';
 import { modKey, os } from '@dotany/web/keys.js';
@@ -311,6 +312,7 @@ const listEl = el('div', 'ar-list'),
 rowsEl.id = 'rows';
 listEl.append(headRow, rowsEl);
 stage.appendChild(listEl);
+underGlass(stage, shell.chrome);
 
 const barBtn = (id, n, tip, run) => {
   const b = el('button', 'tb');

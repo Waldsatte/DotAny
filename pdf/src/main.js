@@ -7,7 +7,8 @@ import { el, root, reduce, icon, sound, EASE, store } from '@dotany/web/shared.j
 import { T, size as sizeText, lang } from '@dotany/web/i18n.js';
 import { inkfall } from '@dotany/web/inkfall-input.js';
 import { openLink as askLink } from '@dotany/web/link-ask.js';
-import { slider as familySlider } from '@dotany/web/parts.js';
+import { slider as familySlider, toggleRow } from '@dotany/web/parts.js';
+import { dockSheet, closeSheets } from '@dotany/web/dock-sheet.js';
 import { colourState, customColour, swatchRow } from '@dotany/web/colour-picker.js';
 import { pixelHex } from '@dotany/web/colour.js';
 import { fileSrc, on as hear, printWindow } from '@dotany/web/backend.js';
@@ -21,6 +22,10 @@ import { pictureBoxes } from './pictures.js';
 import { acrossOf, cornersOf, isLine, lineOn, strengthOf, THIN, within } from './highlight.js';
 import { marksIn } from './saved-marks.js';
 import { scrollBar } from './scroll-bar.js';
+import { pagePicker } from './page-pick.js';
+import { drawn as boxDrawn, gripCursor, gripOf, onBox, pulled } from './boxes.js';
+import { keptNumbers, numberAt, numberWords, PLACES, SIZES as NUMBER_SIZES } from './numbers.js';
+import { sure } from './ask.js';
 import { INK, redactFill, paintRedact, keptColour, captureRect, captureScale, canvasSpot } from './region.js';
 import {
   normalize,
@@ -211,6 +216,9 @@ const shell = createShell({
   saveNote: (fmt) => noteFor(fmt),
   save: (path, fmt) => saveTo(path, fmt),
   saved: (r, fmt) => afterSave(r, fmt),
+  // Save {Mod+S} writes the file over itself, at the quality it has (Save As is {Mod+Shift+S}); a file that can't be
+  // written again goes to Save As
+  saveInPlace: { save: () => saveHere(), auto: () => false, whileDirty: true },
   keys: (e) => keyDown(e),
   print: () => printFile(),
   beforeGuard: () => settleTyping(),
@@ -284,24 +292,28 @@ const seg = el('div', 'tools'),
   segPill = el('i', 'tool-pl');
 seg.setAttribute('role', 'toolbar');
 seg.appendChild(segPill);
+// the last, where a language's word is long: a shorter one for the rail, which is as wide as its longest
 const TOOLS = [
   ['edit', 'edit', '编辑'],
   ['hl', 'highlight', '高亮'],
   ['brush', 'brush', '画笔'],
+  ['box', 'box', '矩形', '矩形::工具栏'],
   ['text', 'type', '笔注'],
   ['sign', 'sign', '签名'],
   ['redact', 'redact', '密文涂黑'],
   ['capture', 'capture', '截图'],
+  ['number', 'number', '页码', '页码::工具栏'],
 ];
 let tool = '';
-const toolBtns = TOOLS.map(([k, ic, label]) => {
+const toolBtns = TOOLS.map(([k, ic, label, short = label]) => {
   const b = el('button', 'tool');
   b.type = 'button';
   b.dataset.k = k;
   b.id = 'tool-' + k;
   b.setAttribute('aria-pressed', 'false');
   b.setAttribute('aria-label', label);
-  b.innerHTML = icon(ic) + '<span>' + label + '</span>';
+  b.dataset.tip = label;
+  b.innerHTML = icon(ic) + '<span>' + short + '</span>';
   b.addEventListener('mousedown', (e) => e.preventDefault());
   b.addEventListener('click', () => {
     sound();
@@ -361,6 +373,21 @@ const layoutBtn = barBtn('pageLayout', 'spread', '页面布局', () =>
 );
 layoutBtn.classList.add('read-only');
 layoutBtn.setAttribute('aria-haspopup', 'menu');
+// a page on its side is turned here while it is read, or every page at once; the sheet stays for the next turn
+const turnBtn = el('button', 'tb read-only');
+turnBtn.type = 'button';
+turnBtn.id = 'pageTurn';
+turnBtn.innerHTML = icon('rotateR');
+turnBtn.setAttribute('aria-label', '旋转页面');
+turnBtn.dataset.tip = '旋转页面';
+turnBtn.addEventListener('mousedown', (e) => e.preventDefault());
+const TURNS = [
+  ['left', 'rotateL', '左转当前页'],
+  ['right', 'rotateR', '右转当前页'],
+  null,
+  ['all-left', 'rotateL', '左转全部页面'],
+  ['all-right', 'rotateR', '右转全部页面'],
+];
 const pickInfo = el('span', 'pick-info dyn');
 const rotL = barBtn('pageRotL', 'rotateL', '向左旋转', () => rotatePicked(-90)),
   rotR = barBtn('pageRotR', 'rotateR', '向右旋转', () => rotatePicked(90)),
@@ -428,6 +455,7 @@ pillRow.append(
   el('i', 'sep read-only'),
   zoomIsle,
   el('i', 'sep read-only'),
+  turnBtn,
   layoutBtn,
   el('i', 'sep pages-only'),
   group([rotL, rotR, delPages, extract], 'pages-only')
@@ -450,6 +478,15 @@ hitPanel.id = 'hitPanel';
 const selBar = el('div', 'sel-bar');
 selBar.id = 'selBar';
 shell.place(rail, tocPanel, side, hitPanel, dockRow, ring, selBar);
+const turnSheet = dockSheet({
+  id: 'turnSheet',
+  btn: turnBtn,
+  dock: dockRow,
+  options: TURNS.map((t) => t && [t[0], icon(t[1]) + `<span>${t[2]}</span>`]),
+  pick: (v) => turnPages(v.startsWith('all') ? pages : [pages[nowAt]], v.endsWith('left') ? -90 : 90),
+  tall: true,
+});
+shell.translates(turnSheet.box);
 shell.translates(dockRow, rail);
 
 // ---------- pages: each sits at its own size, and everything on it scales together ----------
@@ -811,6 +848,7 @@ const asSaved = (pg, m) =>
       s.saved === m.saved
       && s.color === m.color
       && (m.t !== 'text' || noteLook(s) === noteLook(m))
+      && (m.t !== 'box' || ['x', 'y', 'w', 'h', 'size', 'stroke', 'fill'].every((k) => s[k] === m[k]))
       // a stroke is only ever moved whole: its first point says where it is
       && (m.t !== 'brush' || (s.pts[0] === m.pts[0] && s.pts[1] === m.pts[1]))
   );
@@ -1889,6 +1927,16 @@ function drawMarks(pg) {
       );
       if (m.font) t.style.fontFamily = noteFace(m);
       t.textContent = m.words;
+    } else if (m.t === 'box') {
+      // at night white stays the paper and black ink is light, as the other marks'
+      if (m.fill)
+        svgEl('rect', { ...boxPlace(m), fill: m.fill, class: m.fill === '#FFFFFF' ? 'm-redact paper' : '' }, pg.svg);
+      if (m.stroke)
+        svgEl(
+          'rect',
+          { ...boxPlace(m), fill: 'none', stroke: m.stroke, 'stroke-width': m.size, 'data-ink': m.stroke },
+          pg.svg
+        );
     } else if (m.t === 'redact') {
       // at night the ink stays black and white stays the paper, as each looks on the page
       const c = (m.color || INK).toUpperCase();
@@ -1925,6 +1973,7 @@ function drawMarks(pg) {
         );
     }
   }
+  drawNumber(pg);
   paintSel(pg);
   syncGone(pg);
   if (hoverBlock && hoverBlock.pg === pg && hoverBlock.src !== openMark) {
@@ -1954,11 +2003,24 @@ function drawMarks(pg) {
     svgEl('rect', { x: capture.x, y: capture.y, width: capture.w, height: capture.h, class: 'm-cap' }, pg.svg);
   if (picked && picked.pg === pg) {
     const b = boxOf(picked.m);
-    svgEl('rect', { x: b.x - 2, y: b.y - 2, width: b.w + 4, height: b.h + 4, rx: 2, class: 'm-pick' }, pg.svg);
+    // a rectangle shows where it is by its own line, and one with none by a line just there
+    if (picked.m.t !== 'box')
+      svgEl('rect', { x: b.x - 2, y: b.y - 2, width: b.w + 4, height: b.h + 4, rx: 2, class: 'm-pick' }, pg.svg);
+    else if (!picked.m.stroke) svgEl('rect', { ...boxPlace(picked.m), class: 'm-pick' }, pg.svg);
     if (picked.m.t === 'sign' || picked.m.t === 'redact')
       svgEl('rect', { x: b.x + b.w - 3, y: b.y + b.h - 3, width: 7, height: 7, rx: 1, class: 'm-grip' }, pg.svg);
+    // a rectangle is pulled by any side or corner
+    if (picked.m.t === 'box')
+      for (const [gx, gy] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ])
+        svgEl('circle', { cx: b.x + gx * b.w, cy: b.y + gy * b.h, r: 4 / zFor(pg), class: 'm-knob' }, pg.svg);
   }
 }
+const boxPlace = (m) => ({ x: m.x, y: m.y, width: m.w, height: m.h });
 const textMeter = document.createElement('canvas').getContext('2d');
 const fontText = () => getComputedStyle(root).getPropertyValue('--font-text');
 // a note's words: the computer's font picked for it, else the family's
@@ -1978,11 +2040,13 @@ function boxOf(m) {
   }
   return { x: m.x, y: m.y, w: m.w, h: m.h };
 }
+// how near a rectangle's line the pointer takes hold of it, on screen (px)
+const GRIP = 7;
 /** The mark a press at `p` is about when no tool of its own is in hand: what stands on the page (a note, a signature, a
  *  redaction), else the stroke whose line is there. */
 function markUnder(pg, p) {
   const r = 4 / zFor(pg),
-    on = markAt(pg, p, ['text', 'sign', 'redact'].filter(allowed));
+    on = markAt(pg, p, ['text', 'sign', 'redact', 'box'].filter(allowed));
   if (on || !allowed('brush')) return on;
   return pg.marks.findLast((m) => m.t === 'brush' && inkTouches(m.pts, p.x, p.y, r + m.size * 0.6)) || null;
 }
@@ -1990,6 +2054,10 @@ function markAt(pg, p, kinds) {
   for (let i = pg.marks.length - 1; i >= 0; i--) {
     const m = pg.marks[i];
     if (!kinds.includes(m.t)) continue;
+    if (m.t === 'box') {
+      if (onBox(m, p, GRIP / zFor(pg))) return m;
+      continue;
+    }
     const b = boxOf(m);
     if (p.x >= b.x - 3 && p.x <= b.x + b.w + 3 && p.y >= b.y - 3 && p.y <= b.y + b.h + 3) return m;
   }
@@ -2694,6 +2762,8 @@ function pick(pg, m) {
   // the redaction panel shows the picked box's colour, or the one new boxes get
   if (tool === 'redact' && redactShown !== (m && m.t === 'redact' ? keptColour(m.color, INK) : redactColor))
     renderPanel();
+  // the rectangle's panel is about the picked one, or the next one drawn
+  if (tool === 'box' && boxShown !== (m && m.t === 'box' ? m : null)) renderPanel();
 }
 function removePicked() {
   if (!picked) return;
@@ -2712,9 +2782,12 @@ function holdMark(e, pg, m, p) {
   pick(pg, m);
   if (tool) renderPanel();
   const b = boxOf(m),
+    // a rectangle is pulled by its sides once it is picked; the press that picks it moves it
+    sides = m.t === 'box' && was ? gripOf(m, p, GRIP / zFor(pg)) : {},
     corner = (m.t === 'sign' || m.t === 'redact') && p.x > b.x + b.w - 7 && p.y > b.y + b.h - 7;
   drag = {
-    t: corner ? 'size' : 'move',
+    t: corner || Object.keys(sides).length ? 'size' : 'move',
+    sides,
     pg,
     m,
     sx: p.x,
@@ -2771,7 +2844,12 @@ list.addEventListener('pointerdown', (e) => {
     return;
   }
   const p = toPage(pg, e.clientX, e.clientY),
-    hit = !tool ? markUnder(pg, p) : ['text', 'sign', 'redact'].includes(tool) ? markAt(pg, p, [tool]) : null;
+    hit =
+      !tool || tool === 'number'
+        ? markUnder(pg, p)
+        : ['text', 'sign', 'redact', 'box'].includes(tool)
+          ? markAt(pg, p, [tool])
+          : null;
   if (hit) {
     e.preventDefault();
     holdMark(e, pg, hit, p);
@@ -2795,6 +2873,12 @@ list.addEventListener('pointerdown', (e) => {
     const m = { t: 'redact', x: p.x, y: p.y, w: 0, h: 0, color: redactColor };
     pg.marks.push(m);
     drag = { t: 'redact', pg, m, sx: p.x, sy: p.y };
+    list.setPointerCapture(e.pointerId);
+  } else if (tool === 'box') {
+    e.preventDefault();
+    const m = { t: 'box', x: p.x, y: p.y, w: 0, h: 0, ...boxNow };
+    pg.marks.push(m);
+    drag = { t: 'box', pg, m, sx: p.x, sy: p.y };
     list.setPointerCapture(e.pointerId);
   } else if (tool === 'text') {
     e.preventDefault();
@@ -2861,6 +2945,14 @@ list.addEventListener('pointermove', (e) => {
     }
     return;
   }
+  if (!drag && tool === 'box') {
+    // over the picked one's sides the pointer says which way they go; over any other, that it can be taken
+    const pg = pageAt(e),
+      q = pg && toPage(pg, e.clientX, e.clientY),
+      g = pg && picked && picked.pg === pg && picked.m.t === 'box' ? gripOf(picked.m, q, GRIP / zFor(pg)) : {};
+    if (!picking) stage.style.cursor = gripCursor(g, pg ? pg.rot : 0) || (pg && markAt(pg, q, ['box']) ? 'move' : '');
+    return;
+  }
   if (!drag) {
     const pg = pageAt(e);
     if (pg && !tool && !pagesMode) {
@@ -2912,7 +3004,8 @@ list.addEventListener('pointermove', (e) => {
     m.y = Math.min(p.y, drag.sy);
     m.w = Math.abs(p.x - drag.sx);
     m.h = Math.abs(p.y - drag.sy);
-  } else if (drag.t === 'move') {
+  } else if (drag.t === 'box') Object.assign(m, boxDrawn({ x: drag.sx, y: drag.sy }, p, e.shiftKey));
+  else if (drag.t === 'move') {
     const dx = p.x - drag.sx,
       dy = p.y - drag.sy;
     // a hand that shakes a little as it clicks hasn't moved anything
@@ -2925,6 +3018,10 @@ list.addEventListener('pointermove', (e) => {
       m.x = drag.ox + dx;
       m.y = drag.oy + dy;
     }
+    drag.moved = true;
+  } else if (drag.t === 'size' && m.t === 'box') {
+    const was = { x: drag.ox, y: drag.oy, w: drag.ow, h: drag.oh };
+    Object.assign(m, pulled(was, drag.sides, p.x - drag.sx, p.y - drag.sy));
     drag.moved = true;
   } else if (drag.t === 'size') {
     const k = m.t === 'sign' ? m.h / m.w : 0;
@@ -2971,6 +3068,15 @@ function endDrag(e) {
     inkFinish(d.s, d.m.size);
     drawMarks(d.pg);
     commit();
+  } else if (d.t === 'box') {
+    // it stays picked: its panel is still about it, and its sides can be pulled right away
+    if (d.m.w < 4 || d.m.h < 4) {
+      d.pg.marks = d.pg.marks.filter((x) => x !== d.m);
+      drawMarks(d.pg);
+    } else {
+      commit();
+      pick(d.pg, d.m);
+    }
   } else if (d.t === 'redact') {
     if (d.m.w < 4 || d.m.h < 4) {
       d.pg.marks = d.pg.marks.filter((x) => x !== d.m);
@@ -2980,7 +3086,7 @@ function endDrag(e) {
   else if (d.m.t === 'text' && (tool || d.was)) {
     writeNote(d.pg, d.m);
     if (tool === 'edit') markBar(d.pg, d.m);
-  } else if (!tool || tool === 'edit') markBar(d.pg, d.m);
+  } else if (!tool || tool === 'edit' || tool === 'number') markBar(d.pg, d.m);
 }
 function writeNote(pg, m) {
   pick(null);
@@ -2997,6 +3103,20 @@ function markBar(pg, m) {
     Math.min(...ys),
     [
       ...(m.t === 'text' && editing !== m ? [['markWrite', 'edit', '编辑', () => writeNote(pg, m)]] : []),
+      // a rectangle's line and filling are its tool's panel
+      ...(m.t === 'box'
+        ? [
+            [
+              'markBox',
+              'box',
+              '编辑',
+              () => {
+                setTool('box');
+                pick(pg, m);
+              },
+            ],
+          ]
+        : []),
       [
         'selDelete',
         'trash',
@@ -3014,9 +3134,10 @@ function markBar(pg, m) {
       ? null
       : colourDots(
           SWATCHES.map((v) => [v, v]),
-          m.color,
+          m.t === 'box' ? m.stroke || m.fill : m.color,
           (v) => {
-            m.color = v;
+            if (m.t === 'box') m[m.stroke ? 'stroke' : 'fill'] = v;
+            else m.color = v;
             if (editing === m) syncEditStyle();
             else {
               drawMarks(pg);
@@ -3489,11 +3610,15 @@ const snap = () => ({
   vals: { ...values },
   // the bookmarks' list is never changed in place (bookmarks.js), so the list itself is the snapshot
   book: outline,
+  // never changed in place either
+  numbers,
 });
 function commit() {
   history = history.slice(0, hAt + 1);
   history.push(snap());
   hAt = history.length - 1;
+  // pages put in, taken out or moved are numbered as they now stand
+  syncNumbers();
   syncHist();
   syncCount();
   syncBookRows();
@@ -3508,7 +3633,10 @@ function restore(s) {
       p.marks = structuredClone(s.marks[i]);
     });
     values = { ...s.vals };
+    numbers = s.numbers;
     picked = null;
+    // a page turned back may be wider or narrower than it was
+    if (!pagesMode && fitted) zoom = fitZ();
     setList();
     pages.forEach((p) => {
       drawMarks(p);
@@ -3521,6 +3649,8 @@ function restore(s) {
   };
   if (pagesMode) flip(change, MOVE);
   else change();
+  syncPct();
+  if (tool === 'number' || tool === 'box') renderPanel();
   if (s.book !== outline) {
     outline = s.book;
     bmShut = shutIn(outline, bmShut);
@@ -3740,6 +3870,7 @@ function syncPicked() {
     b.disabled = !n || !rights.assemble;
   });
   extract.disabled = !n || !rights.assemble || !rights.copy;
+  turnBtn.disabled = !rights.assemble;
   [addBlank, addFile].forEach((b) => {
     b.disabled = !rights.assemble;
   });
@@ -3756,6 +3887,31 @@ function rotatePicked(d) {
       if (!reduce) p.inner.animate([{ transform: turned(p, z, was) }, { transform: turned(p, z) }], MOVE);
     });
   }, MOVE);
+  commit();
+}
+/** Pages turned while they are read: each where it stands, and the one being read still at the top of the view. */
+function turnPages(which, d) {
+  which = which.filter(Boolean);
+  if (!which.length || !rights.assemble) return;
+  if (editing) finishEdit();
+  finishBlock();
+  hideSelBar();
+  const was = new Map(which.map((p) => [p, p.rot]));
+  which.forEach((p) => (p.rot += d));
+  movePages(() => {
+    if (fitted) zoom = fitZ();
+    pages.forEach((p) => place(p));
+    stage.scrollTop = pages[nowAt].el.offsetTop - topGap();
+    heldTop = stage.scrollTop;
+    heldY = 0;
+  }, MOVE);
+  if (!reduce)
+    for (const [p] of pagesNear(nowAt, 60)) {
+      if (!was.has(p)) continue;
+      const z = zFor(p);
+      moving.push(p.inner.animate([{ transform: turned(p, z, was.get(p)) }, { transform: turned(p, z) }], MOVE));
+    }
+  syncPct();
   commit();
 }
 function deletePicked() {
@@ -3793,7 +3949,8 @@ function deletePicked() {
   syncPicked();
   commit();
 }
-// dragging: the paper follows the pointer, the rest make room
+// dragging: the paper follows the pointer, the rest make room; a press that doesn't move picks the page
+const picker = pagePicker();
 let pageDrag = null;
 list.addEventListener(
   'pointerdown',
@@ -3850,13 +4007,12 @@ addEventListener('pointermove', (e) => {
     d.changed = true;
   }
 });
-addEventListener('pointerup', () => {
+addEventListener('pointerup', (e) => {
   const d = pageDrag;
   if (!d) return;
   pageDrag = null;
   if (!d.moved) {
-    if (pickedPages.has(d.pg)) pickedPages.delete(d.pg);
-    else pickedPages.add(d.pg);
+    pickedPages = picker.click(pages, pickedPages, d.pg, e.shiftKey);
     syncPicked();
     return;
   }
@@ -3979,14 +4135,14 @@ const softBtn = (id, text, cls = 'btn soft') => {
   return b;
 };
 // the family's slider (shared/web/parts.js), with this tool's names and units
-const slider = ({ id, label: name, min, max, value, unit, onInput, onChange }) => {
+const slider = ({ id, label: name, min, max, step = 1, value, unit, onInput, onChange }) => {
   let v = value;
   const s = familySlider({
     id,
     label: name,
     min,
     max,
-    step: 1,
+    step,
     get: () => v,
     input: (n) => {
       v = n;
@@ -3998,7 +4154,7 @@ const slider = ({ id, label: name, min, max, value, unit, onInput, onChange }) =
   return { root: s };
 };
 const allowed = (k) =>
-  k === 'edit' || k === 'redact' ? rights.modify : k === 'capture' ? rights.copy : rights.annotate;
+  k === 'edit' || k === 'redact' || k === 'number' ? rights.modify : k === 'capture' ? rights.copy : rights.annotate;
 function setTool(k) {
   if (editing) finishEdit();
   finishBlock();
@@ -4006,12 +4162,14 @@ function setTool(k) {
   stage.classList.remove('over-mark');
   if (k && !allowed(k)) return;
   stopPicking();
+  closeSheets();
   if (capture) clearCapture();
   if (k && pagesMode) leavePages();
   if (k && findBox.classList.contains('on')) closeFind();
   // the brush button always starts drawing: the eraser is a choice made in its panel each time
   if (k === 'brush' && tool !== 'brush') brush.erase = false;
   tool = k;
+  stage.style.cursor = '';
   pick(null);
   TOOLS.forEach(([t]) => root.classList.toggle('tool-' + t, t === k));
   if (k === 'edit') pages.forEach(readBlocks);
@@ -4034,7 +4192,15 @@ function renderPanel() {
   }
   side.textContent = '';
   const body = el('div', 'side-body'),
-    titles = { hl: '高亮', brush: '画笔', text: '笔注', sign: '签名', redact: '密文涂黑' };
+    titles = {
+      hl: '高亮',
+      brush: '画笔',
+      box: '矩形',
+      text: '笔注',
+      sign: '签名',
+      redact: '密文涂黑',
+      number: '页码',
+    };
   side.append(el('h3', 'dyn', T(info ? '信息' : titles[tool])), body);
   if (info) panelInfo(body);
   else if (tool === 'hl') panelHl(body);
@@ -4042,6 +4208,8 @@ function renderPanel() {
   else if (tool === 'text') panelText(body);
   else if (tool === 'sign') panelSign(body);
   else if (tool === 'redact') panelRedact(body);
+  else if (tool === 'box') panelBox(body);
+  else if (tool === 'number') panelNumber(body);
   side.classList.add('on');
   if (!was) syncPads();
 }
@@ -4199,6 +4367,332 @@ function panelRedact(body) {
     })
   );
   body.append(c);
+}
+// ---------- rectangles: a frame round something, or a cover over it ----------
+const strokeKeep = colourState(),
+  fillKeep = colourState();
+// what the next one is drawn with; the colour a side had before it was turned off comes back with it
+let boxNow = { stroke: '#B3261E', fill: null, size: 1.5 },
+  boxWas = { stroke: '#B3261E', fill: '#FFFFFF' },
+  // the rectangle the panel is about, null while it is about the next one
+  boxShown = null;
+try {
+  const v = JSON.parse(store.get('dotany-pdf-box') || 'null'),
+    c = (x) => (x ? keptColour(x, null) : null);
+  if (v && (c(v.stroke) || c(v.fill)) && v.size >= 0.5 && v.size <= 12)
+    boxNow = { stroke: c(v.stroke), fill: c(v.fill), size: v.size };
+} catch {
+  /* the first one's look */
+}
+function panelBox(body) {
+  const at = picked && picked.m.t === 'box' ? picked : null,
+    cur = at ? at.m : boxNow;
+  boxShown = at ? at.m : null;
+  const set = (more, final) => {
+    Object.assign(boxNow, more);
+    for (const k of ['stroke', 'fill']) if (more[k]) boxWas[k] = more[k];
+    if (final) store.set('dotany-pdf-box', JSON.stringify(boxNow));
+    if (!at) return;
+    Object.assign(at.m, more);
+    drawMarks(at.pg);
+    if (final) commit();
+  };
+  const part = (k, name, other, keep, extra) => {
+    const box = el('div', 'box-part');
+    box.append(
+      toggleRow({
+        id: 'box-' + k,
+        label: name,
+        get: () => cur[k],
+        toggle() {
+          const on = !cur[k];
+          // one with neither line nor filling would be nothing: the other comes on as this one goes
+          const more = { stroke: cur.stroke, fill: cur.fill, [k]: on ? boxWas[k] : null };
+          if (!on && !cur[other]) more[other] = boxWas[other];
+          morph(
+            side,
+            () => {
+              set(more, true);
+              renderPanel();
+            },
+            () => []
+          );
+        },
+      })
+    );
+    if (cur[k])
+      box.append(
+        swatchRow({
+          colours: SWATCHES,
+          cur: cur[k],
+          state: keep,
+          holdKeys: true,
+          eyedrop: startPicking,
+          eyedropStop: () => stopPicking(),
+          pick: (v, final) => set({ [k]: v }, final),
+        }),
+        ...(extra ? [extra()] : [])
+      );
+    return box;
+  };
+  body.append(
+    part(
+      'stroke',
+      '边框',
+      'fill',
+      strokeKeep,
+      () =>
+        slider({
+          id: 'boxSize',
+          label: '边框粗细',
+          min: 0.5,
+          max: 12,
+          step: 0.5,
+          value: cur.size,
+          unit: ' pt',
+          onInput: (v) => set({ size: v }, false),
+          onChange: () => set({}, true),
+        }).root
+    ),
+    part('fill', '填充', 'stroke', fillKeep)
+  );
+  if (cur.fill)
+    body.append(el('p', 'side-note dyn', T('填充仅遮盖显示，底层文字仍保留在文件中；彻底移除请使用「密文涂黑」。')));
+  if (at) {
+    const del = softBtn('boxDelete', '删除矩形');
+    del.style.justifyContent = 'center';
+    del.addEventListener('click', () => {
+      sound();
+      removePicked();
+    });
+    body.append(del);
+  }
+}
+
+// ---------- page numbers ----------
+// how the open file's pages are numbered (numbers.js), null for not at all; replaced whole, never changed in place.
+// `numbersWas`: as the file had it when it was opened
+let numbers = null,
+  numbersWas = null,
+  // what the panel's choices are until a place is picked: the last ones used
+  numberDraft = { tmpl: '{n}', place: 'bc', start: 1, skip: false, size: 10 };
+try {
+  numberDraft = {
+    ...(keptNumbers(JSON.parse(store.get('dotany-pdf-numbers') || 'null')) || numberDraft),
+    start: 1,
+    skip: false,
+  };
+} catch {
+  /* the first look */
+}
+/** What a page's number says and where it stands, or null. */
+function numberOn(pg) {
+  if (!numbers) return null;
+  const words = numberWords(numbers, indexOfPage(pg), pages.length);
+  textMeter.font = `400 ${numbers.size}px ${fontText()}`;
+  return { words, size: numbers.size, ...numberAt(numbers, pg, pg.rot, textMeter.measureText(words).width) };
+}
+function drawNumber(pg) {
+  if (pg.numEl) pg.numEl.remove();
+  pg.numEl = null;
+  const n = numberOn(pg);
+  if (!n || !n.words) return;
+  pg.numEl = svgEl(
+    'text',
+    {
+      x: n.x,
+      y: n.y,
+      transform: `rotate(${n.angle} ${n.x} ${n.y})`,
+      fill: INK,
+      'font-size': n.size,
+      class: 'm-text m-number',
+      'data-ink': INK,
+    },
+    pg.svg
+  );
+  pg.numEl.textContent = n.words;
+}
+let numbersDrawn = false;
+function syncNumbers() {
+  if (!numbers && !numbersDrawn) return;
+  numbersDrawn = !!numbers;
+  pages.forEach(drawNumber);
+}
+function setNumbers(next, final = true) {
+  numbers = next;
+  if (next) numberDraft = next;
+  syncNumbers();
+  if (!final) return;
+  if (next) store.set('dotany-pdf-numbers', JSON.stringify(next));
+  commit();
+}
+function panelNumber(body) {
+  const cur = () => numbers || numberDraft,
+    // the page being read, or the first that has a number
+    sample = (how) => numberWords(how, Math.max(how.skip ? 1 : 0, nowAt), Math.max(pages.length, 2));
+  // a small page, to put the number on where it is to stand
+  const paper = el('div', 'num-page'),
+    pl = el('i', 'num-pl'),
+    lines = el('div', 'num-lines');
+  for (let i = 0; i < 6; i++) lines.appendChild(el('i'));
+  paper.append(pl, lines);
+  const spots = PLACES.map((place) => {
+    const b = el('button', 'num-spot dyn');
+    b.type = 'button';
+    b.id = 'num-' + place;
+    b.dataset.at = place;
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      sound();
+      const first = !numbers;
+      if (!first && numbers.place === place) return;
+      if (first) {
+        morph(
+          side,
+          () => {
+            setNumbers({ ...numberDraft, place });
+            renderPanel();
+          },
+          () => []
+        );
+        say('已为全部页面添加页码。');
+      } else {
+        setNumbers({ ...numbers, place });
+        sync();
+      }
+    });
+    paper.appendChild(b);
+    return b;
+  });
+  const change = (more, final) => {
+    if (numbers) setNumbers({ ...numbers, ...more }, final);
+    else numberDraft = { ...numberDraft, ...more };
+    sync();
+  };
+  const looks = ['{n}', '- {n} -', '{n} / {N}', T('第 {n} 页')];
+  // one made in another language keeps its own words
+  if (!looks.includes(cur().tmpl)) looks[3] = cur().tmpl;
+  const kinds = el('div', 'chips two'),
+    kindBtns = looks.map((tmpl) => {
+      const b = el('button', 'chip dyn');
+      b.type = 'button';
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => {
+        if (cur().tmpl === tmpl) return;
+        sound();
+        change({ tmpl });
+      });
+      kinds.appendChild(b);
+      return b;
+    });
+  const look = el('div');
+  look.append(label('格式'), kinds);
+  const from = el('div', 'row compact num-from'),
+    step = (id, n, tip, d) => {
+      const b = el('button', 'tb');
+      b.type = 'button';
+      b.id = id;
+      b.innerHTML = icon(n);
+      b.setAttribute('aria-label', T(tip));
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => {
+        sound();
+        change({ start: clamp(cur().start + d, 0, 9999) });
+      });
+      return b;
+    },
+    less = step('numLess', 'minus', '减小', -1),
+    more = step('numMore', 'plus', '增大', 1),
+    field = el('span', 'fi num-in'),
+    fieldIn = document.createElement('input');
+  fieldIn.type = 'text';
+  fieldIn.id = 'numStart';
+  fieldIn.inputMode = 'numeric';
+  fieldIn.setAttribute('aria-label', T('起始页码'));
+  field.append(fieldIn);
+  inkfall(fieldIn);
+  fieldIn.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' || e.key === 'Escape') fieldIn.blur();
+  });
+  fieldIn.addEventListener('change', () => {
+    const v = parseInt(fieldIn.value, 10);
+    if (v >= 0 && v <= 9999 && v !== cur().start) change({ start: v });
+    else sync();
+  });
+  const stepper = el('span', 'num-step');
+  stepper.append(less, field, more);
+  from.append(el('b', 'dyn', T('起始页码')), stepper);
+  const skip = toggleRow({
+    id: 'numSkip',
+    label: '首页不编号',
+    get: () => cur().skip,
+    toggle: () => change({ skip: !cur().skip }),
+  });
+  function sync() {
+    const how = cur();
+    spots.forEach((b) => {
+      b.textContent = sample(how);
+      b.setAttribute('aria-pressed', String(!!numbers && b.dataset.at === how.place));
+    });
+    const on = numbers ? spots[PLACES.indexOf(how.place)] : null;
+    pl.style.opacity = on ? 1 : 0;
+    if (on) {
+      // as far from the words on the left as on the right, wherever they stand in their place
+      const words = document.createRange();
+      words.selectNodeContents(on);
+      const r = words.getBoundingClientRect(),
+        box = paper.getBoundingClientRect();
+      pl.style.width = r.width + 16 + 'px';
+      pl.style.transform = `translate(${r.left - box.left - 8}px, ${on.offsetTop + (on.offsetHeight - 24) / 2}px)`;
+    }
+    kindBtns.forEach((b, i) => {
+      b.textContent = sample({ ...how, tmpl: looks[i] });
+      b.setAttribute('aria-pressed', String(looks[i] === how.tmpl));
+    });
+    fieldIn.value = how.start;
+    less.disabled = how.start <= 0;
+  }
+  const where = el('div');
+  where.append(label('位置'), paper);
+  if (!numbers) where.append(el('p', 'side-note num-hint dyn', T('点选位置，即可为全部页面添加页码。')));
+  body.append(
+    where,
+    look,
+    slider({
+      id: 'numSize',
+      label: '字号',
+      min: NUMBER_SIZES[0],
+      max: NUMBER_SIZES[1],
+      value: cur().size,
+      unit: ' pt',
+      onInput: (v) => change({ size: v }, false),
+      onChange: () => numbers && setNumbers(numbers),
+    }).root,
+    from,
+    skip
+  );
+  if (numbers) {
+    const off = softBtn('numRemove', '移除页码');
+    off.style.justifyContent = 'center';
+    off.addEventListener('click', () => {
+      sound();
+      morph(
+        side,
+        () => {
+          setNumbers(null);
+          renderPanel();
+        },
+        () => []
+      );
+    });
+    body.append(off);
+  }
+  // the places are measured once the panel is laid out, and the capsule is in its place from the start
+  pl.style.transition = 'none';
+  sync();
+  void pl.offsetWidth;
+  pl.style.transition = '';
 }
 function panelText(body) {
   const m = picked && picked.m.t === 'text' ? picked.m : editing,
@@ -5660,7 +6154,7 @@ const syncCount = () => {
 // Everything on it goes in: the page, its annotations, the form's values, and the marks, with redactions in their colours
 // upright: the page as it stands in the file, not as it was turned in the window (Word's pictures sit among its words)
 // clip: only this part of the page ({ x, y, w, h } in its units), for the snapshot tool
-async function pagePicture(pg, k, { white = true, upright = false, clip = null } = {}) {
+async function pagePicture(pg, k, { white = true, upright = false, clip = null, numbered = true } = {}) {
   await takeUp(pg);
   const box = clip || { x: 0, y: 0, w: pg.w, h: pg.h },
     c = document.createElement('canvas'),
@@ -5738,6 +6232,17 @@ async function pagePicture(pg, k, { white = true, upright = false, clip = null }
       g.font = `${m.bold ? 700 : 400} ${m.size}px ${m.font ? noteFace(m) : ff}`;
       g.textBaseline = 'middle';
       g.fillText(m.words, m.x, m.y + m.size * 0.6);
+    } else if (m.t === 'box') {
+      if (m.fill) {
+        g.fillStyle = m.fill;
+        g.fillRect(m.x, m.y, m.w, m.h);
+      }
+      if (m.stroke) {
+        g.strokeStyle = m.stroke;
+        g.lineWidth = m.size;
+        g.lineJoin = 'miter';
+        g.strokeRect(m.x, m.y, m.w, m.h);
+      }
     } else if (m.t === 'redact') {
       paintRedact(g, m);
     } else if (m.t === 'sign') {
@@ -5766,6 +6271,15 @@ async function pagePicture(pg, k, { white = true, upright = false, clip = null }
       g.textBaseline = 'alphabetic';
       for (const l of blockLines(m)) g.fillText(l.text, l.x, l.y);
     }
+  }
+  const num = numbered && numberOn(pg);
+  if (num && num.words) {
+    g.translate(num.x, num.y);
+    g.rotate((num.angle * Math.PI) / 180);
+    g.fillStyle = INK;
+    g.font = `400 ${num.size}px ${ff}`;
+    g.textBaseline = 'middle';
+    g.fillText(num.words, 0, 0);
   }
   g.restore();
   const r = upright ? 0 : ((pg.rot % 360) + 360) % 360;
@@ -6042,7 +6556,10 @@ new MutationObserver(() => {
 
 // what's needed before the Rust side can write: the family's fonts for new words, and pictures of redacted pages
 async function fontsReady(plan) {
-  const words = plan.pages.some((p) => p.marks.some((m) => m.t === 'edit' || m.t === 'text')) || plan.fields.length;
+  const words =
+    plan.numbers
+    || plan.pages.some((p) => p.number || p.marks.some((m) => m.t === 'edit' || m.t === 'text'))
+    || plan.fields.length;
   if (!words) return;
   const have = await own.fontsHeld();
   const want = [
@@ -6068,7 +6585,8 @@ async function rasterFor(pg) {
   const was = rasterCache.get(pg);
   if (was && was.key === key) return was.id;
   // 200 dots to the inch: sharp enough to read and print, and nothing of the text under it survives
-  const c = await pagePicture({ ...pg, rot: 0 }, 200 / 72);
+  // (its number is written over the picture by the save)
+  const c = await pagePicture({ ...pg, rot: 0 }, 200 / 72, { numbered: false });
   const blob = await blobOf(c, 'image/jpeg', 0.9),
     id = 'r' + Math.random().toString(36).slice(2);
   await own.stash(id, new Uint8Array(await blob.arrayBuffer()));
@@ -6096,6 +6614,7 @@ function markOut(m) {
       color: m.color,
       font: m.font || null,
     };
+  if (m.t === 'box') return { t: 'box', x: m.x, y: m.y, w: m.w, h: m.h, size: m.size, stroke: m.stroke, fill: m.fill };
   if (m.t === 'sign')
     return {
       t: 'sign',
@@ -6152,6 +6671,8 @@ async function planOf(list_) {
         .map(markOut)
         .filter(Boolean);
     }
+    // the number each page has in this window, in pages taken out of the file too
+    if (numbers) p.number = numberOn(pg);
     out.push(p);
   }
   const fields = Object.entries(values).map(([k, v]) => {
@@ -6164,6 +6685,21 @@ async function planOf(list_) {
   // the bookmarks, only when they were changed: otherwise the file's own stay as they are
   // each entry open or closed as the list shows it
   if (outlineKey(outline) !== outlineWas) plan.outline = treeOf(withOpen(outline, bmShut), (e) => list_.indexOf(e.key));
+  // how they were made goes with the whole file; pages taken out keep their numbers as part of the page
+  if (numbers && list_ === pages) plan.numbers = numbers;
+  // the numbers the file came with were taken off it for this window (app.rs): with nothing changed since, the file as
+  // it was is what is saved
+  const key = JSON.stringify(numbers);
+  plan.as_is =
+    !!numbersWas
+    && key === JSON.stringify(numbersWas)
+    && list_ === pages
+    && pages.length === docs.get(0).numPages
+    && out.every((p, i) => !p.src && p.n === i + 1 && !p.rot && !p.raster && !p.marks.length && !p.drop.length)
+    && !fields.length
+    && sizeKey === 'same'
+    && !plan.lock
+    && !plan.outline;
   await fontsReady(plan);
   return plan;
 }
@@ -6268,7 +6804,7 @@ let pictureCache = null;
 async function pictureOf(fmt) {
   const pg = pages[nowAt];
   await takeUp(pg);
-  const key = JSON.stringify([nowAt, fmt, pg.marks, pg.rot]);
+  const key = JSON.stringify([nowAt, fmt, pg.marks, pg.rot, numberOn(pg)]);
   if (pictureCache && pictureCache.key === key && pictureCache.pg === pg) return pictureCache.bytes;
   // twice the page's size: a sharp picture for a screen
   const c = await pagePicture(pg, 2),
@@ -6291,6 +6827,30 @@ async function estimateFor(fmt) {
   } catch {
     return null;
   }
+}
+// what was covered for good the last time the file was written over itself
+let burned = '';
+const redactKey = () =>
+  JSON.stringify(pages.map((p) => p.marks.filter((m) => m.t === 'redact')).filter((a) => a.length));
+async function saveHere() {
+  settleTyping();
+  if (!rights.writable) return shell.openSaveAs(document.getElementById('saveAs'));
+  // the words under a redaction leave the only copy there is: asked once for each that is new
+  const now = redactKey();
+  if (now !== '[]' && now !== burned) {
+    const go = await sure({
+      question: '保存密文涂黑？',
+      follows: '涂黑区域底层的文字与图像将被永久移除，不可恢复。',
+      yes: '保存',
+    });
+    if (!go) return false;
+  }
+  // the file's own quality, whatever a card left unsaved
+  sizeKey = 'same';
+  saveScope = null;
+  const done = await shell.saveHere('pdf');
+  if (done) burned = now;
+  return done;
 }
 async function saveTo(path, fmt) {
   const doc = shell.doc,
@@ -6669,8 +7229,8 @@ const pdfDate = (d) => {
   return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
 };
 // a file with a password asks for it; a wrong one asks again; giving up leaves the window as it was
-async function loadPdf(data, name) {
-  let pw = null,
+async function loadPdf(data, name, known = null) {
+  let pw = known,
     wrong = false;
   for (;;) {
     const task = pdfjs.getDocument({
@@ -6727,6 +7287,17 @@ async function openPdf(path) {
     setTimeout(() => shell.setState(''), 0);
     return { status: 'abandoned' };
   }
+  // a locked file's page numbers can only come off once its password is known
+  const bare = got.password && (await own.readUnnumbered(got.password));
+  if (bare) {
+    got.doc.destroy();
+    try {
+      got = await loadPdf(new Uint8Array(bare), name, got.password);
+    } catch {
+      return { status: 'damaged' };
+    }
+    if (!got) return { status: 'abandoned' };
+  }
   const doc = got.doc,
     out = [];
   try {
@@ -6774,6 +7345,9 @@ async function hold(p) {
   pages = p.sizes.map((s) => makePage({ doc: p.doc, n: s.n, sid: 0 }, s.w, s.h, s.vt));
   fileName = p.r.name;
   fileSize = p.r.size;
+  numbers = numbersWas = keptNumbers(p.r.numbers);
+  numbersDrawn = !!numbers;
+  burned = '';
   opened = true;
   const m = await p.doc.getMetadata().catch(() => ({ info: {} })),
     info = m.info || {};
@@ -6837,6 +7411,7 @@ function goEmpty() {
   list.replaceChildren();
   opened = false;
   fileName = '';
+  numbers = numbersWas = null;
   outline = [];
   outlineWas = '';
   bmPicked = new Set();
@@ -6984,6 +7559,7 @@ function keyDown(e) {
       clearCapture();
       return;
     }
+    if (closeSheets()) return;
     if (selBar.classList.contains('on')) {
       hideSelBar();
       return;

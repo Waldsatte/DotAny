@@ -118,6 +118,18 @@ export const ICON = {
     )
   ),
   // a code block's copy button, and the tick it turns into once copied (copy, check)
+  cut: icon('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>' + p('M8.12 8.12 12 12', 'M20 4 8.12 15.88', 'M14.8 14.8 20 20')),
+  paste: icon(
+    '<rect width="8" height="4" x="8" y="2" rx="1"/>'
+      + p(
+        'M11 14h10',
+        'M16 4h2a2 2 0 0 1 2 2v1.344',
+        'm17 18 4-4-4-4',
+        'M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113'
+      )
+  ),
+  undo: icon(p('M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11')),
+  redo: icon(p('m15 14 5-5-5-5', 'M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13')),
   copy: icon(
     '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>'
       + p('M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2')

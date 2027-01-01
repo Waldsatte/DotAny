@@ -2,8 +2,8 @@
 
 > Part of [DotAny](../README.md) · [Website & Live Demo](https://dotany.app/) · [Download](https://github.com/Waldsatte/DotAny/releases)
 
-DotAny PDF reads, annotates, edits text in place, redacts, and reorganizes PDF files without modifying the original
-file until you save. It is a [Tauri 2](https://tauri.app) app combining a plain JavaScript frontend in `src/`
+DotAny PDF reads, annotates, edits text in place, redacts, numbers, and reorganizes PDF files without modifying the
+original file until you save. It is a [Tauri 2](https://tauri.app) app combining a plain JavaScript frontend in `src/`
 ([PDF.js](https://mozilla.github.io/pdf.js/), bundled with esbuild) and a Rust backend in `src-tauri/` (`lopdf`) for
 Windows (WebView2) and Apple silicon macOS.
 
@@ -31,17 +31,23 @@ still renders safely. Embedded PDF JavaScript never executes, external links req
   any custom one, saved as standard `Highlight`, `Underline`, and `StrikeOut` annotations;
   pressure/velocity-sensitive freehand ink pen (with stroke smoothing, tapered tips, stroke eraser, and Clear All
   Drawings), text notes using any installed system font (subset embedded on save, respecting font embedding
-  permissions), and drawn or image signatures. A click on a stroke, note, or signature, with no tool or with Edit in
-  hand, selects it to move, recolor, rewrite, or delete.
+  permissions), rectangles with an outline, a fill, or both (`Shift` keeps them square; corners and sides resize them),
+  and drawn or image signatures. A click on a stroke, note, rectangle, or signature, with no tool or with Edit in hand,
+  selects it to move, recolor, rewrite, or delete. A filled rectangle only covers what is under it: the text stays in
+  the file, unlike a redaction.
+- **Page numbers**: Six positions, four formats, any size and first number, with the option to leave the first page out.
+  They follow the pages as these are turned, moved, or deleted, and can be changed or removed after the file is
+  reopened.
 - **In-place paragraph editing**: Click any detected paragraph to edit text directly while preserving font matching,
   size, color, spacing, alignment, and searchability/copyability. Multi-line paragraphs preserve width; standalone
   single lines (headings, labels, table cells) expand rightward to the page margin before wrapping.
 - **Permanent redaction & snapshots**: Permanently redact regions in black, white, gray, red, blue, green, or custom
   colors (with eyedropper sampling). Capture any rectangular region with annotations as a clipboard image or PNG at
   300+ DPI.
-- **Page & bookmark management**: Rotate, delete, drag-reorder, extract, insert blank pages, and append pages from
-  other PDFs or JPG/PNG images. Create, rename, drag-reorder, delete, and nest/unnest bookmarks (`Tab` / `Shift+Tab`),
-  including creating bookmarks from selected headings. Full undo/redo across all operations.
+- **Page & bookmark management**: Rotate the page being read or every page from the bottom bar; rotate, delete,
+  drag-reorder, extract, insert blank pages, and append pages from other PDFs or JPG/PNG images. Create, rename,
+  drag-reorder, delete, and nest/unnest bookmarks (`Tab` / `Shift+Tab`), including creating bookmarks from selected
+  headings. Full undo/redo across all operations.
 - **Compression, passwords & permissions**: Save at original quality or recompress embedded images at two JPEG quality
   levels. Save As can add, change, or remove the open password (new passwords use AES-256, security handler revision
   6); doing so needs the file opened with its password, and a file with permission restrictions needs its permissions
@@ -78,7 +84,8 @@ standard fonts, and OpenJPEG/Carlito licenses; generating `src/icons.js` and `sr
     jobs.
   - `bookmarks.js`, `jobs.js`, `backend.js`, `paragraphs.js`, `links.js`, `pictures.js`, `region.js`, `ink.js`,
     `highlight.js`, `own-marks.js`, `saved-marks.js`, `scroll-bar.js`, `spread.js`, `find.js`, `jpx-guard.js`,
-    `flat-pages.js`, `lang/`.
+    `flat-pages.js`, `page-pick.js`, `boxes.js` (rectangles), `numbers.js` (what each page's number says and where it
+    stands), `ask.js` (the question before a redaction is saved), `lang/`.
 - **Shared dependencies**: `dotany-base` (`../shared/rust`) and `@dotany/web` (`../shared/web`).
 
 ## Architecture & Implementation Details
@@ -91,11 +98,18 @@ standard fonts, and OpenJPEG/Carlito licenses; generating `src/icons.js` and `sr
   deletion, or compression writes a clean rewritten PDF. Encrypted inputs re-encrypt with the same settings; a new,
   changed, or removed open password always writes a rewritten file. Bookmarks are written only when edited, each
   entry's `/Count` sign following whether it is shown folded.
-- **Marks saved earlier**: Highlights, underlines, strikethroughs, pen strokes, and text notes carry a `/NM` name when
-  saved. On opening, `src/own-marks.js` (built into PDF.js's worker) recognizes them and `src/saved-marks.js` turns them
-  back into editable marks; saving removes from the page only those that were changed or deleted. A note whose font isn't
-  installed on this computer keeps its look in the file until it is changed. Annotations from other programs, and marks
-  another program has changed, replied to, or locked, stay as they are in the file.
+- **Saving in place**: Save (`Ctrl+S`) writes the open file itself at its own quality; Save As writes another one. A new
+  redaction is confirmed once before it is saved over the original.
+- **Marks saved earlier**: Highlights, underlines, strikethroughs, pen strokes, rectangles, and text notes carry a `/NM`
+  name when saved. On opening, `src/own-marks.js` (built into PDF.js's worker) recognizes them and `src/saved-marks.js`
+  turns them back into editable marks; saving removes from the page only those that were changed or deleted. A note
+  whose font isn't installed on this computer keeps its look in the file until it is changed. Annotations from other
+  programs, and marks another program has changed, replied to, or locked, stay as they are in the file.
+- **Page numbers in the file**: Each number is a content stream of its own, marked as a pagination artifact, and the
+  catalog keeps how they were set. On opening, Rust takes these streams off and hands the settings to the window, which
+  draws the numbers itself; a save with nothing changed returns the original bytes. Numbers other programs made are part
+  of their pages and are left alone. In a file that needs a password this happens once the password
+  is typed, and the file stays encrypted.
 - **Paragraph detection**: Groups text items by font size, horizontal overlap, line spacing, column gaps, and table
   rules (keeping table cells distinct and preserving first-line indents). While editing, live preview matches saved
   output.
@@ -123,8 +137,8 @@ standard fonts, and OpenJPEG/Carlito licenses; generating `src/icons.js` and `sr
 
 ## Safety & Platform Notes
 
-- **Non-destructive & atomic**: Original files stay untouched until Save As confirms replacement; writes use atomic temp
-  swaps. Files `lopdf` cannot parse can still be viewed and saved as untouched copies. Passwords stay in memory only.
+- **Non-destructive & atomic**: Original files stay untouched until Save is pressed or Save As confirms replacement; writes use
+  atomic temp swaps. Files `lopdf` cannot parse can still be viewed and saved as untouched copies. Passwords stay in memory only.
 - **Bounded image insertion**: Inserted PNG headers are checked before decoding, rejecting images exceeding 80M pixels.
   External URLs are re-validated in Rust (`http`/`https` only) before opening in the browser.
 - **Windows**: One process per open PDF, frameless custom title bar, Snap Layouts manifest. Uses installed Windows
